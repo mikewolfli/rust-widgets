@@ -6,7 +6,6 @@ rust-version = "1.88"
 license = "MIT"
 description = "`rwui`: the rust_widgets designer CLI — check a project bundle, generate Rust from it, and (in later stages) convert in both directions"
 authors = ["Mike Li <mikewolfli@163.com>"]
-homepage = "https://github.com/mikewolfli/rust-widgets"
 repository = "https://github.com/mikewolfli/rust-widgets"
 keywords = ["gui", "widget", "designer", "cli"]
 categories = ["gui", "development-tools"]

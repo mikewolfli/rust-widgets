@@ -752,6 +752,10 @@ mod tests {
     /// records this control in `tools/control_color_exemptions.txt`. That exemption is only honest
     /// while the *chrome* still follows the appearance, so this test renders the panel with no
     /// cards: the two documents differing is exactly "the container is not theme-blind".
+    ///
+    /// `full_widgets`: `crate::theme` needs a device profile and `widget::census` needs the full
+    /// widget set, and a registry-less unstripped build has neither.
+    #[cfg(full_widgets)]
     #[test]
     fn the_panel_chrome_follows_the_appearance_beneath_data_coloured_cards() {
         let _guard = crate::style::theme_test_guard();

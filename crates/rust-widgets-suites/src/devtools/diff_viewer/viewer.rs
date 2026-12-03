@@ -1921,3 +1921,87 @@ impl Draw for DiffViewer {
         crate::veil_if_disabled(&self.base, context);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn comparing_two_snapshots_classifies_each_row() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("alpha\nbeta\ngamma", "alpha\nBETA\ngamma\ndelta");
+        let kinds: Vec<DiffKind> = viewer.lines().iter().map(|line| line.kind).collect();
+        assert_eq!(kinds[0], DiffKind::Equal);
+        assert_eq!(kinds[1], DiffKind::Changed);
+        assert_eq!(kinds[2], DiffKind::Equal);
+        assert_eq!(kinds[3], DiffKind::Added);
+        assert_eq!(viewer.change_count(), 2);
+    }
+
+    #[test]
+    fn selection_is_bounded_and_reports_its_change() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("a\nb", "a\nc");
+        let seen = Arc::new(Mutex::new(Vec::<Option<usize>>::new()));
+        let sink = seen.clone();
+        viewer.selection_changed.connect(move |index| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(*index);
+            }
+        });
+
+        // `set_texts` puts the selection on the first row, so moving to row 1 is the change.
+        assert_eq!(viewer.selected_index(), Some(0));
+        assert!(!viewer.select_index(viewer.lines().len()));
+        assert!(viewer.select_index(1));
+        assert_eq!(viewer.selected_index(), Some(1));
+        assert_eq!(*seen.lock().unwrap(), vec![Some(1)]);
+    }
+
+    #[test]
+    fn the_presentation_mode_round_trips_and_resets_the_scroll() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("a\nb", "a\nc");
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = seen.clone();
+        viewer.view_mode_changed.connect(move |mode| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(mode.as_ref().clone());
+            }
+        });
+
+        viewer.set_view_mode(DiffViewMode::Unified);
+        assert_eq!(viewer.view_mode(), DiffViewMode::Unified);
+        // The same mode twice is a no-op and emits nothing.
+        viewer.set_view_mode(DiffViewMode::Unified);
+        assert_eq!(*seen.lock().unwrap(), vec!["unified".to_string()]);
+    }
+
+    #[test]
+    fn whitespace_and_case_rules_change_the_reported_rows() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("value", "VALUE");
+        assert_eq!(viewer.change_count(), 1);
+
+        viewer.set_ignore_case(true);
+        assert_eq!(viewer.change_count(), 0);
+
+        viewer.set_ignore_case(false);
+        viewer.set_whitespace_mode(WhitespaceMode::IgnoreAll);
+        viewer.set_texts("a b", "ab");
+        assert_eq!(viewer.change_count(), 0);
+    }
+
+    #[test]
+    fn the_patch_follows_the_selection() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("a\nb", "a\nc");
+        // `set_texts` selects the first row, so a patch exists immediately; moving to a
+        // changed row gives the conventional `-`/`+` pair.
+        assert!(viewer.selected_patch().is_some());
+        assert!(viewer.select_index(1));
+        let patch = viewer.selected_patch().expect("a changed row has a patch");
+        assert!(patch.starts_with('-') && patch.contains('+'), "unexpected patch: {patch}");
+    }
+}

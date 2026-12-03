@@ -790,3 +790,63 @@ in `snapshots/suite-svg/` and need their own gate.
 | gate | injected | reported |
 |---|---|---|
 | `check_suite_snapshots.sh` | appended one byte to `snapshots/suite-svg/map_view.svg` | `[2/3] regenerate with the suite exporter and compare byte for byte` / `FAIL  the committed suite snapshots differ from a fresh export:` (the SHA-256 line for `map_view.svg` changes), exit 1. Restored from the saved copy; re-run `PASS  regeneration reproduces every committed byte` / `checked=38`, exit 0 |
+
+## Control five-element coverage (BLUE32 S2-01, 2026-12-03)
+
+| gate | injected | reported |
+|---|---|---|
+| `check_control_five_element_coverage.sh` | removed `Gauge`'s `#[cfg(test)]` module, so no test module constructs the control | `controls with no test module that constructs them:` / `Gauge  (src/widget/chart_widgets/gauge.rs)`, then `FAIL: a control has fewer than 3 of the 5 behaviour elements`, exit 1. Restored: `✅ every control has at least 3 of the 5 behaviour elements`, exit 0 |
+
+## Profile x behaviour matrix (BLUE32 S3-10 / F-08, 2026-12-04)
+
+`tools/check_profile_behaviour_matrix.py` re-derives the registry-free name table from the enum,
+the capability rows (this crate and the suite package) and the alias table, then compares it with
+`canonical_name_for_kind` and with the generated `docs/plans/profile_behaviour_matrix.md`.
+
+| gate | injected | reported |
+|---|---|---|
+| `check_profile_behaviour_matrix.sh` | deleted the `WidgetKind::ToggleButton => "toggle_button"` arm | `profile behaviour matrix: 1 finding(s)` / ``FAIL  `canonical_name_for_kind` has no arm for `ToggleButton` (want `toggle_button`)``, exit 1. Restored: `PASS 231 variants: 58 shipped by every profile class, 173 unstripped-only, all named and categorised`, exit 0 |
+| `check_profile_behaviour_matrix.sh` | renamed the `Toolbox` arm's string from `tool_box` to `toolbox` | ``FAIL  `canonical_name_for_kind(Toolbox)` is `toolbox`, want `tool_box` `` — both spellings named, exit 1. Restored: PASS |
+
+The second injection is the one that matters: the compiler cannot see a wrong `&'static str`, and
+`toolbox` is a spelling the registry does not answer, so `theme::apply_active_theme` would have
+skipped every `Toolbox` in a registry-less build with no diagnostic above `debug!`.
+
+## Designer mode-consistency sweep (BLUE32 S4-01, 2026-12-04)
+
+`tests/mode_consistency_test.rs::every_registered_control_agrees_between_the_two_modes` runs every
+registered control through both modes: the loader must mount a live control of the registry's kind,
+and the generator must anchor a node for it in both templates.
+
+| target | injected | reported |
+|---|---|---|
+| the sweep | `emit_node` in `src/designer/generator.rs` returned an `__inject__` placeholder for `slider` before emitting it | `the two modes disagree for 1 control(s):` / `slider: the default template emitted no node (1 nodes, …, 0 unsupported, …)`, exit 1. Restored: `test result: ok. 9 passed`, exit 0 |
+
+The dropped node is reported as a *missing anchor*, not as an `unsupported` gap, which is the point:
+the sweep does not trust the generator's own report about what it emitted.
+
+## rwui create artifacts compile (BLUE32 S4-04, 2026-12-04)
+
+`tools/check_cli_create_output_compiles.sh` runs `cli_create_compiles_test`, which creates one
+project per profile (`desktop/tablet/mobile/embedded/mini`) through the shipped `rwui` binary and
+runs `cargo check --offline` in each, against the profile its manifest declares.
+
+| gate | injected | reported |
+|---|---|---|
+| `check_cli_create_output_compiles.sh` | renamed the `app.init()` call in the generated `app.rs` template to `app.init_typo_for_injection()` | `desktop: the generated project does not compile:` / `error[E0599]: no method named `init_typo_for_injection` found for struct `App` in the current scope`, exit 1 (fails in 0.4 s because the shared target directory has the dependency graph warm). Restored: `test result: ok. 1 passed`, exit 0 |
+
+The injected failure lands in the *generated* crate, not in this workspace, which is the point: a
+text assertion on the template cannot see it.
+
+## IME commit after input stops (BLUE32 S5-05, 2026-12-04)
+
+`tests/ime_end_to_end_test.rs` pins that a composition never outlives a commit the control cannot
+apply (the control was disabled, or the field flipped read-only, between the preedit and its commit).
+
+| target | injected | reported |
+|---|---|---|
+| the three controls' `handle_event` IME guards | removed the "drop the composition when disabled/read-only" block from `LineEdit::handle_event` | `a_commit_into_a_disabled_line_edit_leaves_no_composition` … FAILED and `a_commit_into_a_read_only_line_edit_leaves_no_composition` … FAILED (`6 passed; 2 failed`). Restored: `8 passed`, exit 0 |
+
+The two failures are the residue itself: without the guard, `composition()` still answered
+`Some("にほん")` after a commit the field refused, so the underline survived text the value never
+received. `CodeEditor` and `MarkdownEditor` carry the same guard and the same tests.

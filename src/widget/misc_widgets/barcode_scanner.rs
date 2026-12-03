@@ -872,4 +872,19 @@ mod tests {
         assert_eq!(scanner.last_result().map(|result| result.format), Some(BarcodeFormat::EAN13));
         assert!(detected.load(Ordering::SeqCst));
     }
+    /// Element ②+④: a press toggles only on the scanner, and a disabled scanner ignores it.
+    #[test]
+    fn a_press_on_the_scanner_toggles_and_a_disabled_scanner_ignores_it() {
+        let mut scanner = BarcodeScanner::new(Rect::new(10, 10, 200, 120));
+        scanner.handle_event(&Event::mouse_press(20, 20, 1));
+        assert!(scanner.is_scanning(), "a press on the scanner starts it");
+
+        scanner.handle_event(&Event::mouse_press(500, 500, 1));
+        assert!(scanner.is_scanning(), "a press outside the scanner changes nothing");
+
+        scanner.set_enabled(false);
+        scanner.handle_event(&Event::mouse_press(20, 20, 1));
+        assert!(scanner.is_scanning(), "a disabled scanner is inert");
+    }
+
 }

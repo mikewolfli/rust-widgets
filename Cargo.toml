@@ -8,7 +8,6 @@ keywords = ["gui", "widget", "cross-platform", "mobile", "wasm"]
 categories = ["gui", "rendering", "graphics", "embedded", "wasm"]
 authors = ["Mike Li <mikewolfli@163.com>"]
 readme = "README.md"
-homepage = "https://github.com/mikewolfli/rust-widgets"
 repository = "https://github.com/mikewolfli/rust-widgets"
 rust-version = "1.88"
 include = [
@@ -173,7 +172,10 @@ default = ["desktop", "code-editor", "markdown-editor", "builtin-languages"]
 # without either control.
 
 ## Core control 1: `CodeEditor`.
-code-editor = []
+#
+# The grid lays text out by display width (East Asian Wide/Fullwidth = 2,
+# combining = 0), so `unicode-width` is only reachable from this control.
+code-editor = ["dep:unicode-width"]
 
 ## Core control 2: `MarkdownEditor`.
 markdown-editor = []
@@ -314,7 +316,6 @@ mini = [
     "controls-custom",
     "text-bidi",
     "dep:heapless",
-    "dep:hashbrown",
     "dep:spin",
 ]
 
@@ -923,7 +924,7 @@ font8x8 = "0.3.1"
 # The code editor lays text on a fixed-pitch grid; without this table a CJK glyph
 # advanced two cells while the layout assumed one, so every following token was
 # painted on top of it. `no_std`, so the mini/embedded profiles keep it.
-unicode-width = "0.2"
+unicode-width = { version = "0.2", optional = true }
 # Bidirectional text resolution (UAX #9). `default-features = false` drops `std` so the
 # `mini`/`embedded` profiles can carry it too; `hardcoded-data` keeps the character
 # bidi-class table compiled in rather than read from a runtime file.
@@ -1028,9 +1029,6 @@ web-sys = { version = "0.3", features = [
 jni = { version = "0.22", features = ["invocation"], optional = true }
 
 heapless = { version = "0.9", optional = true }
-hashbrown = { version = "0.17", optional = true, default-features = false, features = [
-    "alloc",
-] }
 spin = { version = "0.12", optional = true }
 
 

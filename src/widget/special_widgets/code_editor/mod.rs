@@ -121,6 +121,9 @@ mod tests_batch9;
 #[cfg(test)]
 mod tests_batch10;
 
+#[cfg(test)]
+mod tests_batch11;
+
 // The shared tokenizer seam and language vocabulary (BLUE31 §1.4).
 //
 // Re-exported as a module so every historical `code_editor::syntax::*` path — including the one

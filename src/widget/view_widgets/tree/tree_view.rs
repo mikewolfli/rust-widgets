@@ -3480,8 +3480,10 @@ impl crate::event::EventHandler for TreeView {
             }
             crate::event::Event::Wheel { delta, modifiers } => {
                 let scroll = crate::event::WheelScroll::from_event(*delta, *modifiers, 1);
+                let before = self.scroll_row;
                 let next = self.scroll_row as isize - scroll.lines_y as isize;
                 self.set_scroll_row(next.max(0) as usize);
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll_row);
             }
             #[cfg(feature = "touch")]
             crate::event::Event::Tap { pos } => {

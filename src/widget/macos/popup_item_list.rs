@@ -332,4 +332,24 @@ mod tests {
         list.popup_at(Point::new(10, 20));
         assert!(Widget::is_visible(&list), "reopening restores the base flag");
     }
+    /// Element ②: hover and a press route through the popup's row model.
+    #[test]
+    fn hovering_and_clicking_a_row_selects_it() {
+        let mut list = PopupItemList::new(Rect::new(0, 0, 160, 0));
+        list.set_items(crate::compat::Vec::from([
+            PopupItem::new("Open"),
+            PopupItem::new("Close"),
+        ]));
+        list.popup_at(Point::new(10, 20));
+        let rect = list.geometry();
+        let first_row = Point::new(rect.x + 4, rect.y + 4);
+
+        list.handle_event(&Event::MouseMove { pos: first_row });
+        assert_eq!(list.hovered_index, Some(0), "the first row is hovered");
+
+        list.handle_event(&Event::mouse_press(first_row.x, first_row.y, 1));
+        assert_eq!(list.selected_index(), Some(0));
+        assert!(!list.is_visible(), "a selection dismisses the popup");
+    }
+
 }

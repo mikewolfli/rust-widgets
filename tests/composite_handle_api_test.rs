@@ -645,3 +645,68 @@ fn a_tab_widget_replaces_a_page_without_leaving_the_old_one_visible() {
         "the replacement fills the content box"
     );
 }
+
+/// S3-05: the per-tab handle setters reach the tab model, not a mirror on the handle.
+///
+/// `insert_tab`/`move_tab`/`set_tab_tooltip`/`set_tab_visible`/`set_tab_enabled` are the RW-4
+/// entry points a designer/host uses to edit a page's chrome. Each one is asserted through the
+/// widget's own accessors, so a handle that updated a cached copy would fail here.
+#[test]
+fn a_tab_handle_per_tab_setters_reach_the_tabs() {
+    use rust_widgets::widget::container_widgets::tabwidget::TabWidget;
+
+    fn with_tabs<R>(id: rust_widgets::core::ObjectId, f: impl FnOnce(&TabWidget) -> R) -> R {
+        rust_widgets::widget::runtime::with_widget(id, |widget| {
+            let any: &dyn core::any::Any = widget;
+            f(any.downcast_ref::<TabWidget>().expect("the id is a tab widget"))
+        })
+        .expect("the tab widget is mounted")
+    }
+
+    let mut app = App::new();
+    app.init();
+    let win = app.new_window("tab setters", 0, 0, 800, 600);
+    let tabs = win.new_tab_widget(0, 0, 400, 300);
+    assert_eq!(tabs.tab_count(), 2, "the constructor seeds two placeholder tabs");
+    assert!(tabs.add_tab("First", None).is_some());
+    assert!(tabs.add_tab("Second", None).is_some());
+
+    assert!(tabs.set_tab_tooltip(0, "hint"));
+    assert!(tabs.set_tab_enabled(0, false));
+    assert!(tabs.set_tab_visible(1, false));
+    assert!(tabs.insert_tab(1, "Inserted", None));
+
+    let (tooltip, enabled) = with_tabs(tabs.raw_id(), |tabs| {
+        let tab = tabs.tab(0).expect("tab 0 exists");
+        (tab.tooltip().to_string(), tab.is_enabled())
+    });
+    assert_eq!(tooltip, "hint", "the tooltip reached the tab");
+    assert!(!enabled, "the enabled flag reached the tab");
+    assert_eq!(
+        with_tabs(tabs.raw_id(), |tabs| tabs.is_tab_visible(1)),
+        Some(true),
+        "`insert_tab` pushed the hidden original to index 2"
+    );
+    assert_eq!(
+        with_tabs(tabs.raw_id(), |tabs| tabs.is_tab_visible(2)),
+        Some(false),
+        "the hidden tab kept its flag"
+    );
+
+    let before = with_tabs(tabs.raw_id(), |tabs| {
+        tabs.tab_text(0).map(str::to_string).expect("tab 0 has text")
+    });
+    let count = tabs.tab_count();
+    assert!(tabs.move_tab(0, 2));
+    assert_eq!(tabs.tab_count(), count, "a move does not change the count");
+    assert_eq!(
+        with_tabs(tabs.raw_id(), |tabs| tabs.tab_text(2).map(str::to_string)),
+        Some(before),
+        "the moved tab's text is at its new index"
+    );
+
+    // The handle's state blob is the control's own selected-tab round trip.
+    let blob = tabs.save_state().expect("a mounted tab widget serialises");
+    assert!(tabs.set_current_index(0));
+    assert!(tabs.restore_state(&blob));
+}

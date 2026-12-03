@@ -489,3 +489,136 @@ impl Draw for DependencyEditor {
         crate::veil_if_disabled(&self.base, context);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_widgets::widget::capability::{RecordList, RecordValue};
+    use std::sync::{Arc, Mutex};
+
+    fn editor() -> DependencyEditor {
+        DependencyEditor::new(Rect::new(0, 0, 320, 240))
+    }
+
+    fn record(predecessor: &str, successor: &str, kind: Option<&str>) -> RecordValue {
+        let mut value = RecordValue::new()
+            .with("predecessor", CapabilityValue::String(predecessor.into()))
+            .with("successor", CapabilityValue::String(successor.into()));
+        if let Some(kind) = kind {
+            value = value.with("kind", CapabilityValue::String(kind.into()));
+        }
+        value
+    }
+
+    #[test]
+    fn a_bulk_assignment_drops_self_edges_and_duplicates() {
+        let mut editor = editor();
+        editor.set_dependencies(vec![
+            Dependency::new("a", "b"),
+            Dependency::new("a", "b"),
+            Dependency::new("a", "a"),
+            Dependency::new("b", "c"),
+        ]);
+        assert_eq!(editor.dependencies().len(), 2);
+        assert_eq!(editor.dependencies()[0].successor, "b");
+        assert_eq!(editor.dependencies()[1].successor, "c");
+    }
+
+    #[test]
+    fn add_and_remove_report_what_changed() {
+        let mut editor = editor();
+        let added = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let removed = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let added_sink = added.clone();
+        let removed_sink = removed.clone();
+        editor.dependency_added.connect(move |edge| {
+            if let Ok(mut guard) = added_sink.lock() {
+                guard.push(edge.as_ref().clone());
+            }
+        });
+        editor.dependency_removed.connect(move |edge| {
+            if let Ok(mut guard) = removed_sink.lock() {
+                guard.push(edge.as_ref().clone());
+            }
+        });
+
+        assert!(editor.add_dependency(Dependency::new("a", "b")));
+        assert!(!editor.add_dependency(Dependency::new("a", "b")));
+        assert!(!editor.add_dependency(Dependency::new("c", "c")));
+        assert_eq!(*added.lock().unwrap(), vec![Dependency::new("a", "b")]);
+
+        assert!(editor.remove_dependency(&Dependency::with_kind("a", "b", DependencyKind::StartToStart)));
+        assert!(!editor.remove_dependency(&Dependency::new("a", "b")));
+        // The removed payload names the edge that existed, not the kind the caller asked about.
+        assert_eq!(*removed.lock().unwrap(), vec![Dependency::new("a", "b")]);
+    }
+
+    #[test]
+    fn a_press_selects_only_when_editable_and_inside_a_row() {
+        let mut editor = editor();
+        editor.set_dependencies(vec![Dependency::new("a", "b"), Dependency::new("b", "c")]);
+        let selected = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let sink = selected.clone();
+        editor.link_selected.connect(move |edge| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(edge.as_ref().clone());
+            }
+        });
+
+        let row = editor.link_geometry(0).expect("first row has geometry");
+        editor.handle_event(&Event::mouse_press(row.0.x, row.0.y, 1));
+        assert_eq!(*selected.lock().unwrap(), vec![Dependency::new("a", "b")]);
+
+        editor.set_editable(false);
+        editor.handle_event(&Event::mouse_press(row.0.x, row.0.y, 1));
+        assert_eq!(selected.lock().unwrap().len(), 1, "selection needs editability");
+
+        // A press above the first row selects nothing.
+        editor.set_editable(true);
+        editor.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(selected.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rows_that_do_not_fit_have_no_geometry() {
+        let mut editor = DependencyEditor::new(Rect::new(0, 0, 200, 40));
+        editor.set_dependencies(vec![Dependency::new("a", "b")]);
+        assert!(editor.link_geometry(0).is_none());
+        assert_eq!(editor.hit_link(Point::new(10, 10)), None);
+    }
+
+    #[test]
+    fn the_record_face_round_trips_and_reports_its_own_errors() {
+        let mut editor = editor();
+        let list = RecordList::from_items(
+            &DEPENDENCY_SCHEMA,
+            vec![
+                record("a", "b", Some("sts")),
+                record("b", "c", None),
+            ],
+        );
+        editor.set("dependency_edges", CapabilityValue::Records(list)).unwrap();
+        assert_eq!(editor.dependencies().len(), 2);
+        assert_eq!(editor.dependencies()[0].kind, DependencyKind::StartToStart);
+        assert_eq!(editor.dependencies()[1].kind, DependencyKind::default());
+
+        assert!(matches!(
+            editor.set("dependency_edges", CapabilityValue::UInt(2)),
+            Err(CapabilityAccessError::TypeMismatch)
+        ));
+        let bad_kind = RecordList::from_items(&DEPENDENCY_SCHEMA, vec![record("a", "b", Some("sideways"))]);
+        assert!(matches!(
+            editor.set("dependency_edges", CapabilityValue::Records(bad_kind)),
+            Err(CapabilityAccessError::ConstraintViolation { .. })
+        ));
+        // The count property is a read-only summary of the list.
+        assert_eq!(
+            editor.get("dependencies").unwrap(),
+            CapabilityValue::UInt(2)
+        );
+        assert!(matches!(
+            editor.set("dependencies", CapabilityValue::UInt(0)),
+            Err(CapabilityAccessError::ReadOnlyProperty)
+        ));
+    }
+}

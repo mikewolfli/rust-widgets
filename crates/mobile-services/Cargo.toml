@@ -24,6 +24,12 @@ publish = true
 
 [dependencies]
 
+# The Android backend is compiled on the host for its unattached contract tests (S1-02),
+# so its binding crate is available to `cargo test` without being a host dependency of the
+# library itself.
+[dev-dependencies]
+jni = "0.21"
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 

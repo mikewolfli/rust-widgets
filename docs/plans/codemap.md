@@ -375,14 +375,14 @@ Rust API → extern "C" (C ABI)
 
 | Category | Count |
 |----------|-------|
-| Rust source files | 1,023 |
+| Rust source files | 1,025 |
 | Widget kinds (`WidgetKind` variants) | 231 |
 | Layout managers | 15 |
 | Platform backends | 12 |
 | IME implementations | 4 |
 | Clipboard backends | 9 |
 | Gesture recognizers | 11 |
-| Integration test files | 77 |
+| Integration test files | 90 |
 | Benchmark files | 9 |
 
 Counts are generated, not hand-maintained: `python3 tools/gen_codemap_counts.py` rewrites this

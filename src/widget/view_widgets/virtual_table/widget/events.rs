@@ -64,6 +64,7 @@ impl EventHandler for VirtualTable {
                     WheelScrollMode::PerPage => self.visible_grid(self.geometry()).0.max(1),
                 };
                 let lines = scroll.lines_y.unsigned_abs() as usize * step;
+                let before = (self.scroll_row, self.scroll_column);
                 if scroll.lines_y < 0 {
                     self.set_scroll_row(self.scroll_row.saturating_add(lines));
                 } else if scroll.lines_y > 0 {
@@ -81,6 +82,8 @@ impl EventHandler for VirtualTable {
                         .saturating_add_signed(-(scroll.lines_y as isize * step as isize));
                     self.set_scroll_column(next);
                 }
+                let after = (self.scroll_row, self.scroll_column);
+                crate::widget::claim_wheel_if_moved(&before, &after);
             }
             Event::KeyPress { key, modifiers } => {
                 let (page_rows, _) = self.visible_grid(self.geometry());

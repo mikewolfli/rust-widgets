@@ -239,3 +239,64 @@ pub fn check_committed(
     }
     Ok(diagnostics)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostics::{JSON_PARSE_FAILED, STYLE_GAP};
+    use std::path::PathBuf;
+
+    const SIMPLE: &str =
+        r#"{"window":{"id":"w","width":640,"height":480,"layout":{"type":"vbox","children":[]}}}"#;
+    const NO_SIZE: &str = r#"{"window":{"id":"w","layout":{"type":"vbox","children":[]}}}"#;
+
+    #[test]
+    fn the_client_size_prefers_the_caller_then_the_document_then_the_fallback() {
+        let sized = JsonProject::parse(SIMPLE).unwrap();
+        assert_eq!(solve_size(&sized, None, None), (640, 480));
+        assert_eq!(solve_size(&sized, Some(800), Some(600)), (800, 600));
+        assert_eq!(solve_size(&sized, Some(800), None), (800, 480));
+
+        let no_size_project = JsonProject::parse(NO_SIZE).unwrap();
+        assert_eq!(solve_size(&no_size_project, None, None), (FALLBACK_WIDTH, FALLBACK_HEIGHT));
+        assert_eq!(solve_size(&no_size_project, None, Some(300)), (FALLBACK_WIDTH, 300));
+    }
+
+    #[test]
+    fn a_gap_path_spells_every_index() {
+        assert_eq!(format_gap_path("window", &[]), "window");
+        assert_eq!(format_gap_path("window", &[0, 2]), "window/[0]/[2]");
+    }
+
+    #[test]
+    fn a_stylesheet_is_reported_as_a_gap_and_strict_promotes_it() {
+        let sheets = vec![PathBuf::from("a.css"), PathBuf::from("b.css")];
+        let warnings = stylesheet_gap(&sheets, false);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings.iter().all(|d| d.code == STYLE_GAP && d.severity == Severity::Warning));
+        assert!(warnings.iter().all(|d| d.hint.is_some()));
+
+        let errors = stylesheet_gap(&sheets, true);
+        assert!(errors.iter().all(|d| d.severity == Severity::Error));
+    }
+
+    #[test]
+    fn a_syntax_error_carries_the_parser_location() {
+        let file = PathBuf::from("ui.json");
+        let diagnostics = parse_document("{\n  \"window\": [}", &file).unwrap_err();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, JSON_PARSE_FAILED);
+        assert_eq!(diagnostics[0].severity, Severity::Error);
+        assert!(diagnostics[0].line > 0, "a syntax error is line-addressed");
+    }
+
+    #[test]
+    fn a_contract_error_has_its_own_code_and_no_location() {
+        let file = PathBuf::from("ui.json");
+        let diagnostics = parse_document("{\"window\": 3}", &file).unwrap_err();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, crate::diagnostics::DOCUMENT_CONTRACT);
+        assert_eq!(diagnostics[0].line, 0);
+        assert_eq!(diagnostics[0].file, "ui.json");
+    }
+}

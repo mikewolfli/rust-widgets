@@ -4027,4 +4027,66 @@ mod tests {
             exported[0].data.iter().map(|p| p.label.clone()).collect();
         assert_eq!(labels, vec![Some("Q1".into()), Some("Q2".into()), Some("Q3".into())]);
     }
+    /// Element ④: a disabled chart does not route pointer input, and still paints.
+    #[test]
+    fn a_disabled_chart_ignores_the_pointer_and_still_paints() {
+        use std::sync::{Arc, Mutex};
+
+        let mut chart = BarChart::new(Rect::new(0, 0, 300, 200));
+        chart.set_bars(vec![BarEntry::new("A", 1.0), BarEntry::new("B", 2.0)]);
+        let enabled_svg = render_to_svg(&mut chart);
+        let plot = chart.last_plot_area.expect("the paint records the plot area");
+
+        let clicks = Arc::new(Mutex::new(Vec::<usize>::new()));
+        let sink = Arc::clone(&clicks);
+        chart.bar_clicked.connect(move |index| {
+            if let Ok(mut seen) = sink.lock() {
+                seen.push(*index);
+            }
+        });
+
+        chart.set_enabled(false);
+        chart.handle_event(&Event::MouseMove {
+            pos: Point::new(plot.x + plot.width as i32 / 4, plot.y + 4),
+        });
+        assert_eq!(chart.hovered_bar(), None, "a disabled chart must not hover");
+        chart.handle_event(&Event::MousePress {
+            pos: Point::new(plot.x + plot.width as i32 / 4, plot.y + 4),
+            button: 1,
+            modifiers: 0,
+        });
+        assert!(clicks.lock().unwrap().is_empty(), "a disabled chart must not click");
+
+        // The control still paints, but as an inert surface rather than the active one.
+        let disabled_svg = render_to_svg(&mut chart);
+        assert!(disabled_svg.starts_with("<svg"));
+        assert_ne!(enabled_svg, disabled_svg, "the disabled ink must be visible in the paint");
+    }
+
+    /// Element ④: a disabled chart keeps its model toggle but announces nothing.
+    #[test]
+    fn a_disabled_chart_toggles_its_model_without_announcing_it() {
+        use std::sync::{Arc, Mutex};
+
+        let mut chart = BarChart::new(Rect::new(0, 0, 300, 200));
+        chart.set_series(
+            vec![BarSeries::new("one", vec![1.0, 2.0]), BarSeries::new("two", vec![2.0, 3.0])],
+            vec![String::from("A"), String::from("B")],
+        );
+        let seen = Arc::new(Mutex::new(Vec::<(usize, bool)>::new()));
+        let sink = Arc::clone(&seen);
+        chart.series_toggled.connect(move |payload| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(*payload);
+            }
+        });
+
+        chart.set_enabled(false);
+        assert!(chart.set_series_visible(0, false));
+        assert!(seen.lock().unwrap().is_empty(), "a disabled chart must not announce a toggle");
+
+        chart.set_enabled(true);
+        assert!(chart.set_series_visible(0, true));
+        assert_eq!(*seen.lock().unwrap(), vec![(0, true)]);
+    }
 }

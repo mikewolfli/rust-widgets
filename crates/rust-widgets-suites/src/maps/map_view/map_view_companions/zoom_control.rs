@@ -511,3 +511,94 @@ impl Draw for ZoomControl {
         crate::veil_if_disabled(&self.base, context);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_new_strip_is_one_to_one_with_the_default_range() {
+        let control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        assert!((control.zoom_level() - 1.0).abs() < f32::EPSILON);
+        assert!((control.min() - 0.25).abs() < f32::EPSILON);
+        assert!((control.max() - 8.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn zoom_steps_clamp_and_emit_only_on_a_committed_change() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        let seen = Arc::new(Mutex::new(Vec::<f32>::new()));
+        let sink = seen.clone();
+        control.zoom_requested.connect(move |level| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(*level);
+            }
+        });
+
+        assert!(control.zoom_in());
+        // 2.0 -> 4.0 -> 8.0 -> clamped 8.0 is a no-op.
+        assert!(control.zoom_in());
+        assert!(control.zoom_in());
+        assert!(!control.zoom_in());
+        assert!(control.zoom_out());
+        assert!((control.zoom_level() - 4.0).abs() < f32::EPSILON);
+        assert!(!control.set_zoom(f32::NAN));
+        assert_eq!(*seen.lock().unwrap(), vec![2.0, 4.0, 8.0, 4.0]);
+    }
+
+    #[test]
+    fn the_bounds_never_cross_and_reclamp_the_level() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        control.set_min(2.0);
+        assert!((control.min() - 2.0).abs() < f32::EPSILON);
+        assert!((control.zoom_level() - 2.0).abs() < f32::EPSILON);
+
+        // A maximum below the minimum is raised to the minimum instead of inverting the range.
+        control.set_max(0.5);
+        assert!((control.max() - 2.0).abs() < f32::EPSILON);
+        assert!((control.zoom_level() - 2.0).abs() < f32::EPSILON);
+
+        control.set_max(4.0);
+        assert!((control.max() - 4.0).abs() < f32::EPSILON);
+        control.set_min(16.0);
+        assert!((control.min() - 4.0).abs() < f32::EPSILON);
+        assert!((control.max() - 4.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_strip_splits_into_three_hit_buttons() {
+        let control = ZoomControl::new(Rect::new(10, 20, 90, 30));
+        assert_eq!(control.hit_button(Point::new(10, 30)), Some(ZoomButton::Out));
+        assert_eq!(control.hit_button(Point::new(42, 30)), Some(ZoomButton::Reset));
+        assert_eq!(control.hit_button(Point::new(80, 30)), Some(ZoomButton::In));
+        assert_eq!(control.hit_button(Point::new(5, 30)), None);
+        assert_eq!(control.hit_button(Point::new(100, 30)), None);
+    }
+
+    #[test]
+    fn a_press_on_the_in_button_doubles_the_level() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        let target = control.button_rect(ZoomButton::In);
+        control.handle_event(&Event::mouse_press(target.x + 2, target.y + 2, 1));
+        assert!((control.zoom_level() - 2.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_disabled_strip_ignores_presses_but_wheel_still_needs_the_guard() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        control.set_enabled(false);
+        let target = control.button_rect(ZoomButton::In);
+        control.handle_event(&Event::mouse_press(target.x + 2, target.y + 2, 1));
+        assert!((control.zoom_level() - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_negative_wheel_delta_zooms_in() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        control.handle_event(&Event::wheel(0, -120, 0));
+        assert!((control.zoom_level() - 2.0).abs() < f32::EPSILON);
+        control.handle_event(&Event::wheel(0, 120, 0));
+        assert!((control.zoom_level() - 1.0).abs() < f32::EPSILON);
+    }
+}

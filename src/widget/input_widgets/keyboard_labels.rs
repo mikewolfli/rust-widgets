@@ -58,7 +58,8 @@ impl KeyLabelCache {
         if self.state == state && self.revision == revision {
             return;
         }
-        self.labels = keys.iter().map(|row| row.iter().map(|key| label(key)).collect()).collect();
+        let label = &label;
+        self.labels = keys.iter().map(|row| row.iter().map(label).collect()).collect();
         self.state = state;
         self.revision = revision;
     }

@@ -245,8 +245,7 @@ impl JsonProject {
     /// loader requires. Depth is bounded by [`MAX_DEPTH`], matching the loader, so a malformed
     /// document cannot make the generator recurse without limit.
     pub fn parse(json: &str) -> Result<Self, String> {
-        let value: Value = serde_json::from_str(json)
-            .map_err(|e| format!("layout JSON ({} bytes) could not be parsed: {e}", json.len()))?;
+        let value: Value = crate::json::parse_json_value(json, "layout")?;
         let root = value.as_object().ok_or_else(|| {
             String::from("JSON root must be an object of the form { \"<widget>\": { .. } }")
         })?;
@@ -418,9 +417,7 @@ pub fn actions_to_json(actions: &[crate::action::ActionDefinition]) -> String {
 /// and the runtime type cannot drift. A non-array value is an error rather than an empty list:
 /// a typo that silently dropped every command is the failure a designer must see.
 pub fn actions_from_json(text: &str) -> Result<Vec<crate::action::ActionDefinition>, String> {
-    let value: Value = serde_json::from_str(text).map_err(|error| {
-        format!("actions JSON ({} bytes) could not be parsed: {error}", text.len())
-    })?;
+    let value: Value = crate::json::parse_json_value(text, "actions")?;
     let items = value
         .as_array()
         .ok_or_else(|| String::from("actions JSON must be an array of command objects"))?;
@@ -979,12 +976,16 @@ mod tests {
         // # Which refusal wins, measured rather than assumed
         //
         // `serde_json` has its own nesting limit and reaches it first at this depth: the error is
-        // "recursion limit exceeded", not this module's message. Both are refusals, and the test
+        // the reader's nesting refusal, not this module's message. Both are refusals, and the test
         // asserts the property that matters — the document does not parse — rather than the wording
         // of whichever layer refused. Asserting this module's message would have made the test
-        // depend on an unreachable branch.
+        // depend on an unreachable branch. Since B32-S4-03 the reader's failure is translated by
+        // `parse_json_value` into "… nests objects/arrays deeper than the JSON reader accepts;
+        // flatten the structure so it can be read", so the raw serde wording is a second accepted
+        // spelling for an older dependency.
         assert!(
-            error.contains("exceeds the maximum") || error.contains("recursion limit"),
+            error.contains("deeper than the JSON reader accepts")
+                || error.contains("recursion limit"),
             "a too-deep document must be refused, got: {error}"
         );
     }

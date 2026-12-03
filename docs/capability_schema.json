@@ -4297,7 +4297,7 @@
         "readable": true,
         "writable": true,
         "tokens": [],
-        "default": "2026-11-16",
+        "default": null,
         "constraints": [    ]
       },
       {
@@ -12637,7 +12637,7 @@
       }
     ],
     "children": [
-      "dock_widget"
+      "*"
     ],
     "commands": [
       {
@@ -12824,7 +12824,7 @@
       }
     ],
     "children": [
-      "dock_widget"
+      "*"
     ],
     "commands": [
       {
@@ -26334,7 +26334,7 @@
       }
     ],
     "children": [
-      "panel"
+      "group_box"
     ],
     "commands": [
       {

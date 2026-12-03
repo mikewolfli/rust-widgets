@@ -2047,9 +2047,12 @@ mod tests {
     fn a_container_publishes_its_child_constraint() {
         let factory = crate::widget::capability::WidgetFactory::new_with_defaults();
         let dock = designer_manifest(&factory, "dock_widget").expect("dock_widget exports");
-        // `DockPanel` is the kind; its factory spelling is `dock_widget`, the only name a document
-        // can hand to `create`.
-        assert_eq!(dock.children, vec![String::from("dock_widget")]);
+        // A dock panel holds one child widget; `DockPanel` is that same type under its other
+        // spelling, so the row is unconstrained rather than naming itself as its only child.
+        assert_eq!(
+            dock.children,
+            vec![String::from(crate::widget::capability::ANY_CHILD_WILDCARD)]
+        );
         let tabs = designer_manifest(&factory, "tab_widget").expect("tab_widget exports");
         assert_eq!(
             tabs.children,
@@ -2836,4 +2839,51 @@ mod tests {
         let reloaded = DesignerManifest::from_json(&json).expect("the document parses");
         assert_eq!(reloaded.properties[0].default_value, CapabilityValue::Int(exact));
     }
+    /// S3-04: every exported child list agrees with its parent kind's constraint.
+    ///
+    /// A constrained container lists only kinds [`accepts_child_kind`] admits, an unconstrained
+    /// one publishes exactly the wildcard, and a leaf publishes nothing. The walk uses the same
+    /// manifest a designer reads, so the table and the exported contract cannot drift.
+    #[test]
+    #[cfg(full_widgets)]
+    fn every_exported_child_list_matches_its_parent_constraint() {
+        use crate::widget::capability::{
+            accepts_child_kind, child_kinds_for, is_container_kind, ANY_CHILD_WILDCARD,
+        };
+
+        let factory = crate::widget::capability::WidgetFactory::new_with_defaults();
+        let mut checked = 0usize;
+        for name in factory.constructible_names() {
+            let Ok(manifest) = designer_manifest(&factory, &name) else { continue };
+            let parent = factory
+                .capability(&name)
+                .expect("a manifest exists only for a registered control")
+                .kind;
+            if manifest.children.len() == 1 && manifest.children[0] == ANY_CHILD_WILDCARD {
+                assert!(
+                    is_container_kind(parent) && child_kinds_for(parent).is_empty(),
+                    "{name}: only an unconstrained container may publish the wildcard"
+                );
+            } else if manifest.children.is_empty() {
+                assert!(
+                    !is_container_kind(parent),
+                    "{name}: a container must publish a constraint or the wildcard"
+                );
+            } else {
+                for child in &manifest.children {
+                    let child_kind = factory
+                        .capability(child)
+                        .unwrap_or_else(|| panic!("{name}: `{child}` is not constructible"))
+                        .kind;
+                    assert!(
+                        accepts_child_kind(parent, child_kind),
+                        "{name}: its child list names `{child}`, which the parent rejects"
+                    );
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked > 100, "the table walk must cover the control set, checked {checked}");
+    }
+
 }

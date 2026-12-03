@@ -995,6 +995,12 @@ pub fn modal_blocks(id: ObjectId) -> bool {
 /// event can ever reach. Re-pushing an already-active id is a no-op that reports
 /// `true`: the caller asked for "make this modal", and it already is.
 pub fn enter_modal(dialog_id: ObjectId) -> bool {
+    // The stack is compared against the registry's ids by `modal_blocks` and by every
+    // dispatch/focus call, while a control's own `BaseWidget::id()` is a different id space when
+    // it was mounted with `runtime::register` rather than `register_with_id`. Normalising here
+    // means a `Dialog::open` that passes `self.id()` no longer installs a modal that blocks
+    // nothing: the id is translated once, at the boundary, instead of at each caller.
+    let dialog_id = registry_id_of(dialog_id).unwrap_or(dialog_id);
     if !is_mounted(dialog_id) {
         return false;
     }
@@ -1015,6 +1021,9 @@ pub fn enter_modal(dialog_id: ObjectId) -> bool {
 /// A dialog that is dismissed pops itself; this is also how a caller closes a modal
 /// it opened. Returns whether the stack changed.
 pub fn exit_modal(dialog_id: ObjectId) -> bool {
+    // See `enter_modal`: the entry was stored under the registry id, so an own-id caller is
+    // translated rather than silently failing to pop the modal it opened.
+    let dialog_id = registry_id_of(dialog_id).unwrap_or(dialog_id);
     MODAL
         .try_with(|stack| {
             let mut stack = stack.borrow_mut();

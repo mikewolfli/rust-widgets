@@ -1126,15 +1126,32 @@ pub const ANY_CHILD_WILDCARD: &str = "*";
 /// confused.
 pub fn child_kinds_for(kind: WidgetKind) -> &'static [WidgetKind] {
     match kind {
-        // A dock panel is the one container whose children are constrained by identity: a dock
-        // holds dock panels, not arbitrary widgets.
+        // An MDI area hosts sub-windows, whose constructible form is the `panel` capability. Its
+        // capability row is `GroupBox`-kinded (`pub type Panel = GroupBox`), so the constraint
+        // names that kind rather than the `Panel` enum variant that has no row of its own.
         #[cfg(widgets_unstripped)]
-        WidgetKind::DockWidget => &[WidgetKind::DockPanel],
-        // An MDI area hosts sub-windows, which in this crate are panel-shaped children.
-        #[cfg(widgets_unstripped)]
-        WidgetKind::MdiArea => &[WidgetKind::Panel],
+        WidgetKind::MdiArea => &[WidgetKind::GroupBox],
+        // `DockWidget` used to name `DockPanel` here, but `pub type DockPanel = DockWidget`
+        // makes that the container's own type: the row constrained a dock to hold a dock and
+        // nothing else. A dock panel is documented as holding *one child widget*, so it is an
+        // unconstrained single-child container like `ScrollArea`.
         _ => &[],
     }
+}
+
+/// Whether a container of `parent` may hold a child of `child`.
+///
+/// The single decision point behind [`child_kinds_for`] and
+/// [`child_factory_names`]: a leaf accepts nothing, a container with no declared constraint
+/// (the manifest's [`ANY_CHILD_WILDCARD`]) accepts any constructible child, and a constrained
+/// container (the dock, the MDI area) accepts only the kinds it names. Tests walk the exported
+/// manifest with this predicate, so a child list and its parent's kind cannot drift apart.
+pub fn accepts_child_kind(parent: WidgetKind, child: WidgetKind) -> bool {
+    if !is_container_kind(parent) {
+        return false;
+    }
+    let declared = child_kinds_for(parent);
+    declared.is_empty() || declared.contains(&child)
 }
 
 /// Whether `kind` is a container that may hold child widgets.
@@ -1481,6 +1498,25 @@ mod constraint_tests {
         assert!(leaf.child_kinds().is_empty());
         assert!(is_container_kind(WidgetKind::Panel));
         assert!(!is_container_kind(WidgetKind::Button));
+    }
+
+    /// S3-04: a leaf accepts nothing, an unconstrained container accepts anything, and a
+    /// constrained container accepts exactly the kinds it declares.
+    #[test]
+    fn accepts_child_kind_covers_leaf_wildcard_and_constrained() {
+        assert!(accepts_child_kind(WidgetKind::Panel, WidgetKind::Button));
+        assert!(accepts_child_kind(WidgetKind::Panel, WidgetKind::Panel));
+        assert!(!accepts_child_kind(WidgetKind::Button, WidgetKind::Panel));
+
+        #[cfg(widgets_unstripped)]
+        {
+            // `DockPanel` is the same type as `DockWidget` (`pub type DockPanel = DockWidget`),
+            // so the dock is an unconstrained single-child container, not a dock-holds-dock row.
+            assert!(accepts_child_kind(WidgetKind::DockWidget, WidgetKind::Button));
+            assert!(accepts_child_kind(WidgetKind::DockWidget, WidgetKind::DockPanel));
+            assert!(accepts_child_kind(WidgetKind::MdiArea, WidgetKind::GroupBox));
+            assert!(!accepts_child_kind(WidgetKind::MdiArea, WidgetKind::Button));
+        }
     }
 
     /// `RangeSpec::contains` must be inclusive and reject non-finite values.

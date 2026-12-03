@@ -19,8 +19,12 @@
 //! depends on this package — Cargo rejects a package cycle, and a host that wants the web controls
 //! installs them explicitly:
 //!
-//! ```ignore
+//! ```no_run
+//! # fn main() -> Result<(), rust_widgets::widget::capability::types::RegistrationError> {
+//! let mut factory = rust_widgets::widget::WidgetFactory::new();
 //! rust_widgets_suites::install_webview_group(&mut factory)?;
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! # What is here

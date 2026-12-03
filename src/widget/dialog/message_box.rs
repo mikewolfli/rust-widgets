@@ -2980,4 +2980,36 @@ mod tests {
             Some(StandardButton::Save.translated_label())
         );
     }
+    /// Element ⑤: the same dialog paints differently under the two preset appearances.
+    #[test]
+    #[cfg(all(device_profile, feature = "desktop"))]
+    fn the_message_box_follows_the_active_appearance() {
+        let _guard = crate::theme::theme_test_guard();
+        crate::widget::census::install_preset_appearances();
+
+        let build = || {
+            let mut dialog = MessageBox::new(Rect::new(0, 0, 360, 220));
+            dialog.set_title("Delete");
+            dialog.set_text("Remove the file?");
+            dialog.set_visible(true);
+            while dialog.tick(1000) {}
+            dialog
+        };
+
+        crate::theme::global_theme_manager().set_appearance(crate::theme::AppearanceMode::Light);
+        let mut light = build();
+        crate::theme::apply_theme_to_widget(&mut light);
+        let light_svg = render_to_svg(&mut light);
+
+        crate::theme::global_theme_manager().set_appearance(crate::theme::AppearanceMode::Dark);
+        let mut dark = build();
+        crate::theme::apply_theme_to_widget(&mut dark);
+        let dark_svg = render_to_svg(&mut dark);
+
+        assert!(light_svg.starts_with("<svg") && dark_svg.starts_with("<svg"));
+        assert_ne!(
+            light_svg, dark_svg,
+            "a message box that ignored the appearance would paint the same bytes in both"
+        );
+    }
 }

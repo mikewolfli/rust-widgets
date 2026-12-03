@@ -649,3 +649,89 @@ fn permission_name(permission: Permission, sdk: i32) -> &'static str {
 /// The Android backend. Construct through [`crate::services`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AndroidServices;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unattached() -> AndroidServices {
+        detach();
+        AndroidServices
+    }
+
+    #[test]
+    fn without_an_attachment_every_service_reports_unsupported() {
+        let services = unattached();
+        for service in [
+            Service::KeepAwake,
+            Service::Haptics,
+            Service::Permissions,
+            Service::Notifications,
+            Service::Share,
+            Service::DeepLink,
+            Service::SafeArea,
+            Service::Orientation,
+            Service::Sensors,
+            Service::Location,
+        ] {
+            assert_eq!(services.availability(service), Status::Unsupported, "{service:?}");
+        }
+        assert_eq!(services.permission_status(Permission::Camera), Status::Unsupported);
+    }
+
+    #[test]
+    fn without_an_attachment_actions_fail_instead_of_pretending() {
+        let services = unattached();
+        assert_eq!(services.keep_screen_on(true), Err(ServiceError::Unsupported));
+        assert_eq!(services.haptic(HapticKind::Light), Err(ServiceError::Unsupported));
+        assert_eq!(
+            services.request_permission(Permission::Microphone),
+            Err(ServiceError::Unsupported)
+        );
+        assert_eq!(
+            services.notify(&NotificationRequest {
+                id: 1,
+                title: String::from("t"),
+                body: String::from("b"),
+                icon_resource: None,
+            }),
+            Err(ServiceError::Unsupported)
+        );
+        assert_eq!(
+            services.share(&ShareRequest {
+                text: String::from("hello"),
+                url: None,
+                title: None,
+            }),
+            Err(ServiceError::Unsupported)
+        );
+        assert_eq!(services.open_url("https://example.com"), Err(ServiceError::Unsupported));
+        assert_eq!(services.safe_area(), Err(ServiceError::Unsupported));
+        assert_eq!(services.set_orientation(Orientation::Portrait), Err(ServiceError::Unsupported));
+        assert_eq!(services.sensors(), Err(ServiceError::Unsupported));
+        assert_eq!(services.location(), Err(ServiceError::Unsupported));
+    }
+
+    #[test]
+    fn invalid_caller_input_is_refused_before_the_attachment_is_consulted() {
+        let services = unattached();
+        // An empty share is invalid input, not a platform refusal.
+        assert_eq!(
+            services.share(&ShareRequest { text: String::new(), url: None, title: None }),
+            Err(ServiceError::InvalidInput)
+        );
+        // A content-executing scheme is refused by the shared URL rule.
+        for url in ["javascript:alert(1)", "data:text/html,x", "", "no-scheme"] {
+            assert_eq!(services.open_url(url), Err(ServiceError::Denied), "{url}");
+            assert_eq!(
+                services.share(&ShareRequest {
+                    text: String::from("x"),
+                    url: Some(String::from(url)),
+                    title: None,
+                }),
+                Err(ServiceError::Denied),
+                "{url}"
+            );
+        }
+    }
+}

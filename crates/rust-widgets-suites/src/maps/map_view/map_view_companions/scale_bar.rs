@@ -372,3 +372,87 @@ impl Draw for ScaleBar {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tokens_round_trip_and_reject_unknown_spellings() {
+        assert_eq!(ScaleUnits::from_token(ScaleUnits::Metric.token()), Some(ScaleUnits::Metric));
+        assert_eq!(
+            ScaleUnits::from_token(ScaleUnits::Imperial.token()),
+            Some(ScaleUnits::Imperial)
+        );
+        assert_eq!(ScaleUnits::from_token("nautical"), None);
+        assert_eq!(ScaleBarStyle::from_token(ScaleBarStyle::Plain.token()), Some(ScaleBarStyle::Plain));
+        assert_eq!(ScaleBarStyle::from_token(ScaleBarStyle::Boxed.token()), Some(ScaleBarStyle::Boxed));
+        assert_eq!(ScaleBarStyle::from_token("fancy"), None);
+    }
+
+    #[test]
+    fn invalid_scales_and_widths_are_ignored() {
+        let mut bar = ScaleBar::new(Rect::new(0, 0, 120, 24));
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -3.0] {
+            bar.set_scale(bad);
+            assert!((bar.meters_per_pixel() - 1.0).abs() < f64::EPSILON);
+        }
+        bar.set_scale(2.5);
+        assert!((bar.meters_per_pixel() - 2.5).abs() < f64::EPSILON);
+
+        assert_eq!(bar.bar_distance(0.0), 0.0);
+        assert_eq!(bar.bar_distance(-4.0), 0.0);
+        assert_eq!(bar.bar_distance(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn the_bar_distance_snaps_to_one_two_or_five_times_a_power_of_ten() {
+        let bar = ScaleBar::new(Rect::new(0, 0, 200, 24));
+        for meters in [0.9, 1.9, 2.4, 4.9, 9.9, 1234.0, 9876.0] {
+            let distance = bar.bar_distance(meters);
+            let lead = distance / 10f64.powf(distance.log10().floor());
+            assert!(
+                (lead - 1.0).abs() < 1e-9 || (lead - 2.0).abs() < 1e-9 || (lead - 5.0).abs() < 1e-9,
+                "distance {distance} does not start with 1/2/5"
+            );
+            assert!(distance <= meters + 1e-9);
+        }
+    }
+
+    #[test]
+    fn an_imperial_bar_quantises_in_its_own_unit() {
+        let mut bar = ScaleBar::new(Rect::new(0, 0, 400, 24));
+        bar.set_units(ScaleUnits::Imperial);
+        // 1 m/px * 100 px = 100 m ≈ 328 ft, so the label is feet, not a 1-mile bar.
+        let feet = bar.bar_distance(100.0) * FEET_PER_METER;
+        assert!((feet - 200.0).abs() < 1e-6, "expected 200 ft, got {feet}");
+        // 1609 m ≈ one mile, so a mile-sized width reports a miles-quantised distance.
+        let miles = bar.bar_distance(2000.0) / 1609.344;
+        assert!(miles >= 0.9, "expected a mile-scale bar, got {miles}");
+    }
+
+    #[test]
+    fn the_cached_label_follows_the_scale_and_the_unit() {
+        let mut bar = ScaleBar::new(Rect::new(0, 0, 200, 24));
+        bar.refresh_label();
+        let first = bar.label_cache.as_ref().map(|(_, _, _, label)| label.clone()).unwrap();
+        bar.refresh_label();
+        let second = bar.label_cache.as_ref().map(|(_, _, _, label)| label.clone()).unwrap();
+        assert_eq!(first, second, "an unchanged scale must not rebuild the label");
+
+        bar.set_units(ScaleUnits::Imperial);
+        bar.refresh_label();
+        let imperial = bar.label_cache.as_ref().map(|(_, _, _, label)| label.clone()).unwrap();
+        assert_ne!(first, imperial, "a unit change must rebuild the label");
+    }
+
+    #[test]
+    fn the_bar_never_exceeds_the_available_width() {
+        let bar = ScaleBar::new(Rect::new(0, 0, 120, 24));
+        let available = f64::from(bar.geometry().width) - 2.0 * SCALE_BAR_PADDING;
+        assert!(f64::from(bar.bar_pixels()) <= available);
+        // A zero-width control still reports a paint-safe length, not a panic.
+        let degenerate = ScaleBar::new(Rect::new(0, 0, 0, 0));
+        assert!(degenerate.bar_pixels() <= 16);
+    }
+}

@@ -160,7 +160,7 @@ pub struct Heatmap {
     /// Data column to display column. Built with the order so a lookup is O(1).
     column_position: Vec<usize>,
     /// The legend's endpoint texts and label height, with the key they were built for.
-    legend_text: RefCell<Option<(u64, u64, crate::core::Font, u32, String, String, u32)>>,
+    legend_text: RefCell<Option<LegendTextCache>>,
     /// The hover read-out text and measured size, with the key they were built for.
     readout_text: ReadoutCache,
     /// Whether the host paints the hover read-out with a companion tooltip.
@@ -205,6 +205,10 @@ pub struct Heatmap {
 /// `(cell, value bits, font, dpi bits, text, width, height)`.
 type ReadoutCache =
     RefCell<Option<((usize, usize), u64, crate::core::Font, u64, String, u32, u32)>>;
+
+/// The legend's endpoint texts and label height, with the key they were built for:
+/// `(low bits, high bits, font, dpi bits, low text, high text, height)`.
+type LegendTextCache = (u64, u64, crate::core::Font, u32, String, String, u32);
 
 impl Heatmap {
     /// Creates a heat map with no rows, no columns and no values.

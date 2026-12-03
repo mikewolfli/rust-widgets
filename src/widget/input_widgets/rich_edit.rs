@@ -3771,6 +3771,10 @@ mod tests {
     /// The control already owns a full text model and undo stack, so a long document had no find
     /// surface while both plain-text editors had one. The binding must move the selection to a
     /// match and replace every occurrence in one edit.
+    ///
+    /// `full_widgets`: `FindReplaceBar` lives in `widget::companions`, which is compiled only
+    /// where a device profile installs the full widget set.
+    #[cfg(full_widgets)]
     #[test]
     fn the_find_replace_bar_finds_and_replaces_every_match() {
         let mut re = RichEdit::new(Rect::new(0, 0, 320, 200));

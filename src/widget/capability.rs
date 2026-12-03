@@ -583,9 +583,10 @@ pub(crate) fn with_kind_canonical_name<R>(
 /// [`canonical_name_for_kind`] for the history.
 ///
 /// Compiled wherever a caller exists. `mini` compiles the capability layer out
-/// entirely, and `embedded` names its kinds from the static table in
-/// [`canonical_name_for_kind`] — it registers no aliases, so it never needs to derive a
-/// spelling at runtime.
+/// entirely, and a stripped (`embedded`) build registers no aliases and has no name
+/// lookup at all — a control it does not ship has no `WidgetKind` variant there, and
+/// every control it does ship is classified from its own spelling, so nothing derives
+/// a name at runtime.
 #[cfg(all(not(alloc_frugal), not(embedded_surface)))]
 pub(crate) fn kind_canonical_name_into(
     kind: crate::widget::WidgetKind,
@@ -778,11 +779,11 @@ fn alias_factory_name(kind: crate::widget::WidgetKind) -> &'static str {
 
 /// The name lookup for a build that compiles the capability registry out.
 ///
-/// `embedded` (and any other build without device profiles) still needs to name a
-/// kind's constructor — its widget set is simply smaller. Deriving the name from
-/// the variant's own spelling keeps that working without compiling the registry,
-/// and the alias table above is applied on top so the two paths name the same
-/// constructor.
+/// A `widgets_unstripped` build with no device profile (`--features android` alone) ships the
+/// whole widget set and registers nothing, and `apply_active_theme` still has to classify every
+/// kind it paints. [`canonical_name_for_kind`] answers that: it is exhaustive over the enum, so
+/// every shipped kind is nameable. The alias table above is applied first, so this path and the
+/// registry name the same constructor.
 #[cfg(all(widgets_unstripped, not(full_widgets)))]
 fn factory_name_for_kind_without_registry(kind: crate::widget::WidgetKind) -> &'static str {
     // Build the name in a scratch buffer and look it up immediately. The name is not
@@ -825,42 +826,261 @@ fn alias_for_name(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The canonical factory name of a kind whose variant spelling already matches it.
+/// The factory name of every kind this profile ships.
 ///
-/// The fallback for the registry-free path when [`alias_for_name`] has no entry. Its
-/// matched set is exactly the kinds whose `Debug` spelling and factory name agree;
-/// everything else is covered by the alias table above.
+/// This is the fallback for the registry-free path when [`alias_for_name`] has no entry. It is
+/// **exhaustive on purpose**: a registry-less build (`android` without a device profile, any
+/// `widgets_unstripped` build with the capability table compiled out) still ships every kind in
+/// `WidgetKind`, so every one of them must be nameable or `theme::apply_active_theme` silently
+/// leaves it unthemed. Leaving a wildcard arm here is what let two hundred kinds fall out of the
+/// table while the module comment still claimed the table was complete.
 ///
-/// Returns `""` for an unmatched kind, which the constructor lookup reads as "not
-/// available in this profile" — the same answer it gives for a kind the `embedded`
-/// widget set does not ship. Inventing a name here would let the factory build a
-/// control the profile does not have.
+/// The name is the one the registry answers for that kind: the kind's own spelling, or the
+/// registered canonical name where the two differ (`DatePicker` is registered as `date_edit`,
+/// `Toolbox` as `tool_box`). Kinds that publish no capability of their own (a child-only row such
+/// as `MenuItem`, or a control another package registers such as `Form`) are named by their own
+/// spelling, which is the only name they could have.
+///
+/// There is no wildcard arm, so adding a `WidgetKind` variant without deciding its name does not
+/// compile — the same compile-time completeness `WidgetKind::designer_category` relies on.
+/// `tools/check_profile_behaviour_matrix.py` additionally checks every arm against the registry
+/// rows and the alias table, because a wrong *string* is still a silent failure.
 #[cfg(all(widgets_unstripped, not(full_widgets)))]
 fn canonical_name_for_kind(kind: crate::widget::WidgetKind) -> &'static str {
+    use crate::widget::WidgetKind;
+
     match kind {
-        crate::widget::WidgetKind::Button => "button",
-        crate::widget::WidgetKind::Label => "label",
-        crate::widget::WidgetKind::CheckBox => "check_box",
-        crate::widget::WidgetKind::RadioButton => "radio_button",
-        crate::widget::WidgetKind::LineEdit => "line_edit",
-        crate::widget::WidgetKind::Slider => "slider",
-        crate::widget::WidgetKind::ProgressBar => "progress_bar",
-        crate::widget::WidgetKind::ComboBox => "combo_box",
-        crate::widget::WidgetKind::ListBox => "list_box",
-        crate::widget::WidgetKind::Panel => "panel",
-        crate::widget::WidgetKind::GroupBox => "group_box",
-        crate::widget::WidgetKind::ScrollArea => "scroll_area",
-        crate::widget::WidgetKind::ScrollBar => "scroll_bar",
-        crate::widget::WidgetKind::Splitter => "splitter",
-        crate::widget::WidgetKind::TabWidget => "tab_widget",
-        crate::widget::WidgetKind::StatusBar => "status_bar",
-        crate::widget::WidgetKind::ToolBar => "tool_bar",
-        crate::widget::WidgetKind::MenuBar => "menu_bar",
-        // A menu row is constructible but created only as a child of a `Menu`, so it publishes no
-        // capability row. It must still be nameable for the theme layer to classify it; the
-        // spelling is its own, so it belongs here rather than in the alias table above.
-        crate::widget::WidgetKind::MenuItem => "menu_item",
-        _ => "",
+        WidgetKind::Window => "window",
+        WidgetKind::Dialog => "dialog",
+        WidgetKind::MessageBox => "message_box",
+        WidgetKind::FileDialog => "file_dialog",
+        WidgetKind::ColorDialog => "color_dialog",
+        WidgetKind::FontDialog => "font_dialog",
+        WidgetKind::InputDialog => "input_dialog",
+        WidgetKind::ProgressDialog => "progress_dialog",
+        WidgetKind::PopupWindow => "popup_window",
+        WidgetKind::Button => "button",
+        WidgetKind::CheckBox => "check_box",
+        WidgetKind::RadioButton => "radio_button",
+        WidgetKind::Label => "label",
+        WidgetKind::LineEdit => "line_edit",
+        WidgetKind::TextEdit => "text_edit",
+        WidgetKind::RichEdit => "rich_edit",
+        WidgetKind::ComboBox => "combo_box",
+        WidgetKind::SpinBox => "spin_box",
+        WidgetKind::ListBox => "list_box",
+        WidgetKind::ListView => "list_view",
+        WidgetKind::TreeView => "tree_view",
+        WidgetKind::ProgressBar => "progress_bar",
+        WidgetKind::Slider => "slider",
+        WidgetKind::ScrollBar => "scroll_bar",
+        WidgetKind::ScrollArea => "scroll_area",
+        WidgetKind::Panel => "panel",
+        WidgetKind::Frame => "frame",
+        WidgetKind::DockPanel => "dock_widget",
+        WidgetKind::GroupBox => "group_box",
+        WidgetKind::TabWidget => "tab_widget",
+        WidgetKind::Splitter => "splitter",
+        WidgetKind::MdiArea => "mdi_area",
+        WidgetKind::MenuBar => "menu_bar",
+        WidgetKind::Menu => "menu",
+        WidgetKind::MenuItem => "menu_item",
+        WidgetKind::ContextMenu => "menu",
+        WidgetKind::ToolBar => "tool_bar",
+        WidgetKind::StatusBar => "status_bar",
+        WidgetKind::Canvas => "canvas",
+        WidgetKind::Table => "table",
+        WidgetKind::Grid => "grid",
+        WidgetKind::Chart => "chart",
+        WidgetKind::RadarChart => "radar_chart",
+        WidgetKind::Heatmap => "heatmap",
+        WidgetKind::KanbanBoard => "kanban_board",
+        WidgetKind::ToggleButton => "toggle_button",
+        WidgetKind::CheckListBox => "list_box",
+        WidgetKind::DoubleSpinBox => "spin_box",
+        WidgetKind::Dial => "dial",
+        WidgetKind::Wizard => "wizard_dialog",
+        WidgetKind::DatePicker => "date_edit",
+        WidgetKind::TimePicker => "time_picker",
+        WidgetKind::DateTimePicker => "date_time_edit",
+        WidgetKind::DirectoryDialog => "file_dialog",
+        WidgetKind::DataView => "data_view",
+        WidgetKind::EmojiPicker => "emoji_picker",
+        WidgetKind::Mention => "mention",
+        WidgetKind::QueryBuilder => "query_builder",
+        WidgetKind::PropertyGrid => "property_grid",
+        WidgetKind::Toolbox => "tool_box",
+        WidgetKind::StackedWidget => "stacked_widget",
+        WidgetKind::CollapsiblePane => "collapsible_pane",
+        WidgetKind::DockWidget => "dock_widget",
+        WidgetKind::ActivityIndicator => "progress_bar",
+        WidgetKind::Calendar => "calendar",
+        WidgetKind::ColumnView => "tree_view",
+        WidgetKind::UndoView => "list_view",
+        WidgetKind::CommandLink => "command_link",
+        WidgetKind::LCDNumber => "lcd_number",
+        WidgetKind::FontComboBox => "font_combo_box",
+        WidgetKind::WebEngineView => "web_engine_view",
+        WidgetKind::Action => "action",
+        WidgetKind::ToolButton => "tool_button",
+        WidgetKind::Cascader => "cascader",
+        WidgetKind::FreeformShape => "freeform_shape",
+        WidgetKind::TabBar => "tab_bar",
+        WidgetKind::PieMenu => "pie_menu",
+        WidgetKind::RibbonBar => "ribbon_bar",
+        WidgetKind::Line => "line",
+        WidgetKind::Meter => "meter",
+        WidgetKind::MiniChart => "mini_chart",
+        WidgetKind::ImageView => "image_view",
+        WidgetKind::MiniCanvas => "mini_canvas",
+        WidgetKind::Arc => "arc",
+        WidgetKind::Spinner => "spinner",
+        WidgetKind::Roller => "roller",
+        WidgetKind::Dropdown => "dropdown",
+        WidgetKind::TextArea => "text_area",
+        WidgetKind::Keyboard => "keyboard",
+        WidgetKind::Switch => "switch",
+        WidgetKind::SearchBox => "search_box",
+        WidgetKind::Chip => "chip",
+        WidgetKind::Badge => "badge",
+        WidgetKind::SkeletonLoader => "skeleton_loader",
+        WidgetKind::FAB => "fab",
+        WidgetKind::BottomSheet => "bottom_sheet",
+        WidgetKind::BottomNavigationBar => "bottom_navigation_bar",
+        WidgetKind::NavigationDrawer => "navigation_drawer",
+        WidgetKind::AppBar => "app_bar",
+        WidgetKind::MobileDatePicker => "mobile_date_picker",
+        WidgetKind::Divider => "divider",
+        WidgetKind::Stepper => "stepper",
+        WidgetKind::Rating => "rating",
+        WidgetKind::Avatar => "avatar",
+        WidgetKind::EmptyState => "empty_state",
+        WidgetKind::Carousel => "carousel",
+        WidgetKind::ColorHistory => "color_history",
+        WidgetKind::ColorWell => "color_well",
+        WidgetKind::TagInput => "tag_input",
+        WidgetKind::ImePreedit => "ime_preedit",
+        WidgetKind::InplaceEditor => "inplace_editor",
+        WidgetKind::QRCode => "qr_code",
+        WidgetKind::MasonryLayout => "masonry_layout",
+        WidgetKind::CupertinoSwitch => "cupertino_switch",
+        WidgetKind::MaterialSnackbar => "material_snackbar",
+        WidgetKind::AdaptiveScaffold => "adaptive_scaffold",
+        WidgetKind::WizardDialog => "wizard_dialog",
+        WidgetKind::SafeArea => "safe_area",
+        WidgetKind::CupertinoAlertDialog => "cupertino_alert_dialog",
+        WidgetKind::CupertinoSlider => "cupertino_slider",
+        WidgetKind::MaterialNavigationRail => "material_navigation_rail",
+        WidgetKind::Tooltip => "tooltip",
+        WidgetKind::SegmentedButton => "segmented_button",
+        WidgetKind::NavigationStack => "navigation_stack",
+        WidgetKind::ProgressCircle => "progress_circle",
+        WidgetKind::Icon => "icon",
+        WidgetKind::DropdownMenu => "dropdown_menu",
+        WidgetKind::MaskedEdit => "masked_edit",
+        WidgetKind::MenuButton => "menu_button",
+        WidgetKind::Popover => "popover",
+        WidgetKind::AutoCompleteEdit => "auto_complete_edit",
+        WidgetKind::MultiSelectComboBox => "multi_select_combo_box",
+        WidgetKind::RangeSlider => "range_slider",
+        WidgetKind::FloatingLabel => "floating_label",
+        WidgetKind::FontPreview => "font_preview",
+        WidgetKind::CupertinoNavigationBar => "cupertino_navigation_bar",
+        WidgetKind::CupertinoSegmentedControl => "cupertino_segmented_control",
+        WidgetKind::SwipeToDismiss => "swipe_to_dismiss",
+        WidgetKind::TabView => "tab_view",
+        WidgetKind::SearchBar => "search_bar",
+        WidgetKind::ShortcutEditor => "shortcut_editor",
+        WidgetKind::RefreshControl => "refresh_control",
+        WidgetKind::ModalBottomSheet => "modal_bottom_sheet",
+        WidgetKind::LineChart => "line_chart",
+        WidgetKind::Sparkline => "sparkline",
+        WidgetKind::BarChart => "bar_chart",
+        WidgetKind::CandlestickChart => "candlestick_chart",
+        WidgetKind::VolumeChart => "volume_chart",
+        WidgetKind::DepthChart => "depth_chart",
+        WidgetKind::OrderBook => "order_book",
+        WidgetKind::QuoteBoard => "quote_board",
+        WidgetKind::IndicatorChart => "indicator_chart",
+        WidgetKind::FindReplaceDialog => "find_replace_dialog",
+        WidgetKind::PropertiesPanel => "properties_panel",
+        WidgetKind::PieChart => "pie_chart",
+        WidgetKind::CupertinoDatePicker => "cupertino_date_picker",
+        WidgetKind::EditableComboBox => "editable_combo_box",
+        WidgetKind::DateRangePicker => "date_range_picker",
+        WidgetKind::AnimatedImage => "animated_image",
+        WidgetKind::HeroAnimation => "hero_animation",
+        WidgetKind::BezierCurveEditor => "bezier_curve_editor",
+        WidgetKind::LottieWidget => "lottie_widget",
+        WidgetKind::RiveWidget => "rive_widget",
+        WidgetKind::VideoPlayer => "video_player",
+        WidgetKind::ImageGallery => "image_gallery",
+        WidgetKind::AudioVisualizer => "audio_visualizer",
+        WidgetKind::CameraPreview => "camera_preview",
+        WidgetKind::BarcodeScanner => "barcode_scanner",
+        WidgetKind::GridTable => "grid_table",
+        WidgetKind::NumberPicker => "number_picker",
+        WidgetKind::OtpInput => "otp_input",
+        WidgetKind::Banner => "banner",
+        WidgetKind::Pagination => "pagination",
+        WidgetKind::ColorPicker => "color_picker",
+        WidgetKind::Toast => "toast",
+        WidgetKind::SplashScreen => "splash_screen",
+        WidgetKind::TreeTable => "tree_table",
+        WidgetKind::Breadcrumb => "breadcrumb",
+        WidgetKind::SignaturePad => "signature_pad",
+        WidgetKind::DropZone => "drop_zone",
+        WidgetKind::SegmentedControl => "segmented_control",
+        WidgetKind::Spacer => "spacer",
+        WidgetKind::Center => "center",
+        WidgetKind::Align => "align",
+        WidgetKind::SizedBox => "sized_box",
+        WidgetKind::Padding => "padding",
+        WidgetKind::Expanded => "expanded",
+        WidgetKind::Flexible => "flexible",
+        WidgetKind::IntrinsicWidth => "intrinsic_width",
+        WidgetKind::AspectRatio => "aspect_ratio",
+        WidgetKind::Flex => "flex",
+        WidgetKind::FlowLayout => "flow_layout",
+        WidgetKind::WrapLayout => "wrap_layout",
+        WidgetKind::Tag => "tag",
+        WidgetKind::TagGroup => "tag_group",
+        WidgetKind::Gauge => "gauge",
+        WidgetKind::Clock => "clock",
+        WidgetKind::Accordion => "accordion",
+        WidgetKind::AlertDialog => "alert_dialog",
+        WidgetKind::ConfirmDialog => "confirm_dialog",
+        WidgetKind::AboutDialog => "about_dialog",
+        WidgetKind::Swatch => "swatch",
+        WidgetKind::FilterRow => "filter_row",
+        WidgetKind::Legend => "legend",
+        WidgetKind::ChartTooltip => "chart_tooltip",
+        WidgetKind::TooltipManager => "tooltip_manager",
+        WidgetKind::ZoomPanController => "zoom_pan_controller",
+        WidgetKind::ToastHost => "toast_host",
+        WidgetKind::TileLoader => "tile_loader",
+        WidgetKind::ZoomControl => "zoom_control",
+        WidgetKind::ScaleBar => "scale_bar",
+        WidgetKind::Compass => "compass",
+        WidgetKind::TimelineAxis => "timeline_axis",
+        WidgetKind::DependencyEditor => "dependency_editor",
+        WidgetKind::DiffFileList => "diff_file_list",
+        WidgetKind::MarkdownOutlinePanel => "markdown_outline_panel",
+        WidgetKind::FindBar => "find_bar",
+        WidgetKind::WebFindBar => "web_find_bar",
+        WidgetKind::ShapeCanvas => "shape_canvas",
+        WidgetKind::KanbanCardView => "kanban_card_view",
+        WidgetKind::KanbanColumnHeader => "kanban_column_header",
+        WidgetKind::RangePresetBar => "range_preset_bar",
+        WidgetKind::GridViewHeader => "grid_view_header",
+        WidgetKind::MenuPanel => "menu_panel",
+        WidgetKind::SpeedDial => "speed_dial",
+        WidgetKind::SwipeActions => "swipe_actions",
+        WidgetKind::DrawerSectionHeader => "drawer_section_header",
+        WidgetKind::LayerPanel => "layer_panel",
+        WidgetKind::PlaylistPanel => "playlist_panel",
+        WidgetKind::Form => "form",
+        WidgetKind::FormSet => "form_set",
     }
 }
 

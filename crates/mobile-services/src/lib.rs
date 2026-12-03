@@ -46,7 +46,7 @@
 
 mod types;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub mod android;
 /// HarmonyOS services, forwarded to the ArkTS host (BLUE28 B28.44).
 ///

@@ -70,6 +70,15 @@ for profile in "${PROFILES[@]}"; do
     run_cell "$profile@$HOST_TARGET" "$HOST_TARGET" "$profile" "compiles"
 done
 
+# B32-S3-10 / F-08: the registry-less unstripped class — `widgets_unstripped` with no device
+# profile (`full_widgets` off), so `WidgetKind` is complete, the capability registry is absent
+# and `canonical_name_for_kind` is the only name source. No cell above covers it: every host
+# profile sets a device profile, and the cross cells that name a backend also name `mobile`.
+# It drifted exactly because nothing looked at it — `color_history` called a `full_widgets`-only
+# helper, so the whole class stopped compiling, and the name table's wildcard arm left two
+# hundred shipped kinds unnameable (and therefore unthemed). `android` alone is that class.
+run_cell "registryless@$HOST_TARGET" "$HOST_TARGET" "android" "compiles the registry-less unstripped profile"
+
 if [ "${1:-}" != "--host-only" ]; then
     # Representative cross cells. Each one is a target the plan names; a missing target is a
     # host limitation, reported as SKIP rather than a failure (principle #103).

@@ -318,4 +318,27 @@ mod tests {
         assert_eq!(bar.back_button_text(), "Home");
         assert!(!bar.is_animating(), "the title stack never drives a frame");
     }
+    /// Element ②+④: a press on the stack performs its back action, unless it is disabled.
+    #[test]
+    fn a_press_performs_back_and_a_disabled_stack_is_inert() {
+        let mut stack = CupertinoNavigationStack::new(Rect::new(0, 0, 160, 24), "Home");
+        stack.push("Detail");
+        stack.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(stack.current_title(), "Home", "a press on the stack pops");
+
+        stack.push("Detail");
+        stack.set_enabled(false);
+        stack.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(stack.current_title(), "Detail", "a disabled stack ignores presses");
+    }
+
+    /// Element ③: the root and an out-of-range index are boundaries, not panics.
+    #[test]
+    fn stack_boundaries_are_refused() {
+        let mut stack = CupertinoNavigationStack::new(Rect::new(0, 0, 160, 24), "Home");
+        assert!(!stack.pop(), "the root is a boundary");
+        assert!(!stack.pop_to(usize::MAX), "an out-of-range index is refused");
+        assert_eq!(stack.depth(), 1);
+    }
+
 }

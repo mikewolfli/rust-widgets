@@ -1219,4 +1219,24 @@ mod tests {
             "a panel below the control has no content box to hand the child"
         );
     }
+    /// S3-08: hiding a modal sheet is not dismissing it.
+    #[test]
+    fn hiding_a_modal_sheet_does_not_emit_closed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut sheet = ModalBottomSheet::new(Rect::new(0, 0, 320, 240));
+        let closes = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&closes);
+        sheet.closed.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        sheet.show();
+        crate::widget::Widget::set_visible(&mut sheet, false);
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "a visibility switch is not a close");
+        sheet.dismiss();
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+    }
+
 }

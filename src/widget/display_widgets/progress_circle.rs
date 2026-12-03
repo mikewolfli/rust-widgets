@@ -896,6 +896,11 @@ mod tests {
     /// appearance as well (its P3 "theme-blind" finding for this control). The groove had the
     /// mirror-image problem: it took the same `Accent` role as the arc, so the value was invisible
     /// against its own track, and the fixture hid that with a fixed grey.
+    ///
+    /// `full_widgets`: the appearance is switched through `crate::theme` (a device profile) and
+    /// the preset appearances live in `widget::census` (a device profile with the full widget
+    /// set). A registry-less unstripped build has neither.
+    #[cfg(full_widgets)]
     #[test]
     fn the_groove_and_the_arc_follow_the_appearance() {
         let _guard = crate::style::theme_test_guard();

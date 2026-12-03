@@ -92,7 +92,13 @@ fn match_media(query: &str) -> Option<bool> {
 /// not an interface. The closures are forgotten because each backend owns exactly one canvas for
 /// the life of the page; one leak per listener is the price of a `'static` listener the browser
 /// can call after `create_window` returns.
-#[cfg(wasm_browser)]
+///
+/// Only compiled where the widget runtime exists. The `mini`/`embedded` profiles run with
+/// `alloc_frugal`, which does not build `widget::runtime` at all (nor the platform singleton that
+/// reaches this backend), so there is no dispatcher to forward to and the canvas stays a
+/// presentation surface driven by its host. This is a profile boundary (`build.rs`), not a
+/// capability the backend can query at runtime.
+#[cfg(all(wasm_browser, not(alloc_frugal)))]
 fn install_canvas_input(canvas: &web_sys::HtmlCanvasElement, window_id: u64) {
     use wasm_bindgen::JsCast;
 
@@ -663,6 +669,9 @@ impl Platform for WasmPlatform {
                     Ok(html_canvas) => {
                         html_canvas.set_width(width);
                         html_canvas.set_height(height);
+                        // `mini`/`embedded` have no widget runtime to forward to; see
+                        // `install_canvas_input`.
+                        #[cfg(not(alloc_frugal))]
                         install_canvas_input(&html_canvas, id);
                     }
                     Err(_) => log::error!(

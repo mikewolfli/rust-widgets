@@ -116,15 +116,19 @@ impl ActionDefinition {
 /// one global table, so a host can be dropped without leaving a subscriber pointing at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionLiveState {
-    /// The label the command currently carries.
+    /// The label the command carried when this cell was subscribed.
+    ///
+    /// Not live: a command's label is a public field on the registry row and emits no signal, so a
+    /// host that shows it reads `ActionManager::action_definition` on refresh (and the cell's other
+    /// fields are the ones the signals keep current).
     pub text: String,
-    /// Whether the command can be triggered.
+    /// Whether the command can be triggered, kept current from `enabled_changed`.
     pub enabled: bool,
-    /// Whether hosts should present the command.
+    /// Whether hosts should present the command, kept current from `visible_changed`.
     pub visible: bool,
-    /// Whether a checkable command is checked.
+    /// Whether a checkable command is checked, kept current from `toggled`.
     pub checkable: bool,
-    /// The current checked state.
+    /// The current checked state, kept current from `toggled`.
     pub checked: bool,
 }
 

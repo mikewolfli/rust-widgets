@@ -17,6 +17,8 @@
 #![allow(clippy::missing_const_for_thread_local)]
 #![cfg(feature = "code-editor")]
 
+mod gesture_sim;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -88,17 +90,28 @@ fn a_code_editor_drag_frame_allocates_a_bounded_number_of_times() {
     editor.set_search_query("alpha");
     let mut backend = SoftwarePaintBackend::new(Size::new(800, 600), 1.0);
 
-    // Begin the gesture and warm every lazily measured cache before counting.
-    editor.handle_event(&Event::MousePress { pos: Point::new(60, 120), button: 1, modifiers: 0 });
-    for step in 0..6 {
-        editor.handle_event(&Event::MouseMove { pos: drag_point(step) });
-        paint(&mut editor, &mut backend);
-    }
-
+    // The drag envelope comes from the shared gesture composer (B32-S5-04); this probe owns only
+    // the per-event work — warm the lazily measured caches for the first six moves, then count the
+    // allocations of the next twenty frames.
+    const WARM_MOVES: usize = 6;
     const FRAMES: usize = 20;
+    let mut path = Vec::with_capacity(WARM_MOVES + FRAMES + 1);
+    path.push(Point::new(60, 120));
+    path.extend((0..(WARM_MOVES + FRAMES)).map(drag_point));
+
+    let mut moves = 0usize;
     let mut allocations = 0usize;
-    for step in 0..FRAMES {
-        editor.handle_event(&Event::MouseMove { pos: drag_point(step + 6) });
+    for event in gesture_sim::drag_events(&path) {
+        let is_move = matches!(event, Event::MouseMove { .. });
+        editor.handle_event(&event);
+        if !is_move {
+            continue;
+        }
+        moves += 1;
+        if moves <= WARM_MOVES {
+            paint(&mut editor, &mut backend);
+            continue;
+        }
         backend.begin_frame(Color::WHITE);
         {
             let mut context = RenderContext::new(&mut backend);

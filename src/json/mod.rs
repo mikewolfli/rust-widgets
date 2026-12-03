@@ -109,6 +109,38 @@
 /// was tuned. See JSON-010.
 pub const MAX_DEPTH: u32 = 64;
 
+/// Parses a document, turning the JSON reader's own failure into an actionable message.
+///
+/// # Why one helper for every reader (B32-S4-03)
+///
+/// `serde_json` enforces its own container-nesting limit, and it fires **before** either reader's
+/// [`MAX_DEPTH`] widget guard can: a `group_box` chain of 66 levels is roughly 200 JSON containers,
+/// so the author met `recursion limit exceeded at line 1 column 1905` — a message that names
+/// neither the bound the document passed nor anything to do next, and that the runtime loader and
+/// the generator would each have phrased separately. Every reader (the loader, the project reader,
+/// the actions reader) parses through here, so the diagnosis cannot differ between them.
+///
+/// The recursion case states the failure (nesting deeper than the reader accepts) and the remedy
+/// (flatten); a syntax error keeps the reader's own text, which already names the position.
+pub(crate) fn parse_json_value(json: &str, label: &str) -> Result<serde_json::Value, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|error: serde_json::Error| {
+            // `serde_json::Category` has no variant for this failure (it is reported as a syntax
+            // error), so the reader's own wording is the only signal. The E2E test
+            // `a_document_past_the_depth_bound_names_the_bound_and_the_remedy` is the self-check: a
+            // serde upgrade that rewords the message fails there, pointing at this match.
+            if error.to_string().contains("recursion limit exceeded") {
+                return format!(
+                "{label} JSON ({} bytes) nests objects/arrays deeper than the JSON reader accepts; \
+                 flatten the structure so it can be read",
+                json.len()
+            );
+            }
+            format!("{label} JSON ({} bytes) could not be parsed: {error}", json.len())
+        })?;
+    Ok(value)
+}
+
 mod element;
 mod event_route;
 mod events;

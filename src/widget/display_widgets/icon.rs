@@ -44,9 +44,9 @@ pub use rust_widgets_icons::{designer_alias, is_designer_alias, DESIGNER_ALIASES
 ///
 /// Unconditional rather than gated on `icons`/`image`: `Icon::disabled_tint` is part of the
 /// control's draw on every profile, and the vector and bitmap sources must share one formula.
-/// `cargo check --target x86_64-pc-windows-gnu --no-default-features --features windows ...`
-/// found this as a cross-feature break: the helper was compiled out while the tint was not.
-#[cfg_attr(not(any(feature = "icons", feature = "image")), allow(dead_code))]
+/// The control itself is `widgets_unstripped`-only, so a sized profile that names `icons`
+/// explicitly compiles the helper without a caller; that combination is allowed to carry it.
+#[cfg_attr(not(widgets_unstripped), allow(dead_code))]
 fn disabled_luma(r: u8, g: u8, b: u8) -> u8 {
     ((r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000) as u8
 }

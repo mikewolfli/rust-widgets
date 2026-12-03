@@ -8,7 +8,6 @@ keywords = ["gui", "icons", "material-symbols", "widgets"]
 categories = ["gui", "graphics"]
 authors = ["Mike Li <mikewolfli@163.com>"]
 readme = "README.md"
-homepage = "https://github.com/mikewolfli/rust-widgets"
 repository = "https://github.com/mikewolfli/rust-widgets"
 rust-version = "1.88"
 include = [

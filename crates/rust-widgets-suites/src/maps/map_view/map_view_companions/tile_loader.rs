@@ -603,3 +603,159 @@ impl Draw for TileLoader {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    fn payload(loader: &TileLoader) -> Vec<u8> {
+        let edge = loader.tile_size() as usize;
+        vec![7u8; edge * edge * 4]
+    }
+
+    #[test]
+    fn tile_addressing_matches_the_slippy_map_pyramid() {
+        assert_eq!(TileKey::tiles_per_axis(0), 1);
+        assert_eq!(TileKey::tiles_per_axis(1), 2);
+        assert_eq!(TileKey::tiles_per_axis(MAX_TILE_ZOOM), 1 << MAX_TILE_ZOOM);
+        assert_eq!(TileKey::tiles_per_axis(32), 0);
+    }
+
+    #[test]
+    fn the_default_template_expands_every_placeholder() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 512, 512));
+        assert_eq!(loader.url_template(), "tiles/{z}/{x}/{y}.png");
+        assert_eq!(loader.tile_url(TileKey::new(3, 4, 5)), "tiles/3/4/5.png");
+        loader.set_url_template("https://host/{x}/{y}/{z}.jpg");
+        assert_eq!(loader.tile_url(TileKey::new(2, 1, 0)), "https://host/1/0/2.jpg");
+        // An empty template is ignored rather than producing an unusable source.
+        loader.set_url_template("   ");
+        assert_eq!(loader.url_template(), "https://host/{x}/{y}/{z}.jpg");
+    }
+
+    #[test]
+    fn the_zoom_range_never_inverts_and_is_clamped() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        loader.set_zoom_range(5, 2);
+        assert_eq!((loader.min_zoom(), loader.max_zoom()), (5, 5));
+        loader.set_zoom_range(200, 255);
+        assert_eq!((loader.min_zoom(), loader.max_zoom()), (MAX_TILE_ZOOM, MAX_TILE_ZOOM));
+    }
+
+    #[test]
+    fn load_tile_rejects_levels_and_addresses_outside_the_world() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        assert_eq!(loader.load_tile(20, 0, 0), Err(TileLoadError::ZoomOutOfRange));
+        // At zoom 0 the world is one tile: (1, 0) does not exist.
+        assert_eq!(loader.load_tile(0, 1, 0), Err(TileLoadError::TileOutOfWorld));
+        assert_eq!(loader.load_tile(0, 0, 1), Err(TileLoadError::TileOutOfWorld));
+        assert!(loader.load_tile(0, 0, 0).is_ok());
+        assert_eq!(loader.cache_len(), 1);
+    }
+
+    #[test]
+    fn a_repeated_request_reports_cached_without_growing_the_cache() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        let first = loader.load_tile(2, 1, 1).unwrap();
+        assert!(!first.cached);
+        let second = loader.load_tile(2, 1, 1).unwrap();
+        assert!(second.cached);
+        assert_eq!(loader.cache_len(), 1);
+    }
+
+    #[test]
+    fn deliver_tile_requires_a_requested_address_and_a_full_rgba_payload() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        let key = loader.load_tile(1, 0, 0).unwrap().key;
+        let good = payload(&loader);
+        assert!(!loader.deliver_tile(TileKey::new(1, 1, 1), good.clone()));
+        assert!(!loader.deliver_tile(key, good[..good.len() - 1].to_vec()));
+        assert!(!loader.is_cached(key));
+        assert!(loader.deliver_tile(key, good.clone()));
+        assert!(loader.is_cached(key));
+        assert_eq!(loader.tile_pixels(key), Some(good.as_slice()));
+    }
+
+    #[test]
+    fn both_load_and_failure_signals_reach_their_subscribers() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        let loaded = Arc::new(Mutex::new(Vec::<TileKey>::new()));
+        let failed = Arc::new(Mutex::new(Vec::<TileKey>::new()));
+        let loaded_sink = loaded.clone();
+        let failed_sink = failed.clone();
+        loader.tile_loaded.connect(move |key| {
+            if let Ok(mut guard) = loaded_sink.lock() {
+                guard.push(*key);
+            }
+        });
+        loader.tile_failed.connect(move |key| {
+            if let Ok(mut guard) = failed_sink.lock() {
+                guard.push(*key);
+            }
+        });
+
+        let first = loader.load_tile(1, 0, 0).unwrap().key;
+        let second = loader.load_tile(1, 0, 1).unwrap().key;
+        let bytes = payload(&loader);
+        assert!(loader.deliver_tile(first, bytes));
+        assert!(loader.reject_tile(second));
+        assert_eq!(*loaded.lock().unwrap(), vec![first]);
+        assert_eq!(*failed.lock().unwrap(), vec![second]);
+        assert!(!loader.is_cached(second));
+    }
+
+    #[test]
+    fn the_cache_is_lru_and_bounded() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        loader.set_cache_limit(2);
+        let a = loader.load_tile(2, 0, 0).unwrap().key;
+        let b = loader.load_tile(2, 1, 0).unwrap().key;
+        // Touch `a` so `b` is the oldest entry, then add `c` to force one eviction.
+        assert!(loader.load_tile(2, a.x, a.y).unwrap().cached);
+        let c = loader.load_tile(2, 2, 0).unwrap().key;
+        assert_eq!(loader.cache_len(), 2);
+        assert!(!loader.cache.contains_key(&b));
+        assert!(loader.cache.contains_key(&a));
+        assert!(loader.cache.contains_key(&c));
+
+        loader.set_cache_limit(1);
+        assert_eq!(loader.cache_len(), 1);
+        // The most recently requested entry survives the trim.
+        assert!(loader.cache.contains_key(&c));
+    }
+
+    #[test]
+    fn changing_the_source_or_the_tile_extent_drops_the_cache() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 64, 64));
+        loader.load_tile(1, 0, 0).unwrap();
+        loader.set_url_template("other/{z}/{x}/{y}.png");
+        assert_eq!(loader.cache_len(), 0);
+
+        loader.load_tile(1, 0, 0).unwrap();
+        loader.set_tile_size(512);
+        assert_eq!(loader.cache_len(), 0);
+        assert_eq!(loader.tile_size(), 512);
+        // The extent is clamped, never zero.
+        loader.set_tile_size(0);
+        assert_eq!(loader.tile_size(), 16);
+    }
+
+    #[test]
+    fn prefetch_walks_the_visible_grid_and_skips_degenerate_viewports() {
+        let mut loader = TileLoader::new(Rect::new(0, 0, 512, 512));
+        loader.set_cache_limit(64);
+
+        assert!(loader.prefetch(TileViewport::new(2, 0.0, 0.0, 0, 100)).is_empty());
+        assert!(loader.prefetch(TileViewport::new(2, f64::NAN, 0.0, 100, 100)).is_empty());
+
+        let requests = loader.prefetch(TileViewport::new(2, 0.0, 0.0, 512, 512));
+        // 512 px / 256 px tiles = 2 columns + 1 edge column, the same on the row axis.
+        assert_eq!(requests.len(), 9);
+        assert!(requests.iter().all(|request| request.key.zoom == 2));
+
+        loader.set_cache_limit(4);
+        let capped = loader.prefetch(TileViewport::new(2, 1.0, 1.0, 512, 512));
+        assert_eq!(capped.len(), 4, "prefetch must not evict the tiles it just requested");
+    }
+}

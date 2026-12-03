@@ -17,6 +17,15 @@ impl EventHandler for CodeEditor {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
+            // An input method can commit into an editor that just became disabled. The composition
+            // is host-owned text this view is no longer editing, so it is dropped instead of
+            // painted forever: the early return used to leave it on screen (B32-S5-05).
+            if self.preedit.is_some()
+                && matches!(event, Event::ImeCommit { .. } | Event::ImePreedit { .. })
+            {
+                self.preedit = None;
+                self.base.request_redraw();
+            }
             return;
         }
         // Another view may have changed the shared buffer list; re-home before the event is

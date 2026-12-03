@@ -484,3 +484,129 @@ fn a_container_over_capacity_is_reported_for_the_stripped_target_only() {
         "a heap-allocating target has room for these children; reporting them would be noise"
     );
 }
+
+/// A document that declares exactly one control, with ids unique per control.
+///
+/// The ids are unique because a document id is *claimed* for the life of the thread's widget
+/// runtime: a second load that reuses `"probe-control"` is refused by the mount path (the control
+/// keeps its own id and the new node is dropped), which is correct behaviour for a duplicate
+/// document id and useless for a coverage sweep.
+fn probe_document(name: &str) -> String {
+    format!(
+        "{{\"window\":{{\"id\":\"probe-root-{name}\",\"title\":\"Probe\",\"width\":400,\"height\":300,\
+          \"children\":[{{\"{name}\":{{\"id\":\"probe-control-{name}\"}}}}]}}}}"
+    )
+}
+
+fn probe_request(document: &str, target: TargetProfile) -> GenerationRequest {
+    GenerationRequest {
+        json: String::from(document),
+        target,
+        width: 400,
+        height: 300,
+        function_name: String::from("build_ui"),
+    }
+}
+
+/// Document keys the loader intentionally turns into a layout entry instead of a control.
+///
+/// `spacer` is a real widget kind (`create_spacer` builds a `Spacer`) **and** the document's
+/// `"spacer"` key is the layout's flexible-space pseudo-node: the loader returns no widget for it
+/// on purpose (`src/json/element.rs`: "a `spacer` produces no widget"). The sweep registers that
+/// asymmetry instead of calling it a gap; the registry side — that `Spacer` really is
+/// constructible — is covered by `every_factory_name_is_constructible_by_the_loader`.
+const LAYOUT_PSEUDO_NODES: &[&str] = &["spacer"];
+
+/// B32-S4-01: every control the registry can build survives both modes.
+///
+/// The other tests in this file prove the *rules* on a handful of documents. This one proves the
+/// **coverage** the plan asks for: for every registered control name, the loader mounts a live
+/// control of the registry's kind, the default template emits a node for it, and the stripped
+/// template either emits a node or reports it — never silence, which would be the
+/// half-implementation the plan forbids.
+#[test]
+fn every_registered_control_agrees_between_the_two_modes() {
+    use rust_widgets::widget::runtime::read_widget;
+    use rust_widgets::widget::WidgetFactory;
+
+    let factory = WidgetFactory::new_with_defaults();
+    let mut checked = 0usize;
+    let mut disagreements: Vec<String> = Vec::new();
+    for capability in factory.capabilities() {
+        let name = capability.canonical_name;
+        let document = probe_document(name);
+        let control_id = format!("probe-control-{name}");
+
+        // Mode 1 — the loader's live tree. A layout pseudo-node owns no widget by contract, so
+        // the only honest assertion for it is that the loader created none.
+        match JsonLoader::load(&document) {
+            Ok(loaded) => {
+                let mounted = loaded.id(&control_id);
+                if LAYOUT_PSEUDO_NODES.contains(&name) {
+                    if mounted.is_some() {
+                        disagreements.push(format!(
+                            "{name}: declared a layout pseudo-node but the loader mounted a control"
+                        ));
+                    }
+                } else {
+                    match mounted {
+                        Some(id) => match read_widget(id, |widget| widget.kind()) {
+                            Some(kind) if kind == capability.kind => {}
+                            Some(kind) => disagreements.push(format!(
+                                "{name}: the loader mounted {kind:?}, the registry says {:?}",
+                                capability.kind
+                            )),
+                            None => disagreements
+                                .push(format!("{name}: the loaded widget is not mounted")),
+                        },
+                        None => {
+                            disagreements.push(format!("{name}: the loader dropped the control"))
+                        }
+                    }
+                }
+            }
+            Err(error) => disagreements.push(format!("{name}: the loader refused it: {error}")),
+        }
+
+        // Mode 2 — the generated tree, read back through the node anchors (which both templates
+        // record, so this one lookup covers the default and the stripped emit paths).
+        match generate(&probe_request(&document, TargetProfile::Default)) {
+            Ok(generated) => {
+                if generated.anchor_for_id(&control_id).is_none() {
+                    disagreements.push(format!(
+                        "{name}: the default template emitted no node ({})",
+                        generated.report.summary()
+                    ));
+                }
+            }
+            Err(error) => disagreements.push(format!("{name}: generation failed: {error}")),
+        }
+        match generate(&probe_request(&document, TargetProfile::Stripped)) {
+            Ok(generated) => {
+                let emitted = generated.anchor_for_id(&control_id).is_some();
+                let reported = generated.report.unsupported.iter().any(|gap| gap.widget == name)
+                    || generated.report.cross_profile_caveats.iter().any(|gap| gap.widget == name);
+                if !emitted && !reported {
+                    disagreements.push(format!(
+                        "{name}: the stripped template neither emitted nor reported it ({})",
+                        generated.report.summary()
+                    ));
+                }
+            }
+            Err(error) => {
+                disagreements.push(format!("{name}: stripped generation failed: {error}"))
+            }
+        }
+        checked += 1;
+    }
+    assert!(
+        checked > 200,
+        "only {checked} controls were compared, so the coverage table has a gap"
+    );
+    assert!(
+        disagreements.is_empty(),
+        "the two modes disagree for {} control(s):\n{}",
+        disagreements.len(),
+        disagreements.join("\n")
+    );
+}

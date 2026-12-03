@@ -1168,7 +1168,8 @@ impl Menu {
     ///
     /// `text`, `enabled`, `checked`, `checkable` and the shortcut label all come from the
     /// registered command, so the menu is a view of the registry rather than a second declaration
-    /// of it. The row keeps the action id; activating it emits [`Self::action_triggered`].
+    /// of it. The row keeps the action id; activating it emits [`Self::action_triggered`] and does
+    /// **not** run the command itself, so the host that forwards that id runs it exactly once.
     /// Returns `None` when the id is unknown, which is the same answer
     /// `ActionManager::action_definition` gives instead of inventing an empty row.
     pub fn add_action_from_manager(
@@ -1222,9 +1223,10 @@ impl Menu {
             let Some(action_id) = item.action_id().map(String::from) else {
                 continue;
             };
-            // Prefer the live cell: it is the snapshot the action's own signals updated, so a
-            // state change made through the registry is observed without a second lookup. Fall
-            // back to the registry for a row that was linked before this cell existed.
+            // Prefer the live cell for the flags: it is the snapshot the action's own
+            // `toggled`/`enabled_changed` signals updated, so a state change made through the
+            // registry is observed without a second lookup. Fall back to the registry for a row
+            // that was linked before this cell existed.
             let live = self
                 .live_actions
                 .iter()
@@ -1233,12 +1235,14 @@ impl Menu {
             let Some(definition) = manager.action_definition(&action_id) else {
                 continue;
             };
-            let (text, enabled, checkable, checked) = match live {
-                Some(state) => (state.text, state.enabled, state.checkable, state.checked),
-                None => {
-                    (definition.text, definition.enabled, definition.checkable, definition.checked)
-                }
+            // The label is read from the registry row, never from the cell: a command's label is
+            // a public field with no change signal, so the cell holds only the text it was
+            // subscribed with, and a rename would otherwise never reach the menu.
+            let (enabled, checkable, checked) = match live {
+                Some(state) => (state.enabled, state.checkable, state.checked),
+                None => (definition.enabled, definition.checkable, definition.checked),
             };
+            let text = definition.text;
             if item.text() != text {
                 item.set_text(text);
                 changed = true;

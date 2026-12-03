@@ -430,4 +430,28 @@ mod tests {
         let read = header.get("alignment").expect("readable");
         assert_eq!(read, CapabilityValue::String(alignment_to_str(Alignment::Center).into()));
     }
+    /// Element ②+④: a press inside emits, outside does not, and disabled is inert.
+    #[test]
+    fn a_press_emits_only_inside_an_enabled_header() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut header = StickyHeader::new(Rect::new(0, 0, 200, 28));
+        let clicks = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&clicks);
+        header.header_clicked.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        header.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(clicks.load(Ordering::SeqCst), 1);
+
+        header.handle_event(&Event::mouse_press(400, 400, 1));
+        assert_eq!(clicks.load(Ordering::SeqCst), 1, "an outside press is not a header click");
+
+        header.set_enabled(false);
+        header.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(clicks.load(Ordering::SeqCst), 1, "a disabled header is inert");
+    }
+
 }

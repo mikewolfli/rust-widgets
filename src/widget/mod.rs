@@ -250,7 +250,7 @@ pub use crate::image::Image;
 pub use crate::image::ImageFormat;
 pub use kind::WidgetKind;
 #[cfg(not(alloc_frugal))]
-pub use save_state::{collect_save_state, restore_save_state};
+pub use save_state::{collect_save_state, duplicate_save_state_keys, restore_save_state};
 pub use save_state::{SaveState, SavedState};
 pub use widget_trait::Widget;
 // Re-export widget types from subfolders

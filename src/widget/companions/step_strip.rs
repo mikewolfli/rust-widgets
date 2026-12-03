@@ -122,6 +122,11 @@ impl StepStripStyle {
 pub struct StepStrip {
     base: BaseWidget,
     steps: Vec<StepEntry>,
+    /// The circle numbers (`1`..=`steps.len()`), derived whenever the step list changes.
+    ///
+    /// Kept as a parallel list rather than formatted inside `draw`: a steady-state frame must
+    /// not allocate, and formatting a number per step per frame did exactly that.
+    number_texts: Vec<String>,
     /// The active step index. Always below `steps.len()` after a clamp.
     current: usize,
     style: StepStripStyle,
@@ -141,6 +146,7 @@ impl StepStrip {
         Self {
             base: BaseWidget::new(WidgetKind::Stepper, geometry, "StepStrip"),
             steps: Vec::new(),
+            number_texts: Vec::new(),
             current: 0,
             style: StepStripStyle::TopStrip,
             clickable: false,
@@ -161,6 +167,8 @@ impl StepStrip {
     /// keeps the last index rather than pointing past the end.
     pub fn set_steps(&mut self, steps: Vec<StepEntry>) {
         self.steps = steps;
+        self.number_texts =
+            (1..=self.steps.len()).map(|number| crate::compat::format!("{}", number)).collect();
         self.current = self.clamp_index(self.current);
         self.base.request_redraw();
     }
@@ -381,9 +389,7 @@ impl Draw for StepStrip {
             let active = index == self.current;
             let (fill, number_ink) = if !self.base.is_enabled() {
                 (pending, ink.blend(&band, 0.35))
-            } else if step.completed {
-                (accent, completed_ink)
-            } else if active {
+            } else if step.completed || active {
                 (accent, completed_ink)
             } else {
                 (pending, ink)
@@ -393,8 +399,8 @@ impl Draw for StepStrip {
                 context.draw_circle_stroke(center, NODE_RADIUS, ink.with_alpha_f32(0.4), 1);
             }
 
-            let number = crate::compat::format!("{}", index + 1);
-            let metrics = context.measure_text(&number, &number_font);
+            let number = self.number_texts.get(index).map(String::as_str).unwrap_or("");
+            let metrics = context.measure_text(number, &number_font);
             context.draw_text_fitted_ellipsis(
                 Rect::new(
                     center.x - NODE_RADIUS as i32,
@@ -402,7 +408,7 @@ impl Draw for StepStrip {
                     NODE_RADIUS * 2,
                     metrics.height.max(1),
                 ),
-                &number,
+                number,
                 &number_font,
                 number_ink,
                 HorizontalAlignment::Center,

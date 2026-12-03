@@ -572,9 +572,14 @@ impl ActionManager {
     /// Subscribes one host to an action's live state.
     ///
     /// The returned cell starts at the command's current values and is updated from the action's
-    /// own `toggled` / `enabled_changed` signals. This is the "live subscription" half of
-    /// COMP-25: a host does not poll the registry, and several hosts of one command each get
-    /// their own cell so dropping a host leaves no subscriber pointing at a destroyed widget.
+    /// own `toggled` / `enabled_changed` / `visible_changed` signals. This is the "live
+    /// subscription" half of COMP-25: a host does not poll the registry, and several hosts of one
+    /// command each get their own cell so dropping a host leaves no subscriber pointing at a
+    /// destroyed widget.
+    ///
+    /// The cell's `text` is the label at subscription time: a command's label is a public field
+    /// with no change signal, so a host that must show a renamed label reads it through
+    /// [`Self::action_definition`] (every `refresh_action_states` path does).
     pub fn watch_action(&self, action_id: &str) -> Option<Arc<Mutex<ActionLiveState>>> {
         let definition = self.action_definition(action_id)?;
         let state = Arc::new(Mutex::new(ActionLiveState::from_definition(&definition)));
@@ -588,6 +593,12 @@ impl ActionManager {
                 let mut state = lock(&checked_state);
                 state.checked = *checked;
                 state.checkable = true;
+            });
+            // The cell promises live state, so a visibility transition has to reach it through the
+            // action's own signal rather than staying at its subscription-time value.
+            let visible_state = Arc::clone(&state);
+            action.connect_visible_changed_ref(move |visible| {
+                lock(&visible_state).visible = *visible;
             });
         }
         Some(state)

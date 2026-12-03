@@ -171,8 +171,14 @@ pub(super) fn word_spans(text: &str, span: (usize, usize)) -> (usize, usize) {
         return span;
     }
     let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
-    let mut start = span.0.min(text.len());
-    let mut end = span.1.max(start).min(text.len());
+    // The spans come from `differing_spans`, which only ever yields char boundaries; a hand-built
+    // `DiffLine` (the struct's fields are public) can carry any byte offset. Round each end to a
+    // boundary instead of slicing at an offset that splits a multi-byte character.
+    let mut start = floor_char_boundary(text, span.0.min(text.len()));
+    let mut end = ceil_char_boundary(text, span.1.max(span.0).min(text.len()));
+    if start > end {
+        start = end;
+    }
     if start == end {
         // An empty span sits between two characters; take the word on either side.
         start = text[..start]
@@ -207,6 +213,24 @@ pub(super) fn word_spans(text: &str, span: (usize, usize)) -> (usize, usize) {
     (start, end)
 }
 
+/// The largest char boundary at or below `index`.
+fn floor_char_boundary(text: &str, index: usize) -> usize {
+    let mut index = index.min(text.len());
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+/// The smallest char boundary at or above `index`.
+fn ceil_char_boundary(text: &str, index: usize) -> usize {
+    let mut index = index.min(text.len());
+    while index < text.len() && !text.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
 /// The byte spans that differ between two lines.
 ///
 /// The common prefix and suffix are trimmed; what remains is the changed run on each side. That
@@ -239,4 +263,100 @@ pub(super) fn differing_spans(left: &str, right: &str) -> ((usize, usize), (usiz
         .get(right_chars.len().saturating_sub(suffix))
         .map_or(right.len(), |(offset, _)| *offset);
     ((left_start, left_end.max(left_start)), (right_start, right_end.max(right_start)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitespace_tokens_round_trip_including_their_aliases() {
+        for mode in [
+            WhitespaceMode::Show,
+            WhitespaceMode::IgnoreEol,
+            WhitespaceMode::IgnoreAll,
+            WhitespaceMode::MarkBlankChanges,
+        ] {
+            assert_eq!(WhitespaceMode::from_token(mode.as_str()), Some(mode));
+        }
+        assert_eq!(WhitespaceMode::from_token("exact"), Some(WhitespaceMode::Show));
+        assert_eq!(WhitespaceMode::from_token("ignore_trailing"), Some(WhitespaceMode::IgnoreEol));
+        assert_eq!(
+            WhitespaceMode::from_token("ignore_whitespace"),
+            Some(WhitespaceMode::IgnoreAll)
+        );
+        assert_eq!(
+            WhitespaceMode::from_token("mark_blank"),
+            Some(WhitespaceMode::MarkBlankChanges)
+        );
+        assert_eq!(WhitespaceMode::from_token("keep"), None);
+    }
+
+    #[test]
+    fn view_mode_tokens_round_trip_including_their_aliases() {
+        for mode in [DiffViewMode::SideBySide, DiffViewMode::Unified] {
+            assert_eq!(DiffViewMode::from_token(mode.as_str()), Some(mode));
+        }
+        assert_eq!(DiffViewMode::from_token("split"), Some(DiffViewMode::SideBySide));
+        assert_eq!(DiffViewMode::from_token("patch"), Some(DiffViewMode::Unified));
+        assert_eq!(DiffViewMode::from_token("columns"), None);
+    }
+
+    #[test]
+    fn the_comparison_key_borrows_when_no_rule_rewrites_the_line() {
+        assert!(matches!(WhitespaceMode::Show.key_for("a b"), Cow::Borrowed("a b")));
+        assert!(matches!(WhitespaceMode::IgnoreEol.key_for("a b  "), Cow::Borrowed("a b")));
+        match WhitespaceMode::IgnoreAll.key_for(" a\tb ") {
+            Cow::Owned(value) => assert_eq!(value, "ab"),
+            Cow::Borrowed(_) => panic!("IgnoreAll must normalise"),
+        }
+    }
+
+    #[test]
+    fn a_changed_row_precomputes_its_spans_and_whitespace_flag() {
+        let changed = DiffLine::new(
+            Some("let value = 1;".to_string()),
+            Some("let value = 2;".to_string()),
+            DiffKind::Changed,
+        );
+        assert!(!changed.blank_only);
+        assert_eq!(changed.changed_spans, Some(((12, 13), (12, 13))));
+
+        let blank =
+            DiffLine::new(Some("a   b".to_string()), Some("a b".to_string()), DiffKind::Changed);
+        assert!(blank.blank_only);
+
+        // Only `Changed` rows carry spans; equal/added/removed rows do not.
+        let added = DiffLine::new(None, Some("x".to_string()), DiffKind::Added);
+        assert_eq!(added.changed_spans, None);
+        assert!(!added.blank_only);
+    }
+
+    #[test]
+    fn differing_spans_trim_the_common_prefix_and_suffix() {
+        assert_eq!(differing_spans("abcXYZdef", "abcQdef"), ((3, 6), (3, 4)));
+        assert_eq!(differing_spans("same", "same"), ((4, 4), (4, 4)));
+        assert_eq!(differing_spans("", "new"), ((0, 0), (0, 3)));
+        // Multi-byte characters move by their UTF-8 length, not by one byte.
+        assert_eq!(differing_spans("a→b", "a←b"), ((1, 4), (1, 4)));
+    }
+
+    #[test]
+    fn word_spans_widen_to_identifier_boundaries() {
+        assert_eq!(word_spans("let value = 1;", (4, 5)), (4, 9));
+        // An empty span selects the word around the insertion point.
+        assert_eq!(word_spans("let value = 1;", (5, 5)), (4, 9));
+        // A span at the end of the text is returned unchanged.
+        let end = ("abc".len(), "abc".len());
+        assert_eq!(word_spans("abc", end), end);
+        // Non-ASCII letters are word characters too.
+        assert_eq!(word_spans("naïve", (2, 3)), (0, 6));
+    }
+
+    #[test]
+    fn whitespace_collapse_removes_every_kind_of_space() {
+        assert_eq!(collapse_whitespace(" a \t b\n c "), "abc");
+        assert_eq!(collapse_whitespace(""), "");
+        assert_eq!(collapse_whitespace("   "), "");
+    }
 }

@@ -8,7 +8,6 @@ rust-version = "1.88"
 license = "MIT"
 description = "The embedded font payloads behind rust_widgets' fonts-* features, kept out of the library's crates.io package (10 MiB ceiling)"
 authors = ["Mike Li <mikewolfli@163.com>"]
-homepage = "https://github.com/mikewolfli/rust-widgets"
 repository = "https://github.com/mikewolfli/rust-widgets"
 readme = "README.md"
 keywords = ["gui", "fonts", "emoji", "cjk", "no-std"]

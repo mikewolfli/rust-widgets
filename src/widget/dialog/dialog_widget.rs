@@ -2031,4 +2031,26 @@ mod tests {
         });
         d.handle_event(&Event::MouseMove { pos: Point::new(i32::MIN, i32::MIN) });
     }
+    /// S3-08: hiding is not closing. Only `close` may emit the lifecycle signal.
+    #[test]
+    fn hiding_a_dialog_does_not_emit_closed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut dialog = Dialog::new(Rect::new(0, 0, 320, 240));
+        let closes = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&closes);
+        dialog.closed.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        dialog.open();
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "opening is not closing");
+        crate::widget::Widget::set_visible(&mut dialog, false);
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "a visibility switch is not a close");
+
+        dialog.close();
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+    }
+
 }

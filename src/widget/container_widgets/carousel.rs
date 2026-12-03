@@ -2132,6 +2132,11 @@ mod tests {
     /// colour and cannot see the chrome around it. This is the evidence behind the
     /// `carousel` data-colour exemption: the panel, marks and border still follow the
     /// appearance even when a data-coloured page is showing.
+    ///
+    /// `full_widgets`: the appearance is switched through `crate::theme` (a device profile) and
+    /// the preset appearances live in `widget::census` (a device profile with the full widget
+    /// set). A registry-less unstripped build has neither.
+    #[cfg(full_widgets)]
     #[test]
     fn the_chrome_follows_the_appearance_beneath_a_data_coloured_page() {
         let _guard = crate::style::theme_test_guard();

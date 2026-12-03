@@ -48,4 +48,36 @@ mod tests {
         assert_eq!(queued.unwrap(), event);
         assert!(DragDropManager::poll_drop_event_with(&stub).is_none());
     }
+
+    #[test]
+    fn the_clipboard_holds_the_latest_text_across_writes() {
+        let _guard = clipboard_test_guard();
+        let stub = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
+        assert!(ClipboardManager::set_text_with(&stub, ""));
+        assert_eq!(ClipboardManager::text_with(&stub), crate::compat::String::new());
+        assert!(ClipboardManager::set_text_with(&stub, "first"));
+        assert!(ClipboardManager::set_text_with(&stub, "second"));
+        assert_eq!(ClipboardManager::text_with(&stub), "second".to_string());
+    }
+
+    #[test]
+    fn multibyte_clipboard_text_round_trips() {
+        let _guard = clipboard_test_guard();
+        let stub = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
+        let text = "中文 → naïve";
+        assert!(ClipboardManager::set_text_with(&stub, text));
+        assert_eq!(ClipboardManager::text_with(&stub), text.to_string());
+    }
+
+    #[test]
+    fn a_drag_needs_an_existing_source_widget() {
+        let stub = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
+        let source = stub.create_window("source", 0, 0, 10, 10);
+        assert!(DragDropManager::begin_drag_with(&stub, source, "text/plain", b"x"));
+        // An unknown id is refused, so a drag cannot name a window that does not exist.
+        assert!(!DragDropManager::begin_drag_with(&stub, source + 10_000, "text/plain", b"x"));
+        // The accepted drag is queued as a pending drop for the host to resolve.
+        let queued = DragDropManager::poll_drop_event_with(&stub).expect("queued drag");
+        assert_eq!(queued.source_widget_id, source);
+    }
 }

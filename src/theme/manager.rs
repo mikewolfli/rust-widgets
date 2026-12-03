@@ -2807,6 +2807,40 @@ mod theme_crossfade_tests {
         manager
     }
 
+    /// A crossfade driven by many small ticks converges exactly on the target and then stops.
+    ///
+    /// The existing two-tick test proves the midpoint is neither endpoint; this one proves the
+    /// *end* is the target under the frame pattern a real loop produces (1 ms steps) and that the
+    /// transition reports completion instead of owing frames forever. An eased blend that
+    /// overshoots, or a tick that only stops at exactly `duration_ms`, would show up here.
+    #[test]
+    fn a_crossfade_converges_under_small_ticks_and_stops() {
+        let _guard = crate::theme::theme_test_guard();
+        let mut manager = manager_with_dark();
+        let target = Theme::dark().colors;
+        assert!(manager.set_theme_faded("dark", THEME_CROSSFADE_DEFAULT_MS));
+
+        let mut ticks = 0;
+        while manager.tick_theme_crossfade(1) {
+            ticks += 1;
+            assert!(
+                ticks <= THEME_CROSSFADE_DEFAULT_MS,
+                "the fade must converge within its own duration, not keep owing frames"
+            );
+        }
+        assert!(
+            ticks > 0,
+            "a {THEME_CROSSFADE_DEFAULT_MS} ms fade cannot finish on the first tick"
+        );
+        assert_eq!(
+            manager.effective_colors().background,
+            target.background,
+            "the last frame shows the target palette"
+        );
+        assert_eq!(manager.effective_colors().foreground, target.foreground);
+        assert!(!manager.tick_theme_crossfade(16), "a finished fade owes no further frames");
+    }
+
     /// A faded switch shows the source palette first, an in-between palette halfway, and the
     /// target palette when it ends.
     ///

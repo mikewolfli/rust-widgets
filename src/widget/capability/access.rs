@@ -36,8 +36,6 @@ use crate::core::ObjectId;
 use crate::widget::advanced_widgets::date_edit::Date;
 #[cfg(full_widgets)]
 use crate::widget::advanced_widgets::time_edit::Time;
-#[cfg(full_widgets)]
-use crate::widget::capability::coercion::*;
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::container_widgets::scrollarea::ScrollBarPolicy;
 use crate::widget::input_widgets::listbox::SelectionMode as ListBoxSelectionMode;
@@ -885,9 +883,15 @@ pub fn default_widget_property_default_value(
             _ => return None,
         },
         WidgetKind::Calendar => match property_name {
-            "selected_date" => {
-                CapabilityValue::String(naive_date_to_string(chrono::Local::now().date_naive()))
-            }
+            // `Calendar::new` opens on today, which is a *constructor* decision. Publishing the
+            // wall clock as the schema default made every artifact that carries it rotate at
+            // midnight: `docs/capability_schema.json` held one day's date, so
+            // `check_capability_schema_is_current` failed on the day after the export with a diff
+            // no edit could explain — the same nightly-rotation class the calendar snapshot fixed
+            // by pinning its sample day. `Null` is this table's declared "materialised at
+            // construction" answer (see `schema_defaults_write_back_through_the_property_route`),
+            // and it is what the write-back route already skips.
+            "selected_date" => CapabilityValue::Null,
             "minimum_date" => CapabilityValue::String("1900-01-01".to_string()),
             "maximum_date" => CapabilityValue::String("3000-12-31".to_string()),
             "first_day_of_week" => CapabilityValue::String("mon".to_string()),

@@ -142,3 +142,57 @@ pub const CAPACITY_OVERFLOW: &str = "RWCLI-008";
 pub const ARTIFACT_DRIFT: &str = "RWCLI-011";
 /// RWCLI-012 — an I/O operation failed.
 pub const IO_FAILED: &str = "RWCLI-012";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_diagnostic_has_no_location_and_no_node() {
+        let diagnostic = Diagnostic::file("RWCLI-001", Severity::Error, "ui.json", "bad".into());
+        assert_eq!(diagnostic.line, 0);
+        assert_eq!(diagnostic.column, 0);
+        assert_eq!(diagnostic.node_path, None);
+        assert_eq!(diagnostic.to_text(), "ui.json: error[RWCLI-001]: bad");
+    }
+
+    #[test]
+    fn a_located_diagnostic_prints_line_column_node_and_hint() {
+        let diagnostic = Diagnostic::at(
+            "RWCLI-002",
+            Severity::Warning,
+            "ui.json",
+            4,
+            7,
+            "unexpected token".into(),
+        )
+        .with_node("root/[0]".into())
+        .with_hint("remove the comma".into());
+        assert_eq!(
+            diagnostic.to_text(),
+            "ui.json:4:7: warning[RWCLI-002]: unexpected token (node root/[0])\n  hint: remove the comma"
+        );
+    }
+
+    #[test]
+    fn the_json_form_carries_every_field_with_the_stable_spelling() {
+        let diagnostic = Diagnostic::at("RWCLI-003", Severity::Note, "ui.json", 0, 2, "hint".into())
+            .with_node("root".into());
+        let json = diagnostic.to_json();
+        assert_eq!(json["code"], "RWCLI-003");
+        assert_eq!(json["severity"], "note");
+        assert_eq!(json["file"], "ui.json");
+        assert_eq!(json["line"], 0);
+        assert_eq!(json["column"], 2);
+        assert_eq!(json["node_path"], "root");
+        assert_eq!(json["message"], "hint");
+        assert_eq!(json["hint"], Value::Null);
+    }
+
+    #[test]
+    fn every_severity_has_a_stable_spelling() {
+        assert_eq!(Severity::Error.as_str(), "error");
+        assert_eq!(Severity::Warning.as_str(), "warning");
+        assert_eq!(Severity::Note.as_str(), "note");
+    }
+}

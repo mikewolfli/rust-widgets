@@ -25,8 +25,10 @@
 // rewritten to avoid APIs those profiles do not have.
 #![cfg(all(full_widgets, feature = "desktop"))]
 
+mod gesture_sim;
+
 use rust_widgets::core::{Color, Point, Rect};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::event::{EventHandler};
 use rust_widgets::widget::draw_bridge::draw_of;
 use rust_widgets::widget::svg::render_widget_to_svg_on;
 use rust_widgets::widget::SignaturePad;
@@ -48,14 +50,14 @@ fn ink_segments(svg: &str) -> usize {
     svg.lines().filter(|l| l.contains("<line ") && l.contains("stroke-width=\"2\"")).count()
 }
 
-/// Drives a press → moves → release, returning the pad for rendering.
+/// Drives a press → moves → release through the shared gesture composer.
+///
+/// The envelope lives in `tests/gesture_sim` so this probe and the code-editor probe cannot drift
+/// apart about what "a drag" is (B32-S5-04).
 fn draw_stroke_through(pad: &mut SignaturePad, points: &[Point]) {
-    pad.handle_event(&Event::MousePress { pos: points[0], button: 1, modifiers: 0 });
-    for p in &points[1..] {
-        pad.handle_event(&Event::MouseMove { pos: *p });
+    for event in gesture_sim::drag_events(points) {
+        pad.handle_event(&event);
     }
-    let last = points[points.len() - 1];
-    pad.handle_event(&Event::MouseRelease { pos: last, button: 1, modifiers: 0 });
 }
 
 #[test]
@@ -109,11 +111,12 @@ fn probe_jitter_is_still_dropped() {
 
     // A press, then twenty moves that all land on the same pixel, all within the same
     // millisecond. Both the distance rule and the interval rule reject every one of them.
-    pad.handle_event(&Event::MousePress { pos: Point::new(10, 20), button: 1, modifiers: 0 });
-    for _ in 0..20 {
-        pad.handle_event(&Event::MouseMove { pos: Point::new(10, 20) });
+    let mut jitter = vec![Point::new(10, 20)];
+    jitter.extend(std::iter::repeat_n(Point::new(10, 20), 20));
+    jitter.push(Point::new(10, 20));
+    for event in gesture_sim::drag_events(&jitter) {
+        pad.handle_event(&event);
     }
-    pad.handle_event(&Event::MouseRelease { pos: Point::new(10, 20), button: 1, modifiers: 0 });
 
     let stored = pad.strokes().first().expect("one committed stroke");
     assert_eq!(

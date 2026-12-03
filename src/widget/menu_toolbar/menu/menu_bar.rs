@@ -766,17 +766,31 @@ impl MenuBar {
         self.attached_menu_mut(index)
     }
 
+    /// Declares that the host bridged this bar to the platform's menu bar.
+    ///
+    /// This is the intent-named spelling of [`Self::set_native`] (principle #52): the caller states
+    /// *what* is true ("the host bridged it") rather than *how* it was implemented. Both spellings
+    /// write the same field, so an existing caller keeps working and new code reads as intent.
+    pub fn set_platform_bridged(&mut self, bridged: bool) {
+        self.native_menu_bar = bridged;
+    }
+
+    /// Whether the host declared that this bar is bridged to the platform's menu bar.
+    pub fn is_platform_bridged(&self) -> bool {
+        self.native_menu_bar
+    }
+
     /// Declares that the host bridged this bar to the platform's native menu bar.
     ///
     /// Metadata only: the widget still paints and answers events, so a host is free to
     /// hide it or leave it as a fallback. Defaults to `false`.
     pub fn set_native(&mut self, native: bool) {
-        self.native_menu_bar = native;
+        self.set_platform_bridged(native);
     }
 
     /// Whether the host declared a native menu-bar bridge.
     pub fn is_native(&self) -> bool {
-        self.native_menu_bar
+        self.is_platform_bridged()
     }
 
     /// Registers a live action with this bar and returns its index.
@@ -822,6 +836,10 @@ impl MenuBar {
     }
 
     /// Applies registry state to every command this bar presents.
+    ///
+    /// The label comes from the registry row (a label has no change signal) and the flags from the
+    /// live cell when the bar subscribed to one, so a signal-observed transition is what the bar
+    /// shows.
     pub fn refresh_action_states(&mut self, manager: &crate::action::ActionManager) {
         let mut changed = false;
         for action in &mut self.actions {
@@ -836,12 +854,11 @@ impl MenuBar {
                 .iter()
                 .find(|(id, _)| id == &action_id)
                 .map(|(_, state)| lock(state).clone());
-            let (text, enabled, checkable, checked) = match live {
-                Some(state) => (state.text, state.enabled, state.checkable, state.checked),
-                None => {
-                    (definition.text, definition.enabled, definition.checkable, definition.checked)
-                }
+            let (enabled, checkable, checked) = match live {
+                Some(state) => (state.enabled, state.checkable, state.checked),
+                None => (definition.enabled, definition.checkable, definition.checked),
             };
+            let text = definition.text;
             if action.text() != text {
                 action.set_text(text);
                 changed = true;

@@ -569,4 +569,24 @@ mod tests {
         let focused = crate::widget::svg::render_to_svg(&mut bar);
         assert_ne!(resting, focused, "a Tab-focused find bar must paint a distinct frame");
     }
+    /// S3-08: hiding the bar is not closing it.
+    #[test]
+    fn hiding_a_find_bar_does_not_emit_closed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut bar = TreeFindBar::new(Rect::new(0, 0, 240, 28));
+        let closes = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&closes);
+        bar.closed.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        bar.open();
+        crate::widget::Widget::set_visible(&mut bar, false);
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "a visibility switch is not a close");
+        bar.close();
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+    }
+
 }

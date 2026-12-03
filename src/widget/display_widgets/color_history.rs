@@ -588,12 +588,12 @@ impl Draw for ColorHistory {
                 context.fill_rect(swatch_rect, *color);
                 context.draw_rect_stroke(swatch_rect, accent, 2);
             } else {
-                crate::widget::companions::Swatch::paint_cell(
-                    context,
-                    swatch_rect,
-                    *color,
-                    outline,
-                );
+                // The same two calls `companions::Swatch::paint_cell` makes. That helper lives in a
+                // `full_widgets` module, and this control is compiled in every unstripped profile,
+                // so calling it left the registry-less profile (`--features android` without a
+                // device profile) unable to compile at all.
+                context.fill_rect(swatch_rect, *color);
+                context.draw_rect(swatch_rect, outline);
             }
 
             // Hovered highlight: the same accent, weaker, so hover and selection are one

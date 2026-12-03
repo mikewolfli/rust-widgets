@@ -400,4 +400,27 @@ mod tests {
         }
         assert_eq!(KeyTipCorner::from_str("nowhere"), None);
     }
+    /// Element ②: the badge is inert but its base still tracks hover.
+    #[test]
+    fn hover_reaches_the_badge_base() {
+        let mut badge = KeyTipBadge::new("F");
+        badge.set_geometry(Rect::new(0, 0, 18, 14));
+        badge.handle_event(&Event::MouseEnter { pos: Point::new(2, 2) });
+        assert!(badge.base.is_hovered());
+    }
+
+    /// Element ③: an anchor with no extent still yields the badge's own rectangle.
+    #[test]
+    fn a_degenerate_anchor_keeps_the_badge_size() {
+        let badge = KeyTipBadge::new("F");
+        for target in [
+            Rect::new(0, 0, 0, 0),
+            Rect::new(10, 10, 1, 1),
+            Rect::new(-20, -20, 0, 0),
+        ] {
+            let placed = badge.rect_for(target);
+            assert_eq!((placed.width, placed.height), (18, 14));
+        }
+    }
+
 }

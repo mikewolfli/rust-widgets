@@ -1921,9 +1921,10 @@ mod tests {
     /// kind a JSON document can produce, and the loader's stylesheet pass is the only consumer
     /// of the string.
     ///
-    /// Gated on the registry's own gate: `WidgetFactory` is absent from the stripped profiles,
+    /// Gated on the registry's own gate: `WidgetFactory::shared` is absent from the stripped
+    /// profiles **and** from a registry-less unstripped build (`android` with no device profile),
     /// where this test would otherwise fail to compile rather than skip.
-    #[cfg(widgets_unstripped)]
+    #[cfg(full_widgets)]
     #[test]
     fn css_name_matches_the_debug_spelling_for_every_registered_kind() {
         let capabilities = crate::widget::WidgetFactory::shared().capabilities();
@@ -1958,7 +1959,10 @@ mod tests {
     /// The sweep runs over the registry, which holds every kind a JSON document can produce, and
     /// additionally names the three kinds that exposed the disagreement so a future edit to the
     /// table cannot make the check vacuous.
-    #[cfg(widgets_unstripped)]
+    ///
+    /// `full_widgets`: the registry (`WidgetFactory::shared`) is not compiled in a stripped or
+    /// registry-less build.
+    #[cfg(full_widgets)]
     #[test]
     fn every_ime_accepting_kind_also_wants_keyboard_focus() {
         let capabilities = crate::widget::WidgetFactory::shared().capabilities();

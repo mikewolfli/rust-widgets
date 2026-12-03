@@ -97,19 +97,23 @@ impl Button {
     /// Applies the linked command's live state to this button.
     ///
     /// Called explicitly because a signal callback cannot borrow the widget; a host calls it from
-    /// its event or paint path. Returns whether the button changed.
+    /// its event or paint path. Returns whether the button changed. The label is read from the
+    /// registry row because a label has no change signal, while the enabled flag prefers the live
+    /// cell the command's signals update.
     #[cfg(full_widgets)]
     pub fn refresh_action_state(&mut self, manager: &crate::action::ActionManager) -> bool {
         let Some(action_id) = self.action_id.clone() else {
             return false;
         };
-        let live = self.live_action.as_ref().map(|state| lock(state).clone());
-        let definition = manager.action_definition(&action_id);
-        let (text, enabled) = match (live, definition) {
-            (Some(state), _) => (state.text, state.enabled),
-            (None, Some(definition)) => (definition.text, definition.enabled),
-            (None, None) => return false,
+        let Some(definition) = manager.action_definition(&action_id) else {
+            return false;
         };
+        let live = self.live_action.as_ref().map(|state| lock(state).clone());
+        let enabled = match live {
+            Some(state) => state.enabled,
+            None => definition.enabled,
+        };
+        let text = definition.text;
         let mut changed = false;
         if self.text != text {
             self.set_text(text);

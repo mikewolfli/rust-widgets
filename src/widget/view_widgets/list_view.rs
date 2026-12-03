@@ -2031,7 +2031,11 @@ impl crate::event::EventHandler for ListView {
             }
             crate::event::Event::Wheel { delta, modifiers } => {
                 let scroll = crate::event::WheelScroll::from_event(*delta, *modifiers, 1);
+                let before = self.scroll_row;
                 self.scroll_by_lines(-(scroll.lines_y as isize));
+                // C2-D0: only a list that actually moved claims the notch, so an outer
+                // ScrollArea still scrolls when this list is at its end.
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll_row);
             }
             crate::event::Event::KeyPress { key, modifiers }
                 if self.base.focus_reason().is_some() =>

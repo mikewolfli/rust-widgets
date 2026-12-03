@@ -310,4 +310,41 @@ mod tests {
         assert_eq!(host.pop(), Some(9));
         assert_eq!(host.pop(), None);
     }
+    /// Element ②+④: Escape and an outside press ask for dismissal; a disabled host asks for nothing.
+    #[test]
+    fn escape_and_outside_presses_request_dismissal_only_when_enabled() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut host = ModalHost::new(Rect::new(0, 0, 400, 300));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&requests);
+        host.dismiss_requested.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        host.push(11);
+        host.handle_event(&Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 });
+        assert_eq!(requests.load(Ordering::SeqCst), 1, "Escape requests one dismissal");
+
+        host.handle_event(&Event::mouse_press(4, 4, 1));
+        assert_eq!(requests.load(Ordering::SeqCst), 1, "a press inside the host is not a dismissal");
+
+        host.handle_event(&Event::mouse_press(500, 500, 1));
+        assert_eq!(requests.load(Ordering::SeqCst), 2, "a press outside is a dismissal");
+
+        host.set_enabled(false);
+        host.handle_event(&Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 });
+        assert_eq!(requests.load(Ordering::SeqCst), 2, "a disabled host is inert");
+    }
+
+    /// Element ③: popping an empty stack and removing an absent modal are no-ops.
+    #[test]
+    fn empty_stack_boundaries_are_no_ops() {
+        let mut host = ModalHost::new(Rect::new(0, 0, 400, 300));
+        assert_eq!(host.pop(), None);
+        assert!(!host.remove(99));
+        assert_eq!(host.depth(), 0);
+    }
+
 }

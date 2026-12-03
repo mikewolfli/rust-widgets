@@ -1282,9 +1282,13 @@ impl crate::event::EventHandler for VirtualList {
                 // One notch is one row. `scroll_by_rows` takes a positive delta as
                 // moving toward later rows, which is the negative event direction.
                 let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
+                let before = self.scroll_row;
                 if scroll.lines_y != 0 {
                     self.scroll_by_rows(-(scroll.lines_y as isize));
                 }
+                // C2-D0: a list at its end must not swallow the notch, or a ScrollArea
+                // above it can never scroll a nested list.
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll_row);
             }
             Event::KeyPress { key, modifiers } if self.base.focus_reason().is_some() => {
                 let page = self.visible_row_capacity().max(1);

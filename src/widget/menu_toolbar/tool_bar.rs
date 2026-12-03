@@ -1362,6 +1362,11 @@ impl ToolBar {
     /// id a host can pass straight to `ActionManager::trigger_action`. Label and state are read
     /// from the registry, which makes the toolbar a view of the commands rather than a second
     /// declaration of them. Returns `None` for an unknown id.
+    ///
+    /// The item is a request, not a second trigger: pressing it reports the id and does **not**
+    /// run the command itself, so a host that forwards the reported id runs it exactly once.
+    /// [`Self::add_action_ref`] is the other half of the same rule — an item built from a widget
+    /// [`Action`] does fire that action, because there is no registry behind it to route to.
     pub fn add_action_from_manager(
         &mut self,
         manager: &mut crate::action::ActionManager,
@@ -1398,9 +1403,11 @@ impl ToolBar {
 
     /// Applies registry state to every linked item.
     ///
-    /// The live cell is preferred when present, so a state change observed through the action's
-    /// signals is what the strip shows; the registry is the fallback for an item that has no
-    /// cell (for example one restored from `restore_state`).
+    /// The label is read from the registry row and the flags from the live cell when present, so
+    /// a state change observed through the action's signals is what the strip shows; the registry
+    /// is the fallback for an item that has no cell (for example one restored from
+    /// `restore_state`). A label has no change signal, so the cell can only hold the text it was
+    /// subscribed with — reading it there would make a rename invisible.
     pub fn refresh_action_states(&mut self, manager: &crate::action::ActionManager) {
         let mut changed = false;
         for item in &mut self.items {
@@ -1413,12 +1420,11 @@ impl ToolBar {
                 .iter()
                 .find(|(id, _)| id == &action_id)
                 .map(|(_, state)| lock(state).clone());
-            let (text, enabled, checkable, checked) = match live {
-                Some(state) => (state.text, state.enabled, state.checkable, state.checked),
-                None => {
-                    (definition.text, definition.enabled, definition.checkable, definition.checked)
-                }
+            let (enabled, checkable, checked) = match live {
+                Some(state) => (state.enabled, state.checkable, state.checked),
+                None => (definition.enabled, definition.checkable, definition.checked),
             };
+            let text = definition.text;
             if item.text() != text {
                 item.set_text(text);
                 changed = true;

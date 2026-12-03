@@ -6,7 +6,6 @@ rust-version = "1.88"
 license = "MIT"
 description = "Optional widget suites for rust_widgets — forms, web controls, finance, maps, project, devtools and media groups with complete property, method, event, layout, wiring and capability surfaces"
 authors = ["Mike Li <mikewolfli@163.com>"]
-homepage = "https://github.com/mikewolfli/rust-widgets"
 repository = "https://github.com/mikewolfli/rust-widgets"
 readme = "README.md"
 keywords = ["gui", "widget", "form", "web", "layout"]

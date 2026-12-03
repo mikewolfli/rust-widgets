@@ -236,3 +236,112 @@ fn parse_flags(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_args(args: &[&str]) -> Result<Options, String> {
+        parse(args.iter().map(|arg| String::from(*arg)))
+    }
+
+    #[test]
+    fn check_accepts_its_shared_flags_before_or_after_the_command() {
+        let options = parse_args(&["--json", "check", "ui.json", "--strict"]).unwrap();
+        assert!(options.json && options.strict);
+        assert!(matches!(
+            options.command,
+            Command::Check { ref input } if input == &PathBuf::from("ui.json")
+        ));
+    }
+
+    #[test]
+    fn check_rejects_the_generate_only_flags_instead_of_dropping_them() {
+        for flag in ["--check", "--css", "--target"] {
+            let error = parse_args(&["check", "ui.json", flag]).unwrap_err();
+            assert!(error.contains("unknown argument"), "{flag}: {error}");
+        }
+    }
+
+    #[test]
+    fn json2rust_collects_every_generation_flag() {
+        let options = parse_args(&[
+            "json2rust",
+            "ui.json",
+            "-o",
+            "out",
+            "--css",
+            "a.css",
+            "--css",
+            "b.css",
+            "--target",
+            "default",
+            "--target",
+            "stripped",
+            "--check",
+        ])
+        .unwrap();
+        match options.command {
+            Command::Json2Rust { input, overrides, targets, check } => {
+                assert_eq!(input, PathBuf::from("ui.json"));
+                assert_eq!(overrides.output_dir, Some(PathBuf::from("out")));
+                assert_eq!(overrides.stylesheets, vec![PathBuf::from("a.css"), PathBuf::from("b.css")]);
+                assert_eq!(targets, vec![TargetProfile::Default, TargetProfile::Stripped]);
+                assert!(check);
+            }
+            other => panic!("expected json2rust, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fmt_and_create_parse_their_own_flags() {
+        let fmt = parse_args(&["fmt", "ui.json", "-o", "pretty.json"]).unwrap();
+        assert!(matches!(
+            fmt.command,
+            Command::Fmt { ref input, ref output }
+                if input == &PathBuf::from("ui.json")
+                    && output == &Some(PathBuf::from("pretty.json"))
+        ));
+
+        let create = parse_args(&[
+            "create",
+            "demo",
+            "--profile",
+            "mobile",
+            "-o",
+            "projects",
+            "--rust-widgets-path",
+            "../lib",
+        ])
+        .unwrap();
+        match create.command {
+            Command::Create { name, profile, output_root, rust_widgets_path } => {
+                assert_eq!(name, "demo");
+                assert_eq!(profile, ProjectProfile::Mobile);
+                assert_eq!(output_root, PathBuf::from("projects"));
+                assert_eq!(rust_widgets_path, Some(PathBuf::from("../lib")));
+            }
+            other => panic!("expected create, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn help_forms_and_parse_errors_are_reported() {
+        assert!(matches!(parse_args(&["help"]).unwrap().command, Command::Help));
+        assert!(matches!(parse_args(&["-h"]).unwrap().command, Command::Help));
+        assert!(matches!(parse_args(&["--help"]).unwrap().command, Command::Help));
+
+        assert_eq!(parse_args(&[]).unwrap_err(), "no command given");
+        assert!(parse_args(&["frobnicate"]).unwrap_err().contains("unknown command"));
+        assert!(parse_args(&["check"]).unwrap_err().contains("needs an input path"));
+        assert!(parse_args(&["check", "--json"]).unwrap_err().contains("expected an input path"));
+        assert!(parse_args(&["--nope", "check", "x"]).unwrap_err().contains("unknown flag"));
+        assert!(parse_args(&["json2rust", "x", "--target", "wide"])
+            .unwrap_err()
+            .contains("unknown target"));
+        assert!(parse_args(&["create", "x", "--profile", "watch"])
+            .unwrap_err()
+            .contains("unknown profile"));
+        assert!(parse_args(&["create", "--profile"]).unwrap_err().contains("project name"));
+    }
+}

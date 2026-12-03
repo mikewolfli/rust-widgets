@@ -130,6 +130,39 @@ mod tests {
             );
         }
     }
+    /// Every shipped preset loads and the set covers both appearances (F-19/S4-06).
+    ///
+    /// The byte comparison in `fixtures_match_the_built_in_presets` only knows the two presets the
+    /// library builds in (`default`/`dark`); `themes/` ships four, because the macOS pair carries
+    /// the host's system UI family and cannot be byte-compared on every host. They must still be
+    /// complete themes: a file that parses but has an empty name or one appearance missing would
+    /// leave a host without a preset for that mode.
+    #[test]
+    fn every_shipped_preset_loads_and_both_appearances_are_represented() {
+        use rust_widgets::theme::AppearanceMode;
+
+        let mut light = 0usize;
+        let mut dark = 0usize;
+        for preset in ["default", "dark", "macos-light", "macos-dark"] {
+            let path = fixture_path(preset);
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{path} is missing: {error}"));
+            let theme: Theme = serde_json::from_str(&text)
+                .unwrap_or_else(|error| panic!("{path} does not deserialize: {error}"));
+            assert_eq!(theme.name, preset, "{path} must declare its own name");
+            assert_ne!(
+                theme.colors.background, theme.colors.foreground,
+                "{path} is one flat colour"
+            );
+            match theme.appearance {
+                AppearanceMode::Light => light += 1,
+                AppearanceMode::Dark => dark += 1,
+            }
+        }
+        assert!(light >= 1, "a shipped preset must cover the light appearance");
+        assert!(dark >= 1, "a shipped preset must cover the dark appearance");
+    }
+
     /// A fixture loads through the manager and resolves a real style, so a shipped
     /// theme is usable end to end rather than merely parseable.
     #[test]

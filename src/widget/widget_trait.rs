@@ -43,6 +43,48 @@ fn a11y_state_word(key: &str, fallback: &str) -> String {
     String::from(fallback)
 }
 
+/// Turns a Rust variant spelling into the words a person reads.
+///
+/// The accessibility fallback used `format!("{:?}", kind)` verbatim, so an unnamed control was
+/// announced as `CheckBox` / `LCDNumber` — an identifier, not a label. The rule here is the one
+/// the rest of the UI uses: a capital starts a word, including the `L`/`N` inside an acronym.
+fn humanize_variant_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 8);
+    let mut previous: Option<char> = None;
+    let mut chars = name.chars().peekable();
+    while let Some(current) = chars.next() {
+        if let Some(previous) = previous {
+            let starts_word = current.is_uppercase()
+                && (previous.is_lowercase()
+                    || previous.is_ascii_digit()
+                    // An acronym ending where a normal word begins: `LCDNumber` -> `LCD Number`.
+                    || (previous.is_uppercase()
+                        && chars.peek().is_some_and(|next| next.is_lowercase())));
+            if starts_word {
+                out.push(' ');
+            }
+        }
+        out.push(current);
+        previous = Some(current);
+    }
+    out
+}
+
+/// The first bool-valued property among `names`, in order.
+///
+/// Controls publish the same state under more than one spelling (`checked` and the dialog family's
+/// `check_box_checked`), and the description used to read exactly one of them, so the other was
+/// silently dropped from what assistive technology announced.
+fn first_bool_property(
+    properties: &dyn crate::widget::capability::WidgetProperties,
+    names: &[&str],
+) -> Option<bool> {
+    names.iter().find_map(|name| match properties.get(name) {
+        Ok(crate::widget::capability::CapabilityValue::Bool(value)) => Some(value),
+        _ => None,
+    })
+}
+
 /// Common widget contract implemented by all widget models.
 pub trait Widget: EventHandler + Any {
     /// Returns shared base widget state for default trait delegation.
@@ -602,7 +644,7 @@ pub trait Widget: EventHandler + Any {
                 return translated;
             }
         }
-        format!("{:?}", self.kind())
+        humanize_variant_name(&format!("{:?}", self.kind()))
     }
     /// Returns the semantic accessibility role for this widget.
     fn accessible_role(&self) -> AccessibleRole {
@@ -652,34 +694,34 @@ pub trait Widget: EventHandler + Any {
         // logic in `A11yState::from_widget` does, so a control that publishes none of
         // them contributes nothing rather than a fabricated "unchecked".
         if let Some(props) = self.properties_dyn() {
-            if let Ok(crate::widget::capability::CapabilityValue::Bool(checked)) =
-                props.get("checked")
-            {
+            // `check_box_checked` is the dialog family's spelling of the same state. Reading only
+            // `checked` silently dropped it, so an alert dialog's checkbox was never announced.
+            if let Some(checked) = first_bool_property(props, &["checked", "check_box_checked"]) {
                 state_flags.push(a11y_state_word(
                     if checked { "a11y.state.checked" } else { "a11y.state.unchecked" },
                     if checked { "checked" } else { "unchecked" },
                 ));
             }
-            if let Ok(crate::widget::capability::CapabilityValue::Bool(selected)) =
-                props.get("selected")
-            {
+            if let Some(selected) = first_bool_property(props, &["selected"]) {
                 if selected {
                     state_flags.push(a11y_state_word("a11y.state.selected", "selected"));
                 }
             }
-            if let Ok(crate::widget::capability::CapabilityValue::Bool(expanded)) =
-                props.get("expanded")
-            {
+            // `collapsed` is the inverse spelling a disclosure/collapsible section publishes.
+            let expanded = first_bool_property(props, &["expanded"])
+                .or_else(|| first_bool_property(props, &["collapsed"]).map(|collapsed| !collapsed));
+            if let Some(expanded) = expanded {
                 state_flags.push(a11y_state_word(
                     if expanded { "a11y.state.expanded" } else { "a11y.state.collapsed" },
                     if expanded { "expanded" } else { "collapsed" },
                 ));
             }
         }
+        let role = humanize_variant_name(&format!("{:?}", self.accessible_role()));
         if state_flags.is_empty() {
-            format!("{:?}", self.accessible_role())
+            role
         } else {
-            format!("{:?} ({})", self.accessible_role(), state_flags.join(", "))
+            format!("{role} ({})", state_flags.join(", "))
         }
     }
     /// Returns the device pixel ratio applied to this widget.
@@ -1408,7 +1450,7 @@ pub trait Widget: EventHandler + Any {
 
 #[cfg(all(test, full_widgets))]
 mod tests {
-    use super::Widget;
+    use super::{humanize_variant_name, Widget};
     use crate::compat::{MiniToString, String};
     use crate::core::{Point, Rect, Size};
     use crate::event::{mouse_button, Event, EventHandler};
@@ -1692,5 +1734,28 @@ mod tests {
             resolved.is_some_and(|name| properties.get(name).is_ok()),
             "the resolved name must be one the control actually answers"
         );
+    }
+    #[test]
+    fn the_accessibility_fallback_humanises_variant_spellings() {
+        assert_eq!(humanize_variant_name("CheckBox"), "Check Box");
+        assert_eq!(humanize_variant_name("LCDNumber"), "LCD Number");
+        assert_eq!(humanize_variant_name("WebEngineView"), "Web Engine View");
+        assert_eq!(humanize_variant_name("Button"), "Button");
+        assert_eq!(humanize_variant_name("SpinBox2"), "Spin Box2");
+    }
+
+    #[test]
+    fn a_dialog_checkbox_state_is_announced_through_its_own_property_spelling() {
+        use crate::widget::dialog::alert_dialogs::AlertDialog;
+
+        let mut dialog = AlertDialog::new("Delete", "Remove the file?", Rect::new(0, 0, 320, 160));
+        let unchecked = dialog.accessible_description();
+        dialog.set_check_box_checked(true);
+        let checked = dialog.accessible_description();
+        assert_ne!(
+            unchecked, checked,
+            "`check_box_checked` must reach the description, not be dropped"
+        );
+        assert!(checked.contains('('), "a state word is appended: {checked}");
     }
 }

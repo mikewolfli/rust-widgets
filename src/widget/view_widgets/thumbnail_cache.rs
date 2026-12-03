@@ -367,4 +367,25 @@ mod tests {
         cache.clear();
         assert!(cache.is_empty());
     }
+    /// Element ②: the cache has no gesture, and routing an event must not mutate it.
+    #[test]
+    fn pointer_events_leave_the_cache_untouched() {
+        use crate::event::EventHandler;
+        let mut cache = ThumbnailCache::new(Rect::new(0, 0, 100, 100));
+        cache.handle_event(&crate::event::Event::mouse_press(10, 10, 1));
+        assert!(cache.is_empty());
+        assert_eq!(cache.max_entries(), 256);
+    }
+
+    /// Element ③: a degenerate source or target returns the source rather than panicking.
+    #[test]
+    fn a_degenerate_source_or_target_is_returned_unchanged() {
+        let cache = ThumbnailCache::new(Rect::new(0, 0, 100, 100));
+        let source = rgba(1, 1, 9);
+        let unchanged = cache.thumbnail_for_sized(1, &source, (0, 0), (0, 0));
+        assert_eq!(&*unchanged, &source);
+        let unchanged = cache.thumbnail_for_sized(2, &source, (1, 1), (0, 0));
+        assert_eq!(&*unchanged, &source);
+    }
+
 }

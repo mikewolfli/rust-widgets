@@ -358,7 +358,7 @@ fn bench_code_editor_pointer_drag(c: &mut Criterion) {
 #[cfg(not(target_arch = "wasm32"))]
 criterion_group!(pixel_benches, bench_fill_pixels, bench_blend_pixel);
 
-#[cfg(not(feature = "mini"))]
+#[cfg(all(not(feature = "mini"), full_widgets, feature = "image"))]
 /// Measures the draw frame of four families whose hot paths had no baseline (W7-29).
 ///
 /// The existing runtime benches are all `Button`/`Label`. The caches the earlier rounds added
@@ -366,7 +366,7 @@ criterion_group!(pixel_benches, bench_fill_pixels, bench_blend_pixel);
 /// periodic measurement, so a regression there could only be found by reading code. Each case
 /// here constructs its control once, outside the timed loop, and repaints the same widget —
 /// which is the frame an animation or a hover actually asks for.
-#[cfg(not(feature = "mini"))]
+#[cfg(all(not(feature = "mini"), full_widgets, feature = "image"))]
 #[cfg(not(target_arch = "wasm32"))]
 fn bench_draw_hot_paths(c: &mut Criterion) {
     use rust_widgets::image::{Image, ImageData};
@@ -396,7 +396,12 @@ fn bench_draw_hot_paths(c: &mut Criterion) {
         .collect();
     let mut textarea = TextArea::new(document, Rect::new(0, 0, 480, 320));
     textarea.set_soft_wrap(true);
-    bench_frame(c, "draw_frame TextArea 120-line soft wrap", Box::new(textarea), Size::new(480, 320));
+    bench_frame(
+        c,
+        "draw_frame TextArea 120-line soft wrap",
+        Box::new(textarea),
+        Size::new(480, 320),
+    );
 
     // An open list: the suggestion-popup window and its row cache are the path under test.
     let mut combo = ComboBox::new(Rect::new(0, 0, 240, 200));
@@ -427,7 +432,17 @@ fn bench_draw_hot_paths(c: &mut Criterion) {
     bench_frame(c, "draw_frame LCDNumber 160x64", Box::new(digits), Size::new(160, 64));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// A no-op stand-in for the profiles that do not compile the controls `bench_draw_hot_paths`
+/// draws (a sized profile has no `image` control set). Keeping the name lets the shared
+/// `runtime_benches` group list it without a second macro invocation per profile.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(feature = "mini"),
+    not(all(full_widgets, feature = "image"))
+))]
+fn bench_draw_hot_paths(_c: &mut Criterion) {}
+
+#[cfg(all(not(feature = "mini"), not(target_arch = "wasm32")))]
 criterion_group!(
     runtime_benches,
     bench_render_frame,

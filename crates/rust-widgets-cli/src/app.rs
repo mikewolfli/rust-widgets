@@ -361,3 +361,132 @@ fn report(diagnostics: &[Diagnostic], json: bool) {
         eprintln!("{}", diagnostic.to_text());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bundle::Manifest;
+    use crate::diagnostics::{IO_FAILED, JSON_PARSE_FAILED};
+    use std::path::PathBuf;
+
+    fn scratch(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("rwui-app-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create scratch directory");
+        path
+    }
+
+    fn bundle_with(root: &Path, targets: Vec<&str>, function_name: Option<&str>) -> Bundle {
+        let manifest = Manifest {
+            targets: targets.into_iter().map(String::from).collect(),
+            function_name: function_name.map(String::from),
+            ..Manifest::default()
+        };
+        Bundle {
+            root: root.to_path_buf(),
+            document: root.join(bundle::DOCUMENT_NAME),
+            stylesheets: Vec::new(),
+            manifest,
+        }
+    }
+
+    #[test]
+    fn explicit_targets_win_then_the_manifest_then_both() {
+        let root = scratch("targets");
+        let mut diagnostics = Vec::new();
+        let explicit = [TargetProfile::Stripped];
+        assert_eq!(
+            requested_targets(&explicit, &bundle_with(&root, vec![], None), &mut diagnostics)
+                .unwrap(),
+            vec![TargetProfile::Stripped]
+        );
+        assert!(diagnostics.is_empty());
+
+        assert_eq!(
+            requested_targets(&[], &bundle_with(&root, vec![], None), &mut diagnostics).unwrap(),
+            vec![TargetProfile::Default, TargetProfile::Stripped]
+        );
+        assert_eq!(
+            requested_targets(
+                &[],
+                &bundle_with(&root, vec!["stripped"], None),
+                &mut diagnostics
+            )
+            .unwrap(),
+            vec![TargetProfile::Stripped]
+        );
+    }
+
+    #[test]
+    fn an_unknown_manifest_target_is_a_located_error() {
+        let root = scratch("target-typo");
+        let mut diagnostics = Vec::new();
+        let result = requested_targets(&[], &bundle_with(&root, vec!["wide"], None), &mut diagnostics);
+        assert!(result.is_err());
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, crate::diagnostics::DOCUMENT_CONTRACT);
+        assert!(diagnostics[0].message.contains("wide"));
+    }
+
+    #[test]
+    fn the_function_name_defaults_to_build_ui() {
+        let root = scratch("function");
+        assert_eq!(function_name(&bundle_with(&root, vec![], None)), "build_ui");
+        assert_eq!(function_name(&bundle_with(&root, vec![], Some("make_window"))), "make_window");
+    }
+
+    #[test]
+    fn fmt_reports_parse_failures_and_missing_inputs() {
+        let root = scratch("fmt-errors");
+        let missing = root.join("missing.json");
+        let diagnostics = run_fmt(&missing, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, IO_FAILED);
+
+        let bad = root.join("bad.json");
+        std::fs::write(&bad, "{ \"window\": ]").unwrap();
+        let diagnostics = run_fmt(&bad, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, JSON_PARSE_FAILED);
+    }
+
+    #[test]
+    fn fmt_writes_stable_pretty_json() {
+        let root = scratch("fmt-write");
+        let input = root.join("ui.json");
+        let output = root.join("out.json");
+        std::fs::write(&input, r#"{"b":2,"a":[1,2]}"#).unwrap();
+        assert!(run_fmt(&input, Some(&output)).is_empty());
+        let written = std::fs::read_to_string(&output).unwrap();
+        assert_eq!(written, "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": 2\n}\n");
+    }
+
+    #[test]
+    fn write_all_requires_the_generated_marker_and_never_overwrites_hand_written_code() {
+        let root = scratch("write");
+        let unmarked = vec![Generated {
+            target: TargetProfile::Default,
+            source: String::from("fn build_ui() {}"),
+        }];
+        let error = write_all(&unmarked, &root, false).unwrap_err();
+        assert!(error.contains("without the generated marker"), "{error}");
+
+        let marked = format!("// {GENERATED_MARKER}\nfn build_ui() {{}}");
+        let generated =
+            vec![Generated { target: TargetProfile::Default, source: marked.clone() }];
+        write_all(&generated, &root, false).unwrap();
+        let path = root.join(ArtifactPaths::path_for(TargetProfile::Default));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), marked);
+
+        // A hand-written file at the same path is refused instead of replaced.
+        std::fs::write(&path, "fn hand_written() {}").unwrap();
+        let changed = vec![Generated {
+            target: TargetProfile::Default,
+            source: format!("// {GENERATED_MARKER}\nfn build_ui() {{ let _ = 1; }}"),
+        }];
+        let error = write_all(&changed, &root, false).unwrap_err();
+        assert!(error.contains("not a generated file"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fn hand_written() {}");
+    }
+}

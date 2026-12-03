@@ -2037,4 +2037,24 @@ mod tests {
         assert_eq!(drawer.selected_index(), Some(19));
         assert!(drawer.list_scroll > 0, "the last row is scrolled into view");
     }
+    /// S3-08: hiding the drawer is not closing it.
+    #[test]
+    fn hiding_a_drawer_does_not_emit_closed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut drawer = NavigationDrawer::new(Rect::new(0, 0, 320, 480));
+        let closes = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&closes);
+        drawer.closed.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        drawer.open();
+        crate::widget::Widget::set_visible(&mut drawer, false);
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "a visibility switch is not a close");
+        drawer.close();
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+    }
+
 }

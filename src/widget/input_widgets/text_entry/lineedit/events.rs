@@ -417,6 +417,16 @@ impl LineEdit {
 impl EventHandler for LineEdit {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
+        // An input method can deliver into a field that just stopped accepting input: a host can
+        // disable the control, or a form can flip it read-only, between the preedit and its
+        // commit. The composition is text this control is no longer editing, so it must be dropped
+        // rather than left painted — a preedit outliving its session is the residue the
+        // disabled/read-only early return used to leave behind (B32-S5-05).
+        if (!self.base.is_enabled() || self.read_only)
+            && matches!(event, Event::ImeCommit { .. } | Event::ImePreedit { .. })
+        {
+            self.set_composition("");
+        }
         if !self.base.is_enabled() {
             return;
         }

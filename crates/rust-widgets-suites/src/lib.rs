@@ -147,7 +147,6 @@ use rust_widgets::widget::capability::types::RegistrationError;
 use rust_widgets::widget::capability::WidgetFactory;
 
 #[cfg(feature = "form")]
-#[cfg(feature = "form")]
 pub use form_widgets::{
     create_form, create_form_set, default_property_value, form_capability, form_set_capability,
     published_event_names, published_property_names, Form, FormField, FormFieldLayout,
@@ -263,6 +262,17 @@ mod tests {
     /// at the same moment.
     #[test]
     fn install_has_the_shared_extension_signature() {
+        let extension: rust_widgets::widget::SharedFactoryExtension = install;
+        let _ = extension;
+    }
+
+    /// A second install of the same group reports the name it collided on.
+    ///
+    /// Kept separate from the signature check so a build that turns `form` off still verifies
+    /// the signature the crate's own documentation relies on.
+    #[cfg(feature = "form")]
+    #[test]
+    fn a_duplicate_extension_reports_the_name_it_collided_on() {
         let extension: rust_widgets::widget::SharedFactoryExtension = install;
         let group: rust_widgets::widget::SharedFactoryExtension = install_form_group;
 

@@ -645,5 +645,5 @@ pub use widget::FAB;
 #[cfg(widgets_unstripped)]
 pub use widget::MAX_REGISTERED_ICONS;
 #[cfg(not(alloc_frugal))]
-pub use widget::{collect_save_state, restore_save_state};
+pub use widget::{collect_save_state, duplicate_save_state_keys, restore_save_state};
 pub use widget::{SaveState, SavedState};

@@ -556,4 +556,24 @@ mod tests {
         assert!(rect.x + rect.width as i32 <= 100, "the right edge is clamped");
         assert!(rect.y + rect.height as i32 <= 100, "the bottom edge is clamped");
     }
+    /// Element ②: a press on the visible bubble acknowledges it.
+    #[test]
+    fn a_press_acknowledges_the_visible_bubble() {
+        let mut bubble = ValidationBubble::new(Rect::new(0, 0, 160, 40));
+        bubble.show_message("3 is outside 1..=2", ValidationSeverity::Error);
+        bubble.handle_event(&Event::mouse_press(10, 10, 1));
+        assert!(!bubble.is_visible(), "a press inside the bubble hides it");
+    }
+
+    /// Element ③: a zero-extent anchor/viewport still paints instead of panicking.
+    #[test]
+    fn a_degenerate_anchor_and_viewport_are_handled() {
+        let mut bubble = ValidationBubble::new(Rect::new(0, 0, 160, 40));
+        bubble.set_anchor(Rect::new(0, 0, 0, 0));
+        bubble.set_viewport(Some(Rect::new(0, 0, 0, 0)));
+        bubble.show_message("empty anchor", ValidationSeverity::Info);
+        let svg = crate::widget::svg::render_to_svg(&mut bubble);
+        assert!(svg.starts_with("<svg"));
+    }
+
 }

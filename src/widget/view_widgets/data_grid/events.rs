@@ -36,6 +36,7 @@ impl crate::event::EventHandler for DataGrid {
             let lines = scroll.lines_y.unsigned_abs() as usize;
             let shift = crate::shortcut::Modifiers::from_event_bits(*modifiers)
                 .contains(crate::shortcut::Modifiers::SHIFT);
+            let before = (self.scroll_row, self.scroll_column);
             if shift {
                 // Shift makes the wheel horizontal: it **replaces** the axis rather than adding
                 // a second scroll, which used to move the grid on both axes for one notch.
@@ -59,6 +60,8 @@ impl crate::event::EventHandler for DataGrid {
                     self.set_scroll_column(next);
                 }
             }
+            let after = (self.scroll_row, self.scroll_column);
+            crate::widget::claim_wheel_if_moved(&before, &after);
         }
 
         // A stylus press is a press: the base records it identically (D09-POINTER-01), and this

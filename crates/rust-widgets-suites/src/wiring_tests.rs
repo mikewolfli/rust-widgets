@@ -20,6 +20,7 @@ use rust_widgets::widget::capability::WidgetFactory;
 /// The subscription is a default method on `WidgetHandle`, so it covers every control the parent
 /// runtime mounts — including the ones whose capability rows live here. This test is the smoke
 /// that the trait default is reachable across the crate boundary with a suite control.
+#[cfg(feature = "form")]
 #[test]
 fn a_suite_control_observes_focus_through_the_generic_handle() {
     use core::sync::atomic::{AtomicUsize, Ordering};
@@ -155,7 +156,9 @@ fn assert_properties(
 fn every_published_suite_event_resolves_on_its_control() {
     let mut factory = suite_factory();
 
+    #[cfg(feature = "form")]
     let (form_events, form_set_events) = crate::form_widgets::published_event_names();
+    #[cfg(feature = "form")]
     assert_group(&mut factory, "form", vec![("form", form_events), ("form_set", form_set_events)]);
 
     #[cfg(feature = "webview")]
@@ -182,7 +185,9 @@ fn every_published_suite_event_resolves_on_its_control() {
 fn every_published_suite_property_reads_on_its_control() {
     let mut factory = suite_factory();
 
+    #[cfg(feature = "form")]
     let (form_properties, form_set_properties) = crate::form_widgets::published_property_names();
+    #[cfg(feature = "form")]
     assert_properties(
         &mut factory,
         "form",
@@ -220,6 +225,15 @@ fn every_published_suite_property_reads_on_its_control() {
 /// `map_attribution` and `terminal_find_bar` were registered and yet absent from the host's
 /// catalog. This walks every published name of every enabled group, so a control that is
 /// registered without defaults cannot land again.
+#[cfg(any(
+    feature = "form",
+    feature = "webview",
+    feature = "finance",
+    feature = "maps",
+    feature = "project",
+    feature = "devtools",
+    feature = "media-playback"
+))]
 #[test]
 fn every_registered_suite_control_exports_a_designer_manifest() {
     use rust_widgets::widget::capability::designer_manifest;
@@ -238,8 +252,9 @@ fn every_registered_suite_control_exports_a_designer_manifest() {
         )),
         allow(unused_mut)
     )]
-    let mut groups: Vec<(&'static str, Vec<&'static str>)> =
-        vec![("form", vec!["form", "form_set"])];
+    let mut groups: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
+    #[cfg(feature = "form")]
+    groups.push(("form", vec!["form", "form_set"]));
 
     #[cfg(feature = "webview")]
     groups.push((

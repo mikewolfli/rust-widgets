@@ -91,7 +91,14 @@ pub trait SaveState {
 ///
 /// A key declared by more than one widget is kept for the **first** widget in the walk and a
 /// warning is logged for the rest; two components that answer to one key could not be restored
-/// apart.
+/// apart. This is the adjudicated rule (B32-S3-11): first-wins, because
+/// [`restore_save_state`] consumes a key at the first widget that accepts it in the same walk
+/// order, so a duplicated key round-trips to the instance that produced the bytes. A *last*-wins
+/// collector would hand the later instance's bytes to the earlier one on restore. The rule is a
+/// log line rather than a debug assertion because two live instances can be a legitimate state
+/// during a host transition (a dialog being replaced); a panic would turn a recoverable
+/// misconfiguration into a crash. A host that wants the conflict before writing anything asks
+/// [`duplicate_save_state_keys`].
 ///
 /// Collection needs a widget registry, which the `alloc_frugal` profiles compile out; those
 /// builds keep the trait and [`SavedState`] but cannot walk a tree.
@@ -128,6 +135,37 @@ pub fn collect_save_state(
     });
     collected.sort_by(|left, right| left.key.cmp(&right.key));
     collected
+}
+
+/// The keys `key_of` assigns to more than one mounted widget under `root`, sorted.
+///
+/// [`collect_save_state`] resolves a duplicated key by keeping the first declaring widget and
+/// logging a warning, which tells a host about its own resolver bug only if it reads the log.
+/// This is that answer as a value: the host can check the keys it is about to persist and
+/// rename or drop the conflicting instance. Empty keys are the collector's "not persisted"
+/// answer and are never reported.
+///
+/// Costs one walk and one `BTreeSet`; a host that calls both this and
+/// [`collect_save_state`] walks twice, which is the price of answering before writing.
+#[cfg(not(alloc_frugal))]
+pub fn duplicate_save_state_keys(
+    root: ObjectId,
+    key_of: impl Fn(ObjectId) -> Option<String>,
+) -> Vec<String> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut duplicates: BTreeSet<String> = BTreeSet::new();
+    walk(root, &mut |id| {
+        let Some(key) = key_of(id) else {
+            return;
+        };
+        if key.is_empty() {
+            return;
+        }
+        if !seen.insert(key.clone()) {
+            duplicates.insert(key);
+        }
+    });
+    duplicates.into_iter().collect()
 }
 
 /// Restores every entry in `states` whose key names a mounted widget under `root`.
@@ -336,6 +374,46 @@ mod tests {
         assert!(states.is_empty(), "an unnamed instance must not be persisted");
         let states = collect_save_state(fixture.root, |_| Some(String::new()));
         assert!(states.is_empty(), "an empty key is the same refusal");
+    }
+
+    /// The duplicate-key rule is answerable as a value, not only as a log line (B32-S3-11).
+    #[test]
+    fn duplicate_keys_are_reported_without_writing_anything() {
+        let root = register(Box::new(GroupBox::new(Rect::new(0, 0, 400, 300))))
+            .expect("a test thread has a registry");
+        let first = register(Box::new(Splitter::new(Rect::new(0, 0, 200, 200))))
+            .expect("a test thread has a registry");
+        let second = register(Box::new(Splitter::new(Rect::new(0, 0, 200, 200))))
+            .expect("a test thread has a registry");
+        with_widget_mut(root, |parent| {
+            parent.add_child(first);
+            parent.add_child(second);
+        });
+
+        let shared = |id: ObjectId| (id == first || id == second).then(|| "workspace.split".into());
+        assert_eq!(
+            duplicate_save_state_keys(root, shared),
+            vec!["workspace.split".to_string()],
+            "both instances answer to one key"
+        );
+
+        // Distinct keys and empty keys report nothing: the first is the healthy case and the
+        // second is the collector's "not persisted" answer, not a conflict.
+        let distinct = |id: ObjectId| {
+            if id == first {
+                Some("left".to_string())
+            } else if id == second {
+                Some("right".to_string())
+            } else {
+                None
+            }
+        };
+        assert!(duplicate_save_state_keys(root, distinct).is_empty());
+        assert!(duplicate_save_state_keys(root, |_| Some(String::new())).is_empty());
+
+        unregister(second);
+        unregister(first);
+        unregister(root);
     }
 
     #[test]

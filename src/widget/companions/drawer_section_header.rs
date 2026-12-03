@@ -222,4 +222,40 @@ mod tests {
         header.set_inset(24);
         assert_eq!(header.inset(), 24);
     }
+    /// Element ②: the heading is inert but still reports hover to the base state channel.
+    #[test]
+    fn hover_reaches_the_heading_base() {
+        let mut header = DrawerSectionHeader::new(Rect::new(0, 0, 160, 28));
+        assert!(!header.base.is_hovered());
+        header.handle_event(&Event::MouseEnter { pos: crate::core::Point::new(4, 4) });
+        assert!(header.base.is_hovered());
+        header.handle_event(&Event::MouseLeave { pos: crate::core::Point::new(4, 4) });
+        assert!(!header.base.is_hovered());
+    }
+
+    /// Element ⑤: the same heading paints differently under the two preset appearances.
+    #[test]
+    #[cfg(all(device_profile, feature = "desktop"))]
+    fn the_heading_follows_the_active_appearance() {
+        let _guard = crate::theme::theme_test_guard();
+        crate::widget::census::install_preset_appearances();
+        let build = || {
+            let mut header = DrawerSectionHeader::new(Rect::new(0, 0, 160, 28));
+            header.set_label("Library");
+            header
+        };
+
+        crate::theme::global_theme_manager().set_appearance(crate::theme::AppearanceMode::Light);
+        let mut light = build();
+        crate::theme::apply_theme_to_widget(&mut light);
+        let light_svg = crate::widget::svg::render_to_svg(&mut light);
+
+        crate::theme::global_theme_manager().set_appearance(crate::theme::AppearanceMode::Dark);
+        let mut dark = build();
+        crate::theme::apply_theme_to_widget(&mut dark);
+        let dark_svg = crate::widget::svg::render_to_svg(&mut dark);
+
+        assert_ne!(light_svg, dark_svg, "the heading must follow the appearance");
+    }
+
 }

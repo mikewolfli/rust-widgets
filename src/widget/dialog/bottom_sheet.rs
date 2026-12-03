@@ -1125,4 +1125,26 @@ mod tests {
         sheet.drag_to(i32::MIN);
         assert_eq!(sheet.drag_offset(), 0.0, "a negative delta is clamped to the resting offset");
     }
+    /// S3-08: a hidden sheet is still open; only `dismiss` closes it.
+    #[test]
+    fn hiding_a_sheet_does_not_emit_closed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut sheet = BottomSheet::new(Rect::new(0, 0, 320, 240));
+        let closes = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&closes);
+        sheet.closed.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        sheet.open();
+        crate::widget::Widget::set_visible(&mut sheet, false);
+        assert_eq!(closes.load(Ordering::SeqCst), 0, "a visibility switch is not a close");
+        sheet.dismiss();
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+        sheet.dismiss();
+        assert_eq!(closes.load(Ordering::SeqCst), 1, "an already-closed sheet is a no-op");
+    }
+
 }

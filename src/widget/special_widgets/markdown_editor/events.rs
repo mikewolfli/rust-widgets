@@ -204,6 +204,15 @@ impl EventHandler for MarkdownEditor {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
+            // A commit or a withdrawal that arrives after the editor was disabled still ends the
+            // composition; leaving it painted would show an underline for text the document no
+            // longer contains (B32-S5-05).
+            if self.preedit.is_some()
+                && matches!(event, Event::ImeCommit { .. } | Event::ImePreedit { .. })
+            {
+                self.preedit = None;
+                self.base.request_redraw();
+            }
             self.cursor_blink.stop();
             return;
         }

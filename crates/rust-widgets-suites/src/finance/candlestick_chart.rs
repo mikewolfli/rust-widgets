@@ -149,9 +149,16 @@ impl Overlay {
 ///
 /// Set the series, optionally add overlays and price lines, and the control draws:
 ///
-/// ```ignore
+/// ```
+/// use rust_widgets::core::Rect;
+/// use rust_widgets_suites::finance::{
+///     Bar, CandlestickChart, Overlay, PriceLevelKind, PriceLine, PriceSeries,
+/// };
+///
+/// let mut series = PriceSeries::new();
+/// series.push(Bar::new(100.0, 105.0, 99.0, 104.0, 1_000.0));
 /// let mut chart = CandlestickChart::new(Rect::new(0, 0, 800, 400));
-/// chart.set_series(price_series);
+/// chart.set_series(series);
 /// chart.add_overlay(Overlay::moving_average(20));
 /// chart.add_price_line(PriceLine::new(95.0, PriceLevelKind::Support));
 /// ```

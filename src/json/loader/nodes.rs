@@ -818,9 +818,7 @@ impl JsonLoader {
         json_str: &str,
         resolver: Option<&dyn crate::widget::icon_source::IconResourceResolver>,
     ) -> Result<BoundJsonLayout, String> {
-        let value: Value = serde_json::from_str(json_str).map_err(|e| {
-            format!("layout JSON ({} bytes) could not be parsed: {e}", json_str.len())
-        })?;
+        let value: Value = crate::json::parse_json_value(json_str, "layout")?;
         let mut registry = crate::index::WidgetRegistry::new();
         let mut binding = BoundJsonLayout::new();
 

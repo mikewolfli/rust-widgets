@@ -633,8 +633,7 @@ impl VirtualTable {
             }
             let mut used = 0u32;
             let mut count = 0usize;
-            for column in self.scroll_column.min(layout.widths.len())..layout.widths.len() {
-                let column_width = layout.widths[column];
+            for &column_width in &layout.widths[self.scroll_column.min(layout.widths.len())..] {
                 if column_width == 0 {
                     continue;
                 }

@@ -211,3 +211,119 @@ impl Bundle {
         !self.stylesheets.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("rwui-bundle-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create scratch directory");
+        path
+    }
+
+    #[test]
+    fn a_bare_document_uses_its_parent_as_the_root() {
+        let root = scratch("bare");
+        let document = root.join("ui.json");
+        std::fs::write(&document, "{}").unwrap();
+        let bundle = load(&document, &Overrides::default()).unwrap();
+        assert_eq!(bundle.root, root);
+        assert_eq!(bundle.document, document);
+        assert!(!bundle.has_stylesheets());
+        assert_eq!(bundle.manifest, Manifest::default());
+    }
+
+    #[test]
+    fn a_directory_manifest_names_the_document_and_the_sheets() {
+        let root = scratch("manifest");
+        std::fs::write(root.join(DOCUMENT_NAME), "{}").unwrap();
+        std::fs::write(root.join(THEME_NAME), "/* theme */").unwrap();
+        std::fs::write(root.join("extra.css"), "/* extra */").unwrap();
+        std::fs::write(
+            root.join(MANIFEST_NAME),
+            r#"{
+                "version": 1,
+                "document": "custom.json",
+                "stylesheets": ["extra.css"],
+                "targets": ["stripped"],
+                "width": 640,
+                "height": 480,
+                "output_dir": "generated",
+                "strict": true
+            }"#,
+        )
+        .unwrap();
+
+        let overrides = Overrides {
+            stylesheets: vec![PathBuf::from("override.css")],
+            output_dir: None,
+        };
+        let bundle = load(&root, &overrides).unwrap();
+        assert_eq!(bundle.document, root.join("custom.json"));
+        // Manifest sheets first, `theme.css` appended when present, then the command line.
+        assert_eq!(
+            bundle.stylesheets,
+            vec![
+                root.join("extra.css"),
+                root.join(THEME_NAME),
+                PathBuf::from("override.css"),
+            ]
+        );
+        assert!(bundle.has_stylesheets());
+        assert_eq!(bundle.manifest.width, Some(640));
+        assert_eq!(bundle.manifest.height, Some(480));
+        assert_eq!(bundle.manifest.targets, vec![String::from("stripped")]);
+        assert_eq!(bundle.manifest.strict, Some(true));
+        assert_eq!(bundle.output_root(&overrides), root.join("generated"));
+    }
+
+    #[test]
+    fn the_command_line_output_root_wins_over_the_manifest() {
+        let root = scratch("output");
+        std::fs::write(root.join(DOCUMENT_NAME), "{}").unwrap();
+        std::fs::write(root.join(MANIFEST_NAME), r#"{"output_dir":"generated"}"#).unwrap();
+        let overrides =
+            Overrides { stylesheets: Vec::new(), output_dir: Some(PathBuf::from("elsewhere")) };
+        let bundle = load(&root, &overrides).unwrap();
+        assert_eq!(bundle.output_root(&overrides), PathBuf::from("elsewhere"));
+        assert!(!bundle.has_stylesheets());
+    }
+
+    #[test]
+    fn an_unsupported_version_is_refused_by_name() {
+        let root = scratch("version");
+        std::fs::write(root.join(MANIFEST_NAME), r#"{"version":2}"#).unwrap();
+        let error = load(&root, &Overrides::default()).unwrap_err();
+        assert!(error.contains("unsupported manifest version 2"), "{error}");
+    }
+
+    #[test]
+    fn malformed_manifests_and_dimensions_are_reported() {
+        let root = scratch("malformed");
+        std::fs::write(root.join(MANIFEST_NAME), "{ not json").unwrap();
+        assert!(load(&root, &Overrides::default()).unwrap_err().contains(MANIFEST_NAME));
+
+        std::fs::write(root.join(MANIFEST_NAME), r#"[]"#).unwrap();
+        assert!(load(&root, &Overrides::default())
+            .unwrap_err()
+            .contains("must be a JSON object"));
+
+        std::fs::write(root.join(MANIFEST_NAME), r#"{"width":"wide"}"#).unwrap();
+        assert!(load(&root, &Overrides::default())
+            .unwrap_err()
+            .contains("must be a non-negative integer"));
+
+        std::fs::write(root.join(MANIFEST_NAME), r#"{"width":5000000000}"#).unwrap();
+        assert!(load(&root, &Overrides::default())
+            .unwrap_err()
+            .contains("above the supported maximum"));
+
+        std::fs::write(root.join(MANIFEST_NAME), r#"{"stylesheets":"a.css"}"#).unwrap();
+        assert!(load(&root, &Overrides::default())
+            .unwrap_err()
+            .contains("`stylesheets` must be an array"));
+    }
+}
