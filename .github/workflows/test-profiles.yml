@@ -31,3 +31,99 @@ jobs:
 
       - name: Cargo test (${{ matrix.profile }})
         run: cargo test --no-default-features --features "${{ matrix.profile }}" -q
+
+  # The two allocation-minded profiles are the easy ones to silently break: `mini` is the
+  # `#![no_std]` + `alloc_frugal` build and `embedded` drops the GPU backend entirely. Running
+  # the lib tests with `--no-fail-fast` reports every failing test in one run instead of
+  # stopping at the first, so a broken profile shows the full damage.
+  test-mini-embedded:
+    name: Test profiles (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [mini, embedded]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cargo test (lib, ${{ matrix.profile }})
+        run: >-
+          cargo test --lib --no-fail-fast
+          --no-default-features --features "${{ matrix.profile }}"
+
+  # The suites crate is not a workspace member, so the main CI only covers the all-features and
+  # no-features builds. This matrix pins each combination the feature gates are meant to support:
+  # every group at once, the default (`form`) set, the form group on its own with defaults off,
+  # and the opt-in HTTP group (which implies `webview`).
+  #
+  # `all` and `form-only` are not feature names in `crates/rust-widgets-suites/Cargo.toml`; the
+  # cargo arguments below are the faithful equivalents (`--all-features`, and `form` with
+  # `--no-default-features`). `web-http` is the real feature name.
+  suites-feature-matrix:
+    name: Suites features (${{ matrix.set }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - set: all
+            cargo_args: --all-features
+          - set: default
+            cargo_args: ""
+          - set: form-only
+            cargo_args: --no-default-features --features form
+          - set: web-http
+            cargo_args: --no-default-features --features web-http
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cargo test (rust-widgets-suites, ${{ matrix.set }})
+        run: >-
+          cargo test --manifest-path crates/rust-widgets-suites/Cargo.toml
+          ${{ matrix.cargo_args }}
+
+  # `cargo check --target wasm32-unknown-unknown` (in ci.yml) only proves the crate links for
+  # wasm. `tests/wasm_logic_suites_test.rs` is `#[wasm_bindgen_test]` code that has to execute in
+  # a real runtime; `wasm-pack test --node` builds and runs it under Node.
+  wasm-runtime-tests:
+    name: WASM runtime tests (node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable with wasm target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
+
+      - name: wasm-pack test (node, wasm feature)
+        run: wasm-pack test --node --no-default-features --features wasm

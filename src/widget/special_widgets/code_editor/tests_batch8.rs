@@ -22,7 +22,7 @@ fn editor() -> CodeEditor {
 
 fn wrapping_editor() -> CodeEditor {
     CodeEditor::with_config(Rect::new(0, 0, 160, 300), CodeEditorConfig::new().word_wrap(true))
-        .expect("valid config")
+        .expect("the test size must be a valid input to with_config")
 }
 
 // ── Seam 2: byte offset ⇄ TextPosition ──────────────────────────────────────

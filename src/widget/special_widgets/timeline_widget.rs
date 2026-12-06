@@ -487,7 +487,10 @@ impl TimelineWidget {
             *self.lane_cache.borrow_mut() = Some((self.items_revision, self.lane_mode, lanes));
         }
         Ref::map(self.lane_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the lane packing was just computed").2
+            &cache
+                .as_ref()
+                .expect("the `lane_cache` must hold the packing for the current item revision and mode")
+                .2
         })
     }
 
@@ -999,7 +1002,7 @@ impl WidgetProperties for TimelineWidget {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&TIMELINE_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("timeline_widget.items refused: {violation}");
+                    log::warn!("timeline_widget.items refused: {violation}; every item must match TIMELINE_ITEM_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

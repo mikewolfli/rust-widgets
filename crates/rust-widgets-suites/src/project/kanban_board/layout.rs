@@ -422,3 +422,24 @@ impl DropTarget for KanbanBoard {
         Some(rect)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_card_range_keeps_one_partial_row() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 800, 120));
+        board.add_column(KanbanColumn::new("only", "Only"));
+        for index in 0..6 {
+            board.add_card(0, KanbanCard::new(format!("c{index}"), "Card"));
+        }
+
+        // Below the header the board shows one full 48 px row out of a 56 px pitch; the window
+        // keeps one extra row because a partially visible card still paints.
+        assert_eq!(board.visible_cards_per_column(), 1);
+        board.scroll_column(0, 3);
+        assert_eq!(board.visible_card_range(0), (3, 5));
+        assert_eq!(board.visible_card_range(9), (0, 0), "an unknown column paints nothing");
+    }
+}

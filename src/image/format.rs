@@ -78,7 +78,7 @@ impl DecodedAnimation {
     ) -> Result<Self, String> {
         if frames.len() != delays.len() {
             return Err(format!(
-                "animation has {} frames but {} delays: every frame needs exactly one delay",
+                "animation frame and delay counts differ: {} frames but {} delays; expected exactly one delay per frame",
                 frames.len(),
                 delays.len()
             ));

@@ -322,7 +322,7 @@ pub(crate) fn spawn_print_job(job_file: &std::path::Path) -> Result<(), String> 
         .ok_or_else(|| "printing must be requested from the main thread".to_string())?;
     let path = job_file
         .to_str()
-        .ok_or_else(|| format!("print job path is not UTF-8: {}", job_file.display()))?;
+        .ok_or_else(|| format!("print job path must be valid UTF-8: {}", job_file.display()))?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(path));
     if !UIPrintInteractionController::canPrintURL(&url, mtm) {
         return Err(format!("UIKit cannot print '{}'", job_file.display()));

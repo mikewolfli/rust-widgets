@@ -683,7 +683,9 @@ impl DataGrid {
             *cache = Some(self.build_column_prefixes(count, cells_width));
             self.column_prefix_rebuilds.set(self.column_prefix_rebuilds.get().saturating_add(1));
         }
-        let entry = cache.as_ref().expect("the prefix table was just built");
+        let entry = cache
+            .as_ref()
+            .expect("the `column_prefix_cache` must hold the prefix table built for this width");
         if upto <= entry.column_count {
             return entry.prefix.get(upto).copied().unwrap_or(0);
         }

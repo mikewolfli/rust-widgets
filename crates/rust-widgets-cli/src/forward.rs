@@ -4,18 +4,26 @@
 //! The forward direction: `json (+ css) → rust` (BLUE31 §2.4).
 //!
 //! Stage P0 covers the document path end to end: parse, size resolution, `designer::generate`
-//! per target, diagnostics, and the drift comparison `--check` performs. Static CSS resolution is
-//! stage P1 and is reported rather than silently ignored when a bundle supplies stylesheets.
+//! per target, diagnostics, and the drift comparison `--check` performs. Stage P1 adds the static
+//! CSS cascade: [`resolve_stylesheets`] applies every rule it can and reports the rest as gaps, so
+//! the generator sees the resolved document rather than the unthemed one.
+
+// The cascade lives in its own file, as BLUE31 §2.4 P1 describes, and is declared here because
+// `main.rs` owns the module list and this stage may not change it.
+#[path = "css.rs"]
+mod css;
+
+pub use css::ResolvedStyles;
 
 use crate::diagnostics::{
     Diagnostic, Severity, ARTIFACT_DRIFT, CAPACITY_OVERFLOW, DOCUMENT_CONTRACT,
-    GENERATOR_UNSUPPORTED, JSON_PARSE_FAILED, STYLE_GAP,
+    GENERATOR_UNSUPPORTED, JSON_PARSE_FAILED,
 };
 use rust_widgets::designer::{
     generate, is_generated, ArtifactPaths, GenerationGap, GenerationRequest, TargetProfile,
 };
 use rust_widgets::json::JsonProject;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The solve size used when neither the manifest nor the document states one.
 ///
@@ -169,29 +177,19 @@ pub fn format_gap_path(root_widget: &str, path: &[usize]) -> String {
     out
 }
 
-/// Reports stylesheets that stage P0 cannot apply yet.
+/// Resolves the bundle's stylesheets into the document generation reads (BLUE31 §2.4 P1).
 ///
-/// This is a gap, not a success: the document's explicit keys still generate, but every rule in
-/// the sheets is unapplied. `--strict` turns it into an error, which is what a caller who requires
-/// CSS fidelity needs (BLUE31 §2.5's "unknown things are reported, not silently ignored").
-pub fn stylesheet_gap(sheets: &[std::path::PathBuf], strict: bool) -> Vec<Diagnostic> {
-    sheets
-        .iter()
-        .map(|sheet| {
-            Diagnostic::file(
-                STYLE_GAP,
-                if strict { Severity::Error } else { Severity::Warning },
-                &sheet.display().to_string(),
-                String::from(
-                    "static CSS cascade is not applied by this stage; generation used the \
-                     document's explicit keys only",
-                ),
-            )
-            .with_hint(String::from(
-                "pass the document's explicit keys, or wait for the CSS stage (BLUE31 §2.4 P1)",
-            ))
-        })
-        .collect()
+/// Every rule that matches a document node is applied through the property the control publishes;
+/// every selector or declaration that cannot be applied is reported as an `RWCLI-006` gap, so a
+/// stylesheet is never silently ignored. The returned `json` is the caller's exact input when no
+/// declaration was applied, which keeps a stylesheet-free bundle byte-identical.
+pub fn resolve_stylesheets(
+    document: &str,
+    project: &JsonProject,
+    sheets: &[PathBuf],
+    strict: bool,
+) -> ResolvedStyles {
+    css::resolve(document, project, sheets, strict)
 }
 
 /// Compares generated sources against what is committed below `root`.
@@ -243,7 +241,7 @@ pub fn check_committed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostics::{JSON_PARSE_FAILED, STYLE_GAP};
+    use crate::diagnostics::JSON_PARSE_FAILED;
     use std::path::PathBuf;
 
     const SIMPLE: &str =
@@ -269,15 +267,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stylesheet_is_reported_as_a_gap_and_strict_promotes_it() {
-        let sheets = vec![PathBuf::from("a.css"), PathBuf::from("b.css")];
-        let warnings = stylesheet_gap(&sheets, false);
-        assert_eq!(warnings.len(), 2);
-        assert!(warnings.iter().all(|d| d.code == STYLE_GAP && d.severity == Severity::Warning));
-        assert!(warnings.iter().all(|d| d.hint.is_some()));
-
-        let errors = stylesheet_gap(&sheets, true);
-        assert!(errors.iter().all(|d| d.severity == Severity::Error));
+    fn a_bundle_without_stylesheets_is_resolved_to_its_exact_bytes() {
+        let project = JsonProject::parse(SIMPLE).unwrap();
+        let resolved = resolve_stylesheets(SIMPLE, &project, &[], false);
+        assert_eq!(resolved.json, SIMPLE);
+        assert!(resolved.diagnostics.is_empty());
     }
 
     #[test]

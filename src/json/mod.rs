@@ -109,6 +109,9 @@
 /// was tuned. See JSON-010.
 pub const MAX_DEPTH: u32 = 64;
 
+/// The substring `serde_json` uses for its container-nesting failure.
+const RECURSION_SENTINEL: &str = "recursion limit exceeded";
+
 /// Parses a document, turning the JSON reader's own failure into an actionable message.
 ///
 /// # Why one helper for every reader (B32-S4-03)
@@ -129,14 +132,16 @@ pub(crate) fn parse_json_value(json: &str, label: &str) -> Result<serde_json::Va
             // error), so the reader's own wording is the only signal. The E2E test
             // `a_document_past_the_depth_bound_names_the_bound_and_the_remedy` is the self-check: a
             // serde upgrade that rewords the message fails there, pointing at this match.
-            if error.to_string().contains("recursion limit exceeded") {
+            if error.to_string().contains(RECURSION_SENTINEL) {
                 return format!(
-                "{label} JSON ({} bytes) nests objects/arrays deeper than the JSON reader accepts; \
-                 flatten the structure so it can be read",
-                json.len()
-            );
+                    "{label} JSON ({} bytes) nests objects/arrays deeper than the JSON reader accepts; the structure must be flattened before it can be read",
+                    json.len()
+                );
             }
-            format!("{label} JSON ({} bytes) could not be parsed: {error}", json.len())
+            format!(
+                "{label} JSON ({} bytes) could not be parsed: {error}; check that the document is well-formed JSON",
+                json.len()
+            )
         })?;
     Ok(value)
 }

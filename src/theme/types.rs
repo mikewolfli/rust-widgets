@@ -1276,6 +1276,15 @@ pub struct SurfaceMaterialToken(pub crate::render::surface::Material);
 #[cfg_attr(not(alloc_frugal), serde(try_from = "String", into = "String"))]
 pub struct SurfaceHairlineToken(pub crate::render::surface::Hairline);
 
+#[cfg(not(alloc_frugal))]
+const ELEVATION_KEY: &str = "elevation";
+#[cfg(not(alloc_frugal))]
+const MATERIAL_KEY: &str = "material";
+#[cfg(not(alloc_frugal))]
+const HAIRLINE_KEY: &str = "hairline";
+#[cfg(not(alloc_frugal))]
+const BEVEL_KEY: &str = "bevel";
+
 /// The message an unrecognised surface token produces.
 ///
 /// One spelling for all of them, so a reader who mistypes any gets the same shape of message:
@@ -1283,13 +1292,13 @@ pub struct SurfaceHairlineToken(pub crate::render::surface::Hairline);
 #[cfg(not(alloc_frugal))]
 pub(crate) fn unknown_surface_token(key: &str, value: &str) -> String {
     let accepted = match key {
-        "elevation" => "flat, level1, level2, level3, level4",
-        "material" => "solid, translucent",
-        "hairline" => "outline, shadow, none",
-        "bevel" => "raised, inset, none, inherit",
+        ELEVATION_KEY => "flat, level1, level2, level3, level4",
+        MATERIAL_KEY => "solid, translucent",
+        HAIRLINE_KEY => "outline, shadow, none",
+        BEVEL_KEY => "raised, inset, none, inherit",
         _ => "see the surface-style documentation",
     };
-    format!("unknown {key} token {value:?} (accepted: {accepted})")
+    format!("unknown {key} token {value:?}; expected one of: {accepted}")
 }
 
 #[cfg(not(alloc_frugal))]
@@ -1298,7 +1307,7 @@ impl TryFrom<String> for SurfaceElevationToken {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         crate::render::surface::Elevation::parse(&value)
             .map(Self)
-            .ok_or_else(|| unknown_surface_token("elevation", &value))
+            .ok_or_else(|| unknown_surface_token(ELEVATION_KEY, &value))
     }
 }
 
@@ -1308,7 +1317,7 @@ impl TryFrom<String> for SurfaceMaterialToken {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         crate::render::surface::Material::parse(&value)
             .map(Self)
-            .ok_or_else(|| unknown_surface_token("material", &value))
+            .ok_or_else(|| unknown_surface_token(MATERIAL_KEY, &value))
     }
 }
 
@@ -1318,7 +1327,7 @@ impl TryFrom<String> for SurfaceHairlineToken {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         crate::render::surface::Hairline::parse(&value)
             .map(Self)
-            .ok_or_else(|| unknown_surface_token("hairline", &value))
+            .ok_or_else(|| unknown_surface_token(HAIRLINE_KEY, &value))
     }
 }
 
@@ -1381,7 +1390,7 @@ impl<'de> serde::Deserialize<'de> for BevelOverride {
                 // bevel" would make the face look flat while the author believes it is bevelled
                 // (BLUE24 §10A.6 criterion 7).
                 .ok_or_else(|| {
-                    D::Error::custom(crate::theme::types::unknown_surface_token("bevel", other))
+                    D::Error::custom(crate::theme::types::unknown_surface_token(BEVEL_KEY, other))
                 }),
         }
     }

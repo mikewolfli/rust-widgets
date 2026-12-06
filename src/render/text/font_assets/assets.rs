@@ -373,7 +373,7 @@ static SLOT_GENERATIONS: crate::compat::Mutex<[u32; COVERAGE_CACHE_SLOTS]> =
 /// texture, for example — must include this in its key: the bytes it stores describe which face
 /// answered a character, and a `register_face`/`clear_faces` between two draws changes that
 /// without changing the text (RD3-04).
-/// The only consumer is behind `gpu-wgpu`, so the allowance covers builds without it.
+/// The only consumer is behind `gpu`, so the allowance covers builds without it.
 #[allow(dead_code)]
 pub(crate) fn face_generation() -> u32 {
     FACE_GENERATION.load(core::sync::atomic::Ordering::Acquire)

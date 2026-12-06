@@ -451,9 +451,12 @@ fn hash_r6(password: &str, salt: &[u8], udata: &[u8]) -> [u8; 32] {
             block.extend_from_slice(&key_material);
             block.extend_from_slice(udata);
         }
-        let key: [u8; 16] = key_material[..16].try_into().expect("K always starts with 16 bytes");
-        let iv: [u8; 16] =
-            key_material[16..32].try_into().expect("K always carries a 16-byte IV after the key");
+        let key: [u8; 16] = key_material[..16]
+            .try_into()
+            .expect("AES key material must start with a 16-byte key");
+        let iv: [u8; 16] = key_material[16..32]
+            .try_into()
+            .expect("AES key material must carry a 16-byte IV after the key");
         let encrypted = aes128_cbc_encrypt_no_padding(&key, &iv, &block);
         let selector: u32 = encrypted[..16].iter().map(|&byte| u32::from(byte)).sum::<u32>() % 3;
         key_material = match selector {
@@ -593,7 +596,7 @@ fn aes256_cbc_encrypt_no_padding(key: &[u8], iv: &[u8; 16], data: &[u8]) -> Vec<
     use cbc::Encryptor;
 
     type Aes256Cbc = Encryptor<Aes256>;
-    let key_arr: [u8; 32] = key.try_into().expect("AES-256 key is exactly 32 bytes");
+    let key_arr: [u8; 32] = key.try_into().expect("AES-256 key must be exactly 32 bytes");
     let cipher = Aes256Cbc::new(&key_arr.into(), &(*iv).into());
     let mut out = vec![0u8; data.len()];
     cipher
@@ -610,7 +613,7 @@ fn aes256_cbc_encrypt(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
     use cbc::Encryptor;
 
     type Aes256Cbc = Encryptor<Aes256>;
-    let key_arr: [u8; 32] = key.try_into().expect("AES-256 key is exactly 32 bytes");
+    let key_arr: [u8; 32] = key.try_into().expect("AES-256 key must be exactly 32 bytes");
     let cipher = Aes256Cbc::new(&key_arr.into(), &(*iv).into());
     let mut out = vec![0u8; plaintext.len() + 16];
     cipher

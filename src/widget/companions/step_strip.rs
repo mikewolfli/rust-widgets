@@ -569,7 +569,7 @@ impl WidgetProperties for StepStrip {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&STEP_ENTRY_SCHEMA).map_err(|violation| {
-                    log::warn!("step_strip.steps refused: {violation}");
+                    log::warn!("step_strip.steps refused: {violation}; every step must match STEP_ENTRY_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("steps"),
                         reason: crate::compat::format!("{violation}"),

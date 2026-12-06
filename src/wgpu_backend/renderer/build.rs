@@ -33,7 +33,7 @@ use std::sync::Arc;
 fn gpu_manager(adapter_info: &wgpu::AdapterInfo) -> Result<crate::gpu::GpuManager, String> {
     let facts = crate::gpu::AdapterInfo::from_wgpu(adapter_info);
     crate::gpu::GpuManager::from_adapter_info(facts).map_err(|error| {
-        format!("the hardware-adaptive GPU manager could not be built for this adapter: {error}")
+        format!("the hardware-adaptive GPU manager could not be built for this adapter: {error}; the renderer requires an adapter whose features and limits the manager accepts")
     })
 }
 

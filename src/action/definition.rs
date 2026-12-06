@@ -62,10 +62,16 @@ impl ActionDefinition {
     /// document that predates a flag still loads. An unknown key is ignored deliberately — a
     /// newer document must not make an older reader fail.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let id = json_string_field(text, "id")
-            .ok_or_else(|| String::from("action JSON has no `id` string field"))?;
-        let label = json_string_field(text, "text")
-            .ok_or_else(|| String::from("action JSON has no `text` string field"))?;
+        let id = json_string_field(text, "id").ok_or_else(|| {
+            String::from(
+                "action JSON has no `id` string field; every action object must include \"id\":<quoted string>",
+            )
+        })?;
+        let label = json_string_field(text, "text").ok_or_else(|| {
+            String::from(
+                "action JSON has no `text` string field; every action object must include \"text\":<quoted string>",
+            )
+        })?;
         Ok(Self {
             id,
             text: label,

@@ -734,7 +734,7 @@ impl WidgetProperties for CommandPaletteHost {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&PALETTE_ENTRY_SCHEMA).map_err(|violation| {
-                    log::warn!("command_palette_host.entries refused: {violation}");
+                    log::warn!("command_palette_host.entries refused: {violation}; every entry must match PALETTE_ENTRY_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("entries"),
                         reason: crate::compat::format!("{violation}"),

@@ -105,8 +105,7 @@ pub fn rotate(
         .ok_or("Source dimensions overflow")?;
     if pixels.len() != expected_len {
         return Err(format!(
-            "rotate source is {src_w}x{src_h}, which needs {expected_len} RGBA8 bytes, but the \
-             buffer holds {}",
+            "rotate source is {src_w}x{src_h} and requires {expected_len} RGBA8 bytes, but the buffer holds {}",
             pixels.len()
         ));
     }
@@ -200,8 +199,7 @@ pub fn flip_horizontal(data: ImageData, w: u32, h: u32) -> Result<ImageData, Str
         .ok_or("Image dimensions overflow")?;
     if pixels.len() != expected_len {
         return Err(format!(
-            "flip image is {w}x{h}, which needs {expected_len} RGBA8 bytes, but the buffer \
-             holds {}",
+            "flip image is {w}x{h} and requires {expected_len} RGBA8 bytes, but the buffer holds {}",
             pixels.len()
         ));
     }
@@ -235,8 +233,7 @@ pub fn flip_vertical(data: ImageData, w: u32, h: u32) -> Result<ImageData, Strin
         .ok_or("Image dimensions overflow")?;
     if pixels.len() != expected_len {
         return Err(format!(
-            "flip image is {w}x{h}, which needs {expected_len} RGBA8 bytes, but the buffer \
-             holds {}",
+            "flip image is {w}x{h} and requires {expected_len} RGBA8 bytes, but the buffer holds {}",
             pixels.len()
         ));
     }

@@ -835,7 +835,9 @@ impl Chip {
 
     /// The cached layout. [`Self::ensure_layout`] must have run first.
     fn cached_layout(&self) -> &ChipLayout {
-        self.layout_cache.as_ref().expect("ensure_layout() populates the layout cache")
+        self.layout_cache
+            .as_ref()
+            .expect("the layout cache must be populated by ensure_layout() before any read")
     }
 
     /// Lays the row out once.
@@ -1176,7 +1178,7 @@ impl WidgetProperties for Chip {
                 // edit is therefore safe to abandon: nothing has to be rolled back, because nothing
                 // was applied.
                 list.validate_against(&CHIP_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("chip.items refused: {violation}");
+                    log::warn!("chip.items refused: {violation}; every item must match CHIP_ITEM_SCHEMA");
                     // The property name and the reason travel back, because B26.02 requires a
                     // refusal to be pointable: a bare `TypeMismatch` cannot say *which record* and
                     // *which field* was wrong, and this is the layer that knows.

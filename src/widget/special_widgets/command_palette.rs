@@ -493,7 +493,9 @@ impl CommandPalette {
             }
         }
         core::cell::Ref::map(cache.borrow(), |entries| {
-            entries[entry_index].as_ref().expect("the advance table was just filled")
+            entries[entry_index]
+                .as_ref()
+                .expect("the advance table for `entry_index` must be filled by the measure step above")
         })
     }
 
@@ -1212,7 +1214,7 @@ impl WidgetProperties for CommandPalette {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&COMMAND_ENTRY_SCHEMA).map_err(|violation| {
-                    log::warn!("command_palette.entries refused: {violation}");
+                    log::warn!("command_palette.entries refused: {violation}; every entry must match COMMAND_ENTRY_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("entries"),
                         reason: crate::compat::format!("{violation}"),

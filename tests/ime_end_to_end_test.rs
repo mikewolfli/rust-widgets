@@ -18,6 +18,10 @@
 //! what a host can query, not for a private field.
 //!
 //! `#![cfg(full_widgets)]`: the editor and markdown controls are compiled out of a stripped profile.
+//! Each editor section carries its own `feature = "code-editor"` / `feature = "markdown-editor"`
+//! gate: the device profiles (`desktop`/`tablet`/`mobile`) do not imply the editor switches (only
+//! `default` turns them on), so a matrix build of those profiles must still compile the LineEdit
+//! half of this file.
 
 #![cfg(full_widgets)]
 
@@ -137,6 +141,7 @@ fn a_commit_into_a_read_only_line_edit_leaves_no_composition() {
 
 // ── CodeEditor ─────────────────────────────────────────────────────────────
 
+#[cfg(feature = "code-editor")]
 fn code_editor_preedit(id: ObjectId) -> Option<String> {
     with_widget(id, |widget| {
         (widget as &dyn std::any::Any)
@@ -146,6 +151,7 @@ fn code_editor_preedit(id: ObjectId) -> Option<String> {
     .flatten()
 }
 
+#[cfg(feature = "code-editor")]
 #[test]
 fn a_code_editor_shows_commits_and_cancels_a_composition() {
     use rust_widgets::widget::special_widgets::code_editor::CodeEditor;
@@ -165,6 +171,7 @@ fn a_code_editor_shows_commits_and_cancels_a_composition() {
     unregister(id);
 }
 
+#[cfg(feature = "code-editor")]
 #[test]
 fn a_commit_into_a_disabled_code_editor_leaves_no_preedit() {
     use rust_widgets::widget::special_widgets::code_editor::CodeEditor;
@@ -181,6 +188,7 @@ fn a_commit_into_a_disabled_code_editor_leaves_no_preedit() {
 
 // ── MarkdownEditor ─────────────────────────────────────────────────────────
 
+#[cfg(feature = "markdown-editor")]
 #[test]
 fn a_markdown_editor_shows_commits_and_cancels_a_composition() {
     use rust_widgets::widget::special_widgets::markdown_editor::MarkdownEditor;
@@ -209,6 +217,7 @@ fn a_markdown_editor_shows_commits_and_cancels_a_composition() {
     unregister(id);
 }
 
+#[cfg(feature = "markdown-editor")]
 #[test]
 fn a_commit_into_a_disabled_markdown_editor_leaves_no_preedit() {
     use rust_widgets::widget::special_widgets::markdown_editor::MarkdownEditor;

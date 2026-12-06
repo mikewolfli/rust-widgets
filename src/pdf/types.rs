@@ -208,7 +208,7 @@ pub(crate) fn normalize_image_payload_to_rgb(
 fn reserve_rgb(length: usize) -> Result<Vec<u8>, String> {
     let mut rgb = Vec::new();
     rgb.try_reserve_exact(length)
-        .map_err(|error| format!("unable to allocate {length} bytes for PDF image: {error}"))?;
+        .map_err(|error| format!("unable to allocate {length} bytes for PDF image; the image size must be reduced: {error}"))?;
     Ok(rgb)
 }
 

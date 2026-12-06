@@ -293,7 +293,7 @@ pub fn parse_layout_kind(value: &Value) -> Result<DeclarativeLayoutKind, String>
             // aborting the loader.
             if !(ratio.is_finite() && ratio > 0.0) {
                 return Err(format!(
-                    "layout 'aspect_ratio' needs a finite, positive 'ratio'; got {ratio}"
+                    "layout 'aspect_ratio' needs a finite, positive 'ratio'; got {ratio}, so the ratio must be finite and greater than zero"
                 ));
             }
             Ok(DeclarativeLayoutKind::AspectRatio {
@@ -317,7 +317,7 @@ pub fn parse_layout_kind(value: &Value) -> Result<DeclarativeLayoutKind, String>
         "absolute" | "Absolute" => Ok(DeclarativeLayoutKind::Absolute),
         "constraint" | "Constraint" => Ok(DeclarativeLayoutKind::Constraint),
         _ => Err(format!(
-            "unknown layout type '{type_str}'; supported types are {}",
+            "unknown layout type '{type_str}'; the type must be one of the supported types: {}",
             DeclarativeLayoutKind::SUPPORTED_TYPES.join(", ")
         )),
     }

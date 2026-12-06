@@ -75,7 +75,7 @@ pub mod manager;
 pub mod performance;
 pub mod texture_atlas;
 /// Measures whether a hand-rolled staging ring beats `Queue::write_buffer` (RD-04 evidence).
-#[cfg(all(test, feature = "gpu-wgpu"))]
+#[cfg(all(test, feature = "gpu"))]
 mod upload_path_tests;
 // Re-export main types
 pub use adapter::{

@@ -50,8 +50,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 BUDGET="${RW_GATE_TIMEOUT:-2400}"
-FEATURES="desktop,gpu-wgpu,raw-window-handle"
-FEATURES_OBJC2="desktop,macos,gpu-wgpu,raw-window-handle"
+FEATURES="desktop,gpu,raw-window-handle"
+FEATURES_OBJC2="desktop,macos,gpu,raw-window-handle"
 STATUS=0
 
 # A display that is asleep makes the window server report every window as occluded, and no frame

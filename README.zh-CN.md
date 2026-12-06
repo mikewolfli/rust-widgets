@@ -22,29 +22,56 @@
 - **配置可裁剪**——同一套控件既能编译进完整桌面，也能编译进手机、浏览器标签页，或没有操作系统的
   软件光栅目标。
 
+## 截图
+
+四张由库自身软件光栅器绘制的界面——不依赖窗口服务，也不是拼贴的效果图：
+
+| 仪表盘（浅色） | 仪表盘（深色） |
+|---|---|
+| ![分析仪表盘](docs/screenshots/dashboard.png) | ![深色外观的分析仪表盘](docs/screenshots/dashboard-dark.png) |
+
+| 设置 | 控件画廊 |
+|---|---|
+| ![工作区设置](docs/screenshots/settings.png) | ![控件画廊](docs/screenshots/gallery.png) |
+
+这些图是预览。**可运行的程序**在 [`demo/atlas_console`](demo/atlas_console)：每个程序都打开
+一个真实的平台窗口（macOS 上是 cocoa，Windows 上是 Win32），控件全部可操作，不是看图器。
+左侧导航在四个界面之间切换，离开再返回时每个控件都保留自己的状态。
+
+| 界面 | 运行 |
+|---|---|
+| 仪表盘 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin dashboard` |
+| 仪表盘（深色） | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin dashboard -- --dark` |
+| 设置 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin settings` |
+| 控件画廊 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin gallery` |
+| 主题 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin theme` |
+| 四个界面 + 导航 | `cargo run --manifest-path demo/atlas_console/Cargo.toml` |
+
+四个界面程序打开的是同一个真实窗口，只是起始界面不同；界面源码在
+`demo/atlas_console/src/screens/`。
+
 ## 安装
 
-> **4.4.1** 是当前版本：在 **4.2.0**（完备性轮）之上的输入投递与代码健康轮，**4.2.0** 又承接
-> **4.1.0**（闭环轮）。本版让所有后端的输入字符走同一条 `TextInput`/`ImeCommit` 路径，为控件层
-> 分支的每个键码命名，把 Windows 功能键归一到框架约定，恢复 macOS/Linux 上的首字母 type-ahead，
-> 闭合设计器模式 2 的列表/容器缺口，并让重绘的 `AreaChart` 与富文本 tooltip 在稳态零分配。未删除任何
-> 公开签名；详见 [changelog](CHANGELOG.md)。
+> **4.5.0** 是当前版本：BLUE32 验证螺旋（S0–S8）与设计器 CLI 的双向闭环。每一层现在都有可执行证据——
+> headless UAT 旅程、wasm 运行时测试、单调错误消息 ratchet、形状锚定的 API 命名 gate、帧预算与 hover
+> 基线——`rwui` 新增 `rust2json` 与 CSS 静态级联。GPU 能力统一为单一 `gpu` 特性（`gpu-wgpu` 保留为
+> 兼容别名）。未删除任何公开签名；详见 [changelog](CHANGELOG.md)。
 
 ```toml
 [dependencies]
-rust_widgets = "4.4.1"
+rust_widgets = "4.5.0"
 ```
 
 **必须且只能选择一个设备配置**。它们互斥：`mini` 与 `embedded` 会把 crate 的一部分*编译掉*，
 与 `desktop` 叠加不是“取最小公共集”，而是一个无法工作的构建。
 
 ```toml
-rust_widgets = "4.4.1"                                                             # 默认特性集
-rust_widgets = { version = "4.4.1", features = ["desktop"] }                       # 仅 desktop profile
-rust_widgets = { version = "4.4.1", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["mini"] }
+rust_widgets = "4.5.0"                                                             # 默认特性集
+rust_widgets = { version = "4.5.0", features = ["desktop"] }                       # 仅 desktop profile
+rust_widgets = { version = "4.5.0", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["mini"] }
 ```
 
 | 配置 | 适用场景 |

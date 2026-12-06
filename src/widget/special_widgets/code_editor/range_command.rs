@@ -105,7 +105,12 @@ impl UndoCommand for TextRangeCommand {
         if self.splice(self.start, self.removed.len(), &self.inserted) {
             Ok(())
         } else {
-            Err("text range command is out of step with the document".to_string())
+            Err(format!(
+                "text range command is out of step with the document: byte range {}..{} \
+                 must lie inside the buffer and on UTF-8 character boundaries",
+                self.start,
+                self.start.saturating_add(self.removed.len())
+            ))
         }
     }
 
@@ -113,7 +118,12 @@ impl UndoCommand for TextRangeCommand {
         if self.splice(self.start, self.inserted.len(), &self.removed) {
             Ok(())
         } else {
-            Err("text range command is out of step with the document".to_string())
+            Err(format!(
+                "text range command is out of step with the document: byte range {}..{} \
+                 must lie inside the buffer and on UTF-8 character boundaries",
+                self.start,
+                self.start.saturating_add(self.inserted.len())
+            ))
         }
     }
 }
@@ -189,7 +199,12 @@ impl UndoCommand for TypingCommand {
         if self.splice(accum.start, 0, &accum.inserted) {
             Ok(())
         } else {
-            Err("typing command is out of step with the document".to_string())
+            Err(format!(
+                "typing command is out of step with the document: the {} bytes at byte offset \
+                 {} must lie inside the buffer and on UTF-8 character boundaries",
+                accum.inserted.len(),
+                accum.start
+            ))
         }
     }
 
@@ -198,7 +213,12 @@ impl UndoCommand for TypingCommand {
         if self.splice(accum.start, accum.inserted.len(), "") {
             Ok(())
         } else {
-            Err("typing command is out of step with the document".to_string())
+            Err(format!(
+                "typing command is out of step with the document: the {} bytes at byte offset \
+                 {} must lie inside the buffer and on UTF-8 character boundaries",
+                accum.inserted.len(),
+                accum.start
+            ))
         }
     }
 }

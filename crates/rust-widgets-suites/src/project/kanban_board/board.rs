@@ -853,3 +853,24 @@ impl KanbanBoard {
         self.hovered_column
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_mut_refreshes_the_card_index() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 800, 400));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_card(0, KanbanCard::new("a", "A"));
+        assert_eq!(board.position_of("a"), Some(CardPosition { column: 0, card: 0 }));
+
+        board.column_mut(0).expect("column 0").cards.push(KanbanCard::new("b", "B"));
+        assert_eq!(
+            board.position_of("b"),
+            Some(CardPosition { column: 0, card: 1 }),
+            "the id index is rebuilt after a mutable column handle"
+        );
+        assert_eq!(board.cards().len(), 2);
+    }
+}

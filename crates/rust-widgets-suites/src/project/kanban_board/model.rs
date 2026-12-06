@@ -352,3 +352,38 @@ pub struct CardPosition {
     /// Index of the card within the column.
     pub card: usize,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_builders_populate_optional_fields() {
+        let card = KanbanCard::new("card", "Title").with_description("Details").with_done(true);
+        assert_eq!(card.id, "card");
+        assert_eq!(card.title, "Title");
+        assert_eq!(card.description, "Details");
+        assert!(card.done);
+
+        let mut column = KanbanColumn::new("todo", "To Do").with_wip_limit(2);
+        assert_eq!(column.wip_limit, Some(2));
+        assert!(!column.is_at_wip_limit(), "an empty column is below its limit");
+        column.cards.push(KanbanCard::new("a", "A"));
+        assert!(!column.is_at_wip_limit(), "one card is still below a limit of two");
+        column.cards.push(KanbanCard::new("b", "B"));
+        assert!(column.is_at_wip_limit(), "the limit is inclusive");
+
+        let lane = KanbanLane::new("fast", "Fast");
+        assert_eq!(lane.id, "fast");
+        assert_eq!(lane.title, "Fast");
+    }
+
+    #[test]
+    fn lane_mode_tokens_round_trip() {
+        for mode in [KanbanLaneMode::None, KanbanLaneMode::Lanes] {
+            assert_eq!(KanbanLaneMode::from_token(mode.token()), Some(mode));
+        }
+        assert_eq!(KanbanLaneMode::from_token("diagonal"), None);
+        assert_eq!(KanbanLaneMode::default(), KanbanLaneMode::None);
+    }
+}

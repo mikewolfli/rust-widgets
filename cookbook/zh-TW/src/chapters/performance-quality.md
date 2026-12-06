@@ -207,7 +207,7 @@ assert_eq!(cpu_fallback.recommended_initial_quality(), QualityLevel::Low);
 **從 wgpu 配接器資訊自動偵測：**
 
 ```rust
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 async fn detect_gpu() -> GpuCapability {
     let instance = wgpu::Instance::default();
     if let Some(adapter) = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await {

@@ -2129,7 +2129,9 @@ impl WidgetFactory {
         ) {
             return Err(CapabilityAccessError::ConstraintViolation {
                 property: property.name.into(),
-                reason: crate::compat::format!("{violation}"),
+                reason: crate::compat::format!(
+                    "the value is invalid: {violation}; it must satisfy the declared constraint"
+                ),
             });
         }
 

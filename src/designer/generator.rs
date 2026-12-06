@@ -2953,10 +2953,24 @@ pub fn is_wire_key(name: &str) -> bool {
 /// # One source, not two
 ///
 /// The literal lives in [`crate::view::GENERATED_WIRE_PROP_PREFIX`], where the layer that strips
-/// the carrier can see it on every profile. `view` compiles where `designer` does not, so this
-/// direction of the dependency is the only safe one; the generator therefore aliases that
-/// constant rather than spelling `"__wire_"` a second time (W7-27).
+/// the carrier can see it on every profile; the generator aliases that constant rather than
+/// spelling `"__wire_"` a second time (W7-27).
+///
+/// # Why there is a fallback
+///
+/// The alias is only available when **this** build has the declarative layer. A device build can
+/// pair the designer with `no-declarative-view` (`desktop` turns `designer` on, and the opt-out
+/// removes `crate::view`); the generator still compiles there, because it can emit source for a
+/// *target* application that does have the layer. That build spells the same literal directly. The
+/// agreement test in `designer::mod` compares the two spellings whenever both exist, so a drift
+/// cannot survive a build that has the layer.
+#[cfg(declarative_view)]
 pub const WIRE_PROP_PREFIX: &str = crate::view::GENERATED_WIRE_PROP_PREFIX;
+
+/// The same literal, for a build that opted the declarative layer away (see the
+/// `declarative_view` form above). No `crate::view` exists there to alias.
+#[cfg(not(declarative_view))]
+pub const WIRE_PROP_PREFIX: &str = "__wire_";
 
 /// How many wire rules the generator shares with the runtime (T-3's "reuse, not rewrite").
 ///

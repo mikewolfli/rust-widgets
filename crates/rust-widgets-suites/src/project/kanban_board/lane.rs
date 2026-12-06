@@ -326,3 +326,26 @@ impl KanbanBoard {
         nearest.map(|(_, index)| index)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_a_lane_clears_its_card_assignments() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 600, 400));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_card(0, KanbanCard::new("a", "A"));
+        board.add_lane(KanbanLane::new("fast", "Fast"));
+        board.add_lane(KanbanLane::new("slow", "Slow"));
+        assert!(board.set_card_lane("a", "slow"));
+
+        let removed = board.remove_lane("slow").expect("slow lane removed");
+        assert_eq!(removed.title, "Slow");
+        assert_eq!(board.card_lane("a"), None, "the assignment dies with its lane");
+        assert_eq!(board.lane_count(), 1);
+        assert!(board.lane_band_rect(1).is_none(), "the removed band has no geometry");
+        assert!(!board.set_lane_collapsed("slow", true), "an unknown lane cannot be collapsed");
+        assert!(board.lane_collapse_rect("slow").is_none());
+    }
+}

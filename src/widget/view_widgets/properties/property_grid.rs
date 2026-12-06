@@ -358,7 +358,12 @@ impl PropertyGrid {
         if stale {
             *cache = Some((self.group_revision, Rc::new(self.build_display_rows())));
         }
-        Rc::clone(&cache.as_ref().expect("the display rows were just built").1)
+        Rc::clone(
+            &cache
+                .as_ref()
+                .expect("the `grouped_cache` must hold the display rows for the current group revision")
+                .1,
+        )
     }
 
     /// Builds the display rows from the property list.
@@ -751,7 +756,13 @@ impl PropertyGrid {
     /// returning `false` silently.
     pub fn edit_property(&mut self, index: usize) -> bool {
         if index >= self.properties.len() {
-            self.reject_cell_change(index, format!("row {index} does not exist"));
+            self.reject_cell_change(
+                index,
+                format!(
+                    "row index {index} is out of range: the grid has only {} property rows",
+                    self.properties.len()
+                ),
+            );
             return false;
         }
         if !self.properties[index].editable {
@@ -933,14 +944,23 @@ impl PropertyGrid {
     /// rule.
     fn coerce_edit_value(&self, index: usize, text: &str) -> Result<String, String> {
         let Some(item) = self.properties.get(index) else {
-            return Err(format!("row {index} does not exist"));
+            return Err(format!(
+                "row index {index} is out of range: the grid has only {} property rows",
+                self.properties.len()
+            ));
         };
         match &item.kind {
             PropertyItemKind::Number => {
                 let number =
-                    text.trim().parse::<f64>().map_err(|_| format!("{text} is not a number"))?;
+                    text.trim().parse::<f64>().map_err(|_| {
+                        format!(
+                            "`{text}` is not a number: a number row requires a decimal such as `42` or `-1.5`"
+                        )
+                    })?;
                 if !number.is_finite() {
-                    return Err(format!("{text} is not a finite number"));
+                    return Err(format!(
+                        "`{text}` is not a finite number: this row requires a finite value, not NaN or infinity"
+                    ));
                 }
                 if let Some(bounds) = item.number_bounds {
                     bounds.validate(number)?;
@@ -955,12 +975,16 @@ impl PropertyGrid {
             }
             PropertyItemKind::Color => Color::parse_hex(text)
                 .map(|color| color.to_hex_rgb())
-                .ok_or_else(|| format!("{text} is not a colour")),
+                .ok_or_else(|| {
+                    format!("`{text}` is not a colour: a colour row requires a hex value such as `#336699`")
+                }),
             PropertyItemKind::Choice(options) => {
                 if options.iter().any(|option| option == text) {
                     Ok(text.to_string())
                 } else {
-                    Err(format!("{text} is not one of this property's options"))
+                    Err(format!(
+                        "`{text}` is not one of this property's options: it must match one of the choice values exactly"
+                    ))
                 }
             }
             PropertyItemKind::Bool => {
@@ -969,7 +993,9 @@ impl PropertyGrid {
                 } else if text.eq_ignore_ascii_case("false") {
                     Ok("false".to_string())
                 } else {
-                    Err(format!("{text} is neither true nor false"))
+                    Err(format!(
+                        "`{text}` is neither true nor false: a bool row expects `true` or `false`"
+                    ))
                 }
             }
             PropertyItemKind::Text | PropertyItemKind::File => Ok(text.to_string()),
@@ -1233,7 +1259,7 @@ impl WidgetProperties for PropertyGrid {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&PROPERTY_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("property_grid.properties refused: {violation}");
+                    log::warn!("property_grid.properties refused: {violation}; every property row must match PROPERTY_ITEM_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("properties"),
                         reason: crate::compat::format!("{violation}"),
@@ -1528,7 +1554,7 @@ impl Draw for PropertyGrid {
                             std::borrow::Cow::Owned(
                                 self.editing
                                     .as_ref()
-                                    .expect("the row was checked above")
+                                    .expect("the editing buffer must be set for the row the branch above selected")
                                     .with_caret(),
                             )
                         } else if item.mixed {

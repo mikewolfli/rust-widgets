@@ -158,7 +158,7 @@ fn find_bar_buttons_are_hit_testable_and_close_the_bar() {
         .iter()
         .find(|(action, _)| *action == super::types::FindBarAction::Close)
         .map(|(_, rect)| *rect)
-        .expect("close button");
+        .expect("the find bar button list must contain the Close action id");
     let centre = Point::new(close.x + close.width as i32 / 2, close.y + close.height as i32 / 2);
     editor.handle_event(&Event::MousePress { pos: centre, button: 1, modifiers: 0 });
     assert!(!editor.find_visible(), "the close button dismisses the bar");
@@ -177,7 +177,7 @@ fn find_bar_case_toggle_updates_the_options() {
         .into_iter()
         .find(|(action, _)| *action == super::types::FindBarAction::ToggleCase)
         .map(|(_, rect)| rect)
-        .expect("case toggle");
+        .expect("the find bar button list must contain the ToggleCase action id");
     let centre =
         Point::new(toggle.x + toggle.width as i32 / 2, toggle.y + toggle.height as i32 / 2);
     editor.handle_event(&Event::MousePress { pos: centre, button: 1, modifiers: 0 });
@@ -342,7 +342,9 @@ fn the_reused_run_buffer_describes_the_same_partition() {
     let _ = crate::widget::svg::render_to_svg(&mut editor);
 
     for line in 0..2 {
-        let text = editor.line_text(line).expect("the line exists");
+        let text = editor
+            .line_text(line)
+            .unwrap_or_else(|| panic!("line {line} must exist in the two-line test document"));
         let owned = editor.row_runs(line, &text);
         // Deliberately dirty: the `_into` form must clear rather than append to what it finds.
         let mut buffer = vec![(0usize, 1usize, super::types::TokenKind::Plain); 3];

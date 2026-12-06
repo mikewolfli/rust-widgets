@@ -4,7 +4,7 @@ This chapter provides a comprehensive, module-by-module reference for the
 entire `rust_widgets` public API. Use this as a quick lookup when you need to
 find the right type, function, or trait for your task.
 
-The library version documented here is **4.4.1**. Code examples assume
+The library version documented here is **4.5.0**. Code examples assume
 `use rust_widgets::*;` or explicit paths as shown.
 
 ---
@@ -40,7 +40,7 @@ The library version documented here is **4.4.1**. Code examples assume
 27. [Web Capabilities (`web`)](#web-capabilities-web)
 28. [Undo/Redo (`undo`)](#undoredo-undo)
 29. [Clipboard (`clipboard`)](#clipboard-clipboard)
-30. [GPU Acceleration (`gpu`, `wgpu_backend`)](#gpu-acceleration-gpu-wgpu_backend)
+30. [GPU Acceleration (`gpu`, `wgpu_backend`)](#gpu-acceleration-gpu_backend)
 31. [Embedded Support (`embedded`)](#embedded-support-embedded)
 32. [Language Bindings (`bindings`)](#language-bindings-bindings)
 33. [Media Modules (`audio`, `video`, `image`)](#media-modules-audio-video-image)
@@ -1625,7 +1625,7 @@ pub fn current_quality_level() -> QualityLevel;
 pub fn set_quality_level(level: QualityLevel);
 ```
 
-### GPU Rendering (feature = `gpu-wgpu`)
+### GPU Rendering (feature = `gpu`)
 
 ```rust
 pub struct GpuRenderer { /* ... */ }
@@ -3219,10 +3219,10 @@ pub fn platform_clipboard() -> Option<&'static dyn crate::platform::clipboard::R
 The GPU module provides hardware-accelerated rendering via `wgpu`:
 
 ```rust
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub mod gpu;
 
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub use gpu::{GpuCapability, GpuRenderer};
 
 // gpu module contents:

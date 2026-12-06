@@ -1208,6 +1208,10 @@ mod tests {
     /// G-226: the background probe's publication contract. Whatever the
     /// platform reports, a published round must be clamped into the unit range,
     /// and an absent measurement must stay absent rather than become a zero.
+    ///
+    /// Gated with the method it exercises: `publish` is `not(target_arch = "wasm32")`
+    /// because no background probe runs there, so a wasm test build has nothing to call.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn utilization_snapshot_publish_clamps_and_keeps_none() {
         let mut snapshot = UtilizationSnapshot::default();

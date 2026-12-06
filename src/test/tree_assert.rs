@@ -118,8 +118,12 @@ impl<'a> TreeAssert<'a> {
     /// Panics with the keys the tree *does* declare, so a failure names the typo rather than
     /// requiring the reader to dump the tree.
     pub fn assert_exists(&self, key: &str) -> &'a Node {
-        self.find(key)
-            .unwrap_or_else(|| panic!("no node keyed {key:?} in the tree; keys: {:?}", self.keys()))
+        self.find(key).unwrap_or_else(|| {
+            panic!(
+                "no node keyed {key:?} in the tree; check the key spelling against the keys list or add the node; keys: {:?}",
+                self.keys()
+            )
+        })
     }
 
     /// Asserts the node's text (or title).

@@ -74,12 +74,12 @@ pub(crate) mod canvas;
 
 /// The canvas' presentation half: offer a finished frame, then decide who draws it (BLUE29 §7).
 ///
-/// Gated with the presenter it calls: without `gpu-wgpu` and `raw-window-handle` there is no
+/// Gated with the presenter it calls: without `gpu` and `raw-window-handle` there is no
 /// presentation path to offer a frame to.
 #[cfg(all(
     feature = "cocoa-legacy",
     widgets_unstripped,
-    feature = "gpu-wgpu",
+    feature = "gpu",
     feature = "raw-window-handle"
 ))]
 pub(crate) mod canvas_present;

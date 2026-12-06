@@ -269,7 +269,7 @@ Non-default profiles must be checked the way CI does:
 cargo check --no-default-features --features mini --lib
 cargo check --no-default-features --features embedded --lib
 cargo check --no-default-features --features tablet --lib
-cargo check --no-default-features --features "desktop,gpu-wgpu" --lib
+cargo check --no-default-features --features "desktop,gpu" --lib
 ```
 
 `bash tools/check_profiles.sh` runs that matrix in one pass.

@@ -143,14 +143,14 @@ impl I18nManager {
         if let Some(path) = self.translation_paths.get(language) {
             let mut file = File::open(path).map_err(|e| {
                 format!(
-                    "translation file '{}' for language \"{language}\" could not be opened: {e}",
+                    "translation file '{}' for language \"{language}\" could not be opened: {e}; check that the file exists and is readable",
                     path.display()
                 )
             })?;
             let mut content = String::new();
             file.read_to_string(&mut content).map_err(|e| {
                 format!(
-                    "translation file '{}' for language \"{language}\" could not be read: {e}",
+                    "translation file '{}' for language \"{language}\" could not be read: {e}; check that the file is readable",
                     path.display()
                 )
             })?;
@@ -179,9 +179,7 @@ impl I18nManager {
             })?;
             if stem != translation_file.language {
                 return Err(format!(
-                    "translation file '{}' is named '{stem}.json' but declares language \"{}\"; \
-                     refusing to reload it under language \"{language}\" (the watcher identifies a \
-                     language by file name)",
+                    "translation file '{}' is named '{stem}.json' but declares language \"{}\"; refusing to reload it under language \"{language}\"; the file must be renamed to '{language}.json' (the watcher identifies a language by file name)",
                     path.display(),
                     translation_file.language
                 ));
@@ -208,8 +206,7 @@ impl I18nManager {
             Ok(())
         } else {
             Err(format!(
-                "no translation file is registered for language \"{language}\"; call \
-                 `load_translation` for it first (known languages: {:?})",
+                "no translation file is registered for language \"{language}\"; the language must be loaded with `load_translation` first (known languages: {:?})",
                 self.translation_paths.keys().collect::<Vec<_>>()
             ))
         }
@@ -293,8 +290,7 @@ impl I18nManager {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!(
-                    "translation file '{path}' has no usable file name; name it \
-                         '<language>.json'"
+                    "translation file '{path}' has no usable file name; the file must be named '<language>.json'"
                 ),
             )
         })?;
@@ -302,9 +298,7 @@ impl I18nManager {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!(
-                    "translation file '{path}' is named '{stem}.json' but declares language \
-                     \"{language}\"; rename it to '{language}.json' (the hot-reload watcher \
-                     identifies a language by file name)"
+                    "translation file '{path}' is named '{stem}.json' but declares language \"{language}\"; the file must be renamed to '{language}.json' (the hot-reload watcher identifies a language by file name)"
                 ),
             ));
         }
@@ -366,8 +360,7 @@ impl I18nManager {
         })?;
         if stem != language {
             return Err(format!(
-                "translation file '{}' is named '{stem}.json' but is being injected for language \
-                 \"{language}\"; inject it as '{language}.json' or rename the file",
+                "translation file '{}' is named '{stem}.json' but is being injected for language \"{language}\"; the file must be renamed to '{language}.json' before it can be injected",
                 path.display()
             ));
         }
@@ -409,8 +402,7 @@ impl I18nManager {
         })?;
         if stem != language {
             return Err(format!(
-                "translation file '{}' is named '{stem}.json' but is registered for language \
-                 \"{language}\"; the watcher identifies a language by file name",
+                "translation file '{}' is named '{stem}.json' but is registered for language \"{language}\"; the file must be renamed to '{language}.json' so the watcher identifies the language",
                 path.display()
             ));
         }

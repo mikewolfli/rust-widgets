@@ -693,7 +693,7 @@ impl WidgetProperties for MiniChart {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&MINI_CHART_DATA_SCHEMA).map_err(|violation| {
-                    log::warn!("mini_chart.data refused: {violation}");
+                    log::warn!("mini_chart.data refused: {violation}; the data value must match the mini chart data schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("data"),
                         reason: crate::compat::format!("{violation}"),

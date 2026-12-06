@@ -26,7 +26,7 @@ mod glyph_source;
 // reference rasteriser uses. Its consumers are the text bridge, the rotated-text path of the
 // software and SVG backends, so it is compiled wherever text is.
 mod coverage;
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use coverage::shaped_text_coverage;
 pub(crate) use coverage::shaped_text_coverage_rotated;
 

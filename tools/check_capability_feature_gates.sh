@@ -53,7 +53,7 @@ cd "$ROOT_DIR"
 CAPABILITIES="$(sed -n '/^\[features\]/,/^\[/p' Cargo.toml \
   | grep -E '^[a-z0-9_-]+ *=' \
   | sed 's/ *=.*//' \
-  | grep -vE '^(default|desktop|tablet|mobile|mini|embedded|full|os-auto|portable|no-declarative-view|macos|macos-legacy|ios|windows|linux-gtk|linux-wayland|linux-a11y|android|jni|wasm|harmony|gpu|gpu-wgpu|$)' \
+  | grep -vE '^(default|desktop|tablet|mobile|mini|embedded|full|os-auto|portable|no-declarative-view|macos|macos-legacy|ios|windows|linux-gtk|linux-wayland|linux-a11y|android|jni|wasm|harmony|gpu|$)' \
   | sort)"
 PROFILES="desktop|tablet|mobile"
 

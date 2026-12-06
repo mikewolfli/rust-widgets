@@ -537,8 +537,7 @@ pub fn encode(image: &DecodedImage, format: ImageFormat) -> Result<Vec<u8>, Stri
         .ok_or("Image dimensions overflow")?;
     if image.data.as_bytes().len() != expected_len {
         return Err(format!(
-            "image data length does not match dimensions: {}x{} with {} bytes per pixel \
-             needs {expected_len} bytes, but the buffer holds {}",
+            "image data length does not match dimensions: {}x{} with {} bytes per pixel requires {expected_len} bytes, but the buffer holds {}",
             image.width,
             image.height,
             image.data.bytes_per_pixel(),
@@ -564,9 +563,7 @@ pub fn encode(image: &DecodedImage, format: ImageFormat) -> Result<Vec<u8>, Stri
         // that this library's own decoder rejected as "not an UTF-8 encoding".
         ImageFormat::Svgz => encode_svgz(image),
         _ => Err(format!(
-            "encoding to {format:?} is not supported; supported output formats are Png, Jpeg, \
-             Bmp, Qoi, Farbfeld, Pnm, Gif, Tiff, Svg, Svgz and the raw Rgba8/Rgb8 \
-             pass-throughs"
+            "cannot encode to {format:?}; supported output formats are Png, Jpeg, Bmp, Qoi, Farbfeld, Pnm, Gif, Tiff, Svg, Svgz and the raw Rgba8/Rgb8 pass-throughs"
         )),
     }
 }

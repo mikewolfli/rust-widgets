@@ -27,12 +27,12 @@ fn make() -> CodeEditor {
 }
 
 fn make_with(config: CodeEditorConfig) -> CodeEditor {
-    CodeEditor::with_config(Rect::new(0, 0, 800, 600), config).expect("valid configuration")
+    CodeEditor::with_config(Rect::new(0, 0, 800, 600), config).expect("the supplied test config input must be valid")
 }
 
 /// Widget-local point of a document position.
 fn point_at(editor: &CodeEditor, position: TextPosition) -> Point {
-    let rect = editor.rect_for_range(position, position).expect("position is visible");
+    let rect = editor.rect_for_range(position, position).expect("the text position and its line and column must be visible");
     Point::new(rect.x + 1, rect.y + 2)
 }
 
@@ -565,7 +565,7 @@ fn a_blink_tick_reports_a_damage_rectangle() {
     editor.set_text("text");
     let _ = editor.take_damage_rect();
     assert!(editor.tick(500), "the half period flips");
-    let damage = editor.take_damage_rect().expect("the caret moved");
+    let damage = editor.take_damage_rect().expect("the caret blink must report damage on the caret line");
     assert!(damage.width <= 4, "the damage is the caret, not the widget");
     assert!(editor.take_damage_rect().is_none(), "taking it clears it");
 }
@@ -715,13 +715,13 @@ fn render_labels_are_reused_until_their_inputs_change() {
     editor.open_find(false);
     let _ = render_to_svg(&mut editor);
     let (summary_pointer, summary) = {
-        let cached = editor.find_summary_cache.as_ref().expect("the find bar painted");
+        let cached = editor.find_summary_cache.as_ref().expect("the find_summary_cache must be filled after the find bar paints");
         assert_eq!(cached.text, "Find");
         (cached.text.as_ptr(), cached.text.clone())
     };
     let _ = render_to_svg(&mut editor);
     {
-        let cached = editor.find_summary_cache.as_ref().expect("the find bar painted");
+        let cached = editor.find_summary_cache.as_ref().expect("the find_summary_cache must be filled after the find bar paints");
         assert_eq!(cached.text, summary);
         assert_eq!(cached.text.as_ptr(), summary_pointer, "the summary string is reused");
     }

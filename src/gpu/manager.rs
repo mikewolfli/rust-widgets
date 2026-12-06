@@ -186,13 +186,13 @@ impl GpuManager {
     /// makes the builder a pure configuration object. `with_strategy` is now a thin wrapper, so
     /// the two cannot drift.
     pub async fn with_selector(selector: AdapterSelector) -> Result<Self, GpuManagerError> {
-        #[cfg(feature = "gpu-wgpu")]
+        #[cfg(feature = "gpu")]
         let adapter_info = selector
             .select_adapter_with_fallback(None)
             .await
             .map_err(|e| GpuManagerError::AdapterSelectionFailed(e.to_string()))?;
 
-        #[cfg(not(feature = "gpu-wgpu"))]
+        #[cfg(not(feature = "gpu"))]
         let adapter_info = {
             let _ = selector;
             AdapterInfo::cpu_fallback()
@@ -666,7 +666,7 @@ mod tests {
     /// missing wiring.
     ///
     /// `pollster::block_on` is not used: the crate has a small blocking helper on this path, and
-    /// `gpu-wgpu` is optional, so the assertion is written against the synchronous accessor the
+    /// `gpu` is optional, so the assertion is written against the synchronous accessor the
     /// builder's quality option feeds (`GpuManager::current_quality`).
     #[test]
     fn every_builder_option_reaches_the_manager() {
@@ -686,7 +686,7 @@ mod tests {
 
         // A builder whose target quality differs from what the adapter derives must produce a
         // manager at the *requested* level. Drawn from the type system rather than constructed,
-        // because `build` is async and needs a real adapter on the `gpu-wgpu` path.
+        // because `build` is async and needs a real adapter on the `gpu` path.
         let wanted = QualityLevel::Low;
         assert_ne!(wanted, derived, "the fixture must ask for something other than the default");
         assert!(

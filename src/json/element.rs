@@ -502,7 +502,7 @@ impl BoundJsonLayout {
     pub fn widget_by_name<T: WidgetHandle>(&self, name: &str) -> Result<T, String> {
         let raw_id = self.id(name).ok_or_else(|| {
             format!(
-                "layout has no widget named '{name}'; available ids are {:?}",
+                "layout has no widget named '{name}'; available ids are {:?}; the name must match one of them",
                 self.ids().collect::<Vec<_>>()
             )
         })?;

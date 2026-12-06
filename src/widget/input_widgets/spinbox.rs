@@ -302,7 +302,10 @@ impl Formatter<f64> for SpinBoxNumberFormatter {
         // read it back rather than rejecting what the control just drew (U2-07).
         let normalized = crate::widget::locale_number::normalize_decimal_input(text);
         normalized.trim().parse::<f64>().ok().filter(|value| value.is_finite()).ok_or_else(|| {
-            ValidationError::new(format!("`{}` is not a finite number", text.trim()))
+            ValidationError::new(format!(
+                "`{}` is not a finite number; the value must be a finite decimal",
+                text.trim()
+            ))
         })
     }
 }
@@ -322,7 +325,7 @@ impl ValueValidator<f64> for SpinBoxRangeValidator {
     fn validate(&self, value: f64) -> Result<f64, ValidationError> {
         if value.is_nan() {
             return Err(ValidationError::new(String::from(
-                "NaN has no position in a numeric range",
+                "NaN is not a valid spin box value; the value must be a finite number within the range",
             )));
         }
         let clamped = ordered_clamp_f64(value, self.minimum, self.maximum);
@@ -1497,7 +1500,11 @@ impl SpinBox {
             });
         }
         Ref::map(self.value_text_cache.borrow(), |cache| {
-            cache.as_ref().expect("the cache was just filled").text.as_str()
+            cache
+                .as_ref()
+                .expect("the value text cache must be filled before this read; it is assigned immediately above")
+                .text
+                .as_str()
         })
     }
 

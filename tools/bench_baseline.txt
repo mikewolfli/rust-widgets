@@ -30,7 +30,7 @@
 # # Runtime allocation and upload samples (same host, same day)
 #
 # code_editor drag frame allocations                 24.60 / frame  cargo test --test code_editor_drag_allocations -- --nocapture
-# GPU text coverage uploads, repeated caption        1 (not per frame)  cargo test --lib --no-default-features -F desktop,gpu-wgpu a_repeated_caption_uploads_its_coverage_once
+# GPU text coverage uploads, repeated caption        1 (not per frame)  cargo test --lib --no-default-features -F desktop,gpu a_repeated_caption_uploads_its_coverage_once
 #
 # The allocation sample counts 20 steady-state `CodeEditor::draw` frames after six warm frames;
 # the backend's begin/end frame are outside the counting window. The GPU sample asserts the

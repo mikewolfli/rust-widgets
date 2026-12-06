@@ -82,6 +82,9 @@ fn execute(options: &Options) -> (Vec<Diagnostic>, bool) {
             run_json2rust(input, overrides, targets, *check, options.strict, options.json)
         }
         Command::Fmt { input, output } => (run_fmt(input, output.as_deref()), false),
+        Command::Rust2Json { input, output } => {
+            (crate::rust2json::run(input, output.as_deref()), false)
+        }
         Command::Create { name, profile, output_root, rust_widgets_path } => (
             run_create(name, *profile, output_root, rust_widgets_path.as_deref(), options.json),
             false,
@@ -134,8 +137,15 @@ fn run_check(input: &Path, strict: bool) -> (Vec<Diagnostic>, bool) {
         Ok(targets) => targets,
         Err(()) => return (diagnostics, false),
     };
+    let resolved = if bundle.has_stylesheets() {
+        let resolved = forward::resolve_stylesheets(&text, &project, &bundle.stylesheets, strict);
+        diagnostics.extend(resolved.diagnostics);
+        resolved.json
+    } else {
+        String::from(&text)
+    };
     let outcome = forward::generate_targets(
-        &text,
+        &resolved,
         &project,
         &bundle.document,
         size,
@@ -144,9 +154,6 @@ fn run_check(input: &Path, strict: bool) -> (Vec<Diagnostic>, bool) {
         strict,
     );
     diagnostics.extend(outcome.diagnostics);
-    if bundle.has_stylesheets() {
-        diagnostics.extend(forward::stylesheet_gap(&bundle.stylesheets, strict));
-    }
     (diagnostics, false)
 }
 
@@ -176,8 +183,15 @@ fn run_json2rust(
         Ok(targets) => targets,
         Err(()) => return (diagnostics, false),
     };
+    let resolved = if bundle.has_stylesheets() {
+        let resolved = forward::resolve_stylesheets(&text, &project, &bundle.stylesheets, strict);
+        diagnostics.extend(resolved.diagnostics);
+        resolved.json
+    } else {
+        String::from(&text)
+    };
     let outcome = forward::generate_targets(
-        &text,
+        &resolved,
         &project,
         &bundle.document,
         size,
@@ -186,9 +200,6 @@ fn run_json2rust(
         strict,
     );
     diagnostics.extend(outcome.diagnostics);
-    if bundle.has_stylesheets() {
-        diagnostics.extend(forward::stylesheet_gap(&bundle.stylesheets, strict));
-    }
 
     let root = bundle.output_root(overrides);
     if check {
@@ -408,12 +419,8 @@ mod tests {
             vec![TargetProfile::Default, TargetProfile::Stripped]
         );
         assert_eq!(
-            requested_targets(
-                &[],
-                &bundle_with(&root, vec!["stripped"], None),
-                &mut diagnostics
-            )
-            .unwrap(),
+            requested_targets(&[], &bundle_with(&root, vec!["stripped"], None), &mut diagnostics)
+                .unwrap(),
             vec![TargetProfile::Stripped]
         );
     }
@@ -422,7 +429,8 @@ mod tests {
     fn an_unknown_manifest_target_is_a_located_error() {
         let root = scratch("target-typo");
         let mut diagnostics = Vec::new();
-        let result = requested_targets(&[], &bundle_with(&root, vec!["wide"], None), &mut diagnostics);
+        let result =
+            requested_targets(&[], &bundle_with(&root, vec!["wide"], None), &mut diagnostics);
         assert!(result.is_err());
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, crate::diagnostics::DOCUMENT_CONTRACT);
@@ -473,8 +481,7 @@ mod tests {
         assert!(error.contains("without the generated marker"), "{error}");
 
         let marked = format!("// {GENERATED_MARKER}\nfn build_ui() {{}}");
-        let generated =
-            vec![Generated { target: TargetProfile::Default, source: marked.clone() }];
+        let generated = vec![Generated { target: TargetProfile::Default, source: marked.clone() }];
         write_all(&generated, &root, false).unwrap();
         let path = root.join(ArtifactPaths::path_for(TargetProfile::Default));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), marked);

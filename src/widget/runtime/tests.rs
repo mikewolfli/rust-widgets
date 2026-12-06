@@ -5933,7 +5933,7 @@ fn painting_a_tree_into_any_backend_draws_the_frame_the_tree_path_draws() {
 /// (root, children, clip, a filled background and a label) records commands that the census accepts
 /// and the GPU draws. The comparison is against the reference backend's frame, so a moved glyph cell
 /// or a lost clip shows up as a pixel difference rather than as a passing bridge test.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 #[test]
 fn a_tree_with_a_label_records_a_stream_the_gpu_can_draw() {
     use crate::core::{Color, Font, HorizontalAlignment, Point, Rect};
@@ -6038,7 +6038,7 @@ fn a_tree_with_a_label_records_a_stream_the_gpu_can_draw() {
 /// The body is opaque and square on purpose: the reference's own `fill_rect` and its own three box
 /// widths are then the whole pipeline, so §1.2 **A** applies and "byte for byte" is the honest
 /// bar. A rounded or translucent body is **B/C** and is covered by the kernel test instead.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 #[test]
 fn a_tree_with_a_blurred_shadow_records_a_stream_the_gpu_can_draw() {
     use crate::core::{Color, Rect};

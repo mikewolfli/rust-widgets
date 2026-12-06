@@ -48,7 +48,7 @@
 //! # Running it
 //!
 //! ```text
-//! cargo bench --features desktop,gpu-wgpu --bench wgpu_bench
+//! cargo bench --features desktop,gpu --bench wgpu_bench
 //! ```
 //!
 //! Output is a plain table (µs per frame, median of the samples) instead of criterion statistics:

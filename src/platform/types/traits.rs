@@ -980,11 +980,7 @@ pub trait Platform: Send + Sync {
     /// available or all of them failed, so the caller can report it instead of
     /// pretending the job printed.
     fn spawn_print_job(&self, job_file: &std::path::Path) -> Result<(), String> {
-        Err(format!(
-            "no system print backend is available for job file '{}': this platform does not \
-             expose a spooler this build can submit to",
-            job_file.display()
-        ))
+        Err(format!("no system print backend is available for job file '{}': this platform does not expose a spooler this build can submit to; the platform backend must provide one", job_file.display()))
     }
 
     /// Whether the OS exposes a print spooler this backend can submit to.

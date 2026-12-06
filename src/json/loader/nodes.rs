@@ -1345,8 +1345,7 @@ impl JsonLoader {
     ) -> Result<ObjectId, String> {
         if depth > MAX_DEPTH {
             return Err(format!(
-                "widget tree is nested {depth} levels deep, which exceeds the maximum of \
-                 {MAX_DEPTH}; flatten the layout to load it"
+                "widget tree is nested {depth} levels deep, which exceeds the maximum of {MAX_DEPTH}; the tree must be flattened to load it"
             ));
         }
 
@@ -1988,8 +1987,7 @@ impl JsonLoader {
                     return Ok(widget);
                 }
                 Err(format!(
-                    "unknown widget type '{widget_type}'; it is neither a built-in JSON widget \
-                     name nor a name registered with the widget factory"
+                    "unknown widget type '{widget_type}'; it is neither a built-in JSON widget name nor registered with the widget factory, so use a built-in name or register the type"
                 ))
             }
         }

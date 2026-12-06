@@ -224,7 +224,7 @@ fn note_smooth_fallback(window: ObjectId, audit: &super::FrameCensus) {
     });
     if changed {
         let reason = format!(
-            "{} command(s) force the CPU ({})",
+            "{} command(s) force the CPU ({}); the frame must be delivered byte-exactly instead",
             audit.forces_cpu,
             audit.forces_cpu_names.join(", ")
         );
@@ -418,7 +418,7 @@ fn smooth_commands_into_audited(
         out.clear();
         return Err(SmoothGap {
             reason: format!(
-                "{} command(s) force the CPU ({})",
+                "{} command(s) force the CPU ({}); the frame must be delivered byte-exactly instead",
                 audit.forces_cpu,
                 audit.forces_cpu_names.join(", ")
             ),

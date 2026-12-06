@@ -144,7 +144,7 @@ impl CodeEditorDocument {
                 .slots
                 .borrow()
                 .get(index)
-                .expect("a document always holds at least one buffer")
+                .expect("a document must always hold at least one buffer")
                 .model,
         )
     }
@@ -156,7 +156,7 @@ impl CodeEditorDocument {
                 .slots
                 .borrow()
                 .get(index)
-                .expect("a document always holds at least one buffer")
+                .expect("a document must always hold at least one buffer")
                 .history,
         )
     }

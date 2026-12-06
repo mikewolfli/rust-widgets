@@ -258,20 +258,15 @@ impl MjpegDecoder {
     /// wrapped or absurd length.
     fn frame_capacity(width: usize, height: usize) -> Result<usize, String> {
         if width == 0 || height == 0 {
-            return Err(format!("MJPEG frame declares an empty size: {width}x{height}"));
+            return Err(format!("MJPEG frame {width}x{height} declares an empty size; width and height must be non-zero"));
         }
         if width > Self::MAX_DIMENSION || height > Self::MAX_DIMENSION {
-            return Err(format!(
-                "MJPEG frame declares {width}x{height}, which exceeds the supported maximum \
-                 of {}x{}",
-                Self::MAX_DIMENSION,
-                Self::MAX_DIMENSION
-            ));
+            return Err(format!("MJPEG frame {width}x{height} exceeds the supported maximum of {}x{}; width and height must be within that range", Self::MAX_DIMENSION, Self::MAX_DIMENSION));
         }
         width
             .checked_mul(height)
             .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or_else(|| format!("MJPEG frame {width}x{height} does not fit in memory"))
+            .ok_or_else(|| format!("MJPEG frame {width}x{height} does not fit in memory; the frame size must be reduced"))
     }
 
     /// Decode a single JPEG frame to RGBA pixel data, returning the frame's own
@@ -368,7 +363,7 @@ impl VideoDecoder for MjpegDecoder {
         let (start, end) = self.frame_offsets[self.current_frame];
         let jpeg_data = &self.data[start..end];
         let (rgba, width, height) = Self::decode_frame(jpeg_data).map_err(|err| {
-            format!("MJPEG frame {} decode failed: {err}", self.current_frame + 1)
+            format!("MJPEG frame {} decode failed; check that the frame data is a valid JPEG: {err}", self.current_frame + 1)
         })?;
 
         // Use the decoded frame's *own* size rather than the first frame's

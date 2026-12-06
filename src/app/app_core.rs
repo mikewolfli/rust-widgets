@@ -556,12 +556,16 @@ pub fn publish_application_event(event: &ApplicationEvent) -> usize {
     let count = listeners.len();
     let mut restore = ListenerRestore { lock, listeners: Some(listeners) };
     {
-        let listeners = restore.listeners.as_mut().expect("the set was just installed");
+        let listeners = restore.listeners.as_mut().expect(
+            "the application event listener set must be Some before dispatch; it was installed immediately above",
+        );
         for listener in listeners.iter_mut() {
             listener(event);
         }
     }
-    let mut listeners = restore.listeners.take().expect("the set is still installed");
+    let mut listeners = restore.listeners.take().expect(
+        "the application event listener set must still be Some after dispatch; a None here is a listener-restore invariant violation",
+    );
     drop(restore);
     let mut guard = lock.lock().unwrap_or_else(|error| error.into_inner());
     let registered_during_dispatch = core::mem::take(&mut *guard);

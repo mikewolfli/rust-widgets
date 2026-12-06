@@ -628,10 +628,10 @@ impl Platform for MacOSObjc2Platform {
 
     /// This backend's canvas offers each finished frame to the presentation path before blitting.
     ///
-    /// Compiled in only with `gpu-wgpu` **and** `raw-window-handle`; without either there is no
+    /// Compiled in only with `gpu` **and** `raw-window-handle`; without either there is no
     /// presenter for the canvas to call, so the honest answer is `false`.
     fn canvas_presents_frames(&self) -> bool {
-        cfg!(all(feature = "gpu-wgpu", feature = "raw-window-handle"))
+        cfg!(all(feature = "gpu", feature = "raw-window-handle"))
     }
 
     /// AppKit can present this window's frames when it has a live view to name.
@@ -1200,7 +1200,7 @@ impl Platform for MacOSObjc2Platform {
 
     fn destroy_widget(&self, widget_id: ObjectId) -> bool {
         // The presentation target borrows the window's view, so it goes first (BLUE29 B29.13).
-        #[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+        #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
         crate::render::present::forget_window(widget_id);
         // Native teardown runs **before** the logical state is dropped, so that a
         // main-thread refusal can be reported without having already lost the handle.

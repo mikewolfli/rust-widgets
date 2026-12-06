@@ -708,7 +708,7 @@ rust-widgets uses a four-axis feature system:
 |------|--------------|-------------|
 | Device Profile | `desktop`, `mini`, `embedded` | Feature set scope |
 | OS Backend | `linux`, `windows`, `macos`, `wasm` | Platform backend |
-| Capabilities | `gpu-wgpu`, `chart`, `pdf`, `i18n` | Optional modules |
+| Capabilities | `gpu`, `chart`, `pdf`, `i18n` | Optional modules |
 | Editor controls | `code-editor`, `markdown-editor`, `builtin-languages` | The two editor widgets and the lexer they share; all three are in `default` |
 
 **Testing combinations:**
@@ -724,7 +724,7 @@ fn test_chart_without_gpu() {
 #[test]
 fn test_chart_with_gpu() {
     // Full chart + GPU
-    // cargo test --features "chart,gpu-wgpu"
+    // cargo test --features "chart,gpu"
 }
 
 #[cfg(not(feature = "mini"))]
@@ -764,7 +764,7 @@ Findings carry stable codes (`RWCLI-001` …), `--json` emits one JSON object pe
 ```toml
 # Cargo.toml
 [dependencies]
-rust_widgets = { version = "4.4.1", default-features = false, features = [
+rust_widgets = { version = "4.5.0", default-features = false, features = [
     "mini",
 ] }
 

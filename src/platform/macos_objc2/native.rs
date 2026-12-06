@@ -1371,7 +1371,7 @@ define_class!(
 ///
 /// The class is looked up at runtime rather than named through `objc2-quartz-core`, which this
 /// crate does not depend on: the only thing needed from it here is the class identity.
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 fn set_presented_layer_visible(view: &NSView, visible: bool) {
     use objc2::runtime::AnyClass;
 
@@ -1411,7 +1411,7 @@ fn set_presented_layer_visible(view: &NSView, visible: bool) {
 /// This is the objc2 canvas' copy of the cocoa helper: the two canvases are separate modules with
 /// separate `drawRect:` implementations, and what they share is the [`crate::render::present`]
 /// call, not the AppKit plumbing.
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 #[allow(clippy::too_many_arguments)]
 fn present_through_target(
     intent_key: u64,
@@ -1579,7 +1579,7 @@ impl RustWidgetsObjc2CanvasView {
             // BLUE29 B29.13: offer the frame to the presentation path before blitting. The
             // sublayer stays attached after a target is dropped, so it is shown again here and
             // hidden whenever this frame goes out as a blit.
-            #[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+            #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
             {
                 let intent_key = crate::widget::runtime::widget_id_for_host_window(widget_id)
                     .unwrap_or(widget_id);

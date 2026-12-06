@@ -28,7 +28,7 @@
 //!
 //! | Group | Path | Contents |
 //! |-------|------|---------|
-//! | **gpu** | `gpu/` | GPU-accelerated rendering traits and capability enums (gated behind `gpu-wgpu`) |
+//! | **gpu** | `gpu/` | GPU-accelerated rendering traits and capability enums (gated behind `gpu`) |
 //! | **core** | `core/` | Data types (`TextMetrics`, `TextCluster`, `ShapedText`) and commands (`RenderCommand`) |
 //! | **backend** | `backend/` | Rendering backends: software surface (`BackBuffer`, `SoftwareSurface`, `RenderContext`), paint trait (`PaintBackend`, `SoftwarePaintBackend`), scene (`SceneLayer`, `RenderScene`) |
 //! | **pipeline** | `pipeline/` | Visual command pipeline for all widget types (controls, containers, dialogs, special, etc.) |
@@ -57,7 +57,7 @@ pub mod projection;
 // Delivering a finished frame to a window (BLUE29 §7): intent, damage, status and the presenter.
 pub mod present;
 // GPU-accelerated rendering backend
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub mod gpu;
 // SVG rendering backend
 pub mod svg;
@@ -133,7 +133,7 @@ pub use text::RustybuzzShaper;
 pub use rich_text::{RichText, TextSpan, TextStyle};
 
 // GPU — re-export only when feature is active
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub use gpu::{GpuCapability, GpuRenderer};
 
 // Projection types
@@ -146,47 +146,47 @@ pub use mesh3d::{Camera, Mesh3D, Mesh3DError, ProjectedTriangle, ProjectedVertex
 
 /// The effective (CSS-resolved) and uniform corner-radius helpers, shared with the WGPU fill
 // bridge so a per-corner fill uses the same radius arithmetic the reference does.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::rounded_rect_effective_radii;
 
 /// Whether a layer is plain — no effect, full opacity, no replay cache — which makes it exactly a
 /// clip push/pop pair. Shared with the WGPU bridge so both sides agree which layers are clips.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use core::command::layer_paints_like_a_clip;
 
 /// The reference's own 256-entry ramp builder, shared with the WGPU bridge so a bridged gradient
 /// uploads the table the software rasteriser would have sampled.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::gradient_ramp_lut;
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::ramp_lut_for_stops;
 
 /// The dash kernel a dashed polyline expands through, shared with the WGPU bridge so a bridged
 /// dashed stroke is the reference's own segment list rather than a second walk of the polyline.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use backend::surface::for_each_dash_segment;
 
 /// Where a box shadow sits, shared with the WGPU bridge so a bridged unblurred shadow covers the
 /// same rectangle the reference's command arm fills.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use core::command::box_shadow_spread_rect;
 
 /// The anti-aliased stroke coverage the reference rasteriser samples, shared with the WGPU bridge
 /// so a bridged AA line reproduces the reference's own coverage instead of re-deriving it.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::line_stroke_coverage_grid;
 
 /// The reference's own bilinear sampler, shared with the GPU command rasteriser so a scaled image's
 /// CPU parity path resamples exactly as `draw_image_quad` does.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::sample_bilinear;
 
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use backend::surface::BoxBlurScratch;
 /// The reference's box-blur kernel and its three widths, shared with the GPU command pipeline so a
 /// bridged region blur runs the reference's own passes instead of a lookalike, and with the command
 /// rasteriser's CPU parity path.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use backend::{box_blur_region, box_blur_widths};
 
 /// Shared helper accessible to surface.rs and backend

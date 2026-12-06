@@ -269,7 +269,9 @@ impl FlowLayout {
         let sizes: Vec<Size> = self.children.iter().map(|child| child.size_hint()).collect();
         *self.size_cache.borrow_mut() = Some((self.size_revision, sizes));
         let cache = self.size_cache.borrow();
-        let (_, sizes) = cache.as_ref().expect("the cache was filled immediately above");
+        let (_, sizes) = cache.as_ref().expect(
+            "the size cache must be Some immediately after it is filled; the previous line installed it for this revision",
+        );
         read(sizes)
     }
 

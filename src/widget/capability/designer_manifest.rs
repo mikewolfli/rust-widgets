@@ -476,6 +476,9 @@ struct JsonReader<'a> {
 }
 
 impl<'a> JsonReader<'a> {
+    /// The byte that opens and closes a JSON string.
+    const QUOTE: u8 = b'"';
+
     /// The first non-whitespace byte after a `[`, without consuming anything.
     fn peek_after_open_bracket(&self) -> Option<u8> {
         let mut index = self.cursor + 1;
@@ -495,7 +498,12 @@ impl<'a> JsonReader<'a> {
 
     /// The error to report for the current position.
     fn fail<T>(&self, detail: &str) -> Result<T, ManifestParseError> {
-        Err(ManifestParseError { detail: format!("{} at byte {}", detail, self.cursor) })
+        Err(ManifestParseError {
+            detail: format!(
+                "{} at byte {}; the manifest input must be valid JSON",
+                detail, self.cursor
+            ),
+        })
     }
 
     /// Advances past whitespace.
@@ -553,7 +561,7 @@ impl<'a> JsonReader<'a> {
 
     /// Reads a JSON string, unescaping it.
     fn read_string(&mut self) -> Result<String, ManifestParseError> {
-        self.expect(b'"', "expected a string")?;
+        self.expect(Self::QUOTE, "expected a JSON string value for this key")?;
         let mut out = String::new();
         loop {
             let Some(byte) = self.bytes.get(self.cursor).copied() else {
@@ -653,7 +661,7 @@ impl<'a> JsonReader<'a> {
         if text.contains('.') || text.contains('e') || text.contains('E') {
             return match text.parse::<f64>() {
                 Ok(value) => Ok(JsonNumber::Float(value)),
-                Err(_) => self.fail("malformed number"),
+                Err(_) => self.fail("malformed number: the value must be a JSON decimal"),
             };
         }
         // A leading `+` was this writer's historical `Int` marker. It is accepted so a document
@@ -662,12 +670,12 @@ impl<'a> JsonReader<'a> {
         if digits.starts_with('-') {
             return match digits.parse::<i64>() {
                 Ok(value) => Ok(JsonNumber::Int(value)),
-                Err(_) => self.fail("integer is out of range"),
+                Err(_) => self.fail("integer out of range: this Int value must fit in i64"),
             };
         }
         match digits.parse::<u64>() {
             Ok(value) => Ok(JsonNumber::UInt(value)),
-            Err(_) => self.fail("integer is out of range"),
+            Err(_) => self.fail("integer out of range: this UInt value must fit in u64"),
         }
     }
 
@@ -691,7 +699,7 @@ impl<'a> JsonReader<'a> {
         let is_float = text.contains('.') || text.contains('e') || text.contains('E');
         match text.parse::<f64>() {
             Ok(value) => Ok((value, is_float)),
-            Err(_) => self.fail("malformed number"),
+            Err(_) => self.fail("malformed number: the value must be a JSON decimal"),
         }
     }
 
@@ -766,19 +774,19 @@ enum JsonNumber {
 
 /// Reads an array of strings.
 fn read_string_array(reader: &mut JsonReader<'_>) -> Result<Vec<String>, ManifestParseError> {
-    reader.expect(b'[', "expected `[`")?;
+    reader.expect(b'[', "expected `[` to start a JSON array of string values")?;
     let mut items = Vec::new();
     if reader.peek(b']') {
-        reader.expect(b']', "expected `]`")?;
+        reader.expect(b']', "expected `]` to close an empty string value array")?;
         return Ok(items);
     }
     loop {
         items.push(reader.read_string()?);
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each string value in this array")?;
             continue;
         }
-        reader.expect(b']', "expected `]` or `,` in a string array")?;
+        reader.expect(b']', "expected `]` or `,` after a string value in this array")?;
         return Ok(items);
     }
 }
@@ -810,7 +818,7 @@ fn read_property(reader: &mut JsonReader<'_>) -> Result<DesignerProperty, Manife
                 kind = value_kind_from_token(&token);
                 if kind.is_none() {
                     return Err(ManifestParseError {
-                        detail: format!("unknown property kind `{token}`"),
+                        detail: format!("unknown property kind `{token}`; expected one of bool, int, uint, float, number, string, enum, color, rect, icon-spec, records, string-list, number-list, color-list"),
                     });
                 }
             }
@@ -830,15 +838,15 @@ fn read_property(reader: &mut JsonReader<'_>) -> Result<DesignerProperty, Manife
             // is a document whose round trip cannot be reasoned about.
             other => {
                 return Err(ManifestParseError {
-                    detail: format!("unexpected key `{other}` in a property"),
+                    detail: format!("unexpected key `{other}` in a property; only the keys this reader writes are accepted"),
                 })
             }
         }
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each property field")?;
             continue;
         }
-        reader.expect(b'}', "expected `}` or `,` in a property")?;
+        reader.expect(b'}', "expected `}` or `,` after the last property field")?;
         break;
     }
 
@@ -856,7 +864,7 @@ fn read_property(reader: &mut JsonReader<'_>) -> Result<DesignerProperty, Manife
     if !manifest_default_matches_kind(&default_value, kind) {
         return Err(ManifestParseError {
             detail: format!(
-                "property `{}` declares `{}` but its default is not that kind",
+                "property `{}` declares `{}` but its default is not that kind; the default must be a value of the declared kind",
                 name.as_deref().unwrap_or(""),
                 value_kind_token(kind)
             ),
@@ -882,7 +890,7 @@ fn read_record_fields(
     reader.expect(b'[', "expected `[` to start a record field list")?;
     let mut fields = Vec::new();
     if reader.peek(b']') {
-        reader.expect(b']', "expected `]`")?;
+        reader.expect(b']', "expected `]` to close an empty record field list")?;
         return Ok(fields);
     }
     loop {
@@ -903,12 +911,12 @@ fn read_record_fields(
                 k if k == keys::REQUIRED => required = reader.read_bool()?,
                 other => {
                     return Err(ManifestParseError {
-                        detail: format!("unexpected key `{other}` in a record field"),
+                        detail: format!("unexpected key `{other}` in a record field; only the keys this reader writes are accepted"),
                     })
                 }
             }
             if reader.peek(b',') {
-                reader.expect(b',', "expected `,`")?;
+                reader.expect(b',', "expected `,` after each record field")?;
                 continue;
             }
             reader.expect(b'}', "expected `}` or `,` in a record field")?;
@@ -920,7 +928,7 @@ fn read_record_fields(
             required,
         });
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each record field")?;
             continue;
         }
         reader.expect(b']', "expected `]` or `,` in a record field list")?;
@@ -932,19 +940,19 @@ fn read_record_fields(
 fn read_constraints(
     reader: &mut JsonReader<'_>,
 ) -> Result<Vec<DesignerConstraint>, ManifestParseError> {
-    reader.expect(b'[', "expected `[` to start a constraint list")?;
+    reader.expect(b'[', "expected `[` to start a constraint value list")?;
     let mut constraints = Vec::new();
     if reader.peek(b']') {
-        reader.expect(b']', "expected `]`")?;
+        reader.expect(b']', "expected `]` to close an empty constraint value list")?;
         return Ok(constraints);
     }
     loop {
         constraints.push(read_constraint(reader)?);
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each constraint value")?;
             continue;
         }
-        reader.expect(b']', "expected `]` or `,` in a constraint list")?;
+        reader.expect(b']', "expected `]` or `,` after a constraint value")?;
         return Ok(constraints);
     }
 }
@@ -983,15 +991,15 @@ fn read_constraint(reader: &mut JsonReader<'_>) -> Result<DesignerConstraint, Ma
             }
             other => {
                 return Err(ManifestParseError {
-                    detail: format!("unexpected key `{other}` in a constraint"),
+                    detail: format!("unexpected key `{other}` in a constraint; only the keys this reader writes are accepted"),
                 })
             }
         }
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each constraint value")?;
             continue;
         }
-        reader.expect(b'}', "expected `}` or `,` in a constraint")?;
+        reader.expect(b'}', "expected `}` or `,` after a constraint value")?;
         break;
     }
 
@@ -1057,12 +1065,12 @@ fn read_event(reader: &mut JsonReader<'_>) -> Result<DesignerEvent, ManifestPars
             }
             other => {
                 return Err(ManifestParseError {
-                    detail: format!("unexpected key `{other}` in an event"),
+                    detail: format!("unexpected key `{other}` in an event; only the keys this reader writes are accepted"),
                 })
             }
         }
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` between event fields")?;
             continue;
         }
         reader.expect(b'}', "expected `}` or `,` in an event")?;
@@ -1139,15 +1147,15 @@ fn read_command(reader: &mut JsonReader<'_>) -> Result<DesignerCommand, Manifest
             }
             other => {
                 return Err(ManifestParseError {
-                    detail: format!("unexpected key `{other}` in a command"),
+                    detail: format!("unexpected key `{other}` in a command; only the keys this reader writes are accepted"),
                 })
             }
         }
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,`")?;
+            reader.expect(b',', "expected `,` after each command field")?;
             continue;
         }
-        reader.expect(b'}', "expected `}` or `,` in a command")?;
+        reader.expect(b'}', "expected `}` or `,` after the last command field")?;
         break;
     }
 
@@ -1233,7 +1241,9 @@ fn read_value(reader: &mut JsonReader<'_>) -> Result<CapabilityValue, ManifestPa
             if leading_plus {
                 match i64::try_from(number) {
                     Ok(number) => Ok(CapabilityValue::Int(number)),
-                    Err(_) => reader.fail("an `Int` default does not fit in `i64`"),
+                    Err(_) => reader.fail(
+                        "the `Int` default value does not fit in `i64`; it must be within i64 range",
+                    ),
                 }
             } else {
                 Ok(CapabilityValue::UInt(number))
@@ -1393,19 +1403,19 @@ fn manifest_default_matches_kind(value: &CapabilityValue, kind: PropertyValueKin
 fn read_scalar_list(
     reader: &mut JsonReader<'_>,
 ) -> Result<Vec<CapabilityValue>, ManifestParseError> {
-    reader.expect(b'[', "expected `[` to start a list")?;
+    reader.expect(b'[', "expected `[` to start a scalar value list")?;
     let mut items = Vec::new();
     if reader.peek(b']') {
-        reader.expect(b']', "expected `]`")?;
+        reader.expect(b']', "expected `]` to close an empty scalar value list")?;
         return Ok(items);
     }
     loop {
         items.push(read_value(reader)?);
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,` between list items")?;
+            reader.expect(b',', "expected `,` after each list value")?;
             continue;
         }
-        reader.expect(b']', "expected `]` to close a list")?;
+        reader.expect(b']', "expected `]` to close the scalar value list")?;
         return Ok(items);
     }
 }
@@ -1436,26 +1446,28 @@ fn read_icon_spec(
         }
         *slot = Some(reader.read_string()?);
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,` in icon source")?;
+            reader.expect(b',', "expected `,` after each icon source field")?;
             continue;
         }
-        reader.expect(b'}', "expected `}` or `,` in icon source")?;
+        reader.expect(b'}', "expected `}` or `,` after the last icon source field")?;
         break;
     }
     match kind.as_deref() {
         Some("builtin") if id.is_none() && color_mode.is_none() => {
             let token = name.ok_or_else(|| ManifestParseError {
-                detail: "a built-in icon source has no name".into(),
+                detail:
+                    "a built-in icon source has no name; set the `name` key to a built-in icon name"
+                        .into(),
             })?;
             let icon = crate::widget::display_widgets::icon::IconName::from_name(&token)
                 .ok_or_else(|| ManifestParseError {
-                    detail: format!("unknown built-in icon `{token}`"),
+                    detail: format!("unknown built-in icon `{token}`; expected a name from the built-in icon set"),
                 })?;
             Ok(IconSpec::Builtin(icon))
         }
         Some("resource") if name.is_none() => {
             let resource_id = id.ok_or_else(|| ManifestParseError {
-                detail: "a resource icon source has no id".into(),
+                detail: "a resource icon source has no id; set the `id` field to the resource identifier".into(),
             })?;
             if resource_id.trim().is_empty() {
                 return reader.fail("a resource icon source has an empty id");
@@ -1494,10 +1506,10 @@ fn read_record_list(
     reader: &mut JsonReader<'_>,
 ) -> Result<crate::widget::capability::RecordList, ManifestParseError> {
     use crate::widget::capability::{RecordList, RecordValue};
-    reader.expect(b'[', "expected `[` to start a record list")?;
+    reader.expect(b'[', "expected `[` to start a record value list")?;
     let mut items = Vec::new();
     if reader.peek(b']') {
-        reader.expect(b']', "expected `]`")?;
+        reader.expect(b']', "expected `]` to close an empty record value list")?;
         return Ok(RecordList::from_items(&crate::widget::capability::EMPTY_RECORD_SCHEMA, items));
     }
     loop {
@@ -1509,19 +1521,19 @@ fn read_record_list(
                 reader.expect(b':', "expected `:` after a field name")?;
                 record = record.with(name, read_value(reader)?);
                 if reader.peek(b',') {
-                    reader.expect(b',', "expected `,` between fields")?;
+                    reader.expect(b',', "expected `,` after each record field value")?;
                     continue;
                 }
                 break;
             }
         }
-        reader.expect(b'}', "expected `}` to end a record")?;
+        reader.expect(b'}', "expected `}` to end the record's field values")?;
         items.push(record);
         if reader.peek(b',') {
-            reader.expect(b',', "expected `,` between records")?;
+            reader.expect(b',', "expected `,` after each record value")?;
             continue;
         }
-        reader.expect(b']', "expected `]` to end a record list")?;
+        reader.expect(b']', "expected `]` to end the record value list")?;
         break;
     }
     Ok(RecordList::from_items(&crate::widget::capability::EMPTY_RECORD_SCHEMA, items))
@@ -1577,32 +1589,32 @@ impl DesignerManifest {
                 // which is the same answer a leaf control gives.
                 k if k == keys::CHILDREN => children = read_string_array(&mut reader)?,
                 k if k == keys::COMMANDS => {
-                    reader.expect(b'[', "expected `[` to start the command list")?;
+                    reader.expect(b'[', "expected `[` to start the command value list")?;
                     if !reader.peek(b']') {
                         loop {
                             commands.push(read_command(&mut reader)?);
                             if reader.peek(b',') {
-                                reader.expect(b',', "expected `,`")?;
+                                reader.expect(b',', "expected `,` after each command value")?;
                                 continue;
                             }
                             break;
                         }
                     }
-                    reader.expect(b']', "expected `]` after the command list")?;
+                    reader.expect(b']', "expected `]` after the command value list")?;
                 }
                 k if k == keys::PROPERTIES => {
-                    reader.expect(b'[', "expected `[` to start the property list")?;
+                    reader.expect(b'[', "expected `[` to start the property value list")?;
                     if !reader.peek(b']') {
                         loop {
                             properties.push(read_property(&mut reader)?);
                             if reader.peek(b',') {
-                                reader.expect(b',', "expected `,`")?;
+                                reader.expect(b',', "expected `,` after each property value")?;
                                 continue;
                             }
                             break;
                         }
                     }
-                    reader.expect(b']', "expected `]` after the property list")?;
+                    reader.expect(b']', "expected `]` after the property value list")?;
                 }
                 k if k == keys::EVENTS => {
                     reader.expect(b'[', "expected `[` to start the event list")?;
@@ -1610,7 +1622,7 @@ impl DesignerManifest {
                         loop {
                             events.push(read_event(&mut reader)?);
                             if reader.peek(b',') {
-                                reader.expect(b',', "expected `,`")?;
+                                reader.expect(b',', "expected `,` between event values")?;
                                 continue;
                             }
                             break;
@@ -1620,15 +1632,15 @@ impl DesignerManifest {
                 }
                 other => {
                     return Err(ManifestParseError {
-                        detail: format!("unexpected key `{other}` in a manifest"),
+                        detail: format!("unexpected key `{other}` in a manifest; only the keys this reader writes are accepted"),
                     })
                 }
             }
             if reader.peek(b',') {
-                reader.expect(b',', "expected `,`")?;
+                reader.expect(b',', "expected `,` after each manifest key")?;
                 continue;
             }
-            reader.expect(b'}', "expected `}` or `,` in a manifest")?;
+            reader.expect(b'}', "expected `}` or `,` after the last manifest key")?;
             break;
         }
 
@@ -1637,10 +1649,7 @@ impl DesignerManifest {
         let protocol = protocol.unwrap_or(MANIFEST_MIN_PROTOCOL_VERSION);
         if protocol > MANIFEST_PROTOCOL_VERSION {
             return Err(ManifestParseError {
-                detail: format!(
-                    "manifest protocol {protocol} is newer than this build understands \
-                     ({MANIFEST_PROTOCOL_VERSION}); refusing to read it partially"
-                ),
+                detail: format!("manifest protocol {protocol} is newer than this build understands ({MANIFEST_PROTOCOL_VERSION}); use a build that supports it, or re-export at protocol {MANIFEST_PROTOCOL_VERSION}"),
             });
         }
 
@@ -1679,7 +1688,10 @@ where
     for (index, item) in items.iter().enumerate() {
         if items[..index].iter().any(|earlier| name(earlier) == name(item)) {
             return Err(ManifestParseError {
-                detail: format!("duplicate {what} name `{}`", name(item)),
+                detail: format!(
+                    "duplicate {what} name `{}`; each {what} name must be unique",
+                    name(item)
+                ),
             });
         }
     }
@@ -2885,5 +2897,4 @@ mod tests {
         }
         assert!(checked > 100, "the table walk must cover the control set, checked {checked}");
     }
-
 }

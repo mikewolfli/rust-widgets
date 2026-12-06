@@ -363,7 +363,7 @@ impl WidgetProperties for CodeEditor {
                 };
                 list.validate_against(&super::super::types::DIAGNOSTIC_MARKER_SCHEMA).map_err(
                     |violation| {
-                        log::warn!("code_editor.markers refused: {violation}");
+                        log::warn!("code_editor.markers refused: {violation}; every marker must match DIAGNOSTIC_MARKER_SCHEMA");
                         CapabilityAccessError::ConstraintViolation {
                             property: crate::compat::String::from("markers"),
                             reason: crate::compat::format!("{violation}"),

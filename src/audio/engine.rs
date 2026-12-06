@@ -166,8 +166,7 @@ impl AudioEngine {
             Err(TryRecvError::Disconnected) => {
                 self.pending_load = None;
                 Some(Err(
-                    "the audio decode thread stopped before producing a result; the track could \
-                     not be loaded"
+                    "the audio decode thread stopped without sending a result; the decoder must return Ok or Err, so retry the load"
                         .to_string(),
                 ))
             }
@@ -184,8 +183,7 @@ impl AudioEngine {
             }
             Ok(Err(message)) => Err(message),
             Err(_) => Err(
-                "the audio decode thread stopped before producing a result; the track could not \
-                 be loaded"
+                "the audio decode thread stopped without sending a result; the decoder must return Ok or Err, so retry the load"
                     .to_string(),
             ),
         }
@@ -349,7 +347,7 @@ impl AudioEngine {
     #[cfg(feature = "audio-output")]
     pub fn play_to_device(&mut self) -> Result<(), String> {
         if self.buffer.is_none() {
-            return Err("No audio loaded".to_string());
+            return Err("no audio buffer is loaded; an audio buffer must be loaded with `load` before device playback".to_string());
         }
 
         // A paused stream still holds its position and its samples: resuming it is
@@ -368,7 +366,7 @@ impl AudioEngine {
         let existing_layout = self.output.as_ref().and_then(AudioOutput::prepared_layout);
         if let Some((sample_rate, channels)) = existing_layout {
             let revision = self.buffer_revision;
-            let buffer = self.buffer.as_ref().ok_or("No audio loaded")?;
+            let buffer = self.buffer.as_ref().ok_or("no audio buffer is loaded; an audio buffer must be loaded with `load` before device playback")?;
             let samples = prepared_samples_cached(
                 &mut self.prepared,
                 revision,
@@ -394,13 +392,13 @@ impl AudioEngine {
     #[cfg(feature = "audio-output")]
     fn play_to_device_with(&mut self, mut output: AudioOutput) -> Result<(), String> {
         if self.buffer.is_none() {
-            return Err("No audio loaded".to_string());
+            return Err("no audio buffer is loaded; an audio buffer must be loaded with `load` before device playback".to_string());
         }
         output.set_volume(self.volume);
         match output.prepared_layout() {
             Some((sample_rate, channels)) => {
                 let revision = self.buffer_revision;
-                let buffer = self.buffer.as_ref().ok_or("No audio loaded")?;
+                let buffer = self.buffer.as_ref().ok_or("no audio buffer is loaded; an audio buffer must be loaded with `load` before device playback")?;
                 let samples = prepared_samples_cached(
                     &mut self.prepared,
                     revision,
@@ -414,7 +412,7 @@ impl AudioEngine {
                 // No usable layout (for example a test output with no device):
                 // delegate to `play` so the explicit device/config error is the
                 // same one this path has always reported.
-                let buffer = self.buffer.as_ref().ok_or("No audio loaded")?;
+                let buffer = self.buffer.as_ref().ok_or("no audio buffer is loaded; an audio buffer must be loaded with `load` before device playback")?;
                 output.play(buffer)?;
             }
         }
@@ -521,7 +519,7 @@ mod tests {
     fn play_to_device_without_loaded_buffer_fails() {
         let mut engine = AudioEngine::new();
         let err = engine.play_to_device().unwrap_err();
-        assert!(err.contains("No audio loaded"), "got: {err}");
+        assert!(err.contains("no audio buffer is loaded"), "got: {err}");
     }
 
     #[test]

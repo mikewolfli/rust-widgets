@@ -696,7 +696,7 @@ impl WidgetProperties for PlaylistPanel {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&PLAYLIST_TRACK_SCHEMA).map_err(|violation| {
-                    log::warn!("playlist_panel.tracks refused: {violation}");
+                    log::warn!("playlist_panel.tracks refused: {violation}; every track must match PLAYLIST_TRACK_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("tracks"),
                         reason: crate::compat::format!("{violation}"),

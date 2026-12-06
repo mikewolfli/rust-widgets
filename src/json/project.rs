@@ -256,7 +256,10 @@ impl JsonProject {
                 root.keys().cloned().collect::<Vec<_>>().join(", ")
             ));
         }
-        let (widget, body) = root.iter().next().expect("checked len == 1");
+        let (widget, body) = root
+            .iter()
+            .next()
+            .expect("the JSON root must have exactly one widget key; root.iter().next() is Some after the length check");
         let root_widget = widget.to_lowercase();
 
         let mut nodes = Vec::new();
@@ -449,8 +452,9 @@ pub fn save_actions_to_file(
 pub fn load_actions_from_file(
     path: impl AsRef<std::path::Path>,
 ) -> Result<Vec<crate::action::ActionDefinition>, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("could not read actions file: {error}"))?;
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        format!("could not read actions file: {error}; check that the path exists and is readable")
+    })?;
     actions_from_json(&text)
 }
 
@@ -477,8 +481,7 @@ fn collect_preorder(
 ) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(format!(
-            "widget tree is nested {depth} levels deep, which exceeds the maximum of {MAX_DEPTH}; \
-             flatten the layout to generate it"
+            "widget tree is nested {depth} levels deep, which exceeds the maximum of {MAX_DEPTH}; the tree must be flattened to generate it"
         ));
     }
 
@@ -607,7 +610,7 @@ fn parse_action_definitions(
         return Ok(Vec::new());
     };
     let Some(items) = section.as_array() else {
-        return Err(String::from("`actions` must be an array of command objects"));
+        return Err(String::from("`actions` must be a JSON array of command objects"));
     };
     let mut actions = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {

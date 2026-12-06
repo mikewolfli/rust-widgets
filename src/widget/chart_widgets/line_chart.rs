@@ -1860,7 +1860,9 @@ impl LineChart {
                     .collect(),
             );
         }
-        let sorted = cache.as_ref().expect("the x index was just built");
+        let sorted = cache
+            .as_ref()
+            .expect("the sorted x index must be populated here; it is built immediately above");
         let mut best: Option<(usize, usize, i64)> = None;
         for (series_index, series) in self.series.iter().enumerate() {
             if !series.visible {

@@ -409,8 +409,10 @@ fn expect_conditions(
     };
     list.validate_against(&FILTER_CONDITION_SCHEMA).map_err(|violation| {
         CapabilityAccessError::ConstraintViolation {
+            reason: crate::compat::format!(
+                "the `conditions` list must match FILTER_CONDITION_SCHEMA: {violation}"
+            ),
             property: crate::compat::String::from("conditions"),
-            reason: crate::compat::format!("{violation}"),
         }
     })?;
     let mut conditions = Vec::with_capacity(list.len());

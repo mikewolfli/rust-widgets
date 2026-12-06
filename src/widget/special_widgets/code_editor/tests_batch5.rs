@@ -58,7 +58,7 @@ fn rows_equal_lines_without_wrap_or_fold() {
 fn the_row_and_line_transforms_are_inverses_under_wrapping() {
     let mut editor =
         CodeEditor::with_config(Rect::new(0, 0, 160, 300), CodeEditorConfig::new().word_wrap(true))
-            .expect("valid config");
+            .expect("the test size must be a valid input to with_config");
     // Lines of varying length, so some wrap and some do not.
     let mut text = String::new();
     for i in 0..40 {
@@ -111,7 +111,7 @@ fn the_row_transforms_respect_folding() {
 fn the_prefix_table_is_rebuilt_when_the_document_changes() {
     let mut editor =
         CodeEditor::with_config(Rect::new(0, 0, 160, 300), CodeEditorConfig::new().word_wrap(true))
-            .expect("valid config");
+            .expect("the test size must be a valid input to with_config");
     editor.set_text(plain(20));
     assert_eq!(
         editor.visual_row_prefix_len(),
@@ -148,7 +148,7 @@ fn a_hit_test_agrees_with_the_row_transform() {
         let line = editor.visual_row_to_line(row);
         let position = editor
             .position_at_point(Point::new(map.column_x(0), y))
-            .expect("the point is inside the text area");
+            .expect("position_at_point must map an input point inside the text area");
         assert_eq!(
             position.line, line,
             "row {row} drawn as line {line} must hit-test to the same line"
@@ -190,7 +190,7 @@ fn the_last_row_maps_to_the_last_line() {
 fn the_row_transforms_are_inverses_under_wrap_and_fold() {
     let mut editor =
         CodeEditor::with_config(Rect::new(0, 0, 160, 300), CodeEditorConfig::new().word_wrap(true))
-            .expect("valid config");
+            .expect("the test size must be a valid input to with_config");
     let mut text = String::new();
     for i in 0..30 {
         text.push_str(&"y".repeat((i % 3) * 15));
@@ -338,7 +338,7 @@ fn the_selection_character_count_matches_the_extracted_text() {
     editor.set_cursor(0, 2, false);
     editor.set_cursor(2, 3, true);
     let counted = editor.selection_char_count();
-    let extracted = editor.selected_text().expect("non-collapsed selection");
+    let extracted = editor.selected_text().expect("the selection range must be non-collapsed after the drag");
     assert_eq!(counted, extracted.chars().count());
 }
 
@@ -608,7 +608,7 @@ fn relative_line_numbers_count_from_the_caret() {
         Rect::new(0, 0, 800, 600),
         CodeEditorConfig::new().relative_line_numbers(true),
     )
-    .expect("valid config");
+    .expect("the test size must be a valid input to with_config");
     editor.set_text(plain(10));
     editor.set_cursor(5, 0, false);
     assert_eq!(editor.line_number_label(5), "6", "the caret line stays absolute");
@@ -625,7 +625,7 @@ fn relative_line_numbers_count_from_the_caret() {
 
 fn wrapping_editor() -> CodeEditor {
     CodeEditor::with_config(Rect::new(0, 0, 200, 300), CodeEditorConfig::new().word_wrap(true))
-        .expect("valid config")
+        .expect("the test size must be a valid input to with_config")
 }
 
 /// A caret on a continuation row is placed on that row, and a click there maps
@@ -648,7 +648,7 @@ fn a_wrapped_rows_caret_and_hit_test_agree() {
 
     let map = editor.coordinate_map();
     let point = Point::new(editor.geometry().x + editor.text_origin_x() + 1, map.row_y(1));
-    let hit = editor.position_at_point(point).expect("the point is inside the text area");
+    let hit = editor.position_at_point(point).expect("position_at_point must map an input point inside the text area");
     assert_eq!(hit.line, 0);
     assert!(
         hit.column >= columns,
@@ -789,14 +789,14 @@ fn a_cached_row_layout_is_reused_until_the_text_changes() {
     let mut editor = editor();
     editor.set_text("WWWW");
     let _ = crate::widget::svg::render_to_svg(&mut editor);
-    let wide = editor.cached_x(0, 4).expect("the painted row has a boundary");
+    let wide = editor.cached_x(0, 4).expect("the painted row must expose a boundary at column index 4");
 
     let _ = crate::widget::svg::render_to_svg(&mut editor);
     assert_eq!(editor.cached_x(0, 4), Some(wide), "unchanged inputs reuse the measurement");
 
     editor.set_text("iiii");
     let _ = crate::widget::svg::render_to_svg(&mut editor);
-    let narrow = editor.cached_x(0, 4).expect("the repainted row has a boundary");
+    let narrow = editor.cached_x(0, 4).expect("the repainted row must expose a boundary at column index 4");
     assert!(
         narrow < wide,
         "a stale layout would keep the wide x against narrow text: {narrow} vs {wide}"
@@ -812,11 +812,11 @@ fn a_font_size_change_invalidates_the_cached_row_layout() {
     let mut editor = editor();
     editor.set_text("WWWW");
     let _ = crate::widget::svg::render_to_svg(&mut editor);
-    let small = editor.cached_x(0, 4).expect("the painted row has a boundary");
+    let small = editor.cached_x(0, 4).expect("the painted row must expose a boundary at column index 4");
 
     editor.config.font_size *= 2.0;
     let _ = crate::widget::svg::render_to_svg(&mut editor);
-    let large = editor.cached_x(0, 4).expect("the repainted row has a boundary");
+    let large = editor.cached_x(0, 4).expect("the repainted row must expose a boundary at column index 4");
     assert!(large > small, "the doubled font must re-measure: {large} vs {small}");
 }
 
@@ -828,7 +828,7 @@ fn a_font_size_change_invalidates_the_cached_row_layout() {
 #[test]
 fn the_wrapped_viewport_window_follows_the_scroll_row() {
     let mut editor = CodeEditor::with_config(Rect::new(0, 0, 200, 300), CodeEditorConfig::new())
-        .expect("valid configuration");
+        .expect("the test size must be a valid input to with_config");
     editor.set_text("012345678901234567890123456789\n".repeat(60));
     editor.base_mut().set_geometry(Rect::new(0, 0, 200, 300));
     editor.set_word_wrap(true);
@@ -854,7 +854,7 @@ fn the_gutter_hit_test_is_the_inverse_of_the_painted_rows() {
         Rect::new(0, 0, 800, 600),
         CodeEditorConfig::new().line_advance(19.2),
     )
-    .expect("valid configuration");
+    .expect("the test size must be a valid input to with_config");
     editor.set_text("alpha\nbeta\ngamma\n");
     editor.refresh_visible_rows();
     let map = editor.coordinate_map();

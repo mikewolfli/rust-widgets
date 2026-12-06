@@ -957,7 +957,7 @@ impl WidgetProperties for SplitButton {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&SPLIT_ACTION_SCHEMA).map_err(|violation| {
-                    log::warn!("split_button.actions refused: {violation}");
+                    log::warn!("split_button.actions refused: {violation}; every action must match SPLIT_ACTION_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("actions"),
                         reason: crate::compat::format!("{violation}"),

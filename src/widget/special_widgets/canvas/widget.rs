@@ -279,7 +279,10 @@ impl Canvas {
             *self.hit_cache.borrow_mut() = Some((self.hit_revision, entries));
         }
         Ref::map(self.hit_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the hit index was just built").1
+            &cache
+                .as_ref()
+                .expect("the `hit_cache` must be rebuilt for the current revision before it is read")
+                .1
         })
     }
 
@@ -1007,7 +1010,10 @@ impl Canvas {
     /// rasteriser or the encoder rejects the request.
     pub fn export_png(&self, width: u32, height: u32, scale: f32) -> Result<Vec<u8>, String> {
         if width == 0 || height == 0 {
-            return Err("cannot export a zero-sized canvas".into());
+            return Err(format!(
+                "cannot export a PNG image with zero size: width {width} and height {height} \
+                 must both be at least 1 pixel"
+            ));
         }
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let size = crate::core::Size::new(width, height);

@@ -207,7 +207,10 @@ impl WgpuRenderer {
             self.upload_frame_into_target(width, height, &frame)?;
         }
         let cache = self.cache.borrow();
-        let target = cache.target.as_ref().ok_or_else(|| "render target missing".to_string())?;
+        let target = cache.target.as_ref().ok_or_else(|| {
+            "the render target must be present after the stream was drawn or uploaded; ensure_target created it for these width and height values"
+                .to_string()
+        })?;
         debug_assert_eq!(target.width as usize * target.height as usize * 4, expected_len);
         Ok(f(&target.view))
     }
@@ -224,7 +227,10 @@ impl WgpuRenderer {
     ) -> Result<(), String> {
         let mut cache = self.cache.borrow_mut();
         cache.ensure_target(&self.device, width, height);
-        let target = cache.target.as_ref().ok_or_else(|| "render target missing".to_string())?;
+        let target = cache.target.as_ref().ok_or_else(|| {
+            "the render target must be present after ensure_target allocated it for these width and height values"
+                .to_string()
+        })?;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &target.texture,

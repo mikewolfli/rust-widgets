@@ -1874,6 +1874,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
+
+[[package]]
 name = "polycool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2231,15 +2237,15 @@ dependencies = [
 
 [[package]]
 name = "rust-widgets-font"
-version = "4.4.1"
+version = "4.5.0"
 
 [[package]]
 name = "rust-widgets-icons"
-version = "4.4.1"
+version = "4.5.0"
 
 [[package]]
 name = "rust_widgets"
-version = "4.4.1"
+version = "4.5.0"
 dependencies = [
  "chrono",
  "cocoa",
@@ -2256,6 +2262,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "orbclient",
+ "pollster",
  "resvg",
  "rust-widgets-font",
  "rust-widgets-icons",
@@ -2264,7 +2271,6 @@ dependencies = [
  "serde_json",
  "ttf-parser",
  "unicode-bidi",
- "unicode-width",
  "wgpu",
  "winapi",
  "windows",

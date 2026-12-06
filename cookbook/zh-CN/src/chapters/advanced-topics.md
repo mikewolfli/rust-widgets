@@ -702,7 +702,7 @@ rust-widgets 使用四轴特性系统：
 |------|--------------|-------------|
 | 设备配置 | `desktop`、`mini`、`embedded` | 功能集范围 |
 | 操作系统后端 | `linux`、`windows`、`macos`、`wasm` | 平台后端 |
-| 能力模块 | `gpu-wgpu`、`chart`、`pdf`、`i18n` | 可选模块 |
+| 能力模块 | `gpu`、`chart`、`pdf`、`i18n` | 可选模块 |
 | 编辑器控件 | `code-editor`、`markdown-editor`、`builtin-languages` | 两个编辑器控件与它们共享的词法器；三项都在 `default` 中 |
 
 **测试组合：**
@@ -718,7 +718,7 @@ fn test_chart_without_gpu() {
 #[test]
 fn test_chart_with_gpu() {
     // 完整 chart + GPU
-    // cargo test --features "chart,gpu-wgpu"
+    // cargo test --features "chart,gpu"
 }
 
 #[cfg(not(feature = "mini"))]
@@ -756,7 +756,7 @@ cargo run --manifest-path crates/rust-widgets-cli/Cargo.toml -- fmt path/to/ui.j
 ```toml
 # Cargo.toml
 [dependencies]
-rust_widgets = { version = "4.4.1", default-features = false, features = [
+rust_widgets = { version = "4.5.0", default-features = false, features = [
     "mini",
 ] }
 

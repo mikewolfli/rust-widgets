@@ -214,15 +214,14 @@ impl WgpuRenderer {
         )
         .await
         .ok_or_else(|| {
-            // Distinguish "this host has no GPU backend at all" from "you pinned
-            // a backend this host cannot provide". The second case is a user
+            // Distinguish a host with no GPU backend at all from a backend the caller
+            // pinned that this host cannot provide. The second case is a user
             // error worth naming, not a mystery to debug.
             match crate::gpu::backend_ladder::backends_from_env() {
                 Some(pinned) => format!(
-                    "wgpu adapter request failed: WGPU_BACKEND pinned {pinned:?}, \
-                     which this host does not provide"
+                    "wgpu adapter request failed: WGPU_BACKEND is pinned to {pinned:?}, which this host does not provide; unset WGPU_BACKEND to use any available backend"
                 ),
-                None => "wgpu adapter request failed on every backend tier".to_string(),
+                None => "wgpu adapter request failed on every backend tier; check that a GPU driver is installed and that the host exposes a graphics device".to_string(),
             }
         })?;
 
@@ -410,7 +409,10 @@ impl WgpuRenderer {
     /// instead of letting wgpu abort the process on the next submission (T3-07).
     pub(crate) fn ensure_device_available(&self) -> Result<(), String> {
         if self.device_is_lost() {
-            Err("the GPU device was lost; the GPU path is no longer usable".to_string())
+            Err(
+                "the GPU device was lost, so the GPU path cannot continue; fall back to the CPU rasteriser for the rest of this session"
+                    .to_string(),
+            )
         } else {
             Ok(())
         }
@@ -431,7 +433,7 @@ impl WgpuRenderer {
             })
             .map(|_| ())
             .map_err(|error| {
-                format!("GPU did not reach idle within {GPU_READBACK_TIMEOUT:?}: {error}")
+                format!("GPU did not reach idle within {GPU_READBACK_TIMEOUT:?}: {error}; the device must finish all queued submissions before wait_idle returns")
             })
     }
 
@@ -499,10 +501,20 @@ impl WgpuRenderer {
         cache.ensure_target(&self.device, width, height);
         cache.ensure_stencil(&self.device, width, height);
         cache.ensure_readback(&self.device, frame_bytes);
-        let uniform = cache.uniform.as_ref().expect("the arena was just ensured");
-        let target = cache.target.as_ref().expect("the target was just ensured");
-        let stencil = cache.stencil.as_ref().expect("the stencil target was just ensured");
-        let readback = cache.readback.as_ref().expect("the readback was just ensured");
+        let uniform = cache
+            .uniform
+            .as_ref()
+            .expect("the uniform buffer arena must be present after ensure_uniform populated it");
+        let target = cache.target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let stencil = cache.stencil.as_ref().expect(
+            "the stencil target's view and format must be present after ensure_stencil allocated them for this frame's width and height",
+        );
+        let readback = cache
+            .readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         self.queue.write_buffer(&uniform.buffer, 0, &colour_bytes);
 
@@ -578,7 +590,10 @@ impl WgpuRenderer {
         let padded_bytes_per_row = padded_row_bytes(width)?;
         let mut cache = self.cache.borrow_mut();
         cache.ensure_readback(&self.device, frame_bytes);
-        let target = cache.target.as_ref().ok_or_else(|| "render target missing".to_string())?;
+        let target = cache.target.as_ref().ok_or_else(|| {
+            "the render target must be present before read_target copies it; ensure_target sized it for these width and height values"
+                .to_string()
+        })?;
         let readback =
             cache.readback.as_ref().ok_or_else(|| "readback buffer missing".to_string())?;
         let mut encoder = self
@@ -629,10 +644,12 @@ impl WgpuRenderer {
         expected_len: usize,
         out: &mut Vec<u8>,
     ) -> Result<(), String> {
-        let unpadded = width
-            .checked_mul(4)
-            .ok_or_else(|| format!("row byte width for {width} pixels overflows u32"))?
-            as usize;
+        let unpadded = width.checked_mul(4).ok_or_else(|| {
+            format!(
+                "row byte width for {width} pixels overflows u32; the width must be at most {} pixels",
+                u32::MAX / 4
+            )
+        })? as usize;
         let padded = padded_row_bytes(width)? as usize;
         let buffer_slice = buffer.slice(..(padded * height as usize) as u64);
         let (sender, receiver) = mpsc::channel();
@@ -649,7 +666,7 @@ impl WgpuRenderer {
             // Cancel the still-pending mapping so the cached buffer is usable next call.
             buffer.unmap();
             return Err(format!(
-                "GPU readback did not complete within {GPU_READBACK_TIMEOUT:?}: {error}"
+                "GPU readback did not complete within {GPU_READBACK_TIMEOUT:?}: {error}; the device must finish the readback within the timeout"
             ));
         }
         let map_result = match receiver.recv_timeout(GPU_READBACK_TIMEOUT) {
@@ -657,19 +674,23 @@ impl WgpuRenderer {
             Err(error) => {
                 buffer.unmap();
                 return Err(format!(
-                    "GPU map callback did not arrive within {GPU_READBACK_TIMEOUT:?}: {error}"
+                    "GPU map callback did not arrive within {GPU_READBACK_TIMEOUT:?}: {error}; the buffer must be polled until the mapping callback runs"
                 ));
             }
         };
         if let Err(error) = map_result {
             buffer.unmap();
-            return Err(format!("GPU buffer could not be mapped for CPU readback: {error:?}"));
+            return Err(format!(
+                "GPU buffer could not be mapped for CPU readback: {error:?}; the buffer must be polled after map_async before its range is readable"
+            ));
         }
         let mapped = match buffer_slice.get_mapped_range() {
             Ok(mapped) => mapped,
             Err(error) => {
                 buffer.unmap();
-                return Err(format!("mapped GPU buffer range could not be read back: {error:?}"));
+                return Err(format!(
+                    "mapped GPU buffer range could not be read back: {error:?}; the map_async callback must have succeeded before the range is valid"
+                ));
             }
         };
 
@@ -722,7 +743,7 @@ impl WgpuRenderer {
         let expected_len = rgba_buffer_len(width, height)?;
         if rgba8.len() != expected_len {
             return Err(format!(
-                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes",
+                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes; provide exactly {expected_len} bytes",
                 rgba8.len(),
             ));
         }
@@ -734,8 +755,14 @@ impl WgpuRenderer {
         let mut cache = self.cache.borrow_mut();
         cache.ensure_upload_target(&self.device, width, height);
         cache.ensure_readback(&self.device, output_buffer_size);
-        let target = cache.upload_target.as_ref().expect("the upload target was just ensured");
-        let readback = cache.readback.as_ref().expect("the readback was just ensured");
+        let target = cache
+            .upload_target
+            .as_ref()
+            .expect("the upload target must be present after ensure_upload_target allocated it");
+        let readback = cache
+            .readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {

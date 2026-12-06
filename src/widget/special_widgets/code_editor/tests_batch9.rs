@@ -28,7 +28,7 @@ fn make() -> CodeEditor {
 }
 
 fn make_with(config: CodeEditorConfig) -> CodeEditor {
-    CodeEditor::with_config(Rect::new(0, 0, 800, 600), config).expect("valid configuration")
+    CodeEditor::with_config(Rect::new(0, 0, 800, 600), config).expect("the supplied test config input must be valid")
 }
 
 // ── RW-19: snippet sessions ─────────────────────────────────────────────────
@@ -36,7 +36,7 @@ fn make_with(config: CodeEditorConfig) -> CodeEditor {
 #[test]
 fn a_snippet_session_selects_the_first_placeholder_and_tabs_through_the_stops() {
     let mut editor = make();
-    let session = editor.insert_snippet_session("let ${1:x} = $2; $0").expect("a session");
+    let session = editor.insert_snippet_session("let ${1:x} = $2; $0").expect("insert_snippet_session must return a session for a valid snippet spec");
     assert_eq!(editor.text(), "let x = ; ");
     assert_eq!(session.len(), 3);
     assert_eq!(session.current(), 0);
@@ -57,7 +57,7 @@ fn a_snippet_session_selects_the_first_placeholder_and_tabs_through_the_stops() 
 #[test]
 fn a_placeholder_edit_translates_the_later_stops() {
     let mut editor = make();
-    editor.insert_snippet_session("let ${1:x} = $2;").expect("a session");
+    editor.insert_snippet_session("let ${1:x} = $2;").expect("insert_snippet_session must return a session for a valid snippet spec");
     editor.insert("count");
     assert_eq!(editor.text(), "let count = ;");
     assert!(editor.is_in_snippet(), "typing into a placeholder keeps the session alive");
@@ -68,7 +68,7 @@ fn a_placeholder_edit_translates_the_later_stops() {
 #[test]
 fn previous_placeholder_walks_back_and_stops_at_the_first() {
     let mut editor = make();
-    editor.insert_snippet_session("a ${1:one} b ${2:two}").expect("a session");
+    editor.insert_snippet_session("a ${1:one} b ${2:two}").expect("insert_snippet_session must return a session for a valid snippet spec");
     assert!(editor.next_placeholder());
     assert_eq!(editor.selected_text().as_deref(), Some("two"));
     assert!(editor.previous_placeholder());
@@ -79,7 +79,7 @@ fn previous_placeholder_walks_back_and_stops_at_the_first() {
 #[test]
 fn cancelling_a_snippet_keeps_the_inserted_text() {
     let mut editor = make();
-    editor.insert_snippet_session("fn ${1:name}() {}").expect("a session");
+    editor.insert_snippet_session("fn ${1:name}() {}").expect("insert_snippet_session must return a session for a valid snippet spec");
     assert!(editor.cancel_snippet_session());
     assert!(!editor.is_in_snippet());
     assert_eq!(editor.text(), "fn name() {}");
@@ -89,7 +89,7 @@ fn cancelling_a_snippet_keeps_the_inserted_text() {
 #[test]
 fn a_marker_free_snippet_inserts_and_reports_an_empty_session() {
     let mut editor = make();
-    let session = editor.insert_snippet_session("plain text").expect("text is inserted");
+    let session = editor.insert_snippet_session("plain text").expect("insert_snippet_session must insert the plain text into the buffer");
     assert!(session.is_empty());
     assert_eq!(editor.text(), "plain text");
     assert!(!editor.next_placeholder());

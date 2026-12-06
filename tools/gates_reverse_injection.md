@@ -850,3 +850,31 @@ apply (the control was disabled, or the field flipped read-only, between the pre
 The two failures are the residue itself: without the guard, `composition()` still answered
 `Some("にほん")` after a commit the field refused, so the underline survived text the value never
 received. `CodeEditor` and `MarkdownEditor` carry the same guard and the same tests.
+
+## Public-API mechanism words (BLUE32 S8-06, 2026-12-07)
+
+`tools/check_public_api_mechanism_words.sh` scans the public-API declaration shapes in `src/`
+(plus the `WidgetKind` variants) for `native`/`engine`, and requires every hit to be listed in
+`tools/mechanism_words_allowlist.txt`. Both directions were injected without touching `src/`:
+
+| gate | injected | reported |
+|---|---|---|
+| `check_public_api_mechanism_words.sh` | (1) removed the `src/widget/menu_toolbar/menu/menu_bar.rs::set_native` entry from the allowlist; (2) appended a stale `src/view/engine.rs::NoSuchPublicName` entry | (1) `[mechanism word: native]` on `pub fn set_native(..)` and `SUMMARY scanned=16138 findings=47 allowlisted=46 unallowlisted=1 stale=0 debt=12`, exit 1; (2) `stale allowlist entry at tools/mechanism_words_allowlist.txt:77: src/view/engine.rs::NoSuchPublicName ... remove it (the list may only shrink)` and `SUMMARY ... stale=1`, exit 1. Restored: `47 finding(s), 47 allowlisted, 0 unallowlisted`, exit 0 |
+
+The stale direction matters as much as the missing one: an allowlist that only excuses would keep
+the same entry passing after the name is fixed, which is exactly how a gate stops covering the code
+it was written for.
+
+## Error-message ratchet (BLUE32 S8-04, 2026-12-07)
+
+`tools/check_error_messages_ratchet.sh` compares the report's findings to
+`tools/error_messages_baseline.json`; it fails when the unactionable set grows and passes when it is
+equal or smaller. Injected by removing one current finding from the baseline (no `src/` edit):
+
+| gate | injected | reported |
+|---|---|---|
+| `check_error_messages_ratchet.sh` | deleted the `src/action/definition.rs: action JSON has no \`id\` string field` entry from the baseline | `current=271 baseline=270`, `NEW  src/action/definition.rs: action JSON has no \`id\` string field`, `FAIL the unactionable-message set grew: 1 new key(s), 0 grown count(s)`, exit 1. Restored baseline: `current=271 baseline=271`, exit 0 |
+
+## Not yet injected (honest backlog)
+
+None.

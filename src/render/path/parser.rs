@@ -230,7 +230,9 @@ pub fn parse(input: &str) -> Result<Vec<Subpath>, PathError> {
                     if total_points > MAX_PATH_POINTS {
                         return Err(PathError::TooManyPoints);
                     }
-                    let subpath = current.as_mut().expect("a move opened a subpath");
+                    let subpath = current.as_mut().expect(
+                        "the path parser must hold a current subpath after an 'M' move; it is set to Some immediately above",
+                    );
                     for segment in segments {
                         pen = segment.end();
                         // An implicit line after `M` reflects as a line would: nothing to reflect.
@@ -264,7 +266,9 @@ pub fn parse(input: &str) -> Result<Vec<Subpath>, PathError> {
             if total_points > MAX_PATH_POINTS {
                 return Err(PathError::TooManyPoints);
             }
-            let subpath = current.as_mut().expect("checked above");
+            let subpath = current.as_mut().expect(
+                "the path parser's current subpath must be Some here; the is_none check above returns Err for a stream that starts with a segment",
+            );
             for segment in segments {
                 pen = segment.end();
                 match segment {

@@ -588,3 +588,32 @@ impl KanbanBoard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insertion_line_skips_a_lane_with_no_card() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 600, 400));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_card(0, KanbanCard::new("a", "A"));
+        board.add_lane(KanbanLane::new("fast", "Fast"));
+        board.add_lane(KanbanLane::new("slow", "Slow"));
+        board.set_lane_mode(KanbanLaneMode::Lanes);
+
+        let column = board.column_rect(0).expect("column laid out");
+        let slow = board.lane_band_rect(1).expect("slow lane laid out");
+        let point = Point::new(column.x + 10, slow.y + LANE_HEADER_HEIGHT + 10);
+        assert_eq!(
+            board.insertion_line_y(point),
+            None,
+            "an empty lane appends, so there is no card boundary to point at"
+        );
+
+        assert!(board.set_card_lane("a", "slow"));
+        let slow = board.lane_band_rect(1).expect("slow lane laid out");
+        let point = Point::new(column.x + 10, slow.y + LANE_HEADER_HEIGHT + 10);
+        assert!(board.insertion_line_y(point).is_some(), "the occupied lane has a boundary");
+    }
+}

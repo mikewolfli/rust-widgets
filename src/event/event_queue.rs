@@ -58,8 +58,7 @@ impl EventSender {
             .send(EventEnvelope { target: object_id, event, priority, sequence })
             .map_err(|_| {
                 format!(
-                    "event for object {object_id} could not be queued: the receiving end was \
-                     dropped, so the queue is closed"
+                    "event for object {object_id} could not be queued: the receiving end was dropped, so the queue is closed; the queue must be reopened before posting"
                 )
             });
         // A backend loop may be blocked between frames; a new event is a reason to run one.

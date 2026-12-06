@@ -54,10 +54,7 @@ impl PdfDocumentImpl {
         if font_data.is_empty() {
             return Err(Error::new(
                 ErrorKind::InvalidData,
-                format!(
-                    "font file '{font_path}' is empty (0 bytes); point it at a readable \
-                     TrueType/OpenType file (base font '{base_font}')"
-                ),
+                format!("font file '{font_path}' is empty (0 bytes); it must name a readable TrueType/OpenType file (base font '{base_font}')"),
             ));
         }
         let mut document = Self {

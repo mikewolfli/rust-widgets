@@ -2,7 +2,7 @@
 
 本章提供整个 `rust_widgets` 公共 API 的逐模块完整参考。当你需要为任务查找正确的类型、函数或 trait 时，可将其作为快速查阅手册。
 
-本文档所描述的库版本为 **4.4.1**。代码示例假定已使用 `use rust_widgets::*;` 或按所示使用显式路径。
+本文档所描述的库版本为 **4.5.0**。代码示例假定已使用 `use rust_widgets::*;` 或按所示使用显式路径。
 
 ---
 
@@ -37,7 +37,7 @@
 27. [Web 能力 (`web`)](#web-能力-web)
 28. [撤销/重做 (`undo`)](#撤销重做-undo)
 29. [剪贴板 (`clipboard`)](#剪贴板-clipboard)
-30. [GPU 加速 (`gpu`, `wgpu_backend`)](#gpu-加速-gpu-wgpu_backend)
+30. [GPU 加速 (`gpu`, `wgpu_backend`)](#gpu-加速-gpu_backend)
 31. [嵌入式支持 (`embedded`)](#嵌入式支持-embedded)
 32. [语言绑定 (`bindings`)](#语言绑定-bindings)
 33. [媒体模块 (`audio`、`video`、`image`)](#媒体模块-audio-video-image)
@@ -1580,7 +1580,7 @@ pub fn current_quality_level() -> QualityLevel;
 pub fn set_quality_level(level: QualityLevel);
 ```
 
-### GPU 渲染（feature = `gpu-wgpu`）
+### GPU 渲染（feature = `gpu`）
 
 ```rust
 pub struct GpuRenderer { /* ... */ }
@@ -3155,10 +3155,10 @@ pub fn platform_clipboard() -> Option<&'static dyn crate::platform::clipboard::R
 GPU 模块通过 `wgpu` 提供硬件加速渲染：
 
 ```rust
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub mod gpu;
 
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub use gpu::{GpuCapability, GpuRenderer};
 
 // gpu 模块内容：

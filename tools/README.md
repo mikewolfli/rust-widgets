@@ -255,7 +255,7 @@ PY
 | `check_present_matrix.sh` | check_present_matrix.sh — which platforms can actually present, and which cannot |
 | `check_profile_builds.sh` | check_profile_builds.sh — every device profile builds and tests |
 | `check_profile_target_matrix.sh` | check_profile_target_matrix.sh — BLUE28 B28.37. |
-| `check_profiles.sh` | Runs the profile matrix CI uses (`mini`, `embedded`, `tablet`, `desktop+gpu-wgpu`, ...) with one |
+| `check_profiles.sh` | Runs the profile matrix CI uses (`mini`, `embedded`, `tablet`, `desktop+gpu`, ...) with one |
 | `check_readable_flag_is_true_when_get_answers.py` | Gate: a schema row flagged `readable: false` must not be answered by its control's `get`. |
 | `check_readable_flag_is_true_when_get_answers.sh` | A schema row flagged `readable: false` must not be answered by its control's `get` |
 | `check_redox_cross.sh` | Redox OS (Orbital) cross-target check. |

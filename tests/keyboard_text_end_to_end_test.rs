@@ -17,7 +17,10 @@
 //! the published property.
 //!
 //! `#![cfg(full_widgets)]`: the editor and date controls are compiled out of a stripped profile,
-//! and the runtime registry the chain needs is `not(alloc_frugal)`.
+//! and the runtime registry the chain needs is `not(alloc_frugal)`. The `CodeEditor` case carries
+//! its own `feature = "code-editor"` gate because the device profiles (`desktop`/`tablet`/`mobile`)
+//! do not imply the editor switches — only `default` turns them on — and a matrix build of those
+//! profiles must still compile the rest of this file.
 
 #![cfg(full_widgets)]
 
@@ -153,6 +156,7 @@ fn a_combo_box_steps_its_selection_with_the_keyboard() {
     unregister(id);
 }
 
+#[cfg(feature = "code-editor")]
 #[test]
 fn a_code_editor_types_at_the_cursor() {
     use rust_widgets::widget::special_widgets::code_editor::CodeEditor;

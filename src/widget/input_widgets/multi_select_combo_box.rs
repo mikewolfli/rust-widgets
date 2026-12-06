@@ -490,7 +490,10 @@ impl MultiSelectComboBox {
             *self.summary_cache.borrow_mut() = Some((self.summary_revision, text));
         }
         Ref::map(self.summary_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the summary cache was just filled").1
+            &cache
+                .as_ref()
+                .expect("the summary cache must hold a summary value here; it is assigned immediately above")
+                .1
         })
     }
 

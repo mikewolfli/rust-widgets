@@ -3,7 +3,7 @@
 
 //! Optional WGPU-based GPU renderer backend.
 //!
-//! Enable with Cargo feature: `gpu-wgpu`.
+//! Enable with Cargo feature: `gpu`.
 //!
 //! # Reachability
 //!

@@ -1084,7 +1084,9 @@ impl Mention {
             });
         }
         core::cell::Ref::map(self.width_cache.borrow(), |cache| {
-            cache.as_ref().expect("the width cache was just filled")
+            cache
+                .as_ref()
+                .expect("the text width cache must be filled before this read; it is assigned immediately above")
         })
     }
 }
@@ -1255,7 +1257,7 @@ impl WidgetProperties for Mention {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&MENTION_CANDIDATE_SCHEMA).map_err(|violation| {
-                    log::warn!("mention.candidates refused: {violation}");
+                    log::warn!("mention.candidates refused: {violation}; the candidates value must match the mention candidate schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("candidates"),
                         reason: crate::compat::format!("{violation}"),

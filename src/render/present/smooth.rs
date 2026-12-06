@@ -2765,4 +2765,62 @@ mod tests {
             vec![("mapped", 0), ("mapped-with-divergence", 0), ("forces-cpu", 0)]
         );
     }
+
+    /// B32-S6-02: the named CPU-only families are a stable census.
+    ///
+    /// A regression here means a command that has no faithful GPU form started claiming one — the
+    /// `Smooth` path would then draw it differently without declaring the divergence, which is the
+    /// exact failure the census exists to prevent. The 3D families exist only with `3d`; the two 2D
+    /// families are always present, so the expected set is feature-aware.
+    #[test]
+    fn the_named_cpu_only_families_are_a_stable_census() {
+        // `commands` is only pushed to under `3d`; without that feature the binding is never
+        // mutated, so the `mut` is intentional and feature-dependent.
+        #[allow(unused_mut)]
+        let mut commands = vec![
+            // Per-corner radii have no single-radius GPU form.
+            RenderCommand::DrawRoundedRectStroke {
+                rect: Rect::new(0, 0, 20, 20),
+                radii: [1, 2, 3, 4],
+                color: Color::BLACK,
+                width: 1,
+            },
+            // Recorded text has no borrowed form for the bridge to replay.
+            RenderCommand::DrawTextRecorded {
+                origin: Point::new(0, 0),
+                text_start: 0,
+                text_len: 0,
+                bounds: Rect::new(0, 0, 8, 8),
+                font: crate::core::Font::default(),
+                color: Color::BLACK,
+                alignment: crate::core::HorizontalAlignment::Left,
+            },
+        ];
+        #[cfg(feature = "3d")]
+        {
+            use crate::render::mesh3d::{Camera, Mesh3D, Vec3};
+            let corners = [Point::new(0, 0), Point::new(8, 0), Point::new(8, 8), Point::new(0, 8)];
+            commands.push(RenderCommand::FillQuad { corners, color: Color::BLACK });
+            commands.push(RenderCommand::FillQuadAA { corners, color: Color::BLACK });
+            commands.push(RenderCommand::StrokeQuad { corners, color: Color::BLACK, width: 1 });
+            commands.push(RenderCommand::DrawImageQuad {
+                corners,
+                width: 1,
+                height: 1,
+                data: std::sync::Arc::from(vec![0u8; 4]),
+            });
+            commands.push(RenderCommand::DrawMesh3D {
+                mesh: Mesh3D::cube(Vec3::ZERO, 1.0, [Color::RED; 6]),
+                model: crate::render::math3d::Mat4::IDENTITY,
+                camera: Camera::new(Vec3::new(1.0, 1.0, 3.0), Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0)),
+                viewport: Rect::new(0, 0, 32, 32),
+            });
+        }
+
+        let audit = census(&commands);
+        assert_eq!(audit.forces_cpu, commands.len(), "every command must force CPU");
+        assert!(!audit.can_draw_on_gpu(), "one CPU-only command is enough");
+        let expected: Vec<&str> = commands.iter().map(variant_name).collect();
+        assert_eq!(audit.forces_cpu_names, expected, "each family is reported by name");
+    }
 }

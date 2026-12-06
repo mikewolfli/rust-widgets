@@ -286,7 +286,10 @@ impl CodeEditor {
             let width = context.backend().measure_text(&text, &font).width;
             self.find_summary_cache = Some(FindSummaryCache { key, text, width });
         }
-        let cached = self.find_summary_cache.as_ref().expect("the summary was just filled");
+        let cached = self
+            .find_summary_cache
+            .as_ref()
+            .expect("the `find_summary_cache` must be filled by the refresh above before painting");
         let query_summary = cached.text.as_str();
         context.draw_text(
             Point::new(rect.x + 8, top + 20),

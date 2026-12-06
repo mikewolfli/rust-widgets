@@ -524,8 +524,8 @@ impl WidgetProperties for CalendarMarkLayer {
                     Ok(())
                 } else {
                     Err(CapabilityAccessError::ConstraintViolation {
+                        reason: String::from("the month field must be between 1 and 12"),
                         property: String::from("month"),
-                        reason: String::from("month must be in 1..=12"),
                     })
                 }
             }
@@ -539,8 +539,10 @@ impl WidgetProperties for CalendarMarkLayer {
                 };
                 list.validate_against(&CALENDAR_MARK_SCHEMA).map_err(|violation| {
                     CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `marks` list must match CALENDAR_MARK_SCHEMA: {violation}"
+                        ),
                         property: crate::compat::String::from("marks"),
-                        reason: crate::compat::format!("{violation}"),
                     }
                 })?;
                 // Parse and validate the whole list before touching the overlay: a refused write
@@ -550,10 +552,8 @@ impl WidgetProperties for CalendarMarkLayer {
                     let (year, month, day, mark) = mark_from_record(record)?;
                     if day == 0 || day > days_in_month(year, month) {
                         return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!("{year}-{month:02}-{day:02} is not a real date: the year, month and day must name an existing calendar day"),
                             property: crate::compat::String::from("marks"),
-                            reason: crate::compat::format!(
-                                "{year}-{month:02}-{day:02} is not a real date"
-                            ),
                         });
                     }
                     parsed.push((year, month, day, mark));
@@ -566,8 +566,11 @@ impl WidgetProperties for CalendarMarkLayer {
                     *count += 1;
                     if *count > self.max_per_cell {
                         return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!(
+                                "a date exceeds max_per_cell; the list must hold at most {} marks per day",
+                                self.max_per_cell
+                            ),
                             property: crate::compat::String::from("marks"),
-                            reason: crate::compat::String::from("a date exceeds max_per_cell"),
                         });
                     }
                 }

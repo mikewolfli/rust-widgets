@@ -767,7 +767,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov
       - name: Generate code coverage
-        run: cargo llvm-cov --lib --codecov --output-path coverage.json
+        run: cargo llvm-cov --all-targets --codecov --output-path coverage.json
 
   wasm-check:
     name: WASM target check

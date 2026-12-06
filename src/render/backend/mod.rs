@@ -14,7 +14,7 @@ pub(crate) mod surface;
 // pipeline so a bridged blur runs the reference's own three widths and edge rule instead of a
 // lookalike. Only the GPU command path (and its CPU parity rasteriser) consumes it, so the
 // re-export exists only when that path is compiled in.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use paint_blur::{box_blur_region, box_blur_widths};
 
 // Public re-exports consumed by downstream — suppress intra-crate unused warning.

@@ -265,7 +265,9 @@ pub fn convert_between_color_spaces(
                 return Ok((rgba, width, height));
             }
             let ImageData::Rgba8(bytes) = rgba else {
-                return Err("grayscale expansion did not produce RGBA8".to_string());
+                return Err(format!(
+                    "grayscale expansion of the {width}x{height} input did not produce RGBA8; to_rgba8 must expand every gray sample to 4 bytes"
+                ));
             };
             let mut out = Vec::with_capacity(bytes.len());
             for px in bytes.as_chunks::<4>().0 {

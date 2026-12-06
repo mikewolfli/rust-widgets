@@ -435,7 +435,7 @@ impl Widget for ZoomStrip {
 }
 
 /// Builds a pointable refusal for a numeric property that failed its range rule.
-fn constraint_violation(property: &str, reason: &str) -> CapabilityAccessError {
+fn constraint_violation(reason: &str, property: &str) -> CapabilityAccessError {
     CapabilityAccessError::ConstraintViolation {
         property: String::from(property),
         reason: String::from(reason),
@@ -490,7 +490,10 @@ impl WidgetProperties for ZoomStrip {
                 if self.set_zoom_range(min, self.max) {
                     Ok(())
                 } else {
-                    Err(constraint_violation("min", "zoom bounds must be finite and positive"))
+                    Err(constraint_violation(
+                        "the zoom value must be a finite number greater than zero",
+                        "min",
+                    ))
                 }
             }
             "max" => {
@@ -498,7 +501,10 @@ impl WidgetProperties for ZoomStrip {
                 if self.set_zoom_range(self.min, max) {
                     Ok(())
                 } else {
-                    Err(constraint_violation("max", "zoom bounds must be finite and positive"))
+                    Err(constraint_violation(
+                        "the zoom value must be a finite number greater than zero",
+                        "max",
+                    ))
                 }
             }
             "step" => {
@@ -506,7 +512,10 @@ impl WidgetProperties for ZoomStrip {
                 if self.set_step(step) {
                     Ok(())
                 } else {
-                    Err(constraint_violation("step", "the zoom step must be finite and positive"))
+                    Err(constraint_violation(
+                        "the zoom step value must be a finite number greater than zero",
+                        "step",
+                    ))
                 }
             }
             "show_percentage" => {

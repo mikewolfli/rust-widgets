@@ -4,7 +4,7 @@
 #
 # check_profiles.sh -- every non-default feature profile must compile, and its named tests run.
 #
-# Runs the profile matrix CI uses (`mini`, `embedded`, `tablet`, `desktop+gpu-wgpu`, ...) with one
+# Runs the profile matrix CI uses (`mini`, `embedded`, `tablet`, `desktop+gpu`, ...) with one
 # bounded `cargo` step each, and fails when a filter matches no test at all.
 
 set -euo pipefail
@@ -350,16 +350,16 @@ bash tools/check_view_keys_are_unique.sh
 
 echo "[9/9] gpu P3g parity regression gate"
 run_test_case "gpu auto-compose mixed scene" \
-  cargo test --lib --features gpu-wgpu render::tests::auto_compose_renders_mixed_commands_scene_with_gpu_or_cpu_backend
+  cargo test --lib --features gpu render::tests::auto_compose_renders_mixed_commands_scene_with_gpu_or_cpu_backend
 run_test_case "gpu auto-compose cpu fallback" \
-  cargo test --lib --features gpu-wgpu render::tests::auto_compose_falls_back_to_cpu_backend_when_gpu_path_is_rejected
-rw_cargo_cached "$PROFILE_TIMEOUT" check --features gpu-wgpu --example demo_wgpu_control_parity
-# W8-01: the blend-mode public API contract was gated on `gpu-wgpu`, which is not in any
+  cargo test --lib --features gpu render::tests::auto_compose_falls_back_to_cpu_backend_when_gpu_path_is_rejected
+rw_cargo_cached "$PROFILE_TIMEOUT" check --features gpu --example demo_wgpu_control_parity
+# W8-01: the blend-mode public API contract was gated on `gpu`, which is not in any
 # default/full list, so a plain `cargo test` compiled it as an empty crate and nothing else
 # ever ran it. Naming it here puts the two contracts on the CI path that already builds with
-# `gpu-wgpu` for the parity gate above.
+# `gpu` for the parity gate above.
 run_test_case "gpu blend-mode public api" \
-  cargo test --test wgpu_blend_modes_public_api_test --features gpu-wgpu
+  cargo test --test wgpu_blend_modes_public_api_test --features gpu
 
 # ── `mini` (no_std) × each OS backend ──
 #

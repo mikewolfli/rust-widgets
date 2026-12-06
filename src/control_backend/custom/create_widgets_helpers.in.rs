@@ -28,6 +28,25 @@ macro_rules! impl_helpers {
             lock(&self.state).widget_trigger_queue.pop_front()
         }
 
+        /// Pops the next trigger queued for `widget_id`, leaving every other widget's events in
+        /// place.
+        ///
+        /// # Why this backend had to implement it (B32-S5-06)
+        ///
+        /// `drain_widget_triggers_for` documents that it "removes and dispatches only the events
+        /// whose `widget_id` matches", and it reaches the queue through this method. The trait
+        /// default answers `None`, and this backend — the one `--features desktop` selects — never
+        /// overrode it, so the helper was a silent no-op on the primary backend while it worked on
+        /// the three that do override it. A resize test that trusted the documented helper drained
+        /// nothing. Removing the first match keeps the order among one widget's own events and
+        /// consumes nothing that belongs to another widget.
+        fn pop_widget_trigger_event_for(&self, widget_id: ObjectId) -> Option<WidgetTriggerEvent> {
+            let mut state = lock(&self.state);
+            let index =
+                state.widget_trigger_queue.iter().position(|event| event.widget_id == widget_id)?;
+            state.widget_trigger_queue.remove(index)
+        }
+
         /// Pops the next triggered widget id.
         ///
         /// Shares one queue with `poll_widget_trigger_event` — they are two views

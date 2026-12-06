@@ -40,7 +40,7 @@
 //! Only that both columns upload the payload **byte for byte** — a "faster" column must not be
 //! faster by shipping less. It deliberately makes no timing assertion: a threshold here would
 //! freeze one machine's numbers into a contract, and the numbers are already recorded above and in
-//! the log. Re-run it (`cargo test --lib --features gpu-wgpu -- upload_ring`) on a host whose
+//! the log. Re-run it (`cargo test --lib --features gpu -- upload_ring`) on a host whose
 //! backend you suspect is different; without a GPU it prints `skipped` and returns.
 
 use crate::compat::Vec;

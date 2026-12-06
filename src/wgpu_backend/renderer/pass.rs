@@ -140,9 +140,9 @@ impl<'a> StepRecorder<'a> {
                     rp.draw(0..draw.vertex_count, 0..1);
 
                     rp.set_pipeline(&self.renderer.path_cover_pipeline);
-                    let arena = self
-                        .path_cover_arena
-                        .expect("a Path step implies the params arena was written");
+                    let arena = self.path_cover_arena.expect(
+                        "a Path draw step implies the params arena was written; path_cover_arena must be Some by the time the pass replays the plan",
+                    );
                     rp.set_bind_group(0, arena, &[draw.cover_offset]);
                     rp.set_bind_group(1, self.transformed, &[]);
                     rp.draw(0..6, 0..1);
@@ -174,9 +174,9 @@ impl<'a> StepRecorder<'a> {
                 DrawStep::Shape(index) => {
                     let draw = &self.shape_draws[*index];
                     rp.set_pipeline(&self.renderer.shape_pipeline);
-                    let arena = self
-                        .shape_arena
-                        .expect("a Shape step implies the params arena was written");
+                    let arena = self.shape_arena.expect(
+                        "the shape params buffer must be Some for every Shape draw step; shape_arena is written when the plan is built",
+                    );
                     rp.set_bind_group(0, arena, &[draw.offset]);
                     rp.set_bind_group(1, self.transformed, &[]);
                     rp.draw(0..6, 0..1);

@@ -46,7 +46,7 @@ published property | icon_visible_in_list_mode | src/widget/capability/propertie
 typed content api | icon_source | src/widget/advanced_widgets/pie_menu.rs | - | -
 typed content api | icon_source | src/widget/advanced_widgets/ribbon_bar.rs | - | -
 typed content api | icon_source | src/widget/advanced_widgets/tab_bar.rs | - | -
-typed content api | icon_source | src/widget/base_widgets/button.rs | - | -
+typed content api | icon_source | src/widget/base_widgets/button/api.rs | - | -
 typed content api | icon_source | src/widget/base_widgets/checkbox.rs | - | -
 typed content api | icon_source | src/widget/base_widgets/radiobutton.rs | - | -
 typed content api | icon_source | src/widget/base_widgets/toggle_button.rs | - | -
@@ -63,7 +63,7 @@ typed content api | icon_source | src/widget/overlay_widgets/fab.rs | - | -
 typed content api | set_icon_source | src/widget/advanced_widgets/pie_menu.rs | - | -
 typed content api | set_icon_source | src/widget/advanced_widgets/ribbon_bar.rs | - | -
 typed content api | set_icon_source | src/widget/advanced_widgets/tab_bar.rs | - | -
-typed content api | set_icon_source | src/widget/base_widgets/button.rs | - | -
+typed content api | set_icon_source | src/widget/base_widgets/button/api.rs | - | -
 typed content api | set_icon_source | src/widget/base_widgets/checkbox.rs | - | -
 typed content api | set_icon_source | src/widget/base_widgets/radiobutton.rs | - | -
 typed content api | set_icon_source | src/widget/base_widgets/toggle_button.rs | - | -
@@ -77,7 +77,7 @@ typed content api | set_icon_source | src/widget/menu_toolbar/tool_bar.rs | - | 
 typed content api | set_icon_source | src/widget/menu_toolbar/tool_button.rs | - | -
 typed content api | set_icon_source | src/widget/overlay_widgets/banner.rs | - | -
 typed content api | set_icon_source | src/widget/overlay_widgets/fab.rs | - | -
-typed content api | set_shared_icon_pixels | src/widget/base_widgets/button.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -
+typed content api | set_shared_icon_pixels | src/widget/base_widgets/button/api.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -
 typed content api | set_shared_icon_pixels | src/widget/menu_toolbar/tool_button.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -
-typed content api | shared_icon_pixels | src/widget/base_widgets/button.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -
+typed content api | shared_icon_pixels | src/widget/base_widgets/button/api.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -
 typed content api | shared_icon_pixels | src/widget/menu_toolbar/tool_button.rs | #[cfg(all(feature = "image", not(alloc_frugal)))] | -

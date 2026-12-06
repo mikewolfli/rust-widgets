@@ -1037,7 +1037,7 @@ impl WidgetProperties for EmojiPicker {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&EMOJI_GLYPH_SCHEMA).map_err(|violation| {
-                    log::warn!("emoji_picker.glyphs refused: {violation}");
+                    log::warn!("emoji_picker.glyphs refused: {violation}; the glyphs value must match the emoji glyph schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("glyphs"),
                         reason: crate::compat::format!("{violation}"),

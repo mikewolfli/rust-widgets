@@ -1,6 +1,6 @@
 [package]
 name = "rust_widgets"
-version = "4.4.1"
+version = "4.5.0"
 edition = "2021"
 description = "Pure Rust cross-platform native GUI library with hardware-adaptive rendering, 231 widgets, touch/gesture support, i18n, and SVG-pipeline-accurate output"
 license = "MIT"
@@ -457,7 +457,10 @@ xcomponent = ["harmony"]
 # ── Axis 3: CAPABILITIES (arbitrary composition) ──
 
 touch = []
-gpu = ["dep:wgpu"]
+# The one GPU capability: the wgpu dependency plus the synchronous pollster bridge that the
+# adapter/manager paths use. `wgpu` and `gpu-wgpu` are compatibility spellings that enable it;
+# no code gates on them.
+gpu = ["dep:wgpu", "dep:pollster"]
 wgpu = ["gpu"]
 software = []
 i18n = ["dep:notify", "dep:crossbeam-channel", "dep:serde", "dep:serde_json"]
@@ -816,8 +819,9 @@ gtk-native = ["linux-gtk"]
 wayland-native = ["linux-wayland", "wayland-portal"]
 android-jni = ["android", "jni"]
 
-# Old capability names
-gpu-wgpu = ["gpu", "dep:pollster"]
+# Old capability name: kept for callers and old commands; `gpu` is the canonical feature and
+# already includes `pollster`, so this is a pure alias.
+gpu-wgpu = ["gpu"]
 
 
 # ── META FEATURES ──
@@ -854,8 +858,8 @@ full = [
 ##
 ## `desktop` is a subset of the list below, so everything it pulls in (icons, image, designer,
 ## serde, the text faces, …) arrives through that one name. The direct entries are the switches
-## no other name turns on: the two editor controls and their lexer, `3d`, the GPU benchmark's
-## `gpu-wgpu` alias, `projection`, runtime font registration, and the two experimental-pipeline
+## no other name turns on: the two editor controls and their lexer, `3d`, the GPU capability
+## `gpu`, `projection`, runtime font registration, and the two experimental-pipeline
 ## aliases.
 ##
 ## # What it deliberately leaves out
@@ -883,7 +887,7 @@ all-desktop-features = [
     "markdown-editor",
     "builtin-languages",
     "3d",
-    "gpu-wgpu",
+    "gpu",
     "projection",
     "runtime-fonts",
     "unstable-pipeline-routing",
@@ -908,11 +912,11 @@ all-desktop-features = [
 # crate would fail its own verification build with `couldn't read …ttf`. Moving them out and
 # excluding `crates/` (see the negated pattern in `include`) is the form of "exclude" that still
 # leaves a package that compiles.
-rust-widgets-font = { version = "^4.4.1", path = "crates/rust-widgets-font", optional = true }
+rust-widgets-font = { version = "^4.5.0", path = "crates/rust-widgets-font", optional = true }
 # The icon resources (name table, SVG paths, fallback polygons) live in this nested package so
 # the third-party geometry is not part of this crate's source. It is always a dependency: the
 # fallback table is what a build without `icons` draws. `icons` turns on its `data` feature.
-rust-widgets-icons = { version = "^4.4.1", path = "crates/rust-widgets-icons", default-features = false }
+rust-widgets-icons = { version = "^4.5.0", path = "crates/rust-widgets-icons", default-features = false }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 # BLUE28 B28.40: the standard host/GPU interop handle type. Optional because it is a
@@ -1026,7 +1030,11 @@ web-sys = { version = "0.3", features = [
     "Performance",
 ], optional = true }
 
-jni = { version = "0.22", features = ["invocation"], optional = true }
+# Pinned to the API `platform/android_jni.rs` and `mobile-services` are written against:
+# the `JNIEnv<'local>` / `get_string` / `new_string` surface. `jni` 0.22 replaced it with
+# `EnvUnowned`, and the 5.0.1-pre bump was not accompanied by a migration, so 0.22 left the
+# `android-jni` profile uncompilable. Restore 0.21 until (and unless) that migration is done.
+jni = { version = "0.21", features = ["invocation"], optional = true }
 
 heapless = { version = "0.9", optional = true }
 spin = { version = "0.12", optional = true }
@@ -1161,6 +1169,11 @@ criterion = "0.8.2"
 tempfile = "3.27"
 proptest = "1.12"
 
+# The wasm test harness (B32-S6-04). Declared only for the wasm target so a native test build
+# does not link a test runner it cannot use.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
 [package.metadata.docs.rs]
 features = ["full", "touch", "holographic", "projection"]
 rustc-args = ["--cfg", "docsrs"]
@@ -1199,7 +1212,7 @@ harness = false
 [[bench]]
 name = "wgpu_bench"
 harness = false
-required-features = ["gpu-wgpu"]
+required-features = ["gpu"]
 
 [[bench]]
 name = "signal_bench"
@@ -1442,7 +1455,7 @@ required-features = ["desktop"]
 [[example]]
 name = "present_smoke"
 path = "examples/present_smoke.rs"
-required-features = ["desktop", "gpu-wgpu", "raw-window-handle"]
+required-features = ["desktop", "gpu", "raw-window-handle"]
 
 # Runtime proof that the host creates no controls and one creation mechanism
 # exists. Needs the `app` module and a real backend, so it is gated like the other

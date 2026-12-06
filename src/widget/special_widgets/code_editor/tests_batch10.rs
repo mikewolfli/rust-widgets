@@ -122,7 +122,7 @@ fn losing_focus_drops_a_pending_selection_drag() {
 fn scroll_by_clamps_in_visual_rows_when_a_line_wraps() {
     let mut editor =
         CodeEditor::with_config(Rect::new(0, 0, 260, 120), CodeEditorConfig::new().word_wrap(true))
-            .expect("valid config");
+            .expect("the test size must be a valid input to with_config");
     editor.set_text("x".repeat(4000));
     editor.refresh_visible_rows();
     let total = editor.visual_row_count();
@@ -135,7 +135,7 @@ fn scroll_by_clamps_in_visual_rows_when_a_line_wraps() {
 fn visual_lines_report_character_columns_for_wide_text() {
     let mut editor =
         CodeEditor::with_config(Rect::new(0, 0, 120, 200), CodeEditorConfig::new().word_wrap(true))
-            .expect("valid config");
+            .expect("the test size must be a valid input to with_config");
     editor.set_text("日本語のテキストを折り返します".to_string());
     editor.refresh_visible_rows();
     let line_chars = editor.line_len(0);

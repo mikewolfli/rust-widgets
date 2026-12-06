@@ -530,7 +530,7 @@ impl WidgetProperties for SpeedDial {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&SPEED_DIAL_ACTION_SCHEMA).map_err(|violation| {
-                    log::warn!("speed_dial.actions refused: {violation}");
+                    log::warn!("speed_dial.actions refused: {violation}; every action must match SPEED_DIAL_ACTION_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("actions"),
                         reason: crate::compat::format!("{violation}"),

@@ -711,7 +711,7 @@ impl WidgetProperties for LayerPanel {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&LAYER_ENTRY_SCHEMA).map_err(|violation| {
-                    log::warn!("layer_panel.entries refused: {violation}");
+                    log::warn!("layer_panel.entries refused: {violation}; every entry must match LAYER_ENTRY_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("entries"),
                         reason: crate::compat::format!("{violation}"),

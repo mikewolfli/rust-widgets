@@ -457,10 +457,10 @@ fn the_context_menu_disables_mutations_over_a_locked_selection() {
     editor.set_caret(TextPosition::new(1, 6), true);
     editor.open_context_menu(crate::core::Point::new(10, 10));
 
-    let cut = editor.context_menu().items.iter().find(|item| item.id == "cut").expect("cut item");
+    let cut = editor.context_menu().items.iter().find(|item| item.id == "cut").expect("the context menu must contain a cut command id");
     assert!(cut.disabled, "cut over a locked selection must be disabled");
     let copy =
-        editor.context_menu().items.iter().find(|item| item.id == "copy").expect("copy item");
+        editor.context_menu().items.iter().find(|item| item.id == "copy").expect("the context menu must contain a copy command id");
     assert!(!copy.disabled, "copy reads, so it stays available");
 }
 
@@ -477,13 +477,13 @@ fn an_injected_clipboard_state_decides_the_paste_row() {
     editor.set_clipboard_has_text(false);
     editor.open_context_menu(crate::core::Point::new(0, 0));
     let paste =
-        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("paste item");
+        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("the context menu must contain a paste command id");
     assert!(paste.disabled, "an empty clipboard disables paste");
 
     editor.set_clipboard_has_text(true);
     editor.open_context_menu(crate::core::Point::new(0, 0));
     let paste =
-        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("paste item");
+        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("the context menu must contain a paste command id");
     assert!(!paste.disabled, "text on the clipboard enables paste");
 }
 
@@ -503,7 +503,7 @@ fn copying_records_that_the_clipboard_has_text() {
     // The menu now answers from the recorded fact instead of re-reading.
     editor.open_context_menu(crate::core::Point::new(0, 0));
     let paste =
-        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("paste item");
+        editor.context_menu().items.iter().find(|item| item.id == "paste").expect("the context menu must contain a paste command id");
     assert!(!paste.disabled, "copying must leave paste enabled");
 }
 

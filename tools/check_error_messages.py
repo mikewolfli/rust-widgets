@@ -34,11 +34,18 @@ fixtures), and prose inside doc comments (examples the reader is meant to copy).
 earlier version matched any string near an error-ish word and reported 1163 "problems",
 almost all of them test assertions — a report nobody would act on.
 
-Usage: tools/check_error_messages.py [--verbose]
+Usage: tools/check_error_messages.py [--verbose] [--json | --baseline-out PATH]
+
+The default output is the human report described above. `--json` writes the same
+findings as machine-readable JSON instead, with one entry per (file, message) pair and
+an occurrence count, and no line numbers: lines shift whenever code above a message
+changes, so a line-anchored fingerprint cannot be a stable baseline. That shape is what
+`tools/check_error_messages_ratchet.sh` freezes (B32-S8-04).
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -84,9 +91,9 @@ NAMES_INPUT = re.compile(
 # States what is expected, or what the reader should do.
 STATES_EXPECTATION = re.compile(
     r"""\b(?:must|should|expected|expects|requires?|cannot|can't|unsupported|
-    not supported|at least|at most|between|greater|less than|non-?empty|
-    instead|try |use |set |provide|specify|check|ensure|valid|invalid|only|either|
-    misalign|truncat|missing|overflow|underflow|too (?:large|small|long|short)|over)\b""",
+    not\s+supported|at\s+least|at\s+most|between|greater|less\s+than|non-?empty|
+    instead|try\s|use\s|set\s|provide|specify|check|ensure|valid|invalid|only|either|
+    misalign|truncat|missing|overflow|underflow|too\s+(?:large|small|long|short)|over)\b""",
     re.IGNORECASE | re.VERBOSE,
 )
 
@@ -158,18 +165,123 @@ def is_test_file(path: Path) -> bool:
     return name in {"tests.rs", "test.rs"} or name.endswith("_tests.rs")
 
 
+def first_literal_in_call(source: str, start: int, anchor_text: str) -> str | None:
+    """The first string literal inside the call whose `(` the anchor ended after.
+
+    The old collector searched only the anchor's physical line. rustfmt legitimately wraps a
+    long argument (`Err(String::from(\n "..."))`), and a wrapped literal then vanished from
+    the report — the message was neither fixed nor counted, which is the one outcome a gate
+    must never produce. This walks the call instead: it starts at the delimiter depth the
+    anchor already consumed and returns the first double-quoted literal before the call
+    closes. Bounded, and it stops at a statement terminator so it cannot drift into the next
+    expression.
+    """
+    depth = anchor_text.count("(") - anchor_text.count(")")
+    if depth <= 0:
+        depth = 1
+    i = start
+    limit = min(len(source), start + 4000)
+    while i < limit:
+        c = source[i]
+        if c == '"':
+            j = i + 1
+            body: list[str] = []
+            while j < len(source):
+                cj = source[j]
+                if cj == "\\":
+                    body.append(source[j : j + 2])
+                    j += 2
+                    continue
+                if cj == '"':
+                    break
+                body.append(cj)
+                j += 1
+            literal = "".join(body)
+            if literal:
+                return literal
+            i = j + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth <= 0:
+                return None
+        elif c == ";" and depth == 1:
+            return None
+        i += 1
+    return None
+
+
 def collect(source: str) -> list[tuple[int, str, str]]:
     """Returns `(line_number, message, anchor)` for every error message that escapes."""
     found = []
     for anchor in LEAVES_THE_CRATE.finditer(source):
-        line_end = source.find("\n", anchor.end())
-        window = source[anchor.end() : line_end if line_end > 0 else len(source)]
-        match = STRING_LITERAL.search(window) or MESSAGE.search(window)
-        if match is None:
+        message = first_literal_in_call(source, anchor.end(), anchor.group(0))
+        if message is None:
+            line_end = source.find("\n", anchor.end())
+            window = source[anchor.end() : line_end if line_end > 0 else len(source)]
+            fallback = MESSAGE.search(window)
+            message = fallback.group("message") if fallback else None
+        if message is None:
             continue
         line = source.count("\n", 0, anchor.start()) + 1
-        found.append((line, match.group("message"), anchor.group(0)))
+        found.append((line, message, anchor.group(0)))
     return found
+
+
+def normalise(message: str) -> str:
+    """The stable half of a fingerprint: whitespace runs collapse to one space.
+
+    Re-wrapping a literal (rustfmt, a rename that shortens a line) must not read as a
+    new finding, and line numbers are excluded for the same reason — every insertion
+    above a message would otherwise move it and break the baseline.
+    """
+    return " ".join(message.split())
+
+
+def findings_payload(scanned: int, panics: int, incomplete: list[tuple[str, int, str, list[str]]]) -> dict:
+    """Groups `incomplete` by (file, normalised message) with an occurrence count."""
+    grouped: dict[tuple[str, str], dict] = {}
+    for name, _line, message, missing in incomplete:
+        key = (name, normalise(message))
+        entry = grouped.get(key)
+        if entry is None:
+            grouped[key] = {
+                "file": name,
+                "message": key[1],
+                "count": 1,
+                "missing": sorted(set(missing)),
+            }
+        else:
+            entry["count"] += 1
+            entry["missing"] = sorted(set(entry["missing"]) | set(missing))
+    return {
+        "schema": 1,
+        "scanned_total": scanned,
+        "invariant_panics_skipped": panics,
+        "finding_total": len(incomplete),
+        "findings": [grouped[key] for key in sorted(grouped)],
+    }
+
+
+def emit_machine_readable(payload: dict) -> int:
+    """Handles `--json` and/or `--baseline-out PATH`; the default report is untouched."""
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    if "--json" in sys.argv:
+        sys.stdout.write(text)
+    if "--baseline-out" in sys.argv:
+        index = sys.argv.index("--baseline-out")
+        if len(sys.argv) <= index + 1:
+            print("--baseline-out needs a PATH", file=sys.stderr)
+            return 2
+        target = Path(sys.argv[index + 1])
+        target.write_text(text, encoding="utf-8")
+        print(
+            f"wrote {target} ({payload['finding_total']} finding(s) across "
+            f"{len(payload['findings'])} key(s))"
+        )
+    return 0
 
 
 def main() -> int:
@@ -200,6 +312,9 @@ def main() -> int:
                 missing.append("does not state the expected form")
             if missing:
                 incomplete.append((str(path.relative_to(ROOT)), line, message, missing))
+
+    if "--json" in sys.argv or "--baseline-out" in sys.argv:
+        return emit_machine_readable(findings_payload(total, invariant_panics, incomplete))
 
     print(f"Scanned {total} error message(s) that leave the crate from src/.")
     print(f"{len(incomplete)} do not satisfy both parts of the rule.")

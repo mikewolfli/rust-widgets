@@ -123,10 +123,10 @@ else
 fi
 
 step "gpu covered-controls parity command suite"
-run_case "gpu covered-controls parity command suite" cargo test --lib --features gpu-wgpu render::tests::auto_compose_renders_mixed_commands_scene_with_gpu_or_cpu_backend
+run_case "gpu covered-controls parity command suite" cargo test --lib --features gpu render::tests::auto_compose_renders_mixed_commands_scene_with_gpu_or_cpu_backend
 
 step "gpu covered-controls parity auto compose"
-run_case "gpu covered-controls parity auto compose" cargo test --lib --features gpu-wgpu render::tests::auto_compose_falls_back_to_cpu_backend_when_gpu_path_is_rejected
+run_case "gpu covered-controls parity auto compose" cargo test --lib --features gpu render::tests::auto_compose_falls_back_to_cpu_backend_when_gpu_path_is_rejected
 
 step "embedded demo schema parity"
 run_case "embedded demo schema parity" bash tools/check_embedded_demo_schema.sh

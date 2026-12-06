@@ -766,10 +766,16 @@ impl Shortcut {
     /// Unknown keys are ignored (an older reader must not fail on a newer document), but a
     /// missing or unparsable `shortcut` is an error rather than a silently empty binding.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let spelling = json_string_field(text, "shortcut")
-            .ok_or_else(|| String::from("shortcut JSON has no `shortcut` string field"))?;
-        Self::from_string(&spelling)
-            .ok_or_else(|| format!("`{spelling}` is not a shortcut this build understands"))
+        let spelling = json_string_field(text, "shortcut").ok_or_else(|| {
+            String::from(
+                "shortcut JSON has no `shortcut` string field; every shortcut object must include \"shortcut\"",
+            )
+        })?;
+        Self::from_string(&spelling).ok_or_else(|| {
+            format!(
+                "`{spelling}` is not a shortcut this build understands; expected a spelling like Ctrl+Shift+S"
+            )
+        })
     }
 }
 

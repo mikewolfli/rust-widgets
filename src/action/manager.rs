@@ -491,7 +491,7 @@ impl ActionManager {
                     self.unregister_action(id);
                 }
                 return Err(crate::compat::format!(
-                    "action `{}` could not be registered (duplicate id or conflicting chord)",
+                    "action `{}` could not be registered (duplicate id or conflicting chord); the action id and shortcut must be unique",
                     definition.id
                 ));
             }

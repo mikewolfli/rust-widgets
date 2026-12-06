@@ -272,13 +272,13 @@ where
 #[cfg(feature = "android-jni")]
 pub fn print_file(job_file: &std::path::Path) -> Result<(), String> {
     if !job_file.is_file() {
-        return Err(format!("print job '{}' is not a readable file", job_file.display()));
+        return Err(format!("print job '{}' must be a readable file", job_file.display()));
     }
     let context = activity_context_slot()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
-        .ok_or_else(|| "printing needs an attached Activity context".to_string())?;
+        .ok_or_else(|| "printing requires an attached Activity context from the Android backend".to_string())?;
     let path = job_file.to_string_lossy().into_owned();
     with_jni_env(|env| {
         let class = env
@@ -297,16 +297,16 @@ pub fn print_file(job_file: &std::path::Path) -> Result<(), String> {
                     jni::objects::JValue::Object(&path),
                 ],
             )
-            .map_err(|e| format!("printFile call failed: {e}"))?
+            .map_err(|e| format!("printFile call failed; check that the job file is readable: {e}"))?
             .i()
-            .map_err(|e| format!("printFile returned a non-int: {e}"))?;
+            .map_err(|e| format!("printFile must return an integer job id, got: {e}"))?;
         if result == 1 {
             Ok(())
         } else {
-            Err(format!("the system print manager refused '{}'", job_file.display()))
+            Err(format!("the system print manager refused '{}'; the file must be a printable PDF", job_file.display()))
         }
     })
-    .unwrap_or_else(|| Err("no JavaVM is stored; nativeInit has not run".to_string()))
+    .unwrap_or_else(|| Err("no JavaVM is stored; nativeInit must run before the Android backend can be used".to_string()))
 }
 
 /// Whether the Android host can print: a JVM and an Activity context are attached.

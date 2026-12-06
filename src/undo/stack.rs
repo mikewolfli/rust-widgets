@@ -152,7 +152,7 @@ impl UndoStack {
     pub fn undo(&mut self) -> Result<(), String> {
         let mut entry = self.undo_stack.pop_back().ok_or_else(|| {
             format!(
-                "nothing to undo: the undo stack is empty ({} redoable command(s) pending)",
+                "nothing to undo: the undo stack is empty ({} redoable command(s) pending); a command must be applied before it can be undone",
                 self.redo_stack.len()
             )
         })?;
@@ -173,7 +173,7 @@ impl UndoStack {
     pub fn redo(&mut self) -> Result<(), String> {
         let mut entry = self.redo_stack.pop_back().ok_or_else(|| {
             format!(
-                "nothing to redo: the redo stack is empty ({} undoable command(s) pending)",
+                "nothing to redo: the redo stack is empty ({} undoable command(s) pending); a command must be undone before it can be redone",
                 self.undo_stack.len()
             )
         })?;

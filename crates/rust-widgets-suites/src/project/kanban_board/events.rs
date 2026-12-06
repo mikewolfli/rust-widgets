@@ -232,3 +232,32 @@ impl EventHandler for KanbanBoard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_widgets::compat::{Arc, Mutex};
+    use rust_widgets::event::{key_codes, FocusReason};
+
+    #[test]
+    fn space_activates_the_focused_card() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 800, 400));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_card(0, KanbanCard::new("a", "A"));
+        board.set_focused_card(Some(CardPosition { column: 0, card: 0 }));
+
+        let activated = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&activated);
+        board.card_activated.connect(move |id| {
+            sink.lock().expect("activation sink").push(id.as_str().to_string());
+        });
+
+        // An unfocused board does not consume navigation keys.
+        board.handle_event(&Event::key_press(key_codes::SPACE, 0));
+        assert!(activated.lock().expect("activation sink").is_empty());
+
+        board.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        board.handle_event(&Event::key_press(key_codes::SPACE, 0));
+        assert_eq!(*activated.lock().expect("activation sink"), ["a".to_string()]);
+    }
+}

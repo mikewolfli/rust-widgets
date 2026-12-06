@@ -109,7 +109,7 @@ fn encode_wav(buffer: &AudioBuffer) -> Result<Vec<u8>, String> {
     if byte_rate > u32::MAX as u64 {
         return Err(format!(
             "WAV byte rate {byte_rate} (sample_rate {} × block_align {block_align}) exceeds the \
-             32-bit header field; the sample rate is too high for WAV output",
+             32-bit header field; the sample rate must be lowered for WAV output",
             buffer.sample_rate
         ));
     }
@@ -117,20 +117,20 @@ fn encode_wav(buffer: &AudioBuffer) -> Result<Vec<u8>, String> {
     // representable before it is doubled.
     let sample_count = buffer.samples.len() as u64;
     let data_size = sample_count.checked_mul(bytes_per_sample).ok_or_else(|| {
-        format!("WAV data size overflows: {sample_count} samples × {bytes_per_sample} bytes")
+        format!("WAV data size overflows: {sample_count} samples × {bytes_per_sample} bytes cannot fit the 32-bit size field")
     })?;
     if data_size > u32::MAX as u64 {
         return Err(format!(
-            "WAV data chunk of {data_size} bytes exceeds the 32-bit size field; the buffer is \
-             too large for WAV output"
+            "WAV data chunk of {data_size} bytes exceeds the 32-bit size field; the buffer must \
+             be at most u32::MAX bytes for WAV output"
         ));
     }
     // RIFF size = 4 ("WAVE") + 8 + fmt chunk (16) + 8 + data chunk, i.e. 36 + data.
     let file_size = 36u64 + data_size;
     if file_size > u32::MAX as u64 {
         return Err(format!(
-            "WAV RIFF size {file_size} exceeds the 32-bit header field; the buffer is too large \
-             for WAV output"
+            "WAV RIFF size {file_size} exceeds the 32-bit header field; the buffer must be at \
+             most u32::MAX bytes for WAV output"
         ));
     }
     let data_size = data_size as u32;

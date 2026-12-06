@@ -956,8 +956,10 @@ impl WidgetProperties for ImageGallery {
                 // live gallery untouched rather than half-swapped.
                 list.validate_against(&GALLERY_IMAGE_SCHEMA).map_err(|violation| {
                     CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `images` list must match GALLERY_IMAGE_SCHEMA: {violation}"
+                        ),
                         property: crate::compat::String::from("images"),
-                        reason: crate::compat::format!("{violation}"),
                     }
                 })?;
                 let mut images = Vec::with_capacity(list.len());

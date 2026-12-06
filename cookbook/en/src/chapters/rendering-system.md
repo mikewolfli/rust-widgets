@@ -151,10 +151,10 @@ set_default_software_render_config(config);
 
 ## GPU Rendering Path
 
-The GPU path (gated behind `feature = "gpu-wgpu"`) uses `WgpuRenderer` with WGSL shaders:
+The GPU path (gated behind `feature = "gpu"`) uses `WgpuRenderer` with WGSL shaders:
 
 ```rust
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 use rust_widgets::render::gpu::{GpuRenderer, GpuCapability};
 
 // GPU renderer automatically selects the best adapter
@@ -206,7 +206,7 @@ match last_auto_render_backend() {
 ```
 
 The auto-selection path:
-1. If `feature = "gpu-wgpu"` is enabled and a GPU adapter is available → use `WgpuRenderer`
+1. If `feature = "gpu"` is enabled and a GPU adapter is available → use `WgpuRenderer`
 2. Otherwise → use `SoftwarePaintBackend`
 
 ---

@@ -58,16 +58,19 @@ pub(crate) fn framebuffer_byte_len(width: u32, height: u32) -> Result<usize, Str
     if width == 0 || height == 0 {
         return Err("width/height must be > 0".to_string());
     }
-    let pixel_count = (width as usize)
-        .checked_mul(height as usize)
-        .ok_or_else(|| format!("framebuffer {width}x{height} pixel count overflows usize"))?;
-    let byte_len = pixel_count
-        .checked_mul(4)
-        .ok_or_else(|| format!("framebuffer {width}x{height} RGBA size overflows usize"))?;
+    let pixel_count = (width as usize).checked_mul(height as usize).ok_or_else(|| {
+        format!(
+            "framebuffer {width}x{height} pixel count overflows usize; the frame is too large for this host, so use smaller dimensions"
+        )
+    })?;
+    let byte_len = pixel_count.checked_mul(4).ok_or_else(|| {
+        format!(
+            "framebuffer {width}x{height} RGBA size overflows usize; the frame is too large for this host, so use smaller dimensions"
+        )
+    })?;
     if byte_len > u32::MAX as usize {
         return Err(format!(
-            "framebuffer {width}x{height} needs {byte_len} bytes, which exceeds the largest \
-             supported framebuffer ({} bytes)",
+            "framebuffer {width}x{height} needs {byte_len} bytes, which exceeds the largest supported framebuffer ({} bytes); use smaller width and height",
             u32::MAX
         ));
     }
@@ -128,7 +131,7 @@ pub fn rasterize_draw_commands_into_rgba8(
     let byte_len = framebuffer_byte_len(width, height)?;
     if pixels.len() != byte_len {
         return Err(format!(
-            "frame buffer is {} bytes but a {width}x{height} frame needs {byte_len}",
+            "frame buffer is {} bytes but a {width}x{height} frame needs {byte_len}; provide exactly {byte_len} bytes",
             pixels.len()
         ));
     }
@@ -598,7 +601,10 @@ pub fn rasterize_draw_commands_into_rgba8(
             }
             WgpuDrawCommand::FillPathNonZero { points, contours, color, clip } => {
                 if contours.is_empty() {
-                    return Err("FillPathNonZero requires at least one contour".to_string());
+                    return Err(format!(
+                        "FillPathNonZero requires at least one contour; the command carries {} points but no contour ranges",
+                        points.len()
+                    ));
                 }
                 let mut previous_end = 0;
                 for (index, &(start, end)) in contours.iter().enumerate() {

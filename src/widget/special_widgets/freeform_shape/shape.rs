@@ -632,7 +632,10 @@ impl FreeformShapeWidget {
             });
         }
         Ref::map(self.outline_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the outline cache was just populated").vertices
+            &cache
+                .as_ref()
+                .expect("the `outline_cache` must be populated for the current path revision and size")
+                .vertices
         })
     }
 
@@ -1744,7 +1747,12 @@ impl ShapeCanvas {
             *self.selection_rects.borrow_mut() = Some((self.selection_revision, boxes));
         }
         Ref::map(self.selection_rects.borrow(), |cache| {
-            &cache.as_ref().expect("the selection cache was just populated").1
+            &cache
+                .as_ref()
+                .expect(
+                    "the `selection_rects` cache must be rebuilt for the current selection revision",
+                )
+                .1
         })
     }
 

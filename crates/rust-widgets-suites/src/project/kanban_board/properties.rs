@@ -323,3 +323,22 @@ impl WidgetProperties for KanbanBoard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horizontal_scroll_property_reports_the_clamped_offset() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 400, 400));
+        board.add_column(KanbanColumn::new("a", "A"));
+        board.add_column(KanbanColumn::new("b", "B"));
+        board.set_column_width(400);
+
+        // 400 + 12 + 400 px of content in a 400 px viewport leaves 412 px of scroll.
+        board.set_horizontal_scroll(10_000);
+        let max = board.max_horizontal_scroll();
+        assert!(max > 0);
+        assert_eq!(board.get("horizontal_scroll_offset"), Ok(CapabilityValue::UInt(max as u64)));
+    }
+}

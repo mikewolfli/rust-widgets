@@ -544,8 +544,12 @@ impl Action {
     /// accelerator the build cannot bind is wrong, not empty.
     pub fn from_json(text: &str, geometry: Rect) -> Result<Self, String> {
         let definition = crate::action::ActionDefinition::from_json(text)?;
-        let role = MenuRole::from_token(&definition.role)
-            .ok_or_else(|| crate::compat::format!("`{}` is not a menu role", definition.role))?;
+        let role = MenuRole::from_token(&definition.role).ok_or_else(|| {
+            crate::compat::format!(
+                "`{}` is not a menu role; expected one of none, about, preferences, quit, hide, hide_others, show_all, services, window, help",
+                definition.role
+            )
+        })?;
         let mut action = Self::new(definition.text, geometry);
         action.set_command_id(definition.id);
         action.set_checkable(definition.checkable);
@@ -556,7 +560,7 @@ impl Action {
         if !definition.shortcut.is_empty() {
             let binding = Shortcut::from_string(&definition.shortcut).ok_or_else(|| {
                 crate::compat::format!(
-                    "`{}` is not a shortcut this build understands",
+                    "`{}` is not a shortcut this build understands; expected modifiers such as Ctrl or Shift, then one key, as in `Ctrl+S`",
                     definition.shortcut
                 )
             })?;

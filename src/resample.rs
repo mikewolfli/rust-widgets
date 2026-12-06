@@ -49,8 +49,7 @@ pub fn resize_rgba8(
         .ok_or("Source dimensions overflow")?;
     if pixels.len() != expected_len || src_w == 0 || src_h == 0 {
         return Err(format!(
-            "resize source is {src_w}x{src_h}, which needs {} RGBA8 bytes, but the buffer \
-             holds {} — pass a buffer matching src_w x src_h",
+            "resize source is {src_w}x{src_h}, which needs {} RGBA8 bytes, but the buffer holds {}; provide a buffer matching src_w x src_h",
             expected_len,
             pixels.len()
         ));

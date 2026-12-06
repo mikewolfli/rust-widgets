@@ -153,10 +153,10 @@ set_default_software_render_config(config);
 
 ## GPU 渲染路徑
 
-GPU 路徑（由 `feature = "gpu-wgpu"` 門控）使用 `WgpuRenderer` 搭配 WGSL 著色器：
+GPU 路徑（由 `feature = "gpu"` 門控）使用 `WgpuRenderer` 搭配 WGSL 著色器：
 
 ```rust
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 use rust_widgets::render::gpu::{GpuRenderer, GpuCapability};
 
 // GPU renderer automatically selects the best adapter
@@ -208,7 +208,7 @@ match last_auto_render_backend() {
 ```
 
 自動選擇的路徑為：
-1. 若啟用 `feature = "gpu-wgpu"` 且有可用的 GPU 配接器 → 使用 `WgpuRenderer`
+1. 若啟用 `feature = "gpu"` 且有可用的 GPU 配接器 → 使用 `WgpuRenderer`
 2. 否則 → 使用 `SoftwarePaintBackend`
 
 ---

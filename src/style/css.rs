@@ -853,8 +853,7 @@ impl CssParser {
             let selector_text = selector_text.trim().to_string();
             if selector_text.is_empty() {
                 return Err(
-                    "CSS rule has an empty selector before `{`; every rule needs a selector \
-                     such as `Button` or `.primary`"
+                    "CSS rule has an empty selector before `{`; every rule must name a selector such as `Button` or `.primary`"
                         .to_string(),
                 );
             }
@@ -1285,7 +1284,7 @@ impl CssParser {
     fn split_declaration(text: &str) -> Result<(&str, &str), String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
-            return Err("empty style declaration".to_string());
+            return Err("empty style declaration; expected \"property: value\"".to_string());
         }
         let Some(index) = trimmed.find(':') else {
             return Err(format!(
@@ -1295,11 +1294,13 @@ impl CssParser {
         let property = trimmed[..index].trim();
         let value = trimmed[index + 1..].trim();
         if property.is_empty() {
-            return Err(format!("style declaration {trimmed:?} has an empty property name"));
+            return Err(format!(
+                "style declaration {trimmed:?} has an empty property name; a declaration must name a property before the ':'"
+            ));
         }
         if value.is_empty() {
             return Err(format!(
-                "style declaration {trimmed:?} has an empty value for property {property:?}"
+                "style declaration {trimmed:?} has an empty value for property {property:?}; a declaration must name both a property and a value"
             ));
         }
         Ok((property, value))

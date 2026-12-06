@@ -227,18 +227,24 @@ impl AnimatedImage {
     pub fn load_file(&mut self, path: impl AsRef<std::path::Path>) -> Result<(), String> {
         let path = path.as_ref();
         let bytes = std::fs::read(path).map_err(|error| {
-            format!("animated image file '{}' could not be read: {error}", path.display())
+            format!(
+                "animated image file '{}' could not be read: {error}; check the path and use a readable GIF or animated WebP file",
+                path.display()
+            )
         })?;
-        let animation = crate::image::decode_animation(&bytes)
-            .map_err(|error| format!("animated image file '{}': {error}", path.display()))?;
+        let animation = crate::image::decode_animation(&bytes).map_err(|error| {
+            format!(
+                "animated image file '{}' could not be decoded: {error}; the file must be a GIF or animated WebP",
+                path.display()
+            )
+        })?;
         let mut frames = Vec::with_capacity(animation.frames.len());
         for (frame, delay) in animation.frames.into_iter().zip(animation.delays) {
             let data = match frame.data.to_rgba8(frame.width, frame.height) {
                 crate::image::ImageData::Rgba8(pixels) => pixels,
                 _ => {
                     return Err(format!(
-                        "animated image file '{}' decoded a frame that could not be converted to \
-                         RGBA8",
+                        "animated image file '{}' decoded a frame that could not be converted to RGBA8; every frame must decode to an 8-bit RGBA image",
                         path.display()
                     ))
                 }

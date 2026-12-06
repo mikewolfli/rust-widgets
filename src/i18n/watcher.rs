@@ -154,8 +154,7 @@ impl I18nFileWatcher {
         })
         .map_err(|e| {
             format!(
-                "i18n file watcher could not be created for '{}': {e} (the OS notify \
-                 backend may be unavailable)",
+                "i18n file watcher could not be created for '{}': {e}; check that the OS notify backend is available",
                 dir.display()
             )
         })?;
@@ -447,7 +446,7 @@ pub fn enable_global_hot_reload(dir: &Path) -> Result<usize, String> {
         let mut guard = get_manager();
         if let Some(ref mut manager) = *guard {
             let entries = std::fs::read_dir(dir).map_err(|e| {
-                format!("translation directory '{}' could not be read: {e}", dir.display())
+                format!("translation directory '{}' could not be read: {e}; check that it exists and is readable", dir.display())
             })?;
             for entry in entries.flatten() {
                 let path = entry.path();

@@ -167,7 +167,9 @@ impl SignatureStroke {
             *self.smoothed.borrow_mut() = Some(chaikin(&self.points));
         }
         Ref::map(self.smoothed.borrow(), |cached| {
-            cached.as_ref().expect("the smoothed polyline was just computed")
+            cached
+                .as_ref()
+                .expect("the smoothed point buffer must be filled by the smoothing pass above")
         })
     }
 

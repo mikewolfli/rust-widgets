@@ -660,10 +660,7 @@ impl Platform for WasmPlatform {
                 "a canvas-backed WASM widget needs a browser global `window`, so this \
                      must run on the main thread of a browser document",
             );
-            let document = window.document().expect(
-                "a canvas-backed WASM widget needs `window.document`; the global window has \
-                     no document (e.g. it is a worker scope)",
-            );
+            let document = window.document().expect("a canvas-backed WASM widget needs `window.document`; the global window must expose a document (it is not a worker scope)");
             match document.get_element_by_id(&self.canvas_id) {
                 Some(canvas) => match canvas.dyn_into::<web_sys::HtmlCanvasElement>() {
                     Ok(html_canvas) => {

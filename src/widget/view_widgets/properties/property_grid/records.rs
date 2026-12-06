@@ -51,19 +51,26 @@ impl NumberBounds {
     pub fn validate(&self, value: f64) -> Result<(), String> {
         if let Some(min) = self.min {
             if value < min {
-                return Err(format!("value {value} is below the minimum {min}"));
+                return Err(format!(
+                    "value {value} is below the minimum; it must be at least {min}"
+                ));
             }
         }
         if let Some(max) = self.max {
             if value > max {
-                return Err(format!("value {value} is above the maximum {max}"));
+                return Err(format!(
+                    "value {value} is above the maximum; it must be at most {max}"
+                ));
             }
         }
         if let Some(step) = self.step.filter(|step| *step > 0.0 && step.is_finite()) {
             let origin = self.min.unwrap_or(0.0);
             let steps = (value - origin) / step;
             if (steps - steps.round()).abs() > 1.0e-9 {
-                return Err(format!("value {value} is not a multiple of the step {step}"));
+                return Err(format!(
+                    "value {value} is not a multiple of the step {step}; it must land on the \
+                     step grid starting from {origin}"
+                ));
             }
         }
         Ok(())

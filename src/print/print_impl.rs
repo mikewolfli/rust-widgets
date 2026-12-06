@@ -1066,11 +1066,7 @@ fn write_print_job_file(job: &PrintJobPayload) -> Result<PathBuf, String> {
     if let Err(err) = write.and(flushed) {
         // Leave no half-written file behind for the spooler to pick up.
         let _ = fs::remove_file(&path);
-        return Err(format!(
-            "print job file '{}' could not be written and was removed: {err} (the job would \
-             have reached the spooler truncated)",
-            path.display()
-        ));
+        return Err(format!("print job file '{}' could not be written and was removed: {err} (the job would have reached the spooler truncated); the target directory must be writable", path.display()));
     }
     Ok(path)
 }
@@ -1193,7 +1189,7 @@ impl PrintJobRecord {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
-            .unwrap_or_else(|| Err("the print job was cancelled".to_string()))
+            .unwrap_or_else(|| Err("the print job was cancelled before it completed; check that the selected printer is available".to_string()))
     }
 }
 
@@ -1275,7 +1271,7 @@ fn submit_print_work_async(
         }
     });
     if let Err(error) = spawned {
-        return Err(format!("print job {id} could not start a worker thread: {error}"));
+        return Err(format!("print job {id} could not start a worker thread; check the system thread limit: {error}"));
     }
     Ok(PrintJobHandle { record })
 }
@@ -1690,12 +1686,7 @@ pub fn print_to_printer_async(
     on_complete: Option<PrintJobCallback>,
 ) -> Result<PrintJobHandle, String> {
     if !crate::platform::platform_facts().has_print_support() {
-        return Err(format!(
-            "no system printer is available: backend '{}' reports no print support, so the \
-             {} byte document was not printed",
-            crate::platform::platform_facts().backend_name(),
-            content.len()
-        ));
+        return Err(format!("no system printer is available: backend '{}' reports no print support, so the {} byte document was not printed; the platform backend must report print support", crate::platform::platform_facts().backend_name(), content.len()));
     }
     if content.is_empty() {
         return Err(format!(
@@ -2033,7 +2024,7 @@ fn unescape_stream_text(text: &str) -> String {
                 _ => {}
             }
         }
-        let ch = text[index..].chars().next().expect("index is a character boundary");
+        let ch = text[index..].chars().next().expect("index must be a UTF-8 character boundary");
         out.push(ch);
         index += ch.len_utf8();
     }
@@ -2061,7 +2052,7 @@ fn encode_hex(bytes: &[u8]) -> String {
 /// rather than silently producing wrong pixels.
 fn decode_hex(text: &str) -> Result<Vec<u8>, String> {
     if !text.len().is_multiple_of(2) {
-        return Err(format!("hex payload has odd length {}", text.len()));
+        return Err(format!("hex payload must have an even number of hex digits, got {} characters", text.len()));
     }
     let mut out = Vec::with_capacity(text.len() / 2);
     let bytes = text.as_bytes();

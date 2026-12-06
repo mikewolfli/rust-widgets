@@ -1048,7 +1048,10 @@ impl ImeContext {
 
         {
             let borrowed = this.borrow();
-            let context = &borrowed.as_ref().expect("constructed just above").context;
+            let context = &borrowed
+                .as_ref()
+                .expect("the IME bridge for this widget must be present; it was constructed just above")
+                .context;
             context.set_use_preedit(true);
             if let Some(window) = area.window() {
                 context.set_client_window(Some(&window));

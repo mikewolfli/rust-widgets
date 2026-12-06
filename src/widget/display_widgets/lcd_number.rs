@@ -362,7 +362,11 @@ impl LCDNumber {
             });
         }
         Ref::map(self.display_cache.borrow(), |cache| {
-            cache.as_ref().expect("the cache was just filled").text.as_str()
+            cache
+                .as_ref()
+                .expect("the LCD value cache must be filled before this read; it is assigned immediately above")
+                .text
+                .as_str()
         })
     }
 

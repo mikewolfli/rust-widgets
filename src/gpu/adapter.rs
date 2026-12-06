@@ -8,7 +8,7 @@
 //! 2. Integrated GPU - Balanced performance
 //! 3. CPU Software Rendering (CPU) - Fallback mode
 //!
-//! # Example (requires `gpu-wgpu` feature + async runtime)
+//! # Example (requires `gpu` feature + async runtime)
 //! ```text
 //! use rust_widgets::gpu::adapter::{AdapterSelector, AdapterSelectionStrategy};
 //!
@@ -17,11 +17,11 @@
 //! let adapter_info = pollster::block_on(selector.select_adapter_with_fallback(None)).unwrap();
 //! println!("Selected: {:?}", adapter_info.device_type);
 //! ```
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 use crate::compat::format;
 use crate::compat::MiniToString;
 use crate::compat::String;
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 use crate::compat::{lock, Mutex, OnceLock};
 use core::fmt;
 
@@ -59,7 +59,7 @@ impl GpuType {
     /// same answer [`GpuManager`](super::manager::GpuManager) gives for the same
     /// condition, and more honest than the caller-side `unwrap_or(GpuType::Integrated)`
     /// that the `None` used to trigger.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub fn detect_primary() -> Option<Self> {
         let selector = AdapterSelector::with_strategy(AdapterSelectionStrategy::PreferPerformance);
         pollster::block_on(selector.select_adapter_with_fallback(None))
@@ -68,7 +68,7 @@ impl GpuType {
     }
 
     /// Detects the primary GPU type from system (no-wgpu fallback)
-    #[cfg(not(feature = "gpu-wgpu"))]
+    #[cfg(not(feature = "gpu"))]
     pub fn detect_primary() -> Option<Self> {
         None
     }
@@ -195,7 +195,7 @@ impl fmt::Display for GpuDeviceType {
         write!(f, "{}", self.description())
     }
 }
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 impl From<wgpu::DeviceType> for GpuDeviceType {
     fn from(device_type: wgpu::DeviceType) -> Self {
         match device_type {
@@ -244,7 +244,7 @@ pub struct AdapterInfo {
 }
 impl AdapterInfo {
     /// Creates adapter info from wgpu adapter info
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub fn from_wgpu(info: &wgpu::AdapterInfo) -> Self {
         Self {
             device_type: info.device_type.into(),
@@ -278,7 +278,7 @@ impl AdapterInfo {
     /// Lets a host ask whether it is running on the preferred primary backend or
     /// on the OpenGL ES / software fallback, and warn accordingly. The mapping is
     /// derived from the `backend` string because `AdapterInfo` is a plain data
-    /// type that also exists without the `gpu-wgpu` feature; the string values
+    /// type that also exists without the `gpu` feature; the string values
     /// come from `format!("{:?}", wgpu::Backend)` in `Self::from_wgpu`.
     ///
     /// A CPU adapter is forced to `GpuBackendTier::Software` regardless of the
@@ -334,7 +334,7 @@ pub enum AdapterSelectionStrategy {
 ///
 /// Part of the memoisation key (G-62): if the strategy, the fallback policy or
 /// the `WGPU_BACKEND` pin changes, the cached answer no longer applies.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct SelectionCacheKey {
     strategy: AdapterSelectionStrategy,
@@ -347,7 +347,7 @@ struct SelectionCacheKey {
 ///
 /// `AdapterInfo` is a plain value, so the result can be cloned out to every
 /// caller instead of probing the adapter list again.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 #[derive(Debug, Clone)]
 struct CachedSelection {
     key: SelectionCacheKey,
@@ -359,7 +359,7 @@ struct CachedSelection {
 /// Process-wide rather than per-selector because `GpuManager` builds a fresh
 /// `AdapterSelector` each time; the expensive part (creating an `Instance` and
 /// walking the ladder) does not depend on the selector object, only on the key.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 fn selection_cache() -> &'static Mutex<Option<CachedSelection>> {
     static CACHE: OnceLock<Mutex<Option<CachedSelection>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(None))
@@ -399,7 +399,7 @@ impl AdapterSelector {
     /// tiers the library knows how to use — every rung of the degradation ladder,
     /// plus any explicit `WGPU_BACKEND` pin. This keeps discovery and selection
     /// consistent: an adapter that enumeration reports can always be selected.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub async fn enumerate_adapters(&self) -> Vec<AdapterInfo> {
         let backends = crate::gpu::backend_ladder::instance_backends();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -442,7 +442,7 @@ impl AdapterSelector {
     /// new `Instance`; the cache key covers the strategy, the fallback policy and
     /// the `WGPU_BACKEND` pin. A surface-bound call is never cached, because
     /// adapter suitability depends on the particular surface.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub async fn select_adapter_with_fallback(
         &self,
         compatible_surface: Option<&wgpu::Surface<'static>>,
@@ -471,7 +471,7 @@ impl AdapterSelector {
     }
 
     /// Performs the actual probe without consulting or updating the cache.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     async fn select_adapter_probing(
         &self,
         pinned: Option<wgpu::Backends>,
@@ -525,7 +525,7 @@ impl AdapterSelector {
                     Some(adapter) => Ok(publish_adapter_with_tier(&adapter)),
                     None => Err(match pinned {
                         Some(pinned) => AdapterSelectionError::RequestFailed(format!(
-                            "WGPU_BACKEND pinned {pinned:?} but no discrete GPU exposes that backend"
+                            "WGPU_BACKEND pinned {pinned:?} but no discrete GPU exposes that backend; unpin WGPU_BACKEND or use a host with a discrete GPU"
                         )),
                         None => AdapterSelectionError::DiscreteGpuNotFound,
                     }),
@@ -544,7 +544,7 @@ impl AdapterSelector {
                     Some(adapter) => Ok(publish_adapter_with_tier(&adapter)),
                     None => Err(match pinned {
                         Some(pinned) => AdapterSelectionError::RequestFailed(format!(
-                            "WGPU_BACKEND pinned {pinned:?} but no integrated GPU exposes that backend"
+                            "WGPU_BACKEND pinned {pinned:?} but no integrated GPU exposes that backend; unpin WGPU_BACKEND or use a host with an integrated GPU"
                         )),
                         None => AdapterSelectionError::IntegratedGpuNotFound,
                     }),
@@ -574,7 +574,7 @@ impl AdapterSelector {
     /// `allow_fallback(false)` refuses its result: a refused software adapter is
     /// turned into the same "no adapter" answer as a missing one, and is not
     /// published as the shared selection.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     fn accept_ladder_result(
         &self,
         adapter: wgpu::Adapter,
@@ -593,7 +593,7 @@ impl AdapterSelector {
     ///
     /// Honours the `WGPU_BACKEND` pin by enumerating only the pinned backends,
     /// falling back to the whole ladder when nothing is pinned (principle #46).
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     async fn find_device_type(
         &self,
         instance: &wgpu::Instance,
@@ -614,7 +614,7 @@ impl AdapterSelector {
     /// unavailable the caller gets an error naming the pin (principle #46).
     /// Without a pin, `allow_fallback` decides between the honest CPU software
     /// adapter and `NoAdapterFound`.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     fn no_adapter(
         &self,
         pinned: Option<wgpu::Backends>,
@@ -624,7 +624,7 @@ impl AdapterSelector {
                 "[gpu] WGPU_BACKEND pinned {pinned:?} but this host provides no adapter for it"
             );
             return Err(AdapterSelectionError::RequestFailed(format!(
-                "WGPU_BACKEND pinned {pinned:?} but this host provides no adapter for that backend"
+                "WGPU_BACKEND pinned {pinned:?} but this host provides no adapter for that backend; unset WGPU_BACKEND to use any available adapter"
             )));
         }
         if self.allow_fallback {
@@ -654,7 +654,7 @@ impl AdapterSelector {
 }
 
 /// Converts a probed adapter into [`AdapterInfo`] and publishes the selection.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 fn publish_adapter(
     adapter: &wgpu::Adapter,
     tier: crate::gpu::backend_ladder::GpuBackendTier,
@@ -668,7 +668,7 @@ fn publish_adapter(
 }
 
 /// Converts a probed adapter into [`AdapterInfo`], deriving and publishing its tier.
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 fn publish_adapter_with_tier(adapter: &wgpu::Adapter) -> AdapterInfo {
     let info = adapter.get_info();
     let adapter_info = AdapterInfo::from_wgpu(&info);
@@ -783,7 +783,7 @@ mod tests {
     /// selection cache (G-62): after one surface-independent detection the
     /// memoised entry exists and carries detection's own key, and a second call
     /// answers identically from it.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     #[test]
     fn detect_primary_routes_through_the_selection_cache() {
         let first = GpuType::detect_primary();

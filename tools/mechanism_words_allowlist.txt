@@ -1,0 +1,76 @@
+# Mechanism words in the public API — reasoned exceptions (principle #52)
+#
+# Required by tools/check_public_api_mechanism_words.py. Format:
+#
+#     <path>::<identifier>  <one-line reason>
+#
+# The key and reason are separated by whitespace (a tab is conventional). A reason
+# starting with `TODO(debt):` marks a name that should be renamed. Every entry must
+# still match a finding: a stale entry is a failure, so the list can only shrink.
+#
+# Two rules decide the entries below:
+#
+#   * `src/platform/`, `src/control_backend/`, `src/render_engine/`, `src/audio/`,
+#     `src/video/` and `src/gesture/` are the layers whose *subject* is the OS handle
+#     or the engine. `native`/`engine` there is the layer's domain vocabulary, not a
+#     mechanism leaked into a caller-facing widget API.
+#   * On the widget-facing surface (`MenuBar`, `EventLoop`, `LayoutInspector`,
+#     `ViewHost`, `JsonViewSession`, `WidgetKind`) the word is a leak: deprecated
+#     compat aliases are accepted, everything else is recorded as `TODO(debt):`.
+
+# ── Deprecated compat aliases — accepted ───────────────────────────────────────
+src/api/control.rs::native_menu_item_icons_supported  Deprecated compat alias for `menu_item_icons_supported`; the intent-named spelling shipped, this one only keeps existing callers compiling.
+src/lib.rs::native_handle  Deprecated compat alias for `backend_handle`; which object a backend holds is its own business (principle #52).
+src/lib.rs::notify_native_redraw  Deprecated compat alias for `notify_platform_surface_repaint`; the platform-owned surface, not the mechanism, is what is announced.
+src/platform/types/values.rs::NativeCapabilityContract  Deprecated compat alias for `HostedCapabilityContract`; the split is hosted-vs-embedded, not native-vs-anything.
+src/widget/menu_toolbar/menu/menu_bar.rs::is_native  Deprecated compat alias; delegates to `is_platform_bridged`, which states the intent.
+src/widget/menu_toolbar/menu/menu_bar.rs::set_native  Deprecated compat alias; delegates to `set_platform_bridged`, which states the intent.
+
+# ── Platform layer: `native` names the OS object this layer wraps ──────────────
+src/platform/android_jni.rs::NATIVE_METHOD_COUNT  Counts the `Java_*` native entry points; the JNI surface is this module's subject.
+src/platform/android_jni.rs::native_view_creation_ready  Reports whether the VM and Activity needed for `nativeInit` are attached; `native` is the JNI side's own name.
+src/platform/harmony/xcomponent.rs::NativeXComponent  Mirror of ArkUI's `OH_NativeXComponent` handle type; the name is the platform SDK's and renaming it would misstate the header.
+src/platform/harmony/xcomponent.rs::NativeXComponentCallback  FFI mirror of the SDK's callback struct; the layout, and therefore the name, is fixed by the platform header.
+src/platform/harmony/xcomponent.rs::NativeXComponentMouseEventCallback  FFI mirror of the SDK's mouse-event callback struct; the name tracks the platform header.
+src/platform/ime_windows.rs::has_native_ime  Reports whether the OS IME was found; `native` names the OS IME the TSF bridge wraps.
+src/platform/ime_windows.rs::refresh_native_availability  Re-probes the OS for the IME; the OS IME is this bridge's subject.
+src/platform/ios/types.rs::attached_native_view  The attached iOS view handle; the platform handle is this bridge's subject.
+src/platform/mobile.rs::attached_native_view  The attached OS view handle; the handle is this backend's subject.
+src/platform/runtime.rs::mobile_attach_to_native_view  Attaches the mobile backend to the OS view handle it is given; the handle is the parameter's subject.
+src/platform/windows/types.rs::bind_native_handle  Registers an HWND for a widget id; the HWND registry is this backend's subject.
+src/platform/windows/types.rs::get_native_handle  Reads the HWND registered for a widget id; the HWND registry is this backend's subject.
+src/platform/windows/types.rs::unbind_native_handle  Removes a widget id's HWND registration; the HWND registry is this backend's subject.
+src/platform/windows/types.rs::widget_id_by_native_handle  Resolves an HWND back to a widget id; the HWND registry is this backend's subject.
+
+# ── Engine subsystems: the type *is* the engine ────────────────────────────────
+src/audio/engine.rs::AudioEngine  The audio subsystem's engine type; the engine is its subject.
+src/control_backend/native.rs::NativeControlBackend  The native (as opposed to custom) control backend; the backend family is this layer's subject.
+src/gesture/engine.rs::GestureEngine  The gesture subsystem's engine type; the engine is its subject.
+src/platform/profile.rs::EngineClass  Classifies the runtime engine (hosted vs embedded); the engine is this module's subject.
+src/platform/profile.rs::engine_class  Returns the runtime engine class; the engine is this module's subject.
+src/platform/profile.rs::runtime_engine  Selects the runtime engine implementation; the engine is this module's subject.
+src/render_engine/embedded.rs::EmbeddedEngineStats  Statistics of the embedded render engine; the engine is its subject.
+src/render_engine/embedded.rs::embedded_engine_stats  Reads the embedded render-engine statistics; the engine is its subject.
+src/render_engine/embedded_engine.rs::EmbeddedRenderEngine  The embedded render-engine implementation; the engine is its subject.
+src/render_engine/embedded_engine.rs::default_render_engine  Selects the default render engine; the engine is its subject.
+src/render_engine/engine_trait.rs::RenderEngine  The render-engine trait itself; the engine is its subject.
+src/render_engine/native.rs::NativeRenderEngine  The native render engine, distinguished from the embedded one; the distinction is the subject.
+src/video/engine.rs::VideoEngine  The video subsystem's engine type; the engine is its subject.
+src/view/engine.rs::ViewEngine  The view engine type; the engine is the subject of `src/view/engine.rs`, a domain noun rather than a leak.
+
+# ── Deliberate domain name in the widget contract — accepted exception ─────────
+src/widget/kind.rs::WidgetKind::WebEngineView  Deliberately retained kind name: a web-engine view is a domain control and the spelling is the public contract (accepted exception, not an accident).
+
+# ── Real debt — TODO(debt) ─────────────────────────────────────────────────────
+src/event/loop.rs::set_native_pump  TODO(debt): an event-loop method named for the mechanism; rename it to the intent (e.g. `set_platform_pump`) and keep a compat alias.
+src/layout/inspector.rs::register_native_layout  TODO(debt): `native` here means programmatic rather than generated; rename it to say which layouts it records, with a compat alias.
+src/json/view_session.rs::engine  TODO(debt): a getter named for the internal engine; expose the tree/ids/layout the caller needs instead of the mechanism.
+src/json/view_session.rs::engine_mut  TODO(debt): mutable engine access names the mechanism; a narrower intent-named editing surface is the fix.
+src/test/tree_assert.rs::engine  TODO(debt): the assertion helper exposes the engine by name; expose what the assertion needs (tree, rect) instead.
+src/view/reactive.rs::engine  TODO(debt): a getter named for the internal engine; expose the tree/ids/layout the caller needs instead of the mechanism.
+src/view/reactive.rs::engine_mut  TODO(debt): mutable engine access names the mechanism; a narrower intent-named editing surface is the fix.
+src/widget/menu_toolbar/menu/menu_bar.rs::NativeMenuBridge  TODO(debt): the trait's own method is `sync_platform_bridge`; rename the trait to the platform-bridge vocabulary.
+src/widget/menu_toolbar/menu/menu_bar.rs::NativeMenuPosition  TODO(debt): the bar already says `platform` in `set_platform_bridged`; rename the enum to the platform-position vocabulary with a compat alias.
+src/widget/menu_toolbar/menu/menu_bar.rs::native_position  TODO(debt): named for the consumer (a native menu) rather than the value; rename it to the platform-position vocabulary.
+src/widget/menu_toolbar/menu/menu_bar.rs::native_position_items  TODO(debt): `native` names the consumer; the query is "items for this position" and should say so.
+src/widget/menu_toolbar/menu/menu_bar.rs::native_role_items  TODO(debt): `native` names the consumer; the query is "items for this role" and should say so.

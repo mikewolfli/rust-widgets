@@ -213,12 +213,19 @@ impl DesignerSession {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent).map_err(|error| {
-                    crate::compat::format!("could not create {}: {error}", parent.display())
+                    crate::compat::format!(
+                        "could not create {}: {error}; check that its parent directory exists and is writable",
+                        parent.display()
+                    )
                 })?;
             }
         }
-        std::fs::write(path, self.text())
-            .map_err(|error| crate::compat::format!("could not write {}: {error}", path.display()))
+        std::fs::write(path, self.text()).map_err(|error| {
+            crate::compat::format!(
+                "could not write {}: {error}; check that the file's directory exists and is writable",
+                path.display()
+            )
+        })
     }
 
     /// Opens a session over the document at `path` (EX4-02).
@@ -228,7 +235,10 @@ impl DesignerSession {
     pub fn open_path(path: impl AsRef<std::path::Path>) -> Result<Self, crate::compat::String> {
         let path = path.as_ref();
         let document = std::fs::read_to_string(path).map_err(|error| {
-            crate::compat::format!("could not read {}: {error}", path.display())
+            crate::compat::format!(
+                "could not read {}: {error}; check that the file exists and is readable",
+                path.display()
+            )
         })?;
         Ok(Self::open(document))
     }

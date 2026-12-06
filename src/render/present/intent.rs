@@ -147,4 +147,27 @@ mod tests {
         assert!(FramePresentation::Default.is_default());
         assert!(FramePresentation::Exact.needs_presenter());
     }
+
+    /// B32-S6-02 / F-20: the intent registry is thread-local, so a request is invisible from
+    /// another thread.
+    ///
+    /// This is the documented constraint (a window belongs to the thread that created it), and the
+    /// test pins it: turning `INTENTS` into a process-global map would make a presenter created on
+    /// a different thread silently honour a request the window's owning thread never made, which is
+    /// the failure mode F-20 describes. Here the split is observable and intentional.
+    #[test]
+    fn an_intent_is_invisible_from_another_thread() {
+        forget_all();
+        request(7_005, FramePresentation::Exact);
+        assert_eq!(requested(7_005), FramePresentation::Exact);
+
+        let from_child =
+            std::thread::spawn(|| requested(7_005)).join().expect("the child thread joins");
+        assert_eq!(
+            from_child,
+            FramePresentation::Default,
+            "a child thread must not see this thread's intent; the registry is thread-local"
+        );
+        assert_eq!(requested(7_005), FramePresentation::Exact, "the owning thread keeps it");
+    }
 }

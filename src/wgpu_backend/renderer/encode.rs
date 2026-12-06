@@ -230,7 +230,11 @@ impl WgpuRenderer {
         cache.ensure_uniform(&self.device, &self.bind_group_layout, rects.len())?;
         cache.ensure_target(&self.device, width, height);
         cache.ensure_stencil(&self.device, width, height);
-        let stride = cache.uniform.as_ref().expect("the arena was just ensured").stride as usize;
+        let stride = cache
+            .uniform
+            .as_ref()
+            .expect("the uniform buffer arena must be present after ensure_uniform populated it")
+            .stride as usize;
 
         // Generate transformed vertex positions in NDC and one clamped colour slot per rect,
         // directly into the reused packing buffers: the previous locals allocated the vertex
@@ -265,10 +269,18 @@ impl WgpuRenderer {
         };
         cache.ensure_vertices(&self.device, vertex_len as u64);
         let RenderCache { uniform, target, stencil, vertices, pack, .. } = &mut *cache;
-        let uniform = uniform.as_ref().expect("the arena was just ensured");
-        let target = target.as_ref().expect("the target was just ensured");
-        let stencil = stencil.as_ref().expect("the stencil target was just ensured");
-        let vertices = vertices.as_ref().expect("the vertices were just ensured");
+        let uniform = uniform
+            .as_ref()
+            .expect("the uniform buffer arena must be present after ensure_uniform populated it");
+        let target = target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let stencil = stencil.as_ref().expect(
+            "the stencil target's view and format must be present after ensure_stencil allocated them for this frame's width and height",
+        );
+        let vertices = vertices.as_ref().expect(
+            "the vertex buffer must be present after ensure_vertices allocated it for this frame",
+        );
 
         // One upload for the whole colour arena and one for every vertex, instead of one of
         // each per rectangle (REND-02).
@@ -387,10 +399,18 @@ impl WgpuRenderer {
         cache.ensure_vertices(&self.device, instance_len as u64);
         cache.ensure_transformed_uniform(&self.device, &self.transformed_bind_group_layout);
         let RenderCache { target, stencil, vertices, transformed_uniform, pack, .. } = &mut *cache;
-        let target = target.as_ref().expect("the target was just ensured");
-        let stencil = stencil.as_ref().expect("the stencil target was just ensured");
-        let instances = vertices.as_ref().expect("the instance buffer was just ensured");
-        let transformed = transformed_uniform.as_ref().expect("the mvp was just ensured");
+        let target = target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let stencil = stencil.as_ref().expect(
+            "the stencil target's view and format must be present after ensure_stencil allocated them for this frame's width and height",
+        );
+        let instances = vertices.as_ref().expect(
+            "the instance buffer must be present after ensure_vertices allocated it for this frame",
+        );
+        let transformed = transformed_uniform
+            .as_ref()
+            .expect("the mvp uniform buffer must be present after ensure_transformed_uniform allocated it");
 
         self.queue.write_buffer(&transformed.buffer, 0, mvp_bytes);
         if !pack.instances.is_empty() {
@@ -477,11 +497,16 @@ impl WgpuRenderer {
     ) -> Result<R, String> {
         rgba_buffer_len(width, height)?;
         if rects.is_empty() {
-            return Err("with_fill_rect_texture needs at least one rectangle".to_string());
+            return Err(format!(
+                "with_fill_rect_texture requires at least one rectangle to draw at {width}x{height}"
+            ));
         }
         self.encode_fill_rects(width, height, rects)?;
         let cache = self.cache.borrow();
-        let target = cache.target.as_ref().ok_or_else(|| "render target missing".to_string())?;
+        let target = cache.target.as_ref().ok_or_else(|| {
+            "the render target must be present after encode_fill_rects ran; ensure_target sized it for these width and height values"
+                .to_string()
+        })?;
         Ok(f(&target.view))
     }
 
@@ -514,8 +539,13 @@ impl WgpuRenderer {
         let padded_bytes_per_row = padded_row_bytes(width)?;
         let mut cache = self.cache.borrow_mut();
         cache.ensure_readback(&self.device, frame_bytes);
-        let target = cache.target.as_ref().expect("the target was just ensured");
-        let readback = cache.readback.as_ref().expect("the readback was just ensured");
+        let target = cache.target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let readback = cache
+            .readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("gpu_rect_readback"),
@@ -573,8 +603,13 @@ impl WgpuRenderer {
         let padded_bytes_per_row = padded_row_bytes(width)?;
         let mut cache = self.cache.borrow_mut();
         cache.ensure_readback(&self.device, frame_bytes);
-        let target = cache.target.as_ref().expect("the target was just ensured");
-        let readback = cache.readback.as_ref().expect("the readback was just ensured");
+        let target = cache.target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let readback = cache
+            .readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("gpu_quads_readback"),
@@ -766,12 +801,24 @@ impl WgpuRenderer {
             pack,
             ..
         } = &mut *cache;
-        let target = target.as_ref().expect("the target was just ensured");
-        let stencil = stencil.as_ref().expect("the stencil target was just ensured");
-        let vertices = vertices.as_ref().expect("the vertex buffer was just ensured");
-        let transformed = transformed_uniform.as_ref().expect("the mvp was just ensured");
-        let circle_arena = circle_uniforms.as_ref().expect("the circle arena was just ensured");
-        let readback = readback.as_ref().expect("the readback was just ensured");
+        let target = target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let stencil = stencil.as_ref().expect(
+            "the stencil target's view and format must be present after ensure_stencil allocated them for this frame's width and height",
+        );
+        let vertices = vertices.as_ref().expect(
+            "the vertex buffer must be present after ensure_vertices allocated it for this frame",
+        );
+        let transformed = transformed_uniform
+            .as_ref()
+            .expect("the mvp uniform buffer must be present after ensure_transformed_uniform allocated it");
+        let circle_arena = circle_uniforms
+            .as_ref()
+            .expect("the circle uniform buffer must be present after ensure_circle_uniforms allocated it");
+        let readback = readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         self.queue.write_buffer(&transformed.buffer, 0, &ortho_mvp_bytes(width, height));
         if vertex_len > 0 {
@@ -906,7 +953,10 @@ impl WgpuRenderer {
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("gpu_draw_commands_readback"),
         });
-        let target = cache.target.as_ref().ok_or_else(|| "render target missing".to_string())?;
+        let target = cache.target.as_ref().ok_or_else(|| {
+            "the render target must be present after encode_draw_commands_frame ran; ensure_target sized it for these width and height values"
+                .to_string()
+        })?;
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target.texture,
@@ -1671,7 +1721,7 @@ impl WgpuRenderer {
                         // CPU frame of its own: the caller reports it instead of drawing a partial
                         // stream.
                         return Err(
-                            "a command reached the GPU encoder that the dispatcher did not accept"
+                            "a command reached the GPU encoder that the dispatcher did not accept; the input stream must be filtered by commands_gpu_dispatchable"
                                 .to_string(),
                         );
                     }
@@ -1817,12 +1867,24 @@ impl WgpuRenderer {
         let gradient_draws = &tables.gradient_draws;
         let path_draws = &tables.path_draws;
         let shadow_draws = &tables.shadow_draws;
-        let uniform = uniform.as_ref().expect("the colour arena was just ensured");
-        let target = target.as_ref().expect("the target was just ensured");
-        let stencil = stencil.as_ref().expect("the stencil target was just ensured");
-        let vertices = vertices.as_ref().expect("the vertex buffer was just ensured");
-        let transformed = transformed_uniform.as_ref().expect("the mvp was just ensured");
-        let circle_arena = circle_uniforms.as_ref().expect("the circle arena was just ensured");
+        let uniform = uniform
+            .as_ref()
+            .expect("the colour uniform buffer must be present after ensure_uniform populated it");
+        let target = target.as_ref().expect(
+            "the render target must be present after ensure_target allocated it for this frame's width and height",
+        );
+        let stencil = stencil.as_ref().expect(
+            "the stencil target's view and format must be present after ensure_stencil allocated them for this frame's width and height",
+        );
+        let vertices = vertices.as_ref().expect(
+            "the vertex buffer must be present after ensure_vertices allocated it for this frame",
+        );
+        let transformed = transformed_uniform
+            .as_ref()
+            .expect("the mvp uniform buffer must be present after ensure_transformed_uniform allocated it");
+        let circle_arena = circle_uniforms
+            .as_ref()
+            .expect("the circle uniform buffer must be present after ensure_circle_uniforms allocated it");
 
         self.queue.write_buffer(&transformed.buffer, 0, &ortho_mvp_bytes(width, height));
         if uniform_len > 0 {
@@ -1843,7 +1905,9 @@ impl WgpuRenderer {
         if shadow_vertex_len > 0 {
             self.queue.write_buffer(&vertices.buffer, shadow_vertex_offset, &pack.shadow_instances);
         }
-        let shadow_targets = shadow.as_mut().expect("the shadow layers were just ensured");
+        let shadow_targets = shadow.as_mut().expect(
+            "the shadow targets must be present after ensure_shadow_targets ran; it sets the layer set for this frame's shadow draws",
+        );
         self.write_shadow_layer_inputs(shadow_draws, &mut shadow_targets.layers);
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {

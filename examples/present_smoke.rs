@@ -36,7 +36,7 @@
 //! # Running it
 //!
 //! ```text
-//! cargo run --no-default-features --features desktop,gpu-wgpu,raw-window-handle \
+//! cargo run --no-default-features --features desktop,gpu,raw-window-handle \
 //!   --example present_smoke
 //! ```
 //!
@@ -47,7 +47,7 @@
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn main() {
@@ -103,13 +103,13 @@ fn main() {
 #[cfg(not(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 )))]
 fn main() {
     println!(
         "present_smoke: SKIP this build has no presentation path \
-         (needs the desktop profile plus `gpu-wgpu` and `raw-window-handle`)"
+         (needs the desktop profile plus `gpu` and `raw-window-handle`)"
     );
     std::process::exit(3);
 }
@@ -118,7 +118,7 @@ fn main() {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 static FAILURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -127,7 +127,7 @@ static FAILURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn run_checks(window: u64, width: u32, height: u32) -> u32 {
@@ -406,7 +406,7 @@ fn run_checks(window: u64, width: u32, height: u32) -> u32 {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn start_wired_phase() {
@@ -460,7 +460,7 @@ fn start_wired_phase() {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn idle_check(window: u64, label: u64) {
@@ -561,7 +561,7 @@ fn idle_check(window: u64, label: u64) {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn start_smooth_phase(window: u64, label: u64) {
@@ -673,7 +673,7 @@ fn start_smooth_phase(window: u64, label: u64) {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn wired_step(window: u64, label: u64, step: u32) {
@@ -773,7 +773,7 @@ fn wired_step(window: u64, label: u64, step: u32) {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn pattern_frame(width: u32, height: u32, salt: u8) -> Vec<u8> {
@@ -805,7 +805,7 @@ fn pattern_frame(width: u32, height: u32, salt: u8) -> Vec<u8> {
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn paint_band(frame: &mut [u8], width: u32, y: u32, height: u32, colour: [u8; 4]) {
@@ -826,7 +826,7 @@ fn paint_band(frame: &mut [u8], width: u32, y: u32, height: u32, colour: [u8; 4]
 #[cfg(all(
     full_widgets,
     feature = "raw-window-handle",
-    feature = "gpu-wgpu",
+    feature = "gpu",
     not(target_arch = "wasm32")
 ))]
 fn report_pixel_difference(label: &str, expected: &[u8], actual: &[u8]) -> u32 {

@@ -382,7 +382,7 @@ Rust API → extern "C" (C ABI)
 | IME implementations | 4 |
 | Clipboard backends | 9 |
 | Gesture recognizers | 11 |
-| Integration test files | 90 |
+| Integration test files | 105 |
 | Benchmark files | 9 |
 
 Counts are generated, not hand-maintained: `python3 tools/gen_codemap_counts.py` rewrites this

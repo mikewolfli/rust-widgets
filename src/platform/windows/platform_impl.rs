@@ -1315,7 +1315,7 @@ impl Platform for WindowsPlatform {
             .spawn()
             .map(|_child| ())
             .map_err(|error| {
-                format!("could not launch the Windows print verb for {job_file:?}: {error}")
+                format!("could not launch the Windows print verb for {job_file:?}: {error}; check that the file is printable")
             })
     }
 

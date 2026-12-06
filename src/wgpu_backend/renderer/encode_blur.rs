@@ -38,7 +38,7 @@ impl WgpuRenderer {
         let expected_len = rgba_buffer_len(width, height)?;
         if rgba8.len() != expected_len {
             return Err(format!(
-                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes",
+                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes; provide exactly {expected_len} bytes",
                 rgba8.len(),
             ));
         }
@@ -77,8 +77,14 @@ impl WgpuRenderer {
         let mut cache = self.cache.borrow_mut();
         cache.ensure_blur_targets(&self.device, &self.blur_bind_group_layout, width, height);
         cache.ensure_readback(&self.device, readback_frame_bytes(width, height)?);
-        let targets = cache.blur.as_ref().expect("the blur targets were just ensured");
-        let readback = cache.readback.as_ref().expect("the readback was just ensured");
+        let targets = cache
+            .blur
+            .as_ref()
+            .expect("the blur targets must be present after ensure_blur_targets allocated them");
+        let readback = cache
+            .readback
+            .as_ref()
+            .expect("the readback buffer must be present after ensure_readback allocated it");
 
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -205,7 +211,7 @@ impl WgpuRenderer {
         let expected_len = rgba_buffer_len(width, height)?;
         if backdrop.len() != expected_len {
             return Err(format!(
-                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes",
+                "rgba8 input is {} bytes but a {width}x{height} image needs {expected_len} bytes; provide exactly {expected_len} bytes",
                 backdrop.len(),
             ));
         }

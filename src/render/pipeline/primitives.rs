@@ -1067,7 +1067,9 @@ impl SoftwareSurface {
     /// Fills all packed contours as one non-zero winding shape.
     pub fn fill_path_non_zero(&mut self, path: &crate::render::CompoundPath, color: Color) {
         self.fill_path_non_zero_borrowed(path.points(), path.contours(), color, 0, 0)
-            .expect("CompoundPath owns validated contour ranges");
+            .expect(
+                "the contour ranges of this CompoundPath must be valid; its constructor validates each start..end against the point buffer",
+            );
     }
 
     /// Fills borrowed contours after applying a translation, without building an owning path.

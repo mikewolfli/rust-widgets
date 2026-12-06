@@ -478,7 +478,10 @@ impl NotificationCenter {
             *self.layout_cache.borrow_mut() = Some((key, rows));
         }
         Ref::map(self.layout_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the row layout was just built").1
+            &cache
+                .as_ref()
+                .expect("the `layout_cache` must hold the row layout for the current key")
+                .1
         })
     }
 
@@ -1036,7 +1039,7 @@ impl WidgetProperties for NotificationCenter {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&NOTIFICATION_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("notification_center.items refused: {violation}");
+                    log::warn!("notification_center.items refused: {violation}; every item must match NOTIFICATION_ITEM_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

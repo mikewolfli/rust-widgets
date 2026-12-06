@@ -194,8 +194,7 @@ impl ImageDecodeJob {
         match self.receiver.recv() {
             Ok(result) => result,
             Err(_) => Err(
-                "the image decode thread stopped before producing a result; the image could not \
-                 be decoded"
+                "the image decode thread stopped before producing a result; the image could not be decoded — retry the decode, or use the synchronous `decode` path"
                     .to_string(),
             ),
         }
@@ -210,8 +209,7 @@ impl ImageDecodeJob {
             Ok(result) => Some(result),
             Err(std::sync::mpsc::TryRecvError::Empty) => None,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
-                "the image decode thread stopped before producing a result; the image could not \
-                 be decoded"
+                "the image decode thread stopped before producing a result; the image could not be decoded — retry the decode, or use the synchronous `decode` path"
                     .to_string(),
             )),
         }
@@ -287,7 +285,7 @@ fn decode_animation_codec(data: &[u8]) -> Result<DecodedAnimation, String> {
         ImageFormat::Gif => {
             let decoder =
                 image_codecs::codecs::gif::GifDecoder::new(Cursor::new(data)).map_err(|error| {
-                    format!("GIF animation bytes could not be read as a GIF stream: {error}")
+                    format!("GIF animation bytes are not a readable GIF stream (expected a GIF87a/GIF89a header and complete frame blocks): {error}")
                 })?;
             let loop_count = match decoder.loop_count() {
                 image_codecs::metadata::LoopCount::Infinite => None,
@@ -298,10 +296,7 @@ fn decode_animation_codec(data: &[u8]) -> Result<DecodedAnimation, String> {
         ImageFormat::WebP => {
             let decoder = image_codecs::codecs::webp::WebPDecoder::new(Cursor::new(data)).map_err(
                 |error| {
-                    format!(
-                        "WebP animation bytes are not a readable WebP stream (malformed or \
-                         truncated RIFF/VP8X container): {error}"
-                    )
+                    format!("WebP animation bytes are not a readable WebP stream (invalid or truncated RIFF/VP8X container; expected a RIFF header with a WEBP form type): {error}")
                 },
             )?;
             let loop_count = match decoder.loop_count() {
@@ -325,8 +320,7 @@ fn decode_animation_codec(data: &[u8]) -> Result<DecodedAnimation, String> {
     };
     let frames = frames.map_err(|error| {
         format!(
-            "a {format:?} animation frame could not be decoded (the frame stream is \
-                 truncated or corrupt): {error}"
+            "a {format:?} animation frame could not be decoded (the frame stream is truncated or corrupt; expected complete frame data): {error}"
         )
     })?;
     let mut decoded_frames = Vec::with_capacity(frames.len());
@@ -441,8 +435,7 @@ fn decode_png(data: &[u8]) -> Result<DecodedImage, String> {
                 }
                 if interlace != 0 {
                     return Err(format!(
-                        "PNG interlace method {interlace} (Adam7) is not supported; \
-                         re-encode the image with interlace method 0 (none)"
+                        "PNG interlace method {interlace} (Adam7) is not supported; only interlace method 0 (none) can be decoded, so re-encode the image"
                     ));
                 }
             }
@@ -517,8 +510,7 @@ fn decode_png(data: &[u8]) -> Result<DecodedImage, String> {
     let pixel_count = width as u64 * height as u64;
     if pixel_count > (1u64 << 27) {
         return Err(format!(
-            "PNG is {width}x{height} ({pixel_count} pixels), which exceeds the {} pixel cap; \
-             downscale the image before decoding",
+            "PNG is {width}x{height} ({pixel_count} pixels), which exceeds the {} pixel cap; expected at most that many pixels, so downscale the image before decoding",
             1u64 << 27
         ));
     }
@@ -541,7 +533,11 @@ fn decode_png(data: &[u8]) -> Result<DecodedImage, String> {
         .checked_mul(bits_per_pixel as u64)
         .ok_or_else(|| format!("PNG row size overflow for {width}x{height}"))?;
     let row_bytes = usize::try_from(row_bits.div_ceil(8))
-        .map_err(|_| format!("PNG row for {width}x{height} does not fit in memory"))?;
+        .map_err(|_| {
+            format!(
+                "PNG row for {width}x{height} does not fit in memory; the row size must fit in a usize"
+            )
+        })?;
     let stride = row_bytes + 1; // filter byte + row data
     let expected = stride.checked_mul(height as usize).ok_or("PNG scanline size overflow")?;
     // One extra scanline of slack absorbs a benign over-long stream without
@@ -551,9 +547,7 @@ fn decode_png(data: &[u8]) -> Result<DecodedImage, String> {
     let decompressed = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&raw_data, inflate_limit)
         .map_err(|e| {
             format!(
-                "PNG zlib stream could not be inflated within the {inflate_limit}-byte bound the \
-                 {width}x{height} header implies (corrupt IDAT, or a stream that expands far beyond \
-                 its own dimensions): {e:?}"
+                "PNG zlib stream could not be inflated within the {inflate_limit}-byte bound the {width}x{height} header implies; the IDAT data is invalid, or it expands far beyond its own dimensions: {e:?}"
             )
         })?;
 
@@ -839,7 +833,7 @@ fn decode_jpeg(data: &[u8]) -> Result<DecodedImage, String> {
                 // a malformed header declaring 5+ components would index past them.
                 if !(1..=4).contains(&num_components) {
                     return Err(format!(
-                        "JPEG SOF declares {num_components} components; the decoder supports 1..=4"
+                        "JPEG SOF declares {num_components} components; expected 1 to 4 components (the decoder keeps four planes)"
                     ));
                 }
                 let mut off = 6;
@@ -971,14 +965,13 @@ fn decode_jpeg(data: &[u8]) -> Result<DecodedImage, String> {
     // arithmetic below, matching the cap the Farbfeld decoder already enforces.
     if (width as u64) * (height as u64) > 16_384u64 * 16_384 {
         return Err(format!(
-            "JPEG dimensions {width}x{height} exceed the supported maximum of 16384x16384"
+            "JPEG dimensions {width}x{height} exceed the supported maximum of 16384x16384; expected at most 16384 per side"
         ));
     }
 
     if components.is_empty() {
         return Err(format!(
-            "JPEG has no frame components: the SOF segment defined none, so no colour channels \
-             can be decoded ({} bytes were scanned)",
+            "JPEG has no frame components: the SOF segment defined none, so no colour channels can be decoded; at least one component must be declared ({} bytes were scanned)",
             data.len()
         ));
     }
@@ -1001,8 +994,7 @@ fn decode_jpeg(data: &[u8]) -> Result<DecodedImage, String> {
             let marker = data[scan_data_end + 1];
             if (0xD0..=0xD7).contains(&marker) {
                 return Err(String::from(
-                    "JPEG restart markers (RSTn) are not supported by this decoder; re-encode \
-                     the image without restart intervals",
+                    "JPEG restart markers (RSTn) are unsupported by this decoder; re-encode the image without restart intervals",
                 ));
             }
         }
@@ -1025,8 +1017,7 @@ fn decode_jpeg(data: &[u8]) -> Result<DecodedImage, String> {
         clean
     } else {
         return Err(format!(
-            "JPEG has no scan data: the SOS marker declared bytes {scan_data_start}..\
-             {scan_data_end}, which is not a usable range inside the {}-byte input",
+            "JPEG has no scan data: the SOS marker declared bytes {scan_data_start}..{scan_data_end}, which is not a range inside the {}-byte input; expected a non-empty range with start < end",
             data.len()
         ));
     };
@@ -1353,8 +1344,7 @@ fn receive_extended(data: &[u8], bit_pos: &mut usize, cat: usize) -> Result<i32,
     for _ in 0..cat {
         if *bit_pos >= data.len() * 8 {
             return Err(format!(
-                "JPEG entropy stream ends while reading the {cat}-bit coefficient magnitude at \
-                 bit {} of {} — the scan data is truncated",
+                "JPEG entropy stream ends while reading the {cat}-bit coefficient magnitude at bit {} of {}; expected a complete {cat}-bit value, so the scan data is truncated",
                 bit_pos,
                 data.len() * 8
             ));
@@ -1575,8 +1565,7 @@ fn decode_tiff(data: &[u8]) -> Result<DecodedImage, String> {
 fn decode_avif(data: &[u8]) -> Result<DecodedImage, String> {
     if data.len() < 12 || &data[4..8] != b"ftyp" {
         return Err(format!(
-            "AVIF needs an ISO base media file with an 'ftyp' box at byte 4, but this {}-byte \
-             input has {:02X?} there",
+            "AVIF needs an ISO base media file with an 'ftyp' box at byte 4, but this {}-byte input has {:02X?} there; expected the four ASCII bytes 'ftyp'",
             data.len(),
             &data[4..data.len().min(8)]
         ));
@@ -1642,10 +1631,10 @@ fn next_pnm_token(data: &[u8], pos: &mut usize) -> Result<u32, String> {
         *pos += 1;
     }
     if start == *pos {
-        return Err("PNM header ended before a required token".to_string());
+        return Err("PNM header ended before its width/height/maxval token; expected `P<type> <width> <height> [<maxval>]`".to_string());
     }
     let token = std::str::from_utf8(&data[start..*pos])
-        .map_err(|_| "PNM header token must be ASCII".to_string())?;
+        .map_err(|_| "PNM header token must be ASCII digits; expected the width, height, or maxval number".to_string())?;
     token
         .parse::<u32>()
         .map_err(|_| format!("PNM header token must be a decimal integer, got {token:?}"))
@@ -1744,8 +1733,7 @@ fn decode_pnm(data: &[u8]) -> Result<DecodedImage, String> {
         }
         if tokens.next().is_some() {
             return Err(format!(
-                "PNM declares {w}x{h} = {} samples but the payload holds more; the \
-                 dimensions disagree with the data",
+                "PNM declares {w}x{h} = {} samples but the payload holds more; expected exactly that many samples, so the dimensions disagree with the data",
                 (w as usize) * (h as usize)
             ));
         }
@@ -1789,7 +1777,7 @@ fn decode_pnm(data: &[u8]) -> Result<DecodedImage, String> {
             )
             .ok_or_else(|| {
                 format!(
-                    "PNM P4 bitmap truncated: need {packed_len} bytes, got {}",
+                    "PNM P4 bitmap is truncated: expected {packed_len} bytes of raster, got {}",
                     data.len().saturating_sub(raster_start)
                 )
             })?;
@@ -1820,7 +1808,7 @@ fn decode_pnm(data: &[u8]) -> Result<DecodedImage, String> {
         )
         .ok_or_else(|| {
             format!(
-                "PNM P{} data truncated: need {raster_bytes} bytes, got {}",
+                "PNM P{} data is truncated: expected {raster_bytes} bytes of raster, got {}",
                 format_type as char,
                 data.len().saturating_sub(raster_start)
             )
@@ -1875,7 +1863,7 @@ fn decode_qoi(data: &[u8]) -> Result<DecodedImage, String> {
     }
     if (width as u64) * (height as u64) > 16_384u64 * 16_384 {
         return Err(format!(
-            "QOI dimensions {width}x{height} exceed the supported maximum of 16384x16384"
+            "QOI dimensions {width}x{height} exceed the supported maximum of 16384x16384; expected at most 16384 per side"
         ));
     }
 
@@ -1957,15 +1945,14 @@ fn decode_qoi(data: &[u8]) -> Result<DecodedImage, String> {
     // A hostile or truncated stream must not yield a short "image": report it.
     if pixels.len() < total * 4 {
         return Err(format!(
-            "QOI data truncated: got {} bytes of pixels, need {}",
+            "QOI data truncated: got {} bytes of pixels, expected {}",
             pixels.len(),
             total * 4
         ));
     }
     if pixels.len() > total * 4 {
         return Err(format!(
-            "QOI stream produced {} pixels but the header declared {width}x{height} = {total}; \
-             the run lengths disagree with the dimensions",
+            "QOI stream produced {} pixels but the header declared {width}x{height} = {total}; expected exactly {total} pixels",
             pixels.len() / 4
         ));
     }
@@ -1974,8 +1961,7 @@ fn decode_qoi(data: &[u8]) -> Result<DecodedImage, String> {
         || data[data.len() - end_marker.len()..] != end_marker
     {
         return Err(format!(
-            "QOI stream has no end marker (00 00 00 00 00 00 00 01) in its last 8 bytes: \
-             the {} byte input is truncated",
+            "QOI stream has no end marker (00 00 00 00 00 00 00 01) in its last 8 bytes; expected that marker at the end of the {} byte input, so the stream is truncated",
             data.len()
         ));
     }
@@ -2071,13 +2057,13 @@ fn unpremultiply_rgba8(pixels: &mut [u8]) {
 fn check_svg_raster_size(kind: &str, width: u32, height: u32) -> Result<(), String> {
     const MAX_SIDE: u32 = 16384;
     if width == 0 || height == 0 {
-        return Err(format!("{kind} raster has a zero dimension ({width}x{height})"));
+        return Err(format!(
+            "{kind} raster has a zero dimension ({width}x{height}); both width and height must be at least 1"
+        ));
     }
     if width > MAX_SIDE || height > MAX_SIDE {
         return Err(format!(
-            "{kind} raster is {width}x{height}, which exceeds the supported maximum of \
-             {MAX_SIDE}x{MAX_SIDE}; the document's declared size is larger than any surface \
-             this library will allocate for it"
+            "{kind} raster is {width}x{height}, which exceeds the supported maximum of {MAX_SIDE}x{MAX_SIDE}; expected at most {MAX_SIDE} per side, so the document's declared size is larger than any surface this library will allocate"
         ));
     }
     Ok(())
@@ -2113,7 +2099,7 @@ fn decode_svg(data: &[u8]) -> Result<DecodedImage, String> {
     #[cfg(not(feature = "svg-rasterizer"))]
     {
         std::str::from_utf8(data).map_err(|_| "Invalid UTF-8 in SVG".to_string())?;
-        Err(not_implemented("SVG"))
+        Err("SVG image decoding is not implemented: it requires the 'svg-rasterizer' feature, which is not enabled in this build".to_string())
     }
 }
 
@@ -2136,13 +2122,13 @@ fn gzip_body(data: &[u8]) -> Result<&[u8], String> {
     const TRAILER_LEN: usize = 8;
     if data.len() < HEADER_LEN + TRAILER_LEN {
         return Err(format!(
-            "gzip member is {} bytes, shorter than the {}-byte empty structure",
+            "gzip member is {} bytes; expected at least {} bytes for the empty header and trailer",
             data.len(),
             HEADER_LEN + TRAILER_LEN
         ));
     }
     if data[0] != 0x1F || data[1] != 0x8B {
-        return Err("not a gzip member (magic is not 1F 8B)".into());
+        return Err("input is not a gzip member: the file must begin with the 1F 8B magic bytes".into());
     }
     if data[2] != 0x08 {
         return Err(format!(
@@ -2198,8 +2184,7 @@ fn gunzip_bounded(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let decompressed =
         miniz_oxide::inflate::decompress_to_vec_with_limit(body, limit).map_err(|e| {
             format!(
-                "gzip body did not inflate within the {limit}-byte document cap ({} bytes of input; \
-                 {e}): the stream is corrupt, or it expands beyond that cap",
+                "gzip body did not inflate within the {limit}-byte document cap ({} bytes of input; {e}); the stream is invalid, or it expands beyond that cap",
                 data.len()
             )
         })?;
@@ -2207,16 +2192,14 @@ fn gunzip_bounded(data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let actual_crc = crc32(&decompressed);
     if actual_crc != stored_crc {
         return Err(format!(
-            "gzip trailer CRC-32 mismatch: stored {stored_crc:08x}, computed {actual_crc:08x}; the \
-             payload is corrupt"
+            "gzip trailer CRC-32 mismatch: stored {stored_crc:08x}, computed {actual_crc:08x}; the payload is corrupt, so the stored checksum is invalid"
         ));
     }
     // ISIZE is the input length modulo 2^32; the decompressed output is bounded well below 4 GiB,
     // so the truncating cast is exact here.
     if (decompressed.len() as u32) != stored_isize {
         return Err(format!(
-            "gzip trailer ISIZE mismatch: stored {stored_isize}, actual {}; the payload length \
-             does not match the container",
+            "gzip trailer ISIZE mismatch: stored {stored_isize}, actual {}; the payload length does not match the container, so the size field is invalid",
             decompressed.len() as u32
         ));
     }

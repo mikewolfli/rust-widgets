@@ -23,7 +23,7 @@
 //! | `intent` | the host's request, per window | no |
 //! | `damage` | which rows changed and whether a present is owed | no |
 //! | `status` | failure meaning, escalation and counters | no |
-//! | `config` | size/scale/format/present-mode selection | no (`gpu-wgpu` only because of the quality type) |
+//! | `config` | size/scale/format/present-mode selection | no (`gpu` only because of the quality type) |
 //! | `smooth` | the command recorder and its audit | no |
 //! | `presenter` | the target, the upload, the present | yes |
 //!
@@ -42,31 +42,31 @@ pub use status::{
     PRESENT_TIMEOUT_BUDGET,
 };
 
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 mod config;
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub use config::{
     choose_config, fallback_present_mode, is_supported_by, needs_channel_swap,
     needs_premultiplication, needs_srgb_decode,
 };
 
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 mod presenter;
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 pub use presenter::{FramePresenter, PresentStats};
 
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 mod sink;
-#[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 pub use sink::{
     forget_window, frame_is_shown, has_target, last_outcome, last_refusal, note_frame_shown,
     present_recorded_commands, present_window_frame, presented_command_frames, presented_frames,
     smooth_commands, smooth_fallback_reason, window_intent, SmoothGap, WindowPresentOutcome,
 };
 
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 mod smooth;
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub use smooth::{
     census, census_report, classify, with_gpu_paint_backend, CommandClass, FrameCensus,
     GpuPaintBackend,

@@ -257,20 +257,14 @@ mod tests {
         )
         .unwrap();
 
-        let overrides = Overrides {
-            stylesheets: vec![PathBuf::from("override.css")],
-            output_dir: None,
-        };
+        let overrides =
+            Overrides { stylesheets: vec![PathBuf::from("override.css")], output_dir: None };
         let bundle = load(&root, &overrides).unwrap();
         assert_eq!(bundle.document, root.join("custom.json"));
         // Manifest sheets first, `theme.css` appended when present, then the command line.
         assert_eq!(
             bundle.stylesheets,
-            vec![
-                root.join("extra.css"),
-                root.join(THEME_NAME),
-                PathBuf::from("override.css"),
-            ]
+            vec![root.join("extra.css"), root.join(THEME_NAME), PathBuf::from("override.css"),]
         );
         assert!(bundle.has_stylesheets());
         assert_eq!(bundle.manifest.width, Some(640));
@@ -307,9 +301,7 @@ mod tests {
         assert!(load(&root, &Overrides::default()).unwrap_err().contains(MANIFEST_NAME));
 
         std::fs::write(root.join(MANIFEST_NAME), r#"[]"#).unwrap();
-        assert!(load(&root, &Overrides::default())
-            .unwrap_err()
-            .contains("must be a JSON object"));
+        assert!(load(&root, &Overrides::default()).unwrap_err().contains("must be a JSON object"));
 
         std::fs::write(root.join(MANIFEST_NAME), r#"{"width":"wide"}"#).unwrap();
         assert!(load(&root, &Overrides::default())

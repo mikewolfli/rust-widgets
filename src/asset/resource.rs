@@ -317,7 +317,7 @@ impl ResourceResolver {
             1 => claimants[0].get(id).ok_or_else(|| ResolveError::Failed {
                 id: id.clone(),
                 reason: format!(
-                    "source `{}` claimed the id but returned no bytes",
+                    "source `{}` claimed the id but returned no bytes; a source must return the bytes it claims to hold",
                     claimants[0].name()
                 ),
             }),
@@ -348,7 +348,7 @@ impl ResourceResolver {
                 return source.get(id).ok_or_else(|| ResolveError::Failed {
                     id: id.clone(),
                     reason: format!(
-                        "source `{}` claimed the id but returned no bytes",
+                        "source `{}` claimed the id but returned no bytes; a source must return the bytes it claims to hold",
                         source.name()
                     ),
                 });

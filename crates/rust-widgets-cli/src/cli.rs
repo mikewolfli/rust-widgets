@@ -38,6 +38,13 @@ pub enum Command {
         /// Where to write; `None` means stdout.
         output: Option<PathBuf>,
     },
+    /// Reconstruct the project document from generated Rust (the reverse of `json2rust`).
+    Rust2Json {
+        /// The generated `.rs` file to read.
+        input: PathBuf,
+        /// Where to write the document; `None` means stdout.
+        output: Option<PathBuf>,
+    },
     /// Scaffold a runnable project for one device profile.
     Create {
         /// The project (and Cargo package) name.
@@ -73,6 +80,7 @@ Usage:
   rwui json2rust <bundle-or-json> [-o <dir>] [--css <file>]... [--target default|stripped]
                                   [--check] [--json] [--strict]
   rwui fmt <document.json> [-o <file>]
+  rwui rust2json <input.rs> [-o <out.json>]
   rwui create <name> [--profile desktop|tablet|mobile|embedded|mini]
                      [-o <parent-dir>] [--rust-widgets-path <dir>] [--json]
 
@@ -145,6 +153,19 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 }
             }
             Command::Fmt { input, output }
+        }
+        "rust2json" => {
+            let input = first_positional(&mut args)?;
+            let mut output = None;
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "-o" | "--output" => {
+                        output = Some(PathBuf::from(args.next().ok_or("-o needs a file path")?));
+                    }
+                    other => return Err(format!("unknown argument `{other}`")),
+                }
+            }
+            Command::Rust2Json { input, output }
         }
         "create" => {
             let name = args.next().ok_or("create needs a project name")?;
@@ -285,12 +306,38 @@ mod tests {
             Command::Json2Rust { input, overrides, targets, check } => {
                 assert_eq!(input, PathBuf::from("ui.json"));
                 assert_eq!(overrides.output_dir, Some(PathBuf::from("out")));
-                assert_eq!(overrides.stylesheets, vec![PathBuf::from("a.css"), PathBuf::from("b.css")]);
+                assert_eq!(
+                    overrides.stylesheets,
+                    vec![PathBuf::from("a.css"), PathBuf::from("b.css")]
+                );
                 assert_eq!(targets, vec![TargetProfile::Default, TargetProfile::Stripped]);
                 assert!(check);
             }
             other => panic!("expected json2rust, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn rust2json_parses_its_optional_output() {
+        let stdout = parse_args(&["rust2json", "ui_default.rs"]).unwrap();
+        assert!(matches!(
+            stdout.command,
+            Command::Rust2Json { ref input, output: None }
+                if input == &PathBuf::from("ui_default.rs")
+        ));
+
+        let to_file = parse_args(&["rust2json", "ui_default.rs", "-o", "ui.json"]).unwrap();
+        assert!(matches!(
+            to_file.command,
+            Command::Rust2Json { ref input, ref output }
+                if input == &PathBuf::from("ui_default.rs")
+                    && output == &Some(PathBuf::from("ui.json"))
+        ));
+
+        assert!(parse_args(&["rust2json"]).unwrap_err().contains("needs an input path"));
+        assert!(parse_args(&["rust2json", "x", "--nope"])
+            .unwrap_err()
+            .contains("unknown argument"));
     }
 
     #[test]

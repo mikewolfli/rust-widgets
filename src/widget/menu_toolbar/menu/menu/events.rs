@@ -231,7 +231,7 @@ impl WidgetProperties for Menu {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&MENU_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("menu.items refused: {violation}");
+                    log::warn!("menu.items refused: {violation}; the items value must match the menu item schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

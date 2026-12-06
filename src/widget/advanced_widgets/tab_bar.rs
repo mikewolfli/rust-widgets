@@ -1922,7 +1922,7 @@ impl WidgetProperties for TabBar {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&TAB_BAR_TAB_SCHEMA).map_err(|violation| {
-                    log::warn!("tab_bar.tabs refused: {violation}");
+                    log::warn!("tab_bar.tabs refused: {violation}; the tabs value must match the tab bar tab schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("tabs"),
                         reason: crate::compat::format!("{violation}"),

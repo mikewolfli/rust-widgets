@@ -106,7 +106,9 @@ impl SharedIconPixels {
             .checked_mul(height as usize)
             .and_then(|pixel_count| pixel_count.checked_mul(4))
             .ok_or_else(|| {
-                format!("shared icon RGBA8 size overflows usize for {width}x{height}")
+                format!(
+                    "shared icon RGBA8 size overflows usize for {width}x{height}; the width and height must multiply to a size that fits in usize"
+                )
             })?;
         if pixels.len() != expected {
             return Err(format!(
@@ -125,7 +127,12 @@ impl SharedIconPixels {
             crate::image::ImageData::Rgba8(pixels) => pixels,
             data => match data.to_rgba8(width, height) {
                 crate::image::ImageData::Rgba8(pixels) => pixels,
-                _ => return Err("image conversion did not produce RGBA8 pixels".to_string()),
+                _ => {
+                    return Err(format!(
+                        "image {width}x{height} could not be converted to RGBA8 pixels; this icon \
+                         requires an RGBA8 source"
+                    ))
+                }
             },
         };
         Self::from_rgba8(pixels, width, height)
@@ -204,8 +211,9 @@ impl SharedIconPixels {
         // The handle's own constructor refused a zero extent and a mismatched length, so the
         // borrowed form cannot fail here; the expectation names that invariant instead of silently
         // falling back to an untinted copy.
-        Self::tinted_rgba8(self.pixels.as_slice(), self.width, self.height, tint)
-            .expect("a validated shared icon always satisfies the tint invariants")
+        Self::tinted_rgba8(self.pixels.as_slice(), self.width, self.height, tint).expect(
+            "a validated shared icon always satisfies the tint invariants: the pixel buffer length must equal width * height * 4",
+        )
     }
 
     /// [`Self::tinted`] from **borrowed** RGBA8 bytes.

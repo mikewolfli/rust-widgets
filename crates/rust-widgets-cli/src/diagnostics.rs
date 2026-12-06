@@ -176,8 +176,9 @@ mod tests {
 
     #[test]
     fn the_json_form_carries_every_field_with_the_stable_spelling() {
-        let diagnostic = Diagnostic::at("RWCLI-003", Severity::Note, "ui.json", 0, 2, "hint".into())
-            .with_node("root".into());
+        let diagnostic =
+            Diagnostic::at("RWCLI-003", Severity::Note, "ui.json", 0, 2, "hint".into())
+                .with_node("root".into());
         let json = diagnostic.to_json();
         assert_eq!(json["code"], "RWCLI-003");
         assert_eq!(json["severity"], "note");

@@ -764,7 +764,7 @@ impl WidgetProperties for DropDownPopupHost {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&POPUP_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("drop_down_popup_host.items refused: {violation}");
+                    log::warn!("drop_down_popup_host.items refused: {violation}; every item must match POPUP_ITEM_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

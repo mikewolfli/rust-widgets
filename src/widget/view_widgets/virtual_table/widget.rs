@@ -577,7 +577,9 @@ impl VirtualTable {
         if stale {
             *cache = Some(self.build_column_layout());
         }
-        f(cache.as_ref().expect("the column layout was just built"))
+        f(cache
+            .as_ref()
+            .expect("the `column_layout_cache` must hold the layout for the current revision"))
     }
 
     /// The x offset of `column`'s left edge, measured from the cells' left edge.

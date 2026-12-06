@@ -709,7 +709,7 @@ impl Platform for MacOSPlatform {
         super::canvas::forget_window_canvas(widget_id);
         // A destroyed window must not keep its presentation target: the target borrows the view
         // that is about to go away, so it is dropped here, before the native teardown below.
-        #[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+        #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
         crate::render::present::forget_window(widget_id);
         // Native teardown for a window this backend really created: close it (so it
         // leaves the screen) and release the `alloc`-owned reference `create_window`
@@ -1041,10 +1041,10 @@ impl Platform for MacOSPlatform {
 
     /// This backend's canvas offers each finished frame to the presentation path before blitting.
     ///
-    /// The offer is compiled in only with `gpu-wgpu` **and** `raw-window-handle`; without either
+    /// The offer is compiled in only with `gpu` **and** `raw-window-handle`; without either
     /// the canvas has no presenter to call and the honest answer is `false`.
     fn canvas_presents_frames(&self) -> bool {
-        cfg!(all(feature = "gpu-wgpu", feature = "raw-window-handle"))
+        cfg!(all(feature = "gpu", feature = "raw-window-handle"))
     }
     // `poll_menu_triggered` / `inject_menu_trigger` are **not** overridden: this backend owns no
     // native menu (the `NSMenu` bar was removed — see `status.md`), so nothing can ever queue an

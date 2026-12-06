@@ -227,7 +227,7 @@ impl AppLifecycle {
             total_background_secs: self.total_background_duration().as_secs_f64(),
         };
         serde_json::to_string(&snapshot).map_err(|e| {
-            format!("lifecycle snapshot could not be serialized to JSON (serde_json failed): {e}")
+            format!("lifecycle snapshot could not be serialized to JSON (serde_json failed): {e}; the snapshot must be representable as JSON")
         })
     }
 

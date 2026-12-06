@@ -338,8 +338,10 @@ pub trait FileEntrySource {
     /// pretending to: a listing that re-reads unchanged entries is the one outcome a caller
     /// cannot distinguish from a successful empty folder.
     fn create_dir(&self, parent: &str, name: &str) -> Result<(), String> {
-        let _ = (parent, name);
-        Err("this entry source does not support creating directories".to_string())
+        Err(format!(
+            "this entry source cannot create directory `{name}` in `{parent}`; a source with folder \
+             support must override `FileEntrySource::create_dir`"
+        ))
     }
 }
 
@@ -932,7 +934,10 @@ impl FileDialog {
             return Err("folder name must not contain a path separator".to_string());
         }
         let Some(source) = self.source.as_ref() else {
-            return Err("no entry source installed".to_string());
+            return Err(format!(
+                "cannot create folder `{name}`: no FileEntrySource is installed; call \
+                 `FileDialog::set_source` before creating a folder"
+            ));
         };
         source.create_dir(&self.directory, name)?;
         self.refresh_entries();

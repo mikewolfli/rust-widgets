@@ -522,7 +522,9 @@ drawRect:（cocoa 的 canvas.rs）
 - [ ] presenter 只从现有画布回调调用（7.1 列表），库不新建事件循环。
       **第 5 轮：macOS 两个画布已接线**（`drawRect:` → B29.13），因此这条在 macOS 上是产品路径；
       `present_smoke` 仍是**探针**（它在宿主已有循环里经 `main_thread::schedule_in` 执行）。
-      **未完成**：Android / OpenHarmony / Windows 的画布尚未接线，库也依旧不新建循环。
+      **未完成**：Android / OpenHarmony / Windows 的画布尚未接线（B29.13 状态表里 Android 的 `✅` 指
+      `raw_window_handle` 句柄与 JNI 入口已编译、单测覆盖，**不是**画布接线；宿主侧 `nativeSetSurface`
+      调用与实跑仍未做），库也依旧不新建循环。
 - [x] 无损伤不 present；`wait_idle` 只用于测试/bench，不进入每帧路径。
       **实测**：未损伤的 `present` 返回 `Idle`、`frames_presented` 不变（`present_smoke`）；
       `wait_idle` 仅出现在探针与 `wgpu_backend` 的公开入口，`present` 内部不调用。

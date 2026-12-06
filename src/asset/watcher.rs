@@ -217,7 +217,7 @@ impl AssetWatcher {
         // and silently change which events the host sees. Reject it and say how to replace it.
         if self.watchers.contains_key(dir) {
             return Err(format!(
-                "'{0}' is already being watched; call unwatch() first to change its filter",
+                "'{0}' is already being watched; call unwatch() first to change its filter, because a path must be unwatched before it is re-watched",
                 dir.display()
             ));
         }
@@ -269,8 +269,7 @@ impl AssetWatcher {
         )
         .map_err(|e| {
             format!(
-                "asset watcher could not be created for '{}': {e} (the OS notify backend \
-                 may be unavailable)",
+                "asset watcher could not be created for '{}': {e}; check that the OS notify backend is available",
                 dir.display()
             )
         })?;

@@ -17,7 +17,7 @@
 //! this" from "the document declared it", so the editable property is asserted to carry it and a
 //! display-only property is asserted not to.
 
-#![cfg(full_widgets)]
+#![cfg(all(full_widgets, declarative_view))]
 
 use rust_widgets::core::{ObjectId, Rect};
 use rust_widgets::data_binding::{bind_widget_property_two_way, Binding};

@@ -214,20 +214,35 @@ fn write_one(artifact: &Artifact) -> Result<ArtifactOutcome, String> {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+                std::fs::create_dir_all(parent).map_err(|error| {
+                    format!(
+                        "could not create {}: {error}; check that its parent directory exists and is writable",
+                        parent.display()
+                    )
+                })?;
             }
-            std::fs::write(path, &artifact.source)
-                .map_err(|error| format!("could not write {}: {error}", artifact.path))?;
+            std::fs::write(path, &artifact.source).map_err(|error| {
+                format!(
+                    "could not write {}: {error}; check that the file's directory exists and is writable",
+                    artifact.path
+                )
+            })?;
             return Ok(ArtifactOutcome::Created(artifact.path.clone()));
         }
         Err(error) => {
-            return Err(format!("could not read {}: {error}", artifact.path));
+            return Err(format!(
+                "could not read {}: {error}; check that the file exists and is readable",
+                artifact.path
+            ));
         }
     }
 
-    std::fs::write(path, &artifact.source)
-        .map_err(|error| format!("could not write {}: {error}", artifact.path))?;
+    std::fs::write(path, &artifact.source).map_err(|error| {
+        format!(
+            "could not write {}: {error}; check that the file's directory exists and is writable",
+            artifact.path
+        )
+    })?;
     Ok(ArtifactOutcome::Updated(artifact.path.clone()))
 }
 
@@ -275,7 +290,12 @@ pub fn artifact_source(
         .into_iter()
         .find(|artifact| artifact.path == wanted)
         .map(|artifact| artifact.source)
-        .ok_or_else(|| format!("no artifact is produced for {}", target.feature_hint()))
+        .ok_or_else(|| {
+            format!(
+                "no artifact is produced for {}; the target must be one of the generated profile targets",
+                target.feature_hint()
+            )
+        })
 }
 
 #[cfg(test)]

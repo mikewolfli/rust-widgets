@@ -473,3 +473,36 @@ impl Draw for KanbanColumnHeader {
         self.base.draw_focus_ring(context, rect, style.border_radius.unwrap_or(0));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_wip_state_tracks_the_count() {
+        let mut header = KanbanColumnHeader::new(Rect::new(0, 0, 220, 32), "Todo");
+        assert!(!header.is_at_wip_limit(), "no limit is never at the limit");
+
+        header.set_wip_limit(Some(3));
+        header.set_count(2);
+        assert!(!header.is_at_wip_limit());
+        header.set_count(3);
+        assert!(header.is_at_wip_limit(), "the limit is inclusive");
+
+        header.set_wip_limit(None);
+        assert!(!header.is_at_wip_limit());
+        assert_eq!(header.count(), 3);
+    }
+
+    #[test]
+    fn header_disabling_editing_cancels_the_rename() {
+        let mut header = KanbanColumnHeader::new(Rect::new(0, 0, 220, 32), "Todo");
+        assert!(header.begin_title_edit());
+        assert!(header.is_editing());
+
+        header.set_editable(false);
+        assert!(!header.is_editing(), "a read-only header keeps no pending rename");
+        assert_eq!(header.title(), "Todo");
+        assert!(!header.begin_title_edit());
+    }
+}

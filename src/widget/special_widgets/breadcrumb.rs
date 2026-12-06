@@ -315,7 +315,11 @@ impl Breadcrumb {
     }
 
     fn cached_slots(&self) -> &[(Option<usize>, i32)] {
-        &self.layout_cache.as_ref().expect("ensure_layout() populates the layout cache").slots
+        &self
+            .layout_cache
+            .as_ref()
+            .expect("the layout cache must be populated by ensure_layout() before any read")
+            .slots
     }
 
     fn build_slots(&self, band: Rect, font: &Font) -> Vec<(Option<usize>, i32)> {
@@ -845,8 +849,10 @@ impl WidgetProperties for Breadcrumb {
                 // live path untouched rather than half-swapped.
                 list.validate_against(&BREADCRUMB_SEGMENT_SCHEMA).map_err(|violation| {
                     CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `segments` list must match BREADCRUMB_SEGMENT_SCHEMA: {violation}"
+                        ),
                         property: crate::compat::String::from("segments"),
-                        reason: crate::compat::format!("{violation}"),
                     }
                 })?;
                 let mut segments = Vec::with_capacity(list.len());

@@ -84,7 +84,7 @@ impl WriterEncryption {
             #[cfg(feature = "pdf-encryption")]
             WriterEncryption::Applied(encryption) => encryption
                 .encrypt_content(value.as_bytes())
-                .map_err(|error| Error::other(format!("PDF string encryption failed: {error}"))),
+                .map_err(|error| Error::other(format!("PDF string encryption failed; the encryption key must be valid: {error}"))),
         }
     }
 
@@ -152,7 +152,7 @@ pub(crate) fn build_minimal_pdf_bytes(doc: &PdfDocumentImpl) -> Result<Vec<u8>, 
         Some(Ok(encryption)) => WriterEncryption::Applied(Box::new(encryption)),
         None => WriterEncryption::Open,
         Some(Err(error)) => {
-            return Err(Error::other(format!("PDF encryption setup failed: {error}")))
+            return Err(Error::other(format!("PDF encryption setup failed; check the encryption settings: {error}")))
         }
     };
     #[cfg(not(feature = "pdf-encryption"))]
@@ -164,8 +164,7 @@ pub(crate) fn build_minimal_pdf_bytes(doc: &PdfDocumentImpl) -> Result<Vec<u8>, 
     if doc.security != PdfSecurity::default() {
         return Err(Error::new(
             ErrorKind::Unsupported,
-            "PDF encryption was requested but this build has no `pdf-encryption` feature; the \
-             document was not written",
+            "PDF encryption was requested but this build has no `pdf-encryption` feature; the document was not written, so the build must enable `pdf-encryption`",
         ));
     }
     let mut objects: Vec<PdfObjectBody> = Vec::new();
@@ -191,7 +190,7 @@ pub(crate) fn build_minimal_pdf_bytes(doc: &PdfDocumentImpl) -> Result<Vec<u8>, 
             // decode), and the `/Length` is the emitted body's byte count either way.
             let encoded = ascii85_encode(&font.embedded_data);
             let data = writer_encryption.encrypt_stream(encoded.as_bytes()).map_err(|error| {
-                Error::other(format!("PDF font-stream encryption failed: {error}"))
+                Error::other(format!("PDF font-stream encryption failed; the encryption key must be valid: {error}"))
             })?;
             objects.push(PdfObjectBody::Stream {
                 dict: format!("<< /Length {} /Filter /ASCII85Decode >>", data.len()),
@@ -254,7 +253,7 @@ pub(crate) fn build_minimal_pdf_bytes(doc: &PdfDocumentImpl) -> Result<Vec<u8>, 
             );
         }
         let stream_bytes = writer_encryption.encrypt_stream(&stream).map_err(|error| {
-            Error::other(format!("PDF content-stream encryption failed: {error}"))
+            Error::other(format!("PDF content-stream encryption failed; the encryption key must be valid: {error}"))
         })?;
         objects.push(PdfObjectBody::Stream {
             dict: format!("<< /Length {} >>", stream_bytes.len()),
@@ -319,12 +318,12 @@ pub(crate) fn build_minimal_pdf_bytes(doc: &PdfDocumentImpl) -> Result<Vec<u8>, 
             let page_body = match &objects[slot] {
                 PdfObjectBody::Text(body) => body.clone(),
                 PdfObjectBody::Stream { .. } => {
-                    return Err(Error::other("internal: page object slot holds a stream"));
+                    return Err(Error::other("internal: page object slot must hold a dictionary, but holds a stream"));
                 }
             };
             let body = page_body
                 .strip_suffix(" >>")
-                .expect("page object template always ends with a dictionary close");
+                .expect("page object template must end with a dictionary close");
             objects[slot] = PdfObjectBody::Text(format!("{body} /Annots [{refs}] >>"));
         }
     }

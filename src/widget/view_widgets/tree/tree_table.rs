@@ -1488,7 +1488,9 @@ impl TreeTable {
             }
             *cache = Some((self.column_geometry_revision, count, prefix));
         }
-        let (_, cached_count, prefix) = cache.as_ref().expect("the prefix table was just built");
+        let (_, cached_count, prefix) = cache
+            .as_ref()
+            .expect("the `column_prefix_cache` must hold the prefix table built for this width");
         if upto <= *cached_count {
             return prefix.get(upto).copied().unwrap_or(0);
         }

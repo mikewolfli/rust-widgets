@@ -1496,8 +1496,10 @@ impl Draw for GridWidget {
         let cell_font = crate::widget::metrics::role_font(self.style(), 12.0);
         // The frame tables come from the cache: a still frame reuses the span table, the selection
         // set and the column offsets instead of rebuilding all three (SP-114).
-        let tables =
-            self.frame_cache.as_ref().expect("ensure_frame_tables() populates the frame cache");
+        let tables = self
+            .frame_cache
+            .as_ref()
+            .expect("ensure_frame_tables() must populate the frame cache before paint reads it");
         // A frozen band is painted first and the scrolling band after it (SP-115). With nothing
         // frozen there is a single band starting at `first_row()` and this walks exactly the cells
         // the pre-SP-115 loop walked.

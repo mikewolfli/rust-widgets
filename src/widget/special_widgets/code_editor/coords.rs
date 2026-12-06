@@ -245,7 +245,7 @@ mod tests {
             Rect::new(0, 0, 120, 300),
             super::super::types::CodeEditorConfig::new().word_wrap(true),
         )
-        .expect("valid config");
+        .expect("the test size must be a valid input to with_config");
         editor.set_text("x".repeat(400).to_string());
         let map = editor.coordinate_map();
         assert_eq!(map.row_at_y(map.row_y(0)), 0);

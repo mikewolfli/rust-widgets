@@ -147,7 +147,7 @@ impl PdfReader {
         if !has_pdf_header && !has_legacy_marker {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "not a PDF: the data has no %PDF- header and no legacy `pages:` marker",
+                "not a PDF: the input has no %PDF- header and no legacy `pages:` marker; provide a PDF file whose first 1024 bytes contain %PDF-",
             ));
         }
         let mut page_count = 1;

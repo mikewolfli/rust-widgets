@@ -785,7 +785,12 @@ impl TextCoverageKey {
             len,
             width,
             height,
+            #[cfg(any(feature = "text-shaping", feature = "fonts-emoji-color"))]
             face_generation: crate::render::text::font_assets::face_generation(),
+            // No vector faces are compiled, so no runtime face can change: a constant epoch is
+            // the honest answer and keeps the GPU backend buildable without the text features.
+            #[cfg(not(any(feature = "text-shaping", feature = "fonts-emoji-color")))]
+            face_generation: 0,
         }
     }
 }
@@ -1005,7 +1010,10 @@ impl RenderCache {
         let needs_new = self.uniform.as_ref().map(|arena| arena.capacity < needed).unwrap_or(true);
         if needs_new {
             if needed > device.limits().max_buffer_size {
-                return Err(format!("{needed} uniform bytes exceed the device buffer limit"));
+                return Err(format!(
+                    "{needed} uniform bytes cannot fit in the device buffer limit of {}; reduce the number of draws per frame",
+                    device.limits().max_buffer_size
+                ));
             }
             let capacity = grown_buffer_capacity(
                 self.uniform.as_ref().map_or(0, |arena| arena.capacity),
@@ -1496,7 +1504,10 @@ impl RenderCache {
             self.circle_uniforms.as_ref().map(|arena| arena.capacity < needed).unwrap_or(true);
         if needs_new {
             if needed > device.limits().max_buffer_size {
-                return Err(format!("{needed} uniform bytes exceed the device buffer limit"));
+                return Err(format!(
+                    "{needed} uniform bytes cannot fit in the device buffer limit of {}; reduce the number of circles per frame",
+                    device.limits().max_buffer_size
+                ));
             }
             let capacity = grown_buffer_capacity(
                 self.circle_uniforms.as_ref().map_or(0, |arena| arena.capacity),
@@ -1549,14 +1560,19 @@ pub(crate) fn rgba_buffer_len(width: u32, height: u32) -> Result<usize, String> 
     }
     let pixels = (width as usize)
         .checked_mul(height as usize)
-        .ok_or_else(|| format!("image {width}x{height} pixel count overflows usize"))?;
-    let bytes = pixels
-        .checked_mul(4)
-        .ok_or_else(|| format!("image {width}x{height} RGBA size overflows usize"))?;
+        .ok_or_else(|| {
+            format!(
+                "image {width}x{height} pixel count overflows usize; the frame is too large for this host, so use smaller dimensions"
+            )
+        })?;
+    let bytes = pixels.checked_mul(4).ok_or_else(|| {
+        format!(
+            "image {width}x{height} RGBA size overflows usize; the frame is too large for this host, so use smaller dimensions"
+        )
+    })?;
     if bytes > u32::MAX as usize {
         return Err(format!(
-            "image {width}x{height} needs {bytes} bytes, which exceeds the largest supported \
-             framebuffer ({} bytes)",
+            "image {width}x{height} needs {bytes} bytes, which exceeds the largest supported framebuffer ({} bytes); use smaller width and height",
             u32::MAX
         ));
     }
@@ -1778,18 +1794,23 @@ pub(crate) fn rgba8_from_unit(color: [f64; 4]) -> Rgba8 {
 
 /// Bytes per row of an RGBA8 image, aligned to WebGPU's copy requirement.
 pub(crate) fn padded_row_bytes(width: u32) -> Result<u32, String> {
-    let unpadded = width
-        .checked_mul(4)
-        .ok_or_else(|| format!("row byte width for {width} pixels overflows u32"))?;
+    let unpadded = width.checked_mul(4).ok_or_else(|| {
+        format!(
+            "row byte width for {width} pixels overflows u32; the width must be at most {} pixels",
+            u32::MAX / 4
+        )
+    })?;
     Ok(align_to(unpadded, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
 }
 
 /// Total bytes of a padded RGBA8 readback buffer.
 pub(crate) fn readback_frame_bytes(width: u32, height: u32) -> Result<u64, String> {
     let padded = padded_row_bytes(width)?;
-    (padded as u64)
-        .checked_mul(height as u64)
-        .ok_or_else(|| format!("readback buffer for {width}x{height} overflows u64"))
+    (padded as u64).checked_mul(height as u64).ok_or_else(|| {
+        format!(
+            "readback buffer for {width}x{height} overflows u64; the frame is too large, so use smaller dimensions"
+        )
+    })
 }
 
 #[cfg(test)]

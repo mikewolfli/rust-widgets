@@ -12,6 +12,7 @@ mod cli;
 mod create;
 mod diagnostics;
 mod forward;
+mod rust2json;
 
 fn main() -> std::process::ExitCode {
     app::run()

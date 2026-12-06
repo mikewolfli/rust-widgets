@@ -145,7 +145,7 @@ fn resolve_encoder(
         }
     }
     Err(format!(
-        "no encoder available for muxer '{}' (tried: {})",
+        "no encoder available for muxer '{}' (tried: {}); the build must provide one of these encoders",
         plan.muxer,
         plan.encoders.join(", ")
     ))
@@ -303,7 +303,11 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
     let mut encoder_initial = encoder_ctx
         .encoder()
         .audio()
-        .map_err(|e| format!("audio encoder '{encoder_name}' could not be created: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "audio encoder '{encoder_name}' could not be created: {e}; check that the codec is available in this ffmpeg build"
+            )
+        })?;
 
     // ── Set encoder parameters ──────────────────────────────────────
     // The channel layout must describe exactly the channel count the buffer has:
@@ -312,8 +316,11 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
     // the encoder frames whose declared layout does not match their contents and
     // silently truncate the extra channels. Only mono and stereo are supported;
     // anything else is rejected explicitly rather than misdescribed (N-S-50).
-    let channel_layout = channel_layout_for(buffer.channels())
-        .map_err(|e| format!("audio encoder '{encoder_name}' {e}"))?;
+    let channel_layout = channel_layout_for(buffer.channels()).map_err(|e| {
+        format!(
+            "audio encoder '{encoder_name}' {e}; the buffer's channel count must be 1 (mono) or 2 (stereo)"
+        )
+    })?;
 
     // Determine supported sample rate (Opus only supports specific rates).
     let encoder_sample_rate = codec_audio
@@ -358,7 +365,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
     let stream_index: usize;
     {
         let mut ost = octx.add_stream(codec_descriptor).map_err(|e| {
-            format!("muxer '{muxer_name}' refused the stream for encoder '{encoder_name}': {e}")
+            format!("muxer '{muxer_name}' refused the stream for encoder '{encoder_name}': {e}; the encoder must suit the muxer")
         })?;
         ost.set_parameters(&encoder);
         stream_index = ost.index();
@@ -366,7 +373,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
 
     // ── Write muxer header ───────────────────────────────────────────
     octx.write_header().map_err(|e| {
-        format!("muxer '{muxer_name}' could not write its header for output '{path_str}': {e}")
+        format!("muxer '{muxer_name}' could not write its header for output '{path_str}': {e}; check that the path is writable")
     })?;
 
     // ── Set up resampler (F32 packed → encoder's native format/rate) ─
@@ -385,8 +392,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
             )
             .map_err(|e| {
                 format!(
-                    "resampler {src_format:?}@{src_rate}Hz -> {dst_format:?}@{dst_rate}Hz \
-                     could not be created: {e}"
+                    "resampler {src_format:?}@{src_rate}Hz -> {dst_format:?}@{dst_rate}Hz could not be created: {e}; the encoder must accept this format"
                 )
             })?,
         )
@@ -429,7 +435,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
         let frame_to_send = if let Some(ref mut resampler) = resampler {
             let mut converted = AudioFrame::empty();
             resampler.run(&f32_frame, &mut converted).map_err(|e| {
-                format!("resampling from {src_format:?} to {dst_format:?} failed: {e}")
+                format!("resampling from {src_format:?} to {dst_format:?} failed: {e}; the frame must be valid F32 packed audio")
             })?;
             // Preserve PTS so the encoder can stamp packets correctly
             converted.set_pts(f32_frame.pts());
@@ -451,8 +457,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
                     packet.set_stream(stream_index);
                     packet.write_interleaved(&mut octx).map_err(|e| {
                         format!(
-                            "packet (pts={pts}, stream {stream_index}) could not be written \
-                                 to muxer '{muxer_name}': {e}"
+                            "packet (pts={pts}, stream {stream_index}) could not be written to muxer '{muxer_name}': {e} (the packet must match the stream)"
                         )
                     })?;
                 }
@@ -469,7 +474,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
                 }
                 Err(e) => {
                     return Err(format!(
-                        "encoder '{encoder_name}' failed while receiving a packet at pts={pts}: {e}"
+                        "encoder '{encoder_name}' failed while receiving a packet at pts={pts}: {e}; the encoder must produce valid packets"
                     ))
                 }
             }
@@ -485,7 +490,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
     // Send EOF to switch the encoder into draining mode, then pull every
     // remaining packet until the encoder reports `Eof`.
     encoder.send_eof().map_err(|e| {
-        format!("encoder '{encoder_name}' could not be flushed at end of stream: {e}")
+        format!("encoder '{encoder_name}' could not be flushed at end of stream: {e}; send_eof must follow the last frame")
     })?;
 
     let is_flac = format == AudioFormat::Flac;
@@ -505,8 +510,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
                         log::warn!("FLAC flush: muxer rejected a trailing packet ({e}); dropped");
                     } else {
                         return Err(format!(
-                            "packet at pts={pts} could not be written to muxer '{muxer_name}' \
-                             while flushing: {e}"
+                            "packet at pts={pts} could not be written to muxer '{muxer_name}' while flushing: {e}; the muxer must accept flush packets"
                         ));
                     }
                 }
@@ -523,7 +527,7 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
             }
             Err(e) => {
                 return Err(format!(
-                "encoder '{encoder_name}' failed while receiving a flush packet at pts={pts}: {e}"
+                "encoder '{encoder_name}' failed while receiving a flush packet at pts={pts}: {e}; the encoder must drain after send_eof"
             ))
             }
         }
@@ -534,12 +538,15 @@ pub fn ffmpeg_encode(buffer: &AudioBuffer, format: AudioFormat) -> Result<Vec<u8
     }
 
     octx.write_trailer().map_err(|e| {
-        format!("muxer '{muxer_name}' could not write its trailer for output '{path_str}': {e}")
+        format!("muxer '{muxer_name}' could not write its trailer for output '{path_str}': {e}; the file must stay writable until then")
     })?;
 
     // ── Read back ────────────────────────────────────────────────────
     let result = fs::read(&tmp_path).map_err(|e| {
-        format!("encoded output file '{}' could not be read back: {e}", tmp_path.display())
+        format!(
+            "encoded output file '{}' could not be read back: {e}; the temp file must still exist",
+            tmp_path.display()
+        )
     })?;
 
     // The bytes are in memory now; the guard removes the temp file when it goes

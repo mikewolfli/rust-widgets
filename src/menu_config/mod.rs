@@ -92,12 +92,14 @@ pub fn actions_from_json(text: &str) -> Result<Vec<crate::action::ActionDefiniti
             }
             '}' => {
                 if depth == 0 {
-                    return Err(String::from("actions JSON has an unmatched `}`"));
+                    return Err(String::from(
+                        "actions JSON has an unmatched `}`; the input must pair every `}` with an opening `{`",
+                    ));
                 }
                 depth -= 1;
                 if depth == 0 {
                     let begin = start.take().ok_or_else(|| {
-                        String::from("actions JSON has an object with no opening brace")
+                        String::from("actions JSON has an object with no opening brace; the input must open every object with `{`")
                     })?;
                     let object = &body[begin..=index];
                     actions.push(
@@ -110,7 +112,9 @@ pub fn actions_from_json(text: &str) -> Result<Vec<crate::action::ActionDefiniti
         }
     }
     if depth != 0 || in_string {
-        return Err(String::from("actions JSON ends inside an object or string"));
+        return Err(String::from(
+            "actions JSON ends inside an object or string; the input must close every object and string before the array ends",
+        ));
     }
     Ok(actions)
 }

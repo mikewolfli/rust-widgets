@@ -255,7 +255,7 @@ impl AtspiAccessible {
     /// expects for an object whose parent is the application frame the bridge does not model.
     fn get_parent(&self) -> (String, zbus::OwnedObjectPath) {
         let root = zbus::OwnedObjectPath::try_from("/")
-            .unwrap_or_else(|_| zbus::OwnedObjectPath::try_from("/").expect("root path"));
+            .unwrap_or_else(|_| zbus::OwnedObjectPath::try_from("/").expect("root object path must be a valid zbus object path"));
         (self.path.clone(), root)
     }
 

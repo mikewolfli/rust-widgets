@@ -846,7 +846,7 @@ impl WidgetProperties for SegmentedControl {
                 // Checked in full **before** anything is replaced, so a refused update leaves the
                 // live items untouched rather than half-swapped.
                 list.validate_against(&SEGMENT_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("segmented_control.items refused: {violation}");
+                    log::warn!("segmented_control.items refused: {violation}; every item must match SEGMENT_ITEM_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

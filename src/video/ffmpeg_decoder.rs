@@ -144,7 +144,7 @@ impl FfmpegDecoder {
 
         let byte_len = data.len();
         let stream_io = StreamIo::from_read_seek(Cursor::new(data)).map_err(|e| {
-            format!("{byte_len} in-memory bytes could not be wrapped for FFmpeg's demuxer: {e}")
+            format!("{byte_len} in-memory bytes could not be wrapped for FFmpeg's demuxer: {e}; check that the buffer is seekable")
         })?;
         let input = ffmpeg_next::format::input_from_stream(stream_io, None, None).map_err(|e| {
             format!(
@@ -177,8 +177,7 @@ impl FfmpegDecoder {
         let codec_ctx =
             ffmpeg_next::codec::Context::from_parameters(stream.parameters()).map_err(|e| {
                 format!(
-                    "video codec parameters could not be turned into a decoder context: {e} \
-                     (the stream header may be truncated)"
+                    "video codec parameters could not be turned into a decoder context: {e}; check that the stream header is not truncated"
                 )
             })?;
 
@@ -192,7 +191,7 @@ impl FfmpegDecoder {
             unsafe { ((*params.as_ptr()).width, (*params.as_ptr()).height) }
         };
         let decoder = codec_ctx.decoder().video().map_err(|e| {
-            format!("video decoder {source_width}x{source_height} could not be opened: {e}")
+            format!("video decoder {source_width}x{source_height} could not be opened: {e}; check that the codec is supported")
         })?;
 
         // Create the RGBA scaler.
@@ -203,7 +202,7 @@ impl FfmpegDecoder {
         )
         .map_err(|e| {
             format!(
-                "colour converter {}x{} {:?} -> RGBA could not be created: {e}",
+                "colour converter {}x{} {:?} -> RGBA could not be created: {e}; check that the source pixel format is supported",
                 decoder.width(),
                 decoder.height(),
                 decoder.format()
@@ -236,8 +235,7 @@ impl FfmpegDecoder {
 
         self.scaler.run(frame, &mut rgb).map_err(|e| {
             format!(
-                "frame {width}x{height} could not be converted to RGBA for output: {e} \
-                     (the scaler needs matching source format and size)"
+                "frame {width}x{height} could not be converted to RGBA for output: {e}; the source format and size must match the scaler"
             )
         })?;
 
@@ -249,7 +247,7 @@ impl FfmpegDecoder {
         // row by row into the tight `width * height * 4` RGBA layout the rest of
         // the pipeline (and `VideoFrame`) expects (N-S-54).
         let data = pack_rgba_rows(rgb.data(0), rgb.stride(0), width as usize, height as usize)
-            .map_err(|e| format!("frame {width}x{height} could not be packed for output: {e}"))?;
+            .map_err(|e| format!("frame {width}x{height} could not be packed for output; the frame buffer must be large enough: {e}"))?;
 
         // Determine timestamp.
         let pts = frame.pts();
@@ -287,8 +285,7 @@ impl FfmpegDecoder {
                 }
                 Err(e) => {
                     return Err(format!(
-                        "packet after frame {} could not be read from the container (the file \
-                         may be truncated): {e}",
+                        "packet after frame {} could not be read from the container: {e}; check that the file is not truncated",
                         self.frame_index
                     ))
                 }
@@ -318,8 +315,7 @@ impl FfmpegDecoder {
                                 // run this long names a systematic failure that would otherwise
                                 // present as an empty video with no error signal.
                                 return Err(format!(
-                                    "RGBA conversion failed for {} consecutive frames; the last \
-                                     failure was frame {} with source pixel format {:?}: {e}",
+                                    "RGBA conversion failed for {} consecutive frames; the last failure was frame {} with source pixel format {:?}: {e}; check that the scaler supports the source pixel format",
                                     failures,
                                     self.frame_index,
                                     self.decoder.format()
@@ -396,8 +392,7 @@ impl VideoDecoderTrait for FfmpegDecoder {
 
         self.input.seek(target, ..).map_err(|e| {
             format!(
-                "seek to {time:.3}s (AV_TIME_BASE {target}) failed: {e}; the container may \
-                 not be seekable"
+                "seek to {time:.3}s (AV_TIME_BASE {target}) failed: {e}; check that the container is seekable"
             )
         })?;
 
@@ -446,11 +441,11 @@ const AV_TIME_BASE: i64 = 1_000_000;
 /// timestamp and seeking to an arbitrary place (N-S-53).
 fn seconds_to_av_time_base(seconds: f64) -> Result<i64, String> {
     if !seconds.is_finite() {
-        return Err(format!("seek target {seconds} is not a finite number of seconds"));
+        return Err(format!("seek target {seconds} must be a finite number of seconds"));
     }
     if seconds < 0.0 {
         return Err(format!(
-            "seek target {seconds}s is negative; seeks are measured from the start"
+            "seek target {seconds}s is negative; the seek time must be non-negative (seeks are measured from the start)"
         ));
     }
     let micros = seconds * AV_TIME_BASE as f64;
@@ -486,13 +481,13 @@ fn pack_rgba_rows(
     height: usize,
 ) -> Result<Vec<u8>, String> {
     let row_bytes =
-        width.checked_mul(4).ok_or_else(|| format!("RGBA row width {width} × 4 overflows"))?;
+        width.checked_mul(4).ok_or_else(|| format!("RGBA row width {width} × 4 overflows usize; the frame width must be reduced"))?;
     let total = row_bytes
         .checked_mul(height)
-        .ok_or_else(|| format!("RGBA buffer {width}x{height} overflows"))?;
+        .ok_or_else(|| format!("RGBA buffer {width}x{height} overflows usize; the frame size must be reduced"))?;
     if height > 0 && stride < row_bytes {
         return Err(format!(
-            "RGBA plane stride {stride} is smaller than one row of {row_bytes} bytes"
+            "RGBA plane stride {stride} is smaller than one row of {row_bytes} bytes; the stride must be at least one row"
         ));
     }
     // Only the rows that actually exist need to fit: a zero-height plane has no
@@ -500,13 +495,13 @@ fn pack_rgba_rows(
     if height > 0 {
         let last_row_start = stride
             .checked_mul(height - 1)
-            .ok_or_else(|| "RGBA plane row offset overflows".to_string())?;
+            .ok_or_else(|| "RGBA plane row offset overflows usize; the frame height must be reduced".to_string())?;
         let last_row_end = last_row_start
             .checked_add(row_bytes)
-            .ok_or_else(|| "RGBA plane end offset overflows".to_string())?;
+            .ok_or_else(|| "RGBA plane end offset overflows usize; the frame buffer size must be reduced".to_string())?;
         if last_row_end > plane.len() {
             return Err(format!(
-                "RGBA plane is {} bytes but {width}x{height} at stride {stride} needs {last_row_end}",
+                "RGBA plane is {} bytes but {width}x{height} at stride {stride} needs {last_row_end} bytes; the plane must be large enough",
                 plane.len()
             ));
         }

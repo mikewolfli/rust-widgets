@@ -56,7 +56,7 @@ pub(crate) use containers::cached_gradient_arc;
 // The reference's own 256-entry ramp builder, shared with the WGPU bridge so a bridged gradient
 // uploads the table the software rasteriser would have sampled rather than re-interpolating the
 // stops on the GPU (which would drift at every stop boundary).
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use containers::gradient_ramp_lut;
 
 // Bounded coordinate arithmetic shared by the software and SVG backends.
@@ -69,11 +69,11 @@ pub(crate) use pixel_ops::glyph_rects;
 // The anti-aliased stroke coverage the reference samples for `DrawLineAA`, re-exported so the
 // WGPU bridge asks the same kernel instead of re-deriving the sample grid (one implementation,
 // principle #101).
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use pixel_ops::line_stroke_coverage_grid;
 
 // The one bilinear sampler a scaled image uses. Shared with the WGPU command rasteriser so its CPU
 // parity path resamples exactly as `draw_image_quad` does instead of carrying a second copy.
 pub(crate) use pixel_ops::{rounded_rect_effective_radii, uniform_radii};
-#[cfg(feature = "gpu-wgpu")]
+#[cfg(feature = "gpu")]
 pub(crate) use primitives::sample_bilinear;

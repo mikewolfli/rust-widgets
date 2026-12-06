@@ -1376,10 +1376,15 @@ impl EventLoop {
         *lock(&self.running) = true;
     }
 
-    /// Processes one queued event and pumps timers in the mini profile.
+    /// Processes one queued event and pumps timers, synchronously.
     ///
-    /// Mini builds do not spawn a background thread, so hosts must call this
-    /// from their own frame/input loop to make `post_event` and timers live.
+    /// This is the pump a host (or a test) calls from its own frame/input loop to make
+    /// `post_event` and timers live without a background thread. It was `alloc_frugal`-only,
+    /// which meant the **Full** profiles had no synchronous step at all: their tests could only
+    /// drive events by dispatching them by hand, and could not observe the loop's own queue,
+    /// priority order or animation-frame contract (B32-S5-08 / F-15). The body compiled and
+    /// behaves identically in every profile, so the gate was removed rather than duplicated into
+    /// a test-only copy.
     ///
     /// # Priority (D09-EVT-06)
     ///
@@ -1394,19 +1399,41 @@ impl EventLoop {
     /// discarded before dispatch and its cancellation entry is consumed, exactly as the
     /// threaded loop does).
     ///
+    /// # Who owns the queue
+    ///
+    /// Stepping synchronously is legal exactly when no other driver owns the queue. In a full
+    /// build that means "no loop thread is running": once [`Self::start`] has spawned the
+    /// thread, the thread is the queue's consumer and a pump here would race it, so `pump_once`
+    /// returns `false` and leaves the event for the thread. Before `start` — and again after
+    /// [`Self::stop`] has joined the thread — the host (or a test) owns the queue and may pump it
+    /// directly; this is the hand-off a host uses when it would rather drive its own frame loop.
+    /// The frugal profiles have no thread at all: there `start`/`stop` only set the running flag,
+    /// and the pump honours that flag (a stopped frugal loop consumes nothing).
+    ///
     /// # Gestures in this profile
     ///
-    /// It does **not** route touch through a gesture engine, because the gesture registry is
-    /// compiled only for `all(feature = "touch", not(alloc_frugal))` and this pump exists only in
-    /// the allocation-frugal profiles. A `mini`/`embedded` build with `touch` therefore delivers
-    /// raw `Touch*` events and recognises no gestures; a host that needs them must do so itself.
-    /// The earlier wording claimed parity with the threaded loop, which this profile has never
-    /// had (W4-30).
-    #[cfg(alloc_frugal)]
+    /// It does **not** route touch through a gesture engine. The registry is built on the loop
+    /// thread (`all(feature = "touch", not(alloc_frugal))`) and the synchronous pump does not
+    /// maintain one, so a host or test that drives its own loop with `touch` enabled receives raw
+    /// `Touch*` events and must run recognition itself. With the threaded loop started, gestures
+    /// are recognised there as usual. The earlier wording claimed parity with the threaded loop,
+    /// which the pump has never had (W4-30).
     pub fn pump_once(&mut self) -> bool {
+        // See "Who owns the queue": a running thread is the queue's consumer, so the pump yields
+        // to it rather than racing. A never-started (or stopped) full-build loop has no thread and
+        // is pumped directly; a frugal loop is driven solely by the pump and honours its flag.
+        #[cfg(not(alloc_frugal))]
+        if self.thread_handle.is_some() {
+            return false;
+        }
+        #[cfg(alloc_frugal)]
         if !self.is_running() {
             return false;
         }
+        // `mini` has no timer worker, so the pump is what emits due timers. A Full build's
+        // `TimerManager` runs a thread that posts them into this same queue, so the pump's job
+        // there is only to drain — ticking again would double-post.
+        #[cfg(alloc_frugal)]
         self.timer_manager.pump();
         // This pump is the consumer of the queue's wake dedup (W-P06): clearing the flag before
         // selecting work means a post that lands after this point sets it again and wakes the
@@ -2584,12 +2611,14 @@ mod tests {
         );
     }
 
-    /// The `mini` synchronous pump honours the same cancellation contract as the
-    /// threaded loop: a cancelled frame is discarded before dispatch.
+    /// The synchronous pump honours the same cancellation contract as the threaded loop: a
+    /// cancelled frame is discarded before dispatch.
     ///
-    /// Only compiled (and only runnable) under `alloc_frugal`, because `pump_once` itself is;
-    /// there is no desktop equivalent to exercise. The desktop dispatch-phase tests
-    /// (`a_pending_cancel_prevents_the_callback`) cover the same contract for the threaded loop.
+    /// Compiled only under `alloc_frugal`: the full-build pump has its own coverage in
+    /// `tests/event_loop_pump_test.rs` (which exercises the thread-free configuration a full
+    /// build uses), and the threaded dispatch-phase tests (`a_pending_cancel_prevents_the_callback`)
+    /// cover the same contract for the loop thread. This test keeps the frugal pipeline honest
+    /// where `start` is only the running flag.
     #[cfg(alloc_frugal)]
     #[test]
     fn pump_once_honours_cancellation() {

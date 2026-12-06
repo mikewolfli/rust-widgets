@@ -106,11 +106,12 @@ fn query(key: &str) -> Option<u32> {
         )
         .await
         .ok()?;
-        // `OwnedVariant` is the current name; `zvariant::OwnedValue` is deprecated in the zbus
-        // version this target resolves.
-        let value: zbus::OwnedVariant =
+        // zbus 5.19 returns a `zvariant::OwnedValue` for a variant payload; the `OwnedVariant`
+        // alias this code used does not exist in that release. Recover the `u32` through the
+        // fallible conversion rather than a downcast helper (5.15 no longer has one).
+        let value: zbus::zvariant::OwnedValue =
             proxy.call("Read", &("org.freedesktop.appearance", key)).await.ok()?;
-        value.downcast_ref::<u32>().ok()
+        u32::try_from(&value).ok()
     })
 }
 
@@ -123,11 +124,10 @@ fn session_connection() -> Option<zbus::Connection> {
     if let Some(connection) = guard.as_ref() {
         return Some(connection.clone());
     }
-    // zbus 6's builder is async; `Builder::session()` itself is infallible.
-    let connection = pollster::block_on(
-        zbus::connection::Builder::session().method_timeout(METHOD_TIMEOUT).build(),
-    )
-    .ok()?;
+    // `Builder::session()` is fallible in zbus 5.19; the builder still carries
+    // `method_timeout`, so the session result is unwrapped before it is configured.
+    let builder = zbus::connection::Builder::session().ok()?;
+    let connection = pollster::block_on(builder.method_timeout(METHOD_TIMEOUT).build()).ok()?;
     *guard = Some(connection.clone());
     Some(connection)
 }

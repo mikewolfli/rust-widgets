@@ -2074,7 +2074,9 @@ impl GridTableWidget {
         }
         drop(cache);
         std::cell::Ref::map(self.span_cache.borrow(), |cache| {
-            cache.as_ref().expect("the span run was just built")
+            cache
+                .as_ref()
+                .expect("the `span_cache` must hold the span run built for this extent before it is read")
         })
     }
 

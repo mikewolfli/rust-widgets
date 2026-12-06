@@ -713,7 +713,9 @@ impl MenuBar {
             }
         }
         let bar = self.geometry();
-        let menu = self.attached_menu_mut(index).expect("attached above");
+        let menu = self.attached_menu_mut(index).expect(
+            "the attached menu for this index must exist; open_attached_menu checked it just above",
+        );
         let anchor = Point::new(rect.x, rect.y + rect.height as i32);
         // The bar's own geometry is the popup's viewport unless the host declares a
         // larger one: a menu bar sits at the top of the surface its menus drop into, so
@@ -1291,7 +1293,7 @@ impl WidgetProperties for MenuBar {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&MENU_BAR_ENTRY_SCHEMA).map_err(|violation| {
-                    log::warn!("menu_bar.entries refused: {violation}");
+                    log::warn!("menu_bar.entries refused: {violation}; the entries value must match the menu bar entry schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("entries"),
                         reason: crate::compat::format!("{violation}"),

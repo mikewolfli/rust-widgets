@@ -1521,7 +1521,7 @@ impl WidgetProperties for PieMenu {
                 // Checked in full before anything is replaced, so a refused update leaves the live
                 // items untouched rather than half-swapped.
                 list.validate_against(&PIE_MENU_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("pie_menu.items refused: {violation}");
+                    log::warn!("pie_menu.items refused: {violation}; the items value must match the pie menu item schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),
@@ -1537,8 +1537,11 @@ impl WidgetProperties for PieMenu {
                 for item in &items {
                     if item.id() != 0 && seen.contains(&item.id()) {
                         return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!(
+                                "duplicate id {} in items; every item id must be unique or 0",
+                                item.id()
+                            ),
                             property: crate::compat::String::from("items"),
-                            reason: crate::compat::format!("duplicate id {} in items", item.id()),
                         });
                     }
                     seen.push(item.id());

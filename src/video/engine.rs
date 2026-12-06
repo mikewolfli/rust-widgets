@@ -90,7 +90,7 @@ impl DecodeWorker {
 
     fn send(&self, command: DecodeCommand) -> Result<(), String> {
         self.commands.send(command).map_err(|_| {
-            "the video decode thread has stopped; the source can no longer be read".to_string()
+            "the video decode thread has stopped; check that the player is still running and reopen the source".to_string()
         })
     }
 }
@@ -341,8 +341,8 @@ impl VideoEngine {
                     }
                     Some(_) => continue,
                     None => return Err(
-                        "the video decode thread stopped while seeking; the source can no longer \
-                         be read"
+                        "the video decode thread stopped while seeking; check the player state and \
+                         reopen the source"
                             .to_string(),
                     ),
                 }
@@ -584,7 +584,7 @@ impl VideoEngine {
         loop {
             let Some(event) = self.worker.recv() else {
                 return Err(
-                    "the video decode thread stopped unexpectedly; the source can no longer be read"
+                    "the video decode thread stopped unexpectedly; check the player state and reopen the source"
                         .to_string(),
                 );
             };
@@ -641,8 +641,8 @@ impl VideoEngine {
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => {
                     return Some(Err(
-                        "the video decode thread stopped unexpectedly; the source can no longer \
-                         be read"
+                        "the video decode thread stopped unexpectedly; check the player state and \
+                         reopen the source"
                             .to_string(),
                     ))
                 }

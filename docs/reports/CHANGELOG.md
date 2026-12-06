@@ -5,6 +5,57 @@ The canonical project changelog is maintained at [docs/reports/CHANGELOG.md](doc
 This root-level file exists for tools and release automation that expect `CHANGELOG.md` at repository root.
 When the two disagree, this file is the one that ships; `tools/check_changelog_sync.sh` keeps them identical.
 
+## 4.5.0 (2026-12-07) — verification spiral, one GPU capability, and the designer CLI round-trip
+
+The BLUE32 spiral (S0–S8) is closed: every layer now has executable evidence, and the checks that
+were previously reports or drafts are gates or CI jobs.
+
+### Added
+
+- **Headless UAT channel** — `HeadlessScene` (stub platform → window → tree → input → paint →
+  RGBA → snapshot) plus five journeys: form, data table, editor, chart, dialog stack.
+- **wasm runtime tests** — ten `#[wasm_bindgen_test]` logic suites run under Node, plus a CI job.
+- **`rwui rust2json`** — reverses generated Rust back to a document (focused parser; both
+  targets; documented boundaries).
+- **CSS static cascade** — `rwui` now applies a bundle's `theme.css` / `--css` to the generated
+  Rust for the supported selector/declaration subset; unsupported rules still report `RWCLI-006`.
+- **Gates** — `check_error_messages_ratchet.sh` (monotone baseline) and
+  `check_public_api_mechanism_words.sh` (shape-anchored, allowlist with reasons).
+- **CI** — mini/embedded test jobs, `--all-targets` coverage, suites feature matrix, and the wasm
+  node job.
+- **Tests** — frame-budget baseline (`PerformanceSnapshot`), 10-family hover matrix, dual-language
+  snapshot, a11y tree assertions, and image bad-blob rejection.
+
+### Changed
+
+- **One GPU capability**: `gpu` now means the wgpu backend and includes `pollster`; `gpu-wgpu`
+  and `wgpu` remain compatibility aliases. Code gates on `gpu` only.
+- **Error messages** — all 751 production messages now name the input and state the expected
+  form (0 findings, down from 271 before the scanner itself was fixed to read wrapped literals
+  and multi-word phrases).
+- **Windows / OpenHarmony** — Windows `--all-targets` type-checks via xwin; the OpenHarmony
+  cross gate compiles, links and lints three triples against the SDK.
+
+### Fixed
+
+- `CustomPaintControlBackend` implements `pop_widget_trigger_event_for` (the resize trigger drain
+  was a silent no-op on the primary desktop backend).
+- `pump_once` is available in every profile with a queue-ownership guard: a running loop thread
+  keeps the queue, an unstarted or stopped loop can be pumped.
+- `desktop,no-declarative-view` compiles (`WIRE_PROP_PREFIX` fallback).
+- `jni` is pinned to 0.21: the 0.22 bump shipped without a migration and broke `android-jni`.
+- `wayland/portal.rs` follows zbus 5.19 (`zvariant::OwnedValue`, fallible `Builder::session()`).
+
+### Validation
+
+`cargo test --features desktop --no-fail-fast` → 11,143 passed / 0 failed / 26 ignored
+(`desktop` now includes the GPU tests through `wgpu → gpu`); CLI → 46 + 13 + 6 + 11 + 5 passed;
+suites → 1,413 / 0; wasm → 43 / 0 / 16; clippy (desktop, all targets) → 0 warnings;
+`check_profiles`, `check_profile_target_matrix` (15/15), `check_error_messages_ratchet` (0/751),
+`check_public_api_mechanism_words` (47 allowlisted) and the rest of the gate set are green.
+
+No public signatures were removed; `gpu-wgpu` still enables the GPU backend.
+
 ## 4.4.1 (2026-11-16) — lockfile drift sweep
 
 A consistency round: every lockfile in the repository now resolves the `rust_widgets` path

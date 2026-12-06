@@ -121,20 +121,23 @@ impl Snapshot {
         let bytes = fs::read(&path).map_err(|e| e.to_string())?;
         if bytes.len() < SNAPSHOT_HEADER_LEN {
             return Err(format!(
-                "corrupt snapshot '{}': {} bytes is shorter than the {SNAPSHOT_HEADER_LEN}-byte header",
+                "corrupt snapshot '{}': {} bytes is shorter than the {SNAPSHOT_HEADER_LEN}-byte header; the file must include a full header",
                 path.display(),
                 bytes.len()
             ));
         }
         if &bytes[..SNAPSHOT_MAGIC.len()] != SNAPSHOT_MAGIC {
-            return Err(format!("corrupt snapshot '{}': bad magic", path.display()));
+            return Err(format!(
+                "corrupt snapshot '{}': bad magic; the file must begin with the snapshot magic bytes",
+                path.display()
+            ));
         }
         let width = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
         let height = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
         let data_len = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) as usize;
         if SNAPSHOT_HEADER_LEN + data_len != bytes.len() {
             return Err(format!(
-                "corrupt snapshot '{}': header declares {data_len} bytes but {} remain",
+                "corrupt snapshot '{}': header declares {data_len} bytes but {} remain; the recorded length must match the bytes after the header",
                 path.display(),
                 bytes.len() - SNAPSHOT_HEADER_LEN
             ));

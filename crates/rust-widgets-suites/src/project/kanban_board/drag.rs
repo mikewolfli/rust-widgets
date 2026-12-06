@@ -332,3 +332,38 @@ impl KanbanBoard {
         moved || lane_changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn autoscroll_requires_an_active_drag() {
+        // Three default-width columns overflow the viewport, so there is somewhere to scroll.
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 400, 400));
+        for id in ["a", "b", "c"] {
+            board.add_column(KanbanColumn::new(id, id));
+        }
+        board.add_card(0, KanbanCard::new("card", "Card"));
+        let start = board.card_rect(CardPosition { column: 0, card: 0 }).expect("card laid out");
+        let origin = Point::new(start.x + 10, start.y + 10);
+        let edge = Point::new(395, 100);
+
+        board.autoscroll_drag(edge);
+        assert_eq!(board.horizontal_scroll(), 0, "without a drag there is nothing to advance");
+
+        board.begin_card_drag(CardPosition { column: 0, card: 0 }, origin);
+        board.update_card_drag(Point::new(origin.x + CARD_DRAG_THRESHOLD + 1, origin.y));
+        assert!(board.is_dragging_card());
+        board.autoscroll_drag(edge);
+        assert_eq!(board.horizontal_scroll(), HORIZONTAL_SCROLL_STEP);
+
+        board.cancel_drag();
+        board.autoscroll_drag(edge);
+        assert_eq!(
+            board.horizontal_scroll(),
+            HORIZONTAL_SCROLL_STEP,
+            "a cancelled drag no longer advances the board"
+        );
+    }
+}

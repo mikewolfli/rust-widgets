@@ -420,8 +420,7 @@ pub unsafe extern "C" fn rw_widget_set_style(widget_id: u64, declaration: *const
             let property = text.split(':').next().unwrap_or("").trim();
             if !property.is_empty() && !crate::style::CssParser::is_known_property(property) {
                 return Err(format!(
-                    "unknown style property {property:?}; see the styling chapter of the cookbook \
-                     for the accepted names"
+                    "unknown style property {property:?}; see the styling chapter of the cookbook for the accepted names; the property must be one of those names"
                 ));
             }
             let mut style = widget.style().clone();

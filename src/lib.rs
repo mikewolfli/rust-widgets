@@ -291,8 +291,8 @@ pub mod video;
 /// stripped-profile rule cannot drift apart (BLUE15 rule #57).
 #[cfg(declarative_view)]
 pub mod view;
-/// Optional WGPU GPU acceleration backend (gated behind `gpu-wgpu` feature).
-#[cfg(feature = "gpu-wgpu")]
+/// Optional WGPU GPU acceleration backend (gated behind `gpu` feature).
+#[cfg(feature = "gpu")]
 pub mod wgpu_backend;
 /// Widget definitions and widget helpers.
 pub mod widget;

@@ -214,11 +214,14 @@ pub fn json_to_view_tree(json: &str) -> Result<JsonViewTree, String> {
         dropped: Vec::new(),
         layouts: Vec::new(),
     };
-    let root =
-        project.root().ok_or_else(|| String::from("the parsed document has no root node"))?;
+    let root = project.root().ok_or_else(|| {
+        String::from(
+            "the parsed project has no root node; the JSON document must declare a root widget object",
+        )
+    })?;
     let converted = conversion.convert_node(root, &[]).ok_or_else(|| {
         String::from(
-            "the root node is excluded by its own `breakpoints` list; a preview needs a root",
+            "the root node is excluded by its own `breakpoints` list; the JSON document must include a root widget in every selected breakpoint",
         )
     })?;
     Ok(JsonViewTree {

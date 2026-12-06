@@ -567,8 +567,10 @@ impl WidgetProperties for SummaryRow {
                 };
                 list.validate_against(&SUMMARY_VALUE_SCHEMA).map_err(|violation| {
                     CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `values` list must match SUMMARY_VALUE_SCHEMA: {violation}"
+                        ),
                         property: crate::compat::String::from("values"),
-                        reason: crate::compat::format!("{violation}"),
                     }
                 })?;
                 // Parse every pair first, so a rejected write cannot leave half the cells updated.
@@ -587,8 +589,8 @@ impl WidgetProperties for SummaryRow {
                 for (token, value) in updates {
                     if !self.set_value(&token, value) {
                         return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!("{token} is not a configured aggregate; a value row must name one of the configured aggregate tokens"),
                             property: crate::compat::String::from("values"),
-                            reason: crate::compat::format!("{token} is not a configured aggregate"),
                         });
                     }
                 }

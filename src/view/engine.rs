@@ -940,7 +940,9 @@ impl ViewEngine {
         resolver: Option<&dyn crate::widget::icon_source::IconResourceResolver>,
         scope: Option<&str>,
     ) -> DiffReport {
-        let previous = self.current.take().expect("the caller checked that a tree is mounted");
+        let previous = self.current.take().expect(
+            "the view engine must have a mounted widget tree before a commit; the caller checks this, so current must be Some",
+        );
         let lookup = |path: &[usize], _index: usize| self.id_of_path.get(path).copied();
         // A row signal narrows the walk to one keyed container. `diff_scoped` refuses a signal
         // it cannot honour (a missing key, a differing path, a different control kind), and the

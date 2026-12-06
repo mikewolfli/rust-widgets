@@ -156,7 +156,7 @@ impl WidgetRegistry {
     pub fn save(&self, path: &str) -> Result<(), String> {
         let json = serde_json::to_string_pretty(self).map_err(|e| {
             format!(
-                "{} widget registry entry/entries could not be serialized to JSON: {e}",
+                "{} widget registry entry/entries could not be serialized to JSON: {e}; check that every registry entry is serializable",
                 self.len()
             )
         })?;

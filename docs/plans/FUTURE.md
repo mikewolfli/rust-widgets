@@ -109,10 +109,7 @@ This file tracks items that are currently not feasible to complete in the presen
     (`run()` graduating from the polling loop to `-[NSApplication run]`), plus
     migration sign-off from the cocoa backend.
   - Target completion signal: `NativeInteractive` parity and replacement-readiness.
-  - Review 2026-11-11 (issue-20261111): blocked on a macOS host for the `run()` graduation and the
-    parity run; this workspace is Linux. The bug found here in the 2026-11-11 sweep
-    (macos-legacy `windowDidResize:` delivering untranslated host ids) was fixed and is recorded in
-    `docs/log/log-20261111-1.md`.
+  - Review 2026-12-07 (blue32 §3.2 #5): the earlier note said "this workspace is Linux", which the macOS present evidence (blue29 §7.7 / `present_smoke`) contradicts. The remaining work is **code-side**: graduate `run()` from the polling loop to `-[NSApplication run]`, then obtain cocoa migration sign-off. It is not blocked on a host.
 
 - [x] ITEM 5b: cocoa-legacy macOS backend off-main-thread crash
   - Fixed 2026-09-11 (real bug found only on a macOS host).

@@ -23,7 +23,7 @@ impl Default for GpuCapability {
 }
 impl GpuCapability {
     /// Creates GPU capability from adapter information.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub fn from_adapter_info(adapter_info: &wgpu::AdapterInfo) -> Self {
         let supports_high_quality = matches!(
             adapter_info.device_type,

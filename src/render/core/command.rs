@@ -60,7 +60,7 @@ impl CompoundPath {
     /// and hand it here without moving the buffer into the command, which would lose its capacity
     /// and force a fresh allocation on the next call (W4-20). The constructed path owns exactly the
     /// bytes [`CompoundPath::new`] would have produced from equivalent vectors.
-    #[cfg(feature = "gpu-wgpu")]
+    #[cfg(feature = "gpu")]
     pub(crate) fn from_slices(
         points: &[Point],
         contours: &[(usize, usize)],

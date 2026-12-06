@@ -110,7 +110,7 @@ run_bench_featured "Tree Index" "tree_index_bench" "desktop" || FAILURES=$((FAIL
 echo "---"
 run_bench_featured "Capability" "capability_bench" "desktop,declarative-view" || FAILURES=$((FAILURES + 1))
 echo "---"
-run_bench_featured "Wgpu" "wgpu_bench" "gpu-wgpu" || FAILURES=$((FAILURES + 1))
+run_bench_featured "Wgpu" "wgpu_bench" "gpu" || FAILURES=$((FAILURES + 1))
 
 echo ""
 echo "═══════════════════════════════════════════════════════════"

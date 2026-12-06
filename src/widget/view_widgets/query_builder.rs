@@ -1396,7 +1396,7 @@ impl WidgetProperties for QueryBuilder {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&FILTER_FIELD_SCHEMA).map_err(|violation| {
-                    log::warn!("query_builder.fields refused: {violation}");
+                    log::warn!("query_builder.fields refused: {violation}; every field must match FILTER_FIELD_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("fields"),
                         reason: crate::compat::format!("{violation}"),
@@ -1416,7 +1416,7 @@ impl WidgetProperties for QueryBuilder {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&QUERY_ROW_SCHEMA).map_err(|violation| {
-                    log::warn!("query_builder.rows refused: {violation}");
+                    log::warn!("query_builder.rows refused: {violation}; every row must match QUERY_ROW_SCHEMA");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("rows"),
                         reason: crate::compat::format!("{violation}"),
@@ -1433,18 +1433,15 @@ impl WidgetProperties for QueryBuilder {
                 for row in &rows {
                     if row.field >= self.fields.len() {
                         return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!("field {} names no declared field; a row must name one of the {} declared fields", row.field, self.fields.len()),
                             property: crate::compat::String::from("rows"),
-                            reason: crate::compat::format!(
-                                "field {} names no declared field",
-                                row.field
-                            ),
                         });
                     }
                     if let Some(group) = row.group {
                         if !self.groups.iter().any(|candidate| candidate.id == group) {
                             return Err(CapabilityAccessError::ConstraintViolation {
+                                reason: crate::compat::format!("group {group} names no group; a row must name an existing group id"),
                                 property: crate::compat::String::from("rows"),
-                                reason: crate::compat::format!("group {group} names no group"),
                             });
                         }
                     }

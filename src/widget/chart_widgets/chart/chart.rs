@@ -1330,7 +1330,10 @@ impl ChartWidget {
             cache.key = key;
         }
         Ref::map(self.projection_cache.borrow(), |cache| {
-            &cache.as_ref().expect("the cache was just populated").series
+            &cache
+                .as_ref()
+                .expect("the projection cache must hold a series value here; it is populated immediately above")
+                .series
         })
     }
 

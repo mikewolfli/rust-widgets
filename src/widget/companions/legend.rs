@@ -368,8 +368,10 @@ fn expect_legend_entries(
     };
     list.validate_against(&LEGEND_ENTRY_SCHEMA).map_err(|violation| {
         CapabilityAccessError::ConstraintViolation {
+            reason: crate::compat::format!(
+                "the `entries` list must match LEGEND_ENTRY_SCHEMA: {violation}"
+            ),
             property: crate::compat::String::from("entries"),
-            reason: crate::compat::format!("{violation}"),
         }
     })?;
     let mut entries = Vec::with_capacity(list.len());

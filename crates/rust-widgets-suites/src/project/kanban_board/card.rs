@@ -458,3 +458,42 @@ impl Draw for KanbanCardView {
         crate::veil_if_disabled(&self.base, context);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_widgets::compat::{Arc, Mutex};
+
+    #[test]
+    fn card_view_cancel_discards_the_edit_buffer() {
+        let mut card = KanbanCardView::new(Rect::new(0, 0, 220, 72), "Original");
+        let edits = Arc::new(Mutex::new(0usize));
+        let sink = Arc::clone(&edits);
+        card.card_edited.connect(move |_| {
+            *sink.lock().expect("edit sink") += 1;
+        });
+
+        assert!(card.begin_title_edit());
+        card.handle_event(&Event::text_input(" changed"));
+        assert!(card.is_editing());
+        assert!(card.cancel_title_edit());
+        assert!(!card.is_editing());
+        assert_eq!(card.title(), "Original", "a cancelled rename restores the title");
+        assert_eq!(*edits.lock().expect("edit sink"), 0, "a cancelled edit is not reported");
+
+        // Re-opening from the restored title and committing it changes nothing.
+        assert!(card.begin_title_edit());
+        assert!(!card.commit_title_edit());
+        assert_eq!(card.title(), "Original");
+    }
+
+    #[test]
+    fn card_view_done_box_is_inset_from_the_card_edge() {
+        let card = KanbanCardView::new(Rect::new(30, 40, 220, 72), "Card");
+        let done = card.done_box_rect();
+        assert_eq!(done.x, 38);
+        assert_eq!(done.y, 48);
+        assert_eq!(done.width, 14);
+        assert_eq!(done.height, 14);
+    }
+}

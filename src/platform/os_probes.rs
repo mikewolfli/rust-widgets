@@ -258,10 +258,7 @@ pub fn spawn_print_job(job_file: &std::path::Path) -> Result<(), String> {
     if attempted {
         Err(last_error)
     } else {
-        Err(format!(
-            "no print spooler found: none of the known spooler commands could be spawned \
-             ({last_error}); install CUPS (`cups-client`) or a compatible `lpr` to print"
-        ))
+        Err(format!("no print spooler found: none of the known spooler commands could be spawned ({last_error}); provide CUPS (`cups-client`) or a compatible `lpr` to print"))
     }
 }
 
@@ -354,24 +351,18 @@ fn run_spooler_with_timeout(
                     // about to delete is not still open, and report the timeout honestly rather
                     // than as a submission. `kill_whole_group` reaps the direct child too.
                     super::child_process::kill_whole_group(&mut child);
-                    return Err(SpoolerFailure::Rejected(format!(
-                        "{program}: timed out after {}s without exiting; the job was not \
-                         confirmed as submitted",
-                        timeout.as_secs()
-                    )));
+                    return Err(SpoolerFailure::Rejected(format!("{program}: timed out after {}s without exiting; the spooler must exit before the job can be confirmed as submitted", timeout.as_secs())));
                 }
                 std::thread::sleep(SPOOLER_POLL_INTERVAL);
             }
             Err(error) => {
-                return Err(SpoolerFailure::Rejected(format!(
-                    "{program}: could not wait for the spooler: {error}"
-                )));
+                return Err(SpoolerFailure::Rejected(format!("{program}: could not wait for the spooler: {error}; check that the process is still running")));
             }
         }
     };
 
     let output = child.wait_with_output().map_err(|error| {
-        SpoolerFailure::Rejected(format!("{program}: could not read spooler output: {error}"))
+        SpoolerFailure::Rejected(format!("{program}: could not read spooler output: {error}; check the spooler stdout/stderr pipes"))
     })?;
 
     if status.success() {

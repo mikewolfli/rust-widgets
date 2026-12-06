@@ -594,7 +594,7 @@ mod tests {
 
     /// Minimal executor: drives one future to completion on the current thread.
     ///
-    /// `pollster` is only a dependency of the `gpu-wgpu` feature, so the unit
+    /// `pollster` is only a dependency of the `gpu` feature, so the unit
     /// tests cannot rely on it when built with a narrower feature set. A no-op
     /// waker is sufficient here because `request_adapter`/`enumerate_adapters`
     /// resolve without needing a real wake-up.

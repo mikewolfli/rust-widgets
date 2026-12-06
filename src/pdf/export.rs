@@ -153,10 +153,10 @@ impl PdfExportSettings {
         let names = ["top", "right", "bottom", "left"];
         for (index, margin) in self.margins.iter().enumerate() {
             if !margin.is_finite() {
-                return Err(format!("margin ({}) is not finite: {margin}", names[index]));
+                return Err(format!("margin ({}) must be a finite number of points, got {margin}", names[index]));
             }
             if *margin < 0.0 {
-                return Err(format!("margin ({}) is negative: {margin}", names[index]));
+                return Err(format!("margin ({}) must be non-negative, got {margin}", names[index]));
             }
         }
         let content_width = self.content_width();
@@ -166,9 +166,7 @@ impl PdfExportSettings {
             || content_width <= 0.0
             || content_height <= 0.0
         {
-            return Err(format!(
-                "margins leave no positive content area ({content_width} x {content_height})"
-            ));
+            return Err(format!("margins leave no positive content area ({content_width} x {content_height}); the margins must be smaller than the page"));
         }
         Ok(())
     }
@@ -248,8 +246,7 @@ impl PdfExporter {
     /// Export requires the SVG pipeline (not available in mini mode).
     #[cfg(alloc_frugal)]
     pub fn export(&self, _widgets: &mut [&mut dyn Draw], _path: &str) -> Result<(), String> {
-        Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` \
-             profile; build with a device profile (desktop/tablet/mobile) to export PDF"
+        Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` profile; this build must use a device profile (desktop/tablet/mobile) to export PDF"
             .to_string())
     }
 
@@ -285,8 +282,7 @@ impl PdfExporter {
     /// Render pages requires the SVG pipeline (not available in mini mode).
     #[cfg(alloc_frugal)]
     pub fn render_pages(&self, _widgets: &mut [&mut dyn Draw]) -> Result<Vec<ExportPage>, String> {
-        Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` \
-             profile; build with a device profile (desktop/tablet/mobile) to export PDF"
+        Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` profile; this build must use a device profile (desktop/tablet/mobile) to export PDF"
             .to_string())
     }
 }
@@ -648,8 +644,7 @@ pub fn export_to_pdf(widgets: &mut [&mut dyn Draw], path: &str) -> Result<(), St
 /// PDF export requires the SVG pipeline (not available in mini mode).
 #[cfg(alloc_frugal)]
 pub fn export_to_pdf(_widgets: &mut [&mut dyn Draw], _path: &str) -> Result<(), String> {
-    Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` \
-         profile; build with a device profile (desktop/tablet/mobile) to export PDF"
+    Err("PDF export needs the SVG pipeline, which is not compiled into the `mini` profile; this build must use a device profile (desktop/tablet/mobile) to export PDF"
         .to_string())
 }
 

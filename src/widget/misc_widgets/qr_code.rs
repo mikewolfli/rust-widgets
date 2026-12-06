@@ -446,15 +446,17 @@ fn choose_version_in(
             .checked_mul(8)
             .and_then(|bits| bits.checked_add(4 + count_indicator_bits(version)))
             .ok_or_else(|| {
-                QrEncodeError("data length overflows the encoder's bit budget".to_string())
+                QrEncodeError(
+                    "data length overflows the encoder's bit budget; the payload must be short enough to fit within 40 QR versions"
+                        .to_string(),
+                )
             })?;
         if needed_bits.div_ceil(8) <= spec.data_codewords {
             return Ok(version);
         }
     }
     Err(QrEncodeError(format!(
-        "byte-mode payload of {data_len} bytes does not fit any supported QR version ({}..={}) at \
-         EC level {ec:?}",
+        "byte-mode payload of {data_len} bytes does not fit any supported QR version ({}..={}) at EC level {ec:?}; shorten the payload or use a lower EC level",
         min_version, max_version
     )))
 }

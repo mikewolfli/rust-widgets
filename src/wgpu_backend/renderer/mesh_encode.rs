@@ -85,11 +85,19 @@ impl WgpuRenderer {
         let RenderCache {
             target, depth_target, vertices, mesh_indices, mesh_uniform, pack, ..
         } = &mut *cache;
-        let target = target.as_ref().ok_or_else(|| "render target missing".to_string())?;
-        let depth = depth_target.as_ref().ok_or_else(|| "depth target missing".to_string())?;
+        let target = target.as_ref().ok_or_else(|| {
+            "the render target must be present after ensure_target allocated it for these width and height values"
+                .to_string()
+        })?;
+        let depth = depth_target.as_ref().ok_or_else(|| {
+            "the depth target must be present after ensure_depth_target allocated it for these width and height values"
+                .to_string()
+        })?;
         let vertices = vertices.as_ref().ok_or_else(|| "vertex buffer missing".to_string())?;
         let indices = mesh_indices.as_ref().ok_or_else(|| "index buffer missing".to_string())?;
-        let uniform = mesh_uniform.as_ref().ok_or_else(|| "mvp uniform missing".to_string())?;
+        let uniform = mesh_uniform.as_ref().ok_or_else(|| {
+            "mvp uniform buffer must be present after ensure_mesh_uniform allocated it".to_string()
+        })?;
 
         self.queue.write_buffer(&uniform.buffer, 0, &mvp_bytes);
         if !pack.mesh_vertices.is_empty() {

@@ -129,7 +129,7 @@ fn decode_wav(data: &[u8]) -> Result<AudioBuffer, String> {
         let chunk_end = chunk_start.checked_add(chunk_size).ok_or("WAV chunk size overflow")?;
         if chunk_end > data.len() {
             return Err(format!(
-                "WAV chunk {:?} truncated: need {chunk_size} bytes, got {}",
+                "WAV chunk {:?} is truncated: expected {chunk_size} bytes, the file holds {}",
                 chunk_id,
                 data.len().saturating_sub(chunk_start)
             ));
@@ -152,9 +152,10 @@ fn decode_wav(data: &[u8]) -> Result<AudioBuffer, String> {
             // effective tag instead of guessing from bits_per_sample.
             if format_tag == 0xFFFE {
                 if chunk_data.len() < 40 {
-                    return Err("WAV fmt chunk uses WAVE_FORMAT_EXTENSIBLE but is too short \
-                         (needs 40 bytes to carry the SubFormat GUID)"
-                        .into());
+                    return Err(
+                        "WAVE_FORMAT_EXTENSIBLE fmt chunk requires the full 40 bytes its SubFormat GUID lives in"
+                            .into(),
+                    );
                 }
                 format_tag = u16::from_le_bytes([chunk_data[24], chunk_data[25]]);
             }
@@ -184,8 +185,8 @@ fn decode_wav(data: &[u8]) -> Result<AudioBuffer, String> {
     let bytes_per_sample = fmt.bytes_per_sample();
     if raw_samples.len() % bytes_per_sample != 0 {
         return Err(format!(
-            "WAV data chunk is {} bytes, which is not a whole number of {bits_per_sample}-bit \
-             samples ({} bytes each); the data chunk is truncated",
+            "WAV data chunk is {} bytes, not a whole number of {bits_per_sample}-bit samples \
+             ({} bytes each); the file is truncated and must end on a whole sample",
             raw_samples.len(),
             bytes_per_sample
         ));
@@ -276,7 +277,7 @@ fn decode_mp3(data: &[u8]) -> Result<AudioBuffer, String> {
             Err(minimp3_fixed::Error::Eof) => break,
             Err(e) => {
                 return Err(format!(
-                    "MP3 frame after {} decoded sample(s) could not be decoded: {e:?}",
+                    "MP3 frame after {} decoded sample(s) could not be decoded: {e:?} (the frame must be a valid MPEG audio frame)",
                     all_samples.len()
                 ))
             }
@@ -386,7 +387,7 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
                 RecoverableError::Skip => continue,
                 RecoverableError::Unrecoverable(reason) => {
                     return Err(format!(
-                        "audio stream could not be read after {} decoded sample(s): {reason}",
+                        "audio stream could not be read after {} decoded sample(s): {reason}; the container must stay readable",
                         all_samples.len()
                     ));
                 }
@@ -409,7 +410,7 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
                 // corruption, so report it explicitly.
                 RecoverableError::Unrecoverable(reason) => {
                     return Err(format!(
-                        "audio packet at {} decoded sample(s) could not be decoded: {reason}",
+                        "audio packet at {} decoded sample(s) could not be decoded: {reason}; every packet must be a valid frame",
                         all_samples.len()
                     ));
                 }
@@ -430,7 +431,7 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
     if all_samples.is_empty() {
         return Err(format!(
             "symphonia decoded zero audio samples from {} bytes: every packet was empty or \
-             skipped, so there is no PCM to return",
+             skipped, so the file must contain at least one non-empty audio frame",
             data.len()
         ));
     }

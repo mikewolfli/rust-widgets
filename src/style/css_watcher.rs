@@ -243,7 +243,7 @@ impl CssWatcher {
             Ok(())
         } else {
             Err(format!(
-                "stylesheet '{}' could not be loaded: it does not exist",
+                "stylesheet '{}' could not be loaded: it does not exist; check that the path is correct or create the file",
                 self.path.display()
             ))
         }

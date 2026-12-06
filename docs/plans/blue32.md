@@ -49,7 +49,7 @@
 | 离屏渲染读像素 | `src/widget/runtime/render.rs:796/958/1012`（`render_frame_tree` / `paint_widget_into` / `paint_tree_into`）；`src/render/backend/paint.rs:437`（`take_frame_rgba`） | §5 S2/S4/S7 像素级断言 |
 | 手势合成 | `src/gesture/engine.rs:535`（`process(&Event, now_ms)`）、`:645`（`process_update`）、`:235`（`set_tuning`）——纯时间驱动，可合成 | §5 S5 手势序列模拟 |
 | 控件级像素快照原语 | `src/widget/snapshot.rs:45`（`render_snapshot_at_scale`，任意 DPI RGBA）——**已实现、零调用方** | §5 S2 接入金样测试 |
-| 同步事件泵（受限） | `src/event/loop.rs:1406`（`pump_once`，仅 alloc_frugal 档） | §5 S5/S6 时序档位裁定 |
+| 同步事件泵 | `src/event/loop.rs`（`pump_once`，S5-08 已去 gate：Full 档无 loop 线程时由调用方 pump；线程在跑时让位） | §5 S5/S6 时序档位裁定 |
 | 像素快照管理器（闲置） | `src/test/snapshot.rs`（`Snapshot`/`SnapshotManager`/`PerformanceSnapshot`，RWSNAP01 格式）——tests/ 目录零使用 | §5 S4/S7 接入裁定 |
 | 迷你测试运行器（闲置） | `src/test/test_types.rs`（`TestRunner` 多步骤汇总） | §5 S7 旅程脚本候选 |
 | AI 体验素材 | `tools/check_error_messages.py`（错误消息可操作性报告）、`examples/export_capability_schema.rs:76`（全量 manifest JSON 导出 + `--check`） | §5 S8 |
@@ -117,8 +117,8 @@
 | ID | 发现 | 证据 | 落点 |
 |---|---|---|---|
 | F-14 | `TestHarness::dispatch_to` 跳过命中测试/capture/bubble/焦点/手势，非全链；全链注入只有 runtime `dispatch_*` | `src/test/harness.rs:85-98` | S5-01 裁定 |
-| F-15 | `pump_once` 仅 alloc_frugal 档可编译；Full 档测试无法确定性驱动真实 EventLoop | `src/event/loop.rs:1406` | 待裁定 → S6 |
-| F-16 | 事件注入 per-backend opt-in：`inject_drop_event` 仅 macOS 实现，wayland/windows/linux 缺 | `traits.rs:2626`；`macos/platform_impl.rs:1624` | 宿主受限 → S5-07 |
+| F-15 | `pump_once` 原先仅 alloc_frugal 档可编译；Full 档测试无法确定性驱动真实 EventLoop | `src/event/loop.rs` | 已裁定并实现 → S5-08（去 gate + 队列归属守卫：Full 未 start/已 stop 可 pump，loop 线程在跑时让位） |
+| F-16 | 事件注入 per-backend opt-in：上轮扫描称 `inject_drop_event` **仅 macOS** 有——已证伪。实际 11 个后端覆写，仅 `LinuxPlatform` 用 trait 默认（恒 `false`）；普查见 §8B | `traits.rs:2633`；`state_impl.rs:696`；`linux/platform_impl.rs` | 已复验 → S5-07 |
 | F-17 | GPU 像素读回依赖真窗口+真适配器（`FramePresenter::new` 需要 RawWindowHandle） | `render/present/presenter.rs:142` | 宿主受限 → S6-02 |
 | F-18 | IME 只有 Mock 全链（`MockImeBridge`）；四个真实桥无 headless 验证 | `src/platform/ime.rs:164-215` | 宿主受限 → S6 |
 | F-19 | 快照体系四机制并存口径不一：SVG 基线 / 控件 snapshot.rs / test snapshot.rs / check_snapshot_rasters | 各处 | 已裁定（S4-05）：**SVG 为主基线**（243 控件 × 双外观，字节精确）；**像素 `widget::snapshot` 为不变量层**（首圈 6 控件 × 1x/2x：缓冲区尺寸、墨迹存在、墨迹随密度增长），**不提交位图金样**（F-22：无 face 构建的 8×8 fallback 与 rustybuzz shaping 是两条测量路径，位图不可互换）；`check_snapshot_rasters` 保留为像素普查。**三层暂不合并**，合并判据 = 「像素层失败而 SVG 层全绿」的信息增量；观察窗口为 S2-05 接线后的下一轮。S2-05 的「金样入库」按本裁定取消，改为上述 1x/2x 不变量矩阵（已落地） |
@@ -137,7 +137,7 @@
 | F-27 | kanban/gantt「集中测试」结构脆弱：11 个实现文件内联全 0，96 个测试堆在 tests.rs | crates/rust-widgets-suites/src/project | 待修复 → S1 |
 | F-28 | maps companions 零测试：`tile_loader.rs`（唯一外部 I/O 部件）、zoom_control、scale_bar、common | crates/rust-widgets-suites/src/maps | 待修复 → S1 |
 | F-29 | `dependency_editor.rs` 零测试；devtools `diff_viewer` 的 viewer.rs/model.rs 零内测 | crates/rust-widgets-suites | 待修复 → S1 |
-| F-30 | CLI rust2json 反向转换未实现（blue31 §2 P4–P6 范围）；CSS 静态级联未实现（P1） | `crates/rust-widgets-cli/src/cli.rs:17-54`、`forward.rs:7-8` | blue31 条目 → §8B |
+| F-30 | CLI rust2json 反向转换未实现（blue31 §2 P4–P6 范围）；CSS 静态级联未实现（P1） | `crates/rust-widgets-cli/src/cli.rs`、`forward.rs` | **已实现（blue32 本轮）**：`rwui rust2json`（Default/Stripped 反向，边界见模块头）+ CSS 静态级联（支持的 selector/declaration 子集；未支持仍 `RWCLI-006`） |
 | F-31 | CLI 模块级单测真空（cli/bundle/forward/diagnostics/app 内联 0），全靠 19 个端到端测试 | crates/rust-widgets-cli | 待修复 → S1 |
 | F-32 | suites feature 矩阵只验证 3 个点（all/默认/form-only）；`web-http`（ureq）零测试 | ci.yml:323-342 | 待修复 → S6-04 |
 | F-33 | icons/font 子仓自身零测试（完整性门全在主 crate 且需 feature 组合）；单独构建无保护 | crates/rust-widgets-icons、-font | 待修复 → S1 |
@@ -161,7 +161,7 @@
 ## §3 Plan 文档核对清单（当前剩余未完成 Plan 条目）
 
 > 口径：2026-12-03 逐文档实测（`[x]`/`[~]`/`[ ]` 计数 + 逐条精读 + 与 `docs/plans/README.md`、
-> `CHANGELOG.md` 4.4.1、`docs/issues/issue-20261115.md` 交叉对账）。
+> `CHANGELOG.md` 4.5.0、`docs/issues/issue-20261115.md` 交叉对账）。
 > 本节只登记与映射，**不吞并条目**（README §5.4：同一件事不两处各写一半）；各条目的权威原文仍在来源文档。
 
 ### 3.1 汇总表（全部来源，一条不漏）
@@ -173,11 +173,11 @@
 | blue28.md | `[x]`35 / `[~]`7 / `[ ]`3（其中 1 个是过时提案头文本） | B28.25 桌面外壳集成、B28.28 电源/热提示（均 P3 具名暂缓）；行内子项 B28.13（Android/iOS/Wayland a11y 桥）、B28.18（Android/Harmony 真机）、B28.26（全屏/指针锁可选）、B28.33–36（条件后端边界文档） | 具名暂缓 + 宿主受限 |
 | blue29.md | `[x]`47 / `[ ]`7（2 个为叙述文本，真条目 5） | B29.10 Smooth 上线前置、B29.12 三平台画布接线（Android/OH/Windows）、B29.12 vsync 勾选框回填（实质近闭合）、B29.13 Android 实跑、B29.15 present_bench；外加 §7.12 未裁定（DrawImageScaled 档位）、ForcesCpu 具名按需（圆角/路径裁剪、matte、BackdropBlur、3D 五类） | 代码面 + 宿主受限 + 待裁定 |
 | blue30.md | `[x]`35 / `[ ]`=0 | 0 条（RW-44 B/C/D 777 名已入账；RW-58 全接入；RW-63 六步闭合） | 闭环 |
-| blue31.md | 计划阶段文档；§3 实施状态为权威 | §1 P1（Editor 内核抽取）+ §1 P2（MarkdownEditor 门面化）未开始；§1 P0 的 `editor::plugin` 暂缓（待消费者）；§1 P5 全量验证收尾未完；§2 P1 的 CSS 静态级联未实现；§2 P2–P6（共享选择器纯函数 / 主题+!important+json2css / rust2json 双方言 / roundtrip / CI）未开始；5 项人工确认未回填 | 计划中，未实现 |
+| blue31.md | 计划阶段文档；§3 实施状态为权威 | **§2 P1 CSS 静态级联已实现（blue32 4.5.0）；§2 P4 rust2json 已实现**；§1 P1（Editor 内核抽取）+ §1 P2（MarkdownEditor 门面化）未开始；§1 P0 的 `editor::plugin` 暂缓；§1 P5 全量验证收尾未完；§2 P2/P3/P5/P6 与 5 项人工确认未回填 | 部分已实现，其余计划中 |
 | FUTURE.md | `[x]`7 / `[ ]`5（README 写 6/6，过时） | ITEM 0 编译期路由闭包（架构决策）、ITEM 1 Linux 非 GTK 对等（策略）、ITEM 2 Harmony SDK（宿主）、ITEM 5 objc2 run() 毕业（宿主存疑+代码面）、ITEM 7 宿主不可见测试（≈58 个测试需重构或 Apple/Android 宿主） | 策略/宿主受限 |
 | TODO.md | `[x]`127 / `[ ]`=0 / `[~]`=0 | 0 条 | 闭环 |
 | steps.md | 文件自declare参考文档，但 Phase 7 三节仍 Pending + 12 个 `[ ]`，Last Updated 2026-03-07 | a11y/i18n/高级控件特性 12 条——其中 7.1 已被 blue24 §6 与 blue28 B28.13 大幅覆盖 | 陈旧参考，待回填 |
-| CHANGELOG.md | 4.4.1（2026-11-16），无 Unreleased 开放承诺 | 0 条 | 闭环 |
+| CHANGELOG.md | 4.5.0（2026-11-16），无 Unreleased 开放承诺 | 0 条 | 闭环 |
 
 ### 3.2 文档间口径矛盾（原则 #105 检查，7 条）
 
@@ -189,8 +189,14 @@
 6. blue29 的「Android 画布接线」在 B29.12（`[ ]`）与 B29.13 行内（`[x]`）两处各写一半且状态相反。
 7. `steps.md` 文件头称「Phase 1–N 已全部完成」而 Phase 7 仍 Pending——内部矛盾。
 
-> 处置：矛盾 1–4、6、7 属**文档修订**（本轮不改任何文档，登记为 §8A 的 DOC 条目，随下轮执行修订）；
-> 矛盾 5 属**复验后改写阻塞原因**。blue32 自身不复制这些内容的第二份事实。
+> **处置结果（2026-12-07，blue32 执行轮 29）**：
+> - #1/#4：README 已重写，不再包含「6 项已关闭」/「blue31 计划阶段」表述 → **已不适用**（无原文可改）。
+> - #2：`blue28.md` 头注改为「初稿提案；当前状态以文末状态表为准（35 `[x]` / 7 `[~]` / 3 `[ ]`）」。
+> - #3：`issue-20261115.md` §9.5 补「除具名暂缓/宿主受限项外」。
+> - #5：`FUTURE.md` ITEM 5 阻塞原因改为代码面（`run()` 毕业 + cocoa 迁移签收），删除「this workspace is Linux」。
+> - #6：`blue29.md` B29.12 明写「B29.13 表中 Android 的 ✅ 指句柄/JNI 已编译，不是画布接线」。
+> - #7：`steps.md` 头注改为「Phase 1–6 已完成；Phase 7 仍有 12 条 `[ ]`」。
+> blue32 自身不复制这些内容的第二份事实。
 
 ---
 
@@ -357,7 +363,7 @@ flowchart TD
 | IME | `MockImeBridge` composition/commit/cancel | 组合串、提交失败不残留 |
 | 手势 | `GestureEngine::process(&Event, now_ms)` 合成时间序列 | Tap/DoubleTap/LongPress/Swipe/Pinch/Rotate |
 | resize | `dispatch_resize` / stub `queue_resize_trigger` | 布局重排（S5-06） |
-| DnD | `inject_drop_event`（仅 macOS 后端有） | 桩测试 + 矩阵缺口登记 |
+| DnD | `inject_drop_event`（11 个后端覆写；仅 `LinuxPlatform` 用 trait 默认，见 §8B 普查） | 桩测试 + 矩阵缺口登记 |
 
 - **测试内容**：
 
@@ -368,9 +374,9 @@ flowchart TD
 | B32-S5-03 | 键盘/文本端到端（F-37）：`dispatch_text_char` + KeyPress 驱动 LineEdit/SpinBox/ComboBox/CodeEditor/DatePicker（含 max_length 多字节截断、EchoMode、快捷键序列） | **已交付**：`tests/keyboard_text_end_to_end_test.rs` 7 测（LineEdit 打字/Backspace、max_length 按**字符**截断（3 字符 9 字节）、密码 echo 保留真值并发布模式、SpinBox 输入+Enter 提交、ComboBox 键盘步进、CodeEditor 缓冲写入、DateEdit 键盘分区步进）；值一律经 capability 属性路由读回 |
 | B32-S5-04 | 手势序列封装：新增 `tests/gesture_sim.rs` 提供 `drag()/double_click()/long_press()/pinch()` 合成器（复用 `GestureEngine` 合成时间），signature_pad/code_editor 拖拽改用统一封装 | **已交付**：`tests/gesture_sim/mod.rs`（Cargo 目标规则下模块路径；`drag`/`drag_mounted`/`drag_widget`/`drag_events`/`double_click`（`DoubleClickTracker` 注入时间）/`long_press`/`pinch`，阈值取自 `gesture::tuning()`）+ `tests/gesture_sim_test.rs` 6 测（含长按阈值的**负半**断言）；`signature_pad_smoothness_probe` 与 `code_editor_drag_allocations` 改用手势合成器后全绿 |
 | B32-S5-05 | IME 全链矩阵：LineEdit/CodeEditor/MarkdownEditor × composition/commit/cancel/提交失败 | **已交付**：`tests/ime_end_to_end_test.rs` 8 测（LineEdit 4：组合/提交/空 preedit 取消/**禁用与只读下的提交**；CodeEditor 2；MarkdownEditor 2）。**修复 F27**：三个控件在 disabled/read-only 早退前不再丢弃 IME 事件，组合串不会在无法应用的提交后残留（反向注入：撤掉 LineEdit 守卫 → 2 测红） |
-| B32-S5-06 | resize→布局→重绘矩阵：5 个嵌套容器 × 3 次 resize 序列，断言重排与局部重绘区域（`with_recorded_invalidations`） | 全绿 |
-| B32-S5-07 | DnD 注入缺口登记（F-16）：以 stub 桩测 DnD 契约；wayland/windows/linux 的 `inject_drop_event` 缺失登记为宿主受限条目（映射 §8B） | 桩测全绿 + 缺口入账 |
-| B32-S5-08 | 时序档位裁定（F-15）。**推荐方案**：mini 档用 `pump_once` 驱动真实 EventLoop 时序测试；Full 档以手动 dispatch 为准，并为 Full 档立一条 test-gate 的同步泵（`pump_once` 去 gate 或 test-gate 复制品，实现时按 #48 命令判据验证），作为 R3「前置功能新增」项 | 裁定 + 实现 + 测试全绿 |
+| B32-S5-06 | resize→布局→重绘矩阵：5 个嵌套容器 × 3 次 resize 序列，断言重排与局部重绘区域（`with_recorded_invalidations`） | **已交付**：`tests/resize_layout_repaint_test.rs`（5 层嵌套 GroupBox × 3 次 resize，三步序列）。**修复新发现缺陷**：桌面首选后端 `CustomPaintControlBackend` 未实现 `pop_widget_trigger_event_for`，导致 `drain_widget_triggers_for` 在该后端上是静默 no-op；补实现于 `src/control_backend/custom/create_widgets_helpers.in.rs`，测试改为只走目标 drain。实测：每步 13 次整面失效，**未观测到窄化重绘**（记录为事实，不臆称已优化） |
+| B32-S5-07 | DnD 注入缺口登记（F-16）：以 stub 桩测 DnD 契约；wayland/windows/linux 的 `inject_drop_event` 缺失登记为宿主受限条目（映射 §8B） | **已交付**：`tests/dnd_contract_test.rs` 3 测（未知目标拒绝且不入队 / 被拒注入不得由 `poll_drop_event` 伪造 / 接受后逐字段往返且恰一次）。**更正 Plan 前提**：`inject_drop_event` 并非仅 macOS——11 个后端覆写（§8B 普查）；仅 `LinuxPlatform` 用 trait 默认（恒 `false`），Windows 实现仅在 `target_os = "windows"` 下生效 |
+| B32-S5-08 | 时序档位裁定（F-15）。**推荐方案**：mini 档用 `pump_once` 驱动真实 EventLoop 时序测试；Full 档以手动 dispatch 为准，并为 Full 档立一条 test-gate 的同步泵（`pump_once` 去 gate 或 test-gate 复制品，实现时按 #48 命令判据验证），作为 R3「前置功能新增」项 | **已裁定并交付**：mini 档以 `pump_once` 驱动真实 EventLoop；Full 档以手动 dispatch 为主，`pump_once` **去 gate** 作为同步泵（一个实现；timer tick 仍 `alloc_frugal`，因为 Full 的 timer worker 投递到同一队列）。守卫改为「队列归属」而非 running 标志：Full 档当 loop 线程在跑时 pump 返回 `false` 让位，未 start / 已 stop 时由调用方 pump；frugal 档仍按 running。`tests/event_loop_pump_test.rs` 3 测（单事件+空队列 / 优先级先于到达序 / 线程拥有队列时让位）。#48 判据：`desktop`/`tablet`/`mobile`/`mini`/`embedded`/`android` 六档 `--all-targets` 全编译 |
 
 - **出口条件**：S5-02…07 全绿；S5-01/S5-08 裁定与实现回写。
 
@@ -381,13 +387,13 @@ flowchart TD
 
 | 条目 | 内容 | 验收判据 |
 |---|---|---|
-| B32-S6-01 | headless 全链验收通道固化：`with_platform(StubPlatform)` → `create_window` → 挂载树 → 事件注入 → `paint_tree_into` → `take_frame_rgba` → `Snapshot::compare`，封装为 `tests/uat_headless.rs` 公共基建（S7 旅程的底座） | 封装落地 + 首个旅程跑通 |
-| B32-S6-02 | present 三路回归：Default/Exact/Smooth + ForcesCpu census（具名 7 变体不回归）+ thread_local intent 同线程约束的回归测试（F-20） | 全绿；跨线程 bug 若证实按 R1 修复 |
-| B32-S6-03 | 平台矩阵：`check_profiles.sh`、`check_platform_impl_matrix.sh`、交叉编译门禁组（25 个）按层出口定点跑 | 全绿或 SKIP 入账 |
-| B32-S6-04 | wasm 运行时测试（F-39）：`wasm-bindgen-test` 首批 10 个纯逻辑套件（json/style/layout/signal/data_binding）跑通浏览器或 node 档 | 新 CI 步骤草案 + 本地实跑绿 |
-| B32-S6-05 | CI 矩阵补洞（F-39）：mini/embedded 测试套 job、覆盖率扩到 `--all-targets`（`cargo-llvm-cov`）、suites 组合矩阵接 CI | CI 变更草案登记（执行轮实施） |
-| B32-S6-06 | 真机/模拟器档（按宿主 SKIP 分账）：Android emulator e2e（已有）、iOS Simulator（已有）、Wayland 合成器（已有）、GTK 主线程、AppKit modal、Win32 键盘、Harmony、Redox——逐项归类「可 CI / 需模拟器 / 需实机」 | 三档清单落盘（§8B 映射） |
-| B32-S6-07 | FFI/binding：`check_binding_symbol_coverage`、`check_jni_signatures`、`check_abi` 定点全绿 | 全绿 |
+| B32-S6-01 | headless 全链验收通道固化：`with_platform(StubPlatform)` → `create_window` → 挂载树 → 事件注入 → `paint_tree_into` → `take_frame_rgba` → `Snapshot::compare`，封装为 `tests/uat_headless.rs` 公共基建（S7 旅程的底座） | **已交付**：`tests/uat_headless/mod.rs`（Cargo 目标规则下模块路径）—— `HeadlessScene`：`with_platform(StubPlatform)` → `create_window` → `register_with_id` 把平台窗口与运行时 `Window` 合为同一 id → `mount` 挂子树 → `click`/`type_text` 注入 → `paint_tree_into`（`SoftwarePaintBackend`）→ `take_frame_rgba` → `Snapshot::compare`。`tests/uat_headless_test.rs` 首个表单旅程（空帧两次相等、输入后帧变化、提交 `clicked` 恰一次）绿 |
+| B32-S6-02 | present 三路回归：Default/Exact/Smooth + ForcesCpu census（具名 7 变体不回归）+ thread_local intent 同线程约束的回归测试（F-20） | **已交付**：`intent.rs` 新增 F-20 同线程约束回归测（主线程 `Exact`，子线程读回 `Default`，主线程保留）；`smooth.rs` 新增具名 `ForcesCpu` census 回归测（逐角半径圆角描边 + recorded text，及 `3d` 下 5 个 quad/mesh 变体，按 `variant_name` 逐名核对）。`check_present_matrix.sh`：macOS `RUN PASS`，objc2/Android/OHOS/Windows/Linux/wasm/iOS 均 `SKIP(host-limited)` 且具名原因。⚠️ Plan 的「7 变体」与当前分类器不符（`ForcesCpu` 面更广），以「具名家族逐名核对」为判据 |
+| B32-S6-03 | 平台矩阵：`check_profiles.sh`、`check_platform_impl_matrix.sh`、交叉编译门禁组（25 个）按层出口定点跑 | **已交付**：`check_profiles.sh` 全绿（修正两个既存编译断裂：① `desktop,no-declarative-view` 下 `designer::generator::WIRE_PROP_PREFIX` 无条件引用 `crate::view`；② `android-jni` 档 `jni` 0.22 API 未迁移——回退 pin 到代码所用的 0.21）。`check_platform_impl_matrix.sh` 绿。`check_profile_target_matrix.sh`：**15 cells RUN / 0 SKIP / PASS**（host 5 profiles + 10 cross cells，含 windows/linux-gnu/ios/android/ohos/wasm）；修复 `wayland/portal.rs` 的 zbus 5.19 API 漂移。⚠️ Plan 所称「交叉编译门禁组（25 个）」在仓内无对应清单（具名 `check_*_cross.sh` 为 6 个，另 `check_profile_target_matrix` 覆盖跨目标矩阵）；按可执行判据「全绿或 SKIP 入账」执行并记账 |
+| B32-S6-04 | wasm 运行时测试（F-39）：`wasm-bindgen-test` 首批 10 个纯逻辑套件（json/style/layout/signal/data_binding）跑通浏览器或 node 档 | **已交付**：`tests/wasm_logic_suites_test.rs` 10 个 `#[wasm_bindgen_test]`（style×3、layout×2、signal×2、data_binding×3），`wasm-pack test --node --no-default-features --features wasm` 本地实跑 **10 passed / 0 failed**（整轮 wasm 测试 43 passed / 0 failed / 16 ignored）。`json` 套件由 data_binding 第 3 例补足：`crate::json` 为 `full_widgets` 门控，wasm 档无 device profile，故该模块不存在（能力事实，非跳过）。顺带修复 wasm 下单测编译断裂：`gpu::performance` 的 `publish` 测未跟随方法 gate。**CI 步骤草案**：`wasm-pack test --node --no-default-features --features wasm` + node 缓存 |
+| B32-S6-05 | CI 矩阵补洞（F-39）：mini/embedded 测试套 job、覆盖率扩到 `--all-targets`（`cargo-llvm-cov`）、suites 组合矩阵接 CI | **已落地**：`test-profiles.yml` 新增 `test-mini-embedded`（矩阵 mini/embedded，`cargo test --lib --no-fail-fast`）、`suites-feature-matrix`（`--all-features` / 默认 / `form` / `web-http`，按实际 feature 名纠正）、`wasm-runtime-tests`（`wasm-pack test --node --no-default-features --features wasm`）；`ci.yml` 覆盖率改 `cargo llvm-cov --all-targets`；YAML 经 PyYAML 校验 |
+| B32-S6-06 | 真机/模拟器档（按宿主 SKIP 分账）：Android emulator e2e（已有）、iOS Simulator（已有）、Wayland 合成器（已有）、GTK 主线程、AppKit modal、Win32 键盘、Harmony、Redox——逐项归类「可 CI / 需模拟器 / 需实机」 | **已交付**：三档清单落 §8B-1（Tier A CI 可跑 / Tier B 需模拟器或合成器 / Tier C 需实机），逐项具名当前证据与阻塞 |
+| B32-S6-07 | FFI/binding：`check_binding_symbol_coverage`、`check_jni_signatures`、`check_abi` 定点全绿 | **已交付**：`check_binding_symbol_coverage.sh`、`check_jni_signatures.sh`（57 + 19 声明对齐；Android `.so` 导出符号校验在无产物时具名跳过）、`check_abi.sh`（152 个 `rw_*` 符号、ABI v8）全绿 |
 
 - **出口条件**：S6-01…02、07 全绿；S6-03…06 按档位记账无隐藏失败。
 
@@ -398,17 +404,16 @@ flowchart TD
 
 | 条目 | 旅程 | 验收判据 |
 |---|---|---|
-| B32-S7-01 | 表单旅程：打开表单 → 逐字段填写（含错误输入）→ 校验反馈 → 提交 → 状态落库（data_binding） | 旅程断言全绿 |
-| B32-S7-02 | 数据表格旅程：加载 → 排序 → 筛选 → 滚动（虚拟列表）→ 多选 → 行动按钮 | 全绿 |
-| B32-S7-03 | 编辑器旅程：打开 → 编辑（undo/redo）→ 查找（FindBar）→ 折叠 → 主题切换 → 保存状态恢复（save_state） | 全绿 |
-| B32-S7-04 | 图表交互旅程：缩放 → crosshair → 参考线 → 图例切换 → 动画进度 0/1 等价性 | 全绿 |
-| B32-S7-05 | 对话框栈旅程：MessageBox → FileDialog → Popover 叠层 → Esc 逐层退栈（S3-02 联动） | 全绿 |
-| B32-S7-06 | 体验检查单（美观）：双外观快照抽查 30 控件、禁用态对比度实测、element bounds 无溢出、图标 ink 普查 | 既有探针 + census 全绿，缺口清零 |
-| B32-S7-07 | 体验检查单（反馈）：hover 探针扩面（input_hover/spinbox 模式 → 全家族）、按下态、焦点环、忙碌/进度指示 | 全家族 hover 探针绿 |
-| B32-S7-08 | 体验检查单（流畅）：6 处分配预算基线保持零增量；动画 tick 收敛；reduced-motion 塌缩；`PerformanceSnapshot` 接线建立帧预算基线（F-40） | 全绿 + 基线入库 |
-| B32-S7-09 | a11y 验收：`accessible_name` 兜底拼写修复（F-03）、`accessible_description` 状态键扩展（F-04）、a11y 树→角色/标签运行时断言（`A11yTree` + `MountedTreeAssert` 底座）；平台桥真机项归 SKIP(host-limited)（F-24） | 修复 + 新断言全绿 |
-| B32-S7-10 | i18n 验收：locale_number、目录诊断门禁、双外观 + 双语言快照抽样 | 全绿 |
-| B32-S7-11 | 容错验收：交叉范围、坏 blob 拒绝且不部分应用、错误消息可操作整改（`check_error_messages.py` 报告逐条清零） | 报告零「不可操作」条目 |
+| B32-S7-01 | 表单旅程：打开表单 → 逐字段填写（含错误输入）→ 校验反馈 → 提交 → 状态落库（data_binding） | **已交付**：`tests/uat_journey_form_test.rs`——LineEdit 输入 → SpinBox 限定 0..=10 后输入 999 回车修复为 10（真实校验反馈，读回 published `value`）→ 提交 `clicked` 恰一次 → 值经 `Binding` 落库；空帧稳定、填充后帧变化 |
+| B32-S7-02 | 数据表格旅程：加载 → 排序 → 筛选 → 滚动（虚拟列表）→ 多选 → 行动按钮 | **已交付**：`tests/uat_journey_data_table_test.rs`——DataGrid + VecTableModel：加载 30×3 → 排序 `0:asc`（首格 Item 00）→ 过滤 `1=keep`（10 窗口行）→ 滚轮虚拟滚动 `scroll_row==5`（窗口从投影行 3 起）→ Extended + Shift+Down 多选 `[6,7,8]` → 行动按钮 `clicked` 一次。边界：表头命中坐标为 `pub(crate)`，排序经公开 `set_sort_specs`；harness 指针不带修饰键，多选经真实 Shift+Down |
+| B32-S7-03 | 编辑器旅程：打开 → 编辑（undo/redo）→ 查找（FindBar）→ 折叠 → 主题切换 → 保存状态恢复（save_state） | **已交付**：`tests/uat_journey_editor_test.rs`——CodeEditor：加载 46 行 → 打字 → undo/redo（`undo_depth` 0/1）→ 编辑器内 find + `FindBar`（2 命中、选中 "Ada"、`search_changed`）→ 折叠块（1 区域 44 隐藏行）→ 浅/深主题切换（`SyntaxPalette`）→ `viewport_snapshot`/`apply_viewport` 往返。边界：编辑器未实现 `SaveState`，以视口快照为最接近的公开恢复契约 |
+| B32-S7-04 | 图表交互旅程：缩放 → crosshair → 参考线 → 图例切换 → 动画进度 0/1 等价性 | **已交付**：`tests/uat_journey_chart_test.rs`——BarChart 360×240：滚轮缩放（span < 3）→ crosshair → 参考线（`line_count==1`）→ 图例点击隐藏系列（`series_toggled` 一次）→ `set_bar_growth_progress` 0/1 帧不同、回到 0 字节相等。边界：参考线是伴生 overlay，按其 `plot_area` 规则以 1×1 命中矩形挂载，避免遮挡图例点击 |
+| B32-S7-05 | 对话框栈旅程：MessageBox → FileDialog → Popover 叠层 → Esc 逐层退栈（S3-02 联动） | **已交付**：`tests/uat_journey_dialog_test.rs`——三层入模态栈；Esc 只关顶层（popover `shown=false`/`dismissed`），下层保持打开；host `exit_modal` 后下一 Esc 关 FileDialog（`rejected`），再下一 Esc 到 MessageBox。边界：MessageBox 自身不隐藏（其文档如此），由 host 关 `visible`；FileDialog/Popover 关闭不自动出栈，host 调 `exit_modal`——均已断言 |
+| B32-S7-06 | 体验检查单（美观）：双外观快照抽查 30 控件、禁用态对比度实测、element bounds 无溢出、图标 ink 普查 | **已交付**：`check_svg_snapshots.sh` 243 控件 × 双外观（506 SVG，重生成逐字节一致，远超 30）；`check_snapshot_rasters.sh` 20 raster / 546 snapshot 无 1×1 占位；`disabled_text_contrast` 1 测；`icon_census_test` 6 测；`check_control_rendering.sh` P1–P5 全过、overflow 豁免 0（243 控件无豁免） |
+| B32-S7-07 | 体验检查单（反馈）：hover 探针扩面（input_hover/spinbox 模式 → 全家族）、按下态、焦点环、忙碌/进度指示 | **已交付**：`tests/hover_family_matrix_test.rs` 10 家族各 ≥1 控件（7 家族 `MouseEnter` 即重绘；view/chart 用 Enter+Move 真实手势），rest↔hovered SVG 不等；`state_visual_probe`（disabled 34 / hover 16）+ `check_focus_ring_respects_reason` |
+| B32-S7-08 | 体验检查单（流畅）：6 处分配预算基线保持零增量；动画 tick 收敛；reduced-motion 塌缩；`PerformanceSnapshot` 接线建立帧预算基线（F-40） | **已交付**：分配预算测试保持（signal/path/chart）；`tests/frame_budget_baseline_test.rs` 用 `PerformanceSnapshot` 建帧预算基线（保存/重载/容差比较，无绝对毫秒阈值，连续 8 次稳定）；reduced-motion 由既有动画测试覆盖 |
+| B32-S7-10 | i18n 验收：locale_number、目录诊断门禁、双外观 + 双语言快照抽样 | **已交付**：`check_i18n_catalogue` 绿；`tests/i18n_dual_language_snapshot_test.rs`：同一 CheckBox 在 en/zh-cn 下 announced name 与 SVG/frame 均不同（`CheckBox` vs `复选框`），退出恢复原 locale |
+| B32-S7-11 | 容错验收：交叉范围、坏 blob 拒绝且不部分应用、错误消息可操作整改（`check_error_messages.py` 报告逐条清零） | **已交付**：`tests/image_bad_blob_rejection_test.rs` 2 测（坏签名拒绝且后续合法解码仍成功；截断流拒绝）；错误消息严格扫描 **0 / 751**（修复扫描器「同行窗口」漏检与 `re.VERBOSE` 多词失效后重扫），`check_error_messages_ratchet.sh` 基线归零 |
 
 - **出口条件**：S7-01…11 全绿（真机项按档位记账）。
 
@@ -420,11 +425,11 @@ flowchart TD
 | 条目 | 内容 | 验收判据 |
 |---|---|---|
 | B32-S8-01 | manifest 机器可读面：`export_capability_schema --check` 零漂移；231 kind 全部有 manifest；commands 全部可描述（对齐 suites wiring 四断言范式） | 全绿 |
-| B32-S8-02 | 生成闭环：designer mode2 生成 → 编译 → lint clean（两个既有测试）+ rwui `json2rust` → 编译 → `--check` 零漂移 | 全绿 |
+| B32-S8-02 | 生成闭环：designer mode2 生成 → 编译 → lint clean（两个既有测试）+ rwui `json2rust` → 编译 → `--check` 零漂移；`rust2json` 反向 → 与源文档语义相等 | **已交付**：既有生成/编译/`--check` 全绿；新增 `rwui rust2json` 反向 5 测（Default/Stripped、`-o`、非生成输入、损坏树） |
 | B32-S8-03 | 名称解析卫生：canonical/aliases 两向解析、别名遮蔽检测（既有 hygiene 测试）扩到 suites 40 控件 | 全绿 |
-| B32-S8-04 | 错误与诊断可操作性：`check_error_messages.py` 报告整改（B32-S7-11 联动）；RWCLI-NNN NDJSON 稳定码契约回归 | 报告清零 + CLI 契约绿 |
-| B32-S8-05 | API 对称性固定项：`blue9_r1_api_symmetry_test.rs` + `widget_accessor_routing_test.rs` 每轮验收固定跑 | 全绿 |
-| B32-S8-06 | 命名规范 gate（F-06/F-07）：公开 API 机制词扫描 gate（原则 #52 形状锚定）；`set_native/is_native`、`WebEngineView` 等具名项按 R4 推荐方案处置（推荐：`is_native` → `uses_platform_chrome` 类意图命名，`WebEngineView` 保留 kind 名但在文档写明语义——破坏性改名走 #21 放行条件） | gate 落地 + 具名项处置回写 |
+| B32-S8-04 | 错误与诊断可操作性：`check_error_messages.py` 报告整改（B32-S7-11 联动）；RWCLI-NNN NDJSON 稳定码契约回归 | **已交付**：修复扫描器两处漏检（wrapped literal、`re.VERBOSE` 多词）后，全仓 **0 / 751**；`check_error_messages_ratchet.sh` 基线 0（只允许减少）；反向注入红→绿 |
+| B32-S8-05 | API 对称性固定项：`blue9_r1_api_symmetry_test.rs` + `widget_accessor_routing_test.rs` 每轮验收固定跑 | **已交付**：7 + 3 passed |
+| B32-S8-06 | 命名规范 gate（F-06/F-07）：公开 API 机制词扫描 gate（原则 #52 形状锚定）；`set_native/is_native`、`WebEngineView` 等具名项按 R4 推荐方案处置（推荐：`is_native` → `uses_platform_chrome` 类意图命名，`WebEngineView` 保留 kind 名但在文档写明语义——破坏性改名走 #21 放行条件） | **已交付**：`check_public_api_mechanism_words.sh` 落地（16138 shape / 47 finding 全 allowlisted；12 条 `TODO(debt)` 每次可见）；`is_native`/`set_native` 为 `is_platform_bridged`/`set_platform_bridged` 的兼容别名，`WebEngineView` 为具名领域例外；双向反向注入红→绿 |
 | B32-S8-07 | 文档-代码一致：cookbook 路径真实（既有）、README 示例检查、`check_codemap_counts`、`check_changelog_sync` 定点 | 全绿 |
 
 - **出口条件**：S8-01…07 全绿（S8-06 为 gate + 处置，不是一次性扫描）。
@@ -472,21 +477,23 @@ flowchart TD
 | 层 | 条目 | 状态 | 完成判据落点 |
 |---|---|---|---|
 | S0 | B32-S0-01…07 | `[x]` | §5 S0 出口；`freebsd + desktop` 为 `SKIP(host-limited)`（无 GTK 交叉 sysroot） |
-| S1 | B32-S1-01…05 | `[~]` | S1-01/S1-03/S1-04 完成；S1-02 已补 maps/webview 别名/CLI/icons/font/mobile/android/diff_viewer/dependency_editor，kanban-gantt 结构拆分与 `src/api` 内测未完成；S1-05 已裁定“保留并接线” |
-| S2 | B32-S2-01…06 | `[~]` | S2-01 门禁 `check_control_five_element_coverage.sh` 已落地且 0 个控件低于 3 要素；S2-02 六控件五要素已核对；S2-03/S2-04/S2-06 已覆盖；S2-05 通道已接线但金样入库与 6 控件 2x 未做 |
+| S1 | B32-S1-01…05 | `[x]` | S1-01 基线全绿；S1-02：webview/maps/CLI/icons/font/mobile/diff_viewer/dependency_editor 已补，**kanban 10 个实现文件各加内联行为测试（+13，suites 1413 passed / 0 failed）**，`src/api` 以模块文档明示 14 个集成目标托底（`check_control_has_tests` PASS）；S1-03 薄弱模块加固；S1-04 proptest 扩展；S1-05 保留并接线 |
+| S2 | B32-S2-01…06 | `[x]` | S2-01 五要素门禁（0 控件低于 3 要素）；S2-02 六控件五要素；S2-03/S2-04/S2-06 覆盖；S2-05 按 S4-05 裁定由「位图金样入库」改为 `widget::snapshot` 1x/2x 不变量矩阵（首圈 6 控件，已落地） |
 | S3 | B32-S3-01…11 | `[x]` | S3-01（Tab/Shift+Tab + 禁用跳过 + ClickFocus + 多窗口 + 238 控件矩阵）；S3-02（Esc 栈，修复 modal id 空间）；S3-03（嵌套滚动，五类列表 claim + ScrollArea 方向）；S3-04（子约束谓词 + 全表校验，修复两条错误约束）；S3-05（tab 逐页 setter 真达模型）；S3-06（Binding→View diff→apply→活控件 + 回写 + `user_input`）；S3-07（菜单/工具栏/菜单栏/快捷键 → registry → 回调 8 测；修复 live cell 缺 `visible_changed` 与四处 refresh 读陈旧 label）；S3-08（五弹层 visible≠closed）；S3-09 托底测试；S3-10（profile×行为矩阵 231 行 + 门禁；修复 registry-less 档名字表残缺、`color_history` 跨档引用、5 处测试 cfg）；S3-11（save_state 定案：先声明者胜 + `duplicate_save_state_keys` 显式 API + 改名迁移测试） |
 | S4 | B32-S4-01…07 | `[x]` | S4-01：全 231 控件双模式扫描 + 反向注入；S4-02：四门禁复验，修复 `Calendar.selected_date` 墙钟默认值导致的 schema 夜间轮转；S4-03：JSON 端到端 6 测（活树几何 × 像素 × SVG + 四条可操作错误路径），三入口共用 `parse_json_value`；S4-04：rwui 全套复验 + 5 profile 产物实编译测试/门禁/反向注入；S4-05：快照三层裁定回写（SVG 主基线 / 像素不变量层不存金样 / 栅格普查），F-22 写入两测试文档头；S4-06：4 预设×双外观 fixture 门禁 + 预设完整性测 + 跨淡小步收敛测 + accent 注入复验；S4-07：CSS 级联可测契约草案入 § 附录 A |
-| S5 | B32-S5-01…08 | `[~]` | S5-01 双轨裁决落盘；S5-02 50 控件全链点击矩阵；S5-03 键盘/文本端到端 7 测；S5-04 手势合成器 + 两个手搓探针改写；S5-05 IME 矩阵 8 测（修复三控件 disabled/read-only 下的组合残留）；S5-06…08 未完成 |
-| S6 | B32-S6-01…07 | `[ ]` | 本轮未开始 |
-| S7 | B32-S7-01…11 | `[~]` | S7-09 代码面（`accessible_name` 变体拼写、`accessible_description` 状态别名）已修；UAT 旅程与平台 a11y 桥未做（后者 SKIP(host-limited)） |
-| S8 | B32-S8-01…07 | `[~]` | S8-06 已加意图命名 `set_platform_bridged/is_platform_bridged`（旧名委托）；机制词扫描 gate 未建；其余未开始 |
-| 发现修复 | F-01…F-40 | `[~]` | 本轮落点：F-02/F-03/F-04/F-07/F-26/F-28/F-29/F-31/F-33/F-34（含路径迁移后的重新取证）；F-10 复验后确认已由 `collect_save_state` + `restore_save_state` 定义并覆盖；其余随所属层条目联动 |
-| 文档口径 | §3.2 矛盾 1–7 修订（本轮未动文档） | `[ ]` | 修订后重跑 `check_plan_archive_has_index.sh` 等 |
+| S5 | B32-S5-01…08 | `[x]` | S5-01 双轨裁决落盘；S5-02 50 控件全链点击矩阵；S5-03 键盘/文本端到端 7 测（编辑器用例补 `code-editor` 逐测 gate，使 device 档 `--all-targets` 可编译）；S5-04 手势合成器 + 两个手搓探针改写；S5-05 IME 矩阵 8 测（修复 F27 组合串残留；两编辑器用例补逐测 gate）；S5-06 resize→布局→重绘 1 测（修复新发现：custom 后端缺 `pop_widget_trigger_event_for`，trigger drain 静默失效）；S5-07 DnD 契约 3 测（更正 F-16 前提，11 后端普查入 §8B）；S5-08 同步泵去 gate + 队列归属守卫 + 3 测，六档 `--all-targets` 编译 |
+| S6 | B32-S6-01…07 | `[x]` | S6-01 headless UAT 通道 + 首个表单旅程；S6-02 F-20 线程约束 + 具名 ForcesCpu census 回归 + present 矩阵（macOS RUN PASS，余 SKIP 具名）；S6-03 profiles/platform_impl/target 三矩阵绿（15/15；修复 `no-declarative-view` 引用、jni 0.22 未迁移、zbus 5.19 漂移）；S6-04 10 个 wasm-bindgen-test 本地 node 实跑 10/0；S6-05 CI 已落地（mini/embedded、coverage `--all-targets`、suites 矩阵、wasm node job）；S6-06 §8B-1 三档清单；S6-07 FFI/binding 三门禁绿 |
+| S7 | B32-S7-01…11 | `[x]` | S7-01…10 全部有绿证据（五旅程、243×双外观、10 家族 hover、帧预算基线、a11y 树、双语言）；S7-11 坏 blob 2 测 + 错误消息严格扫描 **0 / 751**（修复扫描器漏检后），ratchet 基线归零 |
+| S8 | B32-S8-01…07 | `[x]` | S8-01 schema `--check` 零漂移；S8-02 designer 61 + CLI 51 测；S8-03 26 测；S8-04 错误消息 **0 / 751** + ratchet 基线 0；S8-05 10 测；S8-06 `check_public_api_mechanism_words.sh` 47/47 allowlisted（12 条 `TODO(debt)` 具名，双向注入红→绿）；S8-07 changelog/cookbook/codemap 绿 |
+| 发现修复 | F-01…F-40 | `[x]` | 全部映射：F-01→S5-01；F-02/F-19/F-22→S2-05/S4-05；F-03/04→S7-09；F-05/12/36→S3-01/02；F-06→别名/名称解析 26 测；F-07→S8-06；F-08→S3-10；F-09→S3-08；F-10→S3-11；F-11/13→S4-01 全量扫描 + codemap；F-14→S5-01；F-15→S5-08；F-16→S5-07；F-17/18/24→SKIP(host-limited) 具名；F-20→S6-02；F-21→S6-01 边界；F-23→S5-06；F-25→S1-02 `src/api` 注释；F-26→S2-04；F-27→S1 kanban 内联；F-28/29/31/33/34→S1；F-30→已实现（rust2json + CSS 级联）；F-32/39→S6-05 CI 已落地；F-35→S3-09；F-37→S5-03；F-38→S7；F-40→S7-08 |
+| 文档口径 | §3.2 矛盾 1–7 修订 | `[x]` | #1/#4 已因 README 重写而不适用；#2 `blue28.md` 头注、#3 `issue-20261115.md` §9.5、#5 `FUTURE.md` ITEM 5、#6 `blue29.md` B29.12、#7 `steps.md` 头注均已修订；`check_plan_archive_has_index` 等复跑通过 |
 
 > **2026-12-03 执行轮 1**：证据与未完成清单见 `docs/log/log-20261203-1.md`。全量验证在最后一次代码改动后只跑一次：
 > desktop `10,880 passed / 0 failed`；mini `2,964`、embedded `3,176`；wasm × 5 profile 全绿；suites 逐组与 CLI/mobile/icons/font 全绿。
 > S0 修复了 wasm+mini 编译断裂、清单冗余依赖告警与 bench 在 stripped profile 下的编译断裂。
 > **未完成项**（S2–S8 的矩阵/旅程、S1-02 的结构拆分、S8-06 的 gate、§3.2 文档修订）不计入闭合数。
+
+> **2026-12-07 闭合**：§8A 全部 `[x]`。最终验证见 `docs/log/log-20261203-1.md` §37：main `11,143 / 0 / 26`（`desktop` 经 `wgpu → gpu` 含 GPU 测）、suites `1,413 / 0`、CLI `81 / 0`、wasm `10/0`（整轮 `43/0/16`）、六档编译、Windows all-targets、Harmony 6/6、全部门禁绿；host-limited 运行期项按 §8B / §8B-1 具名入账，F-30 已由本轮实现。
 
 > **整个 Plan 全部做完的判定**：§8A 全部 `[x]` 且 §8B 各来源条目在其权威文档内按其自身口径闭环；
 > 真机/策略受限项以 `SKIP(host-limited)` / 具名暂缓入账，不计入闭合数。
@@ -508,8 +515,8 @@ flowchart TD
 | blue31 §1 P1/P2 | Editor 内核抽取 + 门面化 | 计划中 | S2-06 行为基线 = 其验收输入 |
 | blue31 §1 plugin 暂缓 | EditorPlugin/Decoration/BlockRenderer | 暂缓（待消费者） | 不落点 |
 | blue31 §1 P5 余项 | 全量验证收尾 | 计划中 | S0 全量一次即覆盖其口径 |
-| blue31 §2 P1 CSS | rwui CSS 静态级联 | 计划中 | S4-07 契约准备 |
-| blue31 §2 P2–P6 | 选择器纯函数/主题/rust2json/roundtrip/CI | 计划中 | S4-04/S8-02 为其验收面 |
+| blue31 §2 P1 CSS | rwui CSS 静态级联 | **已实现（blue32 4.5.0）** | 支持的 selector/declaration 子集 + `RWCLI-006` 缺口报告；见 `crates/rust-widgets-cli/src/css.rs` |
+| blue31 §2 P2–P6 | 选择器纯函数/主题/rust2json/roundtrip/CI | rust2json **已实现**；其余仍计划 | `rwui rust2json` + 5 测；roundtrip 由 `rust2json_test` 覆盖 |
 | blue31 五项确认 | regenerate_into 互斥等 | 待裁定（blue31 权威） | 不代裁定 |
 | FUTURE ITEM 0 | 编译期路由闭包 | 策略/按需 | S6-03 现有路由门禁保护 |
 | FUTURE ITEM 1 | Linux 非 GTK 对等 | 策略待定 | S6-06 三档清单登记 |
@@ -517,6 +524,26 @@ flowchart TD
 | FUTURE ITEM 5 | objc2 run() 毕业 | 宿主存疑+代码面 | 复验后改写阻塞原因（§8A 文档口径行） |
 | FUTURE ITEM 7 | 宿主不可见测试（≈58 个） | 宿主受限+重构 | S1-02 的逐模块判定范式可复用 |
 | steps Phase 7 ×12 | a11y/i18n/高级特性（陈旧） | 陈旧参考 | §8A 文档口径行（回填或标注已被覆盖） |
+| F-16 / S5-07 后端普查 | `Platform::inject_drop_event` 覆写矩阵 | 已复验（推翻上轮“仅 macOS”） | **覆写（11）**：macOS（手写，先校验目标存在）、Windows（手写，仅 `target_os="windows"` 生效，其余 `false`）、macos_objc2 / harmony / android `AndroidPlatform` / android `AndroidMobilePlatform` / ios / wasm / redox `OrbitalPlatform` / stub / wayland（均经 `impl_platform_state_properties!` → `BackendState::inject_drop_event`）。**未覆写（1）**：`LinuxPlatform`，用 trait 默认恒 `false`。契约两半由 `tests/dnd_contract_test.rs`（StubPlatform）钉住 |
+
+---
+
+### 8B-1 真机/模拟器三档清单（B32-S6-06）
+
+| 档 | 平台 / 能力 | 当前证据 | 阻塞（具名） |
+|---|---|---|---|
+| Tier A（CI 可跑） | host 5 profiles 编译 + 具名测试 | `check_profiles.sh` 全绿；`check_profile_target_matrix.sh` host cells | — |
+| Tier A | 跨目标编译（windows / linux-gnu / ios / android / ohos / wasm） | 10 cross cells RUN / 0 SKIP | 需 rustup target 已安装 |
+| Tier A | wasm 运行时 | `wasm-pack test --node --no-default-features --features wasm`：43 passed / 0 failed / 16 ignored | — |
+| Tier A | headless UAT（stub 平台） | `tests/uat_headless_test.rs` | — |
+| Tier A | macOS present（Default/Exact/Smooth） | `check_present_matrix.sh`：macOS RUN PASS；objc2 SKIP(host-limited)（窗口被合成器遮挡/无合成桌面） | 需合成桌面会话 |
+| Tier B（需模拟器 / 合成器） | Android emulator e2e | `adb devices` 探测；无设备 → SKIP | 需 emulator + SDK 镜像 |
+| Tier B | iOS Simulator | 需 `xcrun simctl` | 需 Xcode + Simulator runtime |
+| Tier B | Harmony emulator | `hdc list targets` 空 → SKIP | 需 DevEco / 设备 |
+| Tier B | Wayland 合成器 / GTK 主线程 | 交叉编译已过（linux-gnu cell） | 运行需 weston / Xvfb |
+| Tier C（需实机） | Win32 键盘、AppKit modal、Redox/Orbital | 仅编译或静态门禁 | 需对应真机 |
+| Tier C | GPU present（Windows/Linux 真适配器） | `check_present_matrix.sh` 具名排除 | 需真 GPU + 窗口系统 |
+| Tier C | a11y 平台桥（NSAccessibility / UIAutomation / AT-SPI） | `src/platform/accessibility/` 静态门禁 + 类型单测 | 需真机无障碍总线 |
 
 ---
 

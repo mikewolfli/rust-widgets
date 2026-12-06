@@ -1415,8 +1415,10 @@ impl WidgetProperties for Cascader {
                     Ok(())
                 } else {
                     Err(CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::String::from(
+                            "path does not name a leaf; every path segment must match a child node",
+                        ),
                         property: crate::compat::String::from("selected_path"),
-                        reason: crate::compat::String::from("path does not name a leaf"),
                     })
                 }
             }

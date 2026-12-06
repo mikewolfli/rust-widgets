@@ -30,19 +30,47 @@ services at all.
 - **Small profiles** — the same widgets compile for a full desktop, a phone, a browser tab, or a
   no-OS target with a software rasteriser.
 
+## Screenshots
+
+Four interfaces painted by the library's own software rasteriser — no window server, no mock-up:
+
+| Dashboard (light) | Dashboard (dark) |
+|---|---|
+| ![Analytics dashboard](docs/screenshots/dashboard.png) | ![Analytics dashboard in dark appearance](docs/screenshots/dashboard-dark.png) |
+
+| Settings | Component gallery |
+|---|---|
+| ![Workspace settings](docs/screenshots/settings.png) | ![Component gallery](docs/screenshots/gallery.png) |
+
+These images are previews. The **runnable programs** live in
+[`demo/atlas_console`](demo/atlas_console): each one opens a real platform window with live
+controls — cocoa on macOS, Win32 on Windows — not an image viewer. The left rail switches screens
+and every control keeps its state.
+
+| Interface | Run |
+|---|---|
+| Dashboard | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin dashboard` |
+| Dashboard (dark) | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin dashboard -- --dark` |
+| Settings | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin settings` |
+| Gallery | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin gallery` |
+| Theme | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin theme` |
+| All four, with the rail | `cargo run --manifest-path demo/atlas_console/Cargo.toml` |
+
+Each of the four screen binaries starts the same real window on its screen; source for the screens
+is in `demo/atlas_console/src/screens/`.
+
 ## Install
 
-> **4.4.1** is the current release: the input-delivery and code-health round on top of **4.2.0**
-> (the completeness round), which followed **4.1.0** (the closed-loop round). It makes typed
-> characters travel through one platform path (`TextInput`/`ImeCommit`) on every backend, names
-> every key code the widget layer branches on, normalises Windows function keys to the framework
-> range, restores first-letter type-ahead on macOS and Linux, closes the designer's mode-2
-> list/container gaps, and makes a repainted `AreaChart` and a rich tooltip allocate nothing in
-> steady state. No public signatures were removed; see the [changelog](CHANGELOG.md).
+> **4.5.0** is the current release: the BLUE32 verification spiral (S0–S8) plus the designer CLI
+> round-trip. Every layer now has executable evidence — headless UAT journeys, wasm runtime tests,
+> a monotone error-message ratchet, a shape-anchored API-naming gate, and frame-budget/hover
+> baselines — and `rwui` gains `rust2json` and a static CSS cascade. The GPU capability is now the
+> single `gpu` feature (`gpu-wgpu` remains an alias). No public signatures were removed; see the
+> [changelog](CHANGELOG.md).
 
 ```toml
 [dependencies]
-rust_widgets = "4.4.1"
+rust_widgets = "4.5.0"
 ```
 
 Choose **exactly one** device profile. They are mutually exclusive: `mini` and `embedded` compile
@@ -50,12 +78,12 @@ parts of the crate *out*, so pairing one with `desktop` is not a lowest common d
 a build that cannot work.
 
 ```toml
-rust_widgets = "4.4.1"                                                             # default set
-rust_widgets = { version = "4.4.1", features = ["desktop"] }                       # desktop profile only
-rust_widgets = { version = "4.4.1", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.4.1", default-features = false, features = ["mini"] }
+rust_widgets = "4.5.0"                                                             # default set
+rust_widgets = { version = "4.5.0", features = ["desktop"] }                       # desktop profile only
+rust_widgets = { version = "4.5.0", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.5.0", default-features = false, features = ["mini"] }
 ```
 
 | Profile | Intended for |

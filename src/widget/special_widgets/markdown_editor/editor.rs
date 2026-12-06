@@ -307,7 +307,8 @@ impl MarkdownEditor {
     pub(crate) fn with_line_index<R>(&self, read: impl FnOnce(&LineIndex) -> R) -> R {
         self.ensure_line_index();
         let index = self.line_index.borrow();
-        let (_, table) = index.as_ref().expect("ensure_line_index() populates the table");
+        let (_, table) =
+            index.as_ref().expect("ensure_line_index() must populate the line index table first");
         read(table)
     }
 

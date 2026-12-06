@@ -2435,7 +2435,7 @@ impl WidgetProperties for ToolBar {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
                 list.validate_against(&TOOL_BAR_ITEM_SCHEMA).map_err(|violation| {
-                    log::warn!("tool_bar.items refused: {violation}");
+                    log::warn!("tool_bar.items refused: {violation}; the items value must match the tool bar item schema");
                     CapabilityAccessError::ConstraintViolation {
                         property: crate::compat::String::from("items"),
                         reason: crate::compat::format!("{violation}"),

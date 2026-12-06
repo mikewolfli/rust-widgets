@@ -11,15 +11,15 @@
 //!
 //! # How it runs
 //!
-//! `gpu-wgpu` is not in the default or `full` feature list, so a plain `cargo test` compiles this
+//! `gpu` is not in the default or `full` feature list, so a plain `cargo test` compiles this
 //! file as an empty crate. `tools/check_profiles.sh` runs it explicitly, which is what makes the
 //! two contracts a gate instead of a manual run (W8-01):
 //!
 //! ```text
-//! cargo test --test wgpu_blend_modes_public_api_test --features gpu-wgpu
+//! cargo test --test wgpu_blend_modes_public_api_test --features gpu
 //! ```
 #![cfg(all(
-    feature = "gpu-wgpu",
+    feature = "gpu",
     any(feature = "desktop", feature = "tablet", feature = "mobile")
 ))]
 

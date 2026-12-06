@@ -136,8 +136,8 @@ fn canvas_view_class() -> *const Class {
     (*CLASS.get_or_init(|| {
         let superclass = class!(NSView);
         let mut decl = ClassDecl::new("RustWidgetsCanvasView", superclass).expect(
-            "the Objective-C runtime refused to declare RustWidgetsCanvasView (a class \
-                 with that name is already registered, so the surface cannot be hosted)",
+            "the Objective-C runtime refused to declare RustWidgetsCanvasView; a class \
+                 with that name is already registered, so the widget surface cannot be hosted",
         );
         // SAFETY: both selectors are NSView API; the function pointers have the
         // ABI AppKit calls them with (`drawRect:` takes an NSRect by value, which
@@ -1281,7 +1281,7 @@ extern "C" fn draw_rect(this: &Object, _cmd: Sel, rect: NSRect) {
             // BLUE29 B29.13: when this window asked for the presentation path, offer the finished
             // frame to it instead of blitting. `true` means the frame is already on the target, so
             // blitting again would draw it twice through two paths.
-            #[cfg(all(feature = "gpu-wgpu", feature = "raw-window-handle"))]
+            #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
             {
                 let intent_key = crate::widget::runtime::widget_id_for_host_window(widget_id)
                     .unwrap_or(widget_id);
@@ -1732,7 +1732,7 @@ fn window_delegate_class() -> *const Class {
     (*CLASS.get_or_init(|| {
         let superclass = class!(NSObject);
         let mut decl = ClassDecl::new("RustWidgetsWindowDelegate", superclass)
-            .expect("the Objective-C runtime refused to declare RustWidgetsWindowDelegate");
+            .expect("the Objective-C runtime refused to declare the RustWidgetsWindowDelegate class; the widget backend cannot register the window delegate");
         // SAFETY: `windowDidResize:` is `NSWindowDelegate` API and takes the notifying
         // `NSWindow *`; the function pointer reproduces that ABI. The registered
         // implementation must have the safe `extern "C"` ABI `objc::declare` accepts,

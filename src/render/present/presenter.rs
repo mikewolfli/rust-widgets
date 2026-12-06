@@ -181,7 +181,7 @@ impl FramePresenter {
                 Some(&surface),
             ))
             .ok_or_else(|| {
-                "no adapter can present to this window (every backend tier refused it)".to_string()
+                "no adapter can present to this window (every backend tier refused it); check that a GPU driver supports this window's surface on the platform's UI thread".to_string()
             })?;
         if tier.is_degraded() {
             log::warn!("[present] using degraded backend tier for presentation: {}", tier.label());
@@ -195,14 +195,18 @@ impl FramePresenter {
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             trace: wgpu::Trace::Off,
         }))
-        .map_err(|error| format!("the presentation device could not be created: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "the presentation device could not be created: {error}; the adapter must accept \
+                 the default device limits and no optional features"
+            )
+        })?;
 
         let wgpu_caps = surface.get_capabilities(&adapter);
         let config = choose_config(&wgpu_caps, size, scale, quality);
         if !is_supported_by(&config, &wgpu_caps) {
             return Err(format!(
-                "this window offers no 8-bit sRGB-family format the presenter can write \
-                 (offered: {:?}); the window stays on the default delivery path",
+                "this window's surface must offer an 8-bit sRGB-family format the presenter can write, but it offers only {:?}; the window stays on the default delivery path",
                 wgpu_caps.formats
             ));
         }
@@ -404,9 +408,10 @@ impl FramePresenter {
         frame: &[u8],
     ) -> Result<(PresentationStatus, Vec<u8>), String> {
         if !self.copy_src {
-            return Err("this window's target does not allow reading the presented frame back \
-                 (no source-copy usage); present without verification instead"
-                .to_string());
+            return Err(format!(
+                "the surface format {:?} has no COPY_SRC usage, so the presented frame cannot be read back; present without verification instead",
+                self.config.format
+            ));
         }
         let mut captured = Vec::new();
         let status = self.present_inner(frame, Some(&mut captured))?;
@@ -445,9 +450,10 @@ impl FramePresenter {
         commands: &[WgpuDrawCommand],
     ) -> Result<(PresentationStatus, Vec<u8>), String> {
         if !self.copy_src {
-            return Err("this window's target does not allow reading the presented frame back \
-                 (no source-copy usage); present without verification instead"
-                .to_string());
+            return Err(format!(
+                "the surface format {:?} has no COPY_SRC usage, so the presented frame cannot be read back; present without verification instead",
+                self.config.format
+            ));
         }
         let mut captured = Vec::new();
         let status = self.present_commands_inner(commands, Some(&mut captured))?;
@@ -588,7 +594,11 @@ impl FramePresenter {
             }),
             padded_row_bytes: padded,
         });
-        let buffer = &self.read_back.as_ref().expect("just stored").buffer;
+        let buffer = &self
+            .read_back
+            .as_ref()
+            .expect("the read-back buffer for this frame must be present; encode_read_back stored it immediately above")
+            .buffer;
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture,
@@ -611,7 +621,10 @@ impl FramePresenter {
     /// Maps the buffer [`Self::encode_read_back`] filled and returns the frame in RGBA order.
     fn read_mapped_frame(&mut self) -> Result<Vec<u8>, String> {
         let Some(read_back) = self.read_back.take() else {
-            return Err("no read-back buffer was encoded for this frame".to_string());
+            return Err(
+                "no read-back buffer was encoded for this frame; read_mapped_frame requires encode_read_back to have run first"
+                    .to_string(),
+            );
         };
         let slice = read_back.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
@@ -620,13 +633,21 @@ impl FramePresenter {
                 submission_index: None,
                 timeout: Some(GPU_READBACK_TIMEOUT),
             })
-            .map_err(|error| format!("the presented frame could not be read back: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "the presented frame could not be read back: {error}; the device poll must complete within the readback timeout"
+                )
+            })?;
         let unpadded = self.config.width as usize * 4;
         let mut out = Vec::with_capacity(unpadded * self.config.height as usize);
         {
             let mapped = slice
                 .get_mapped_range()
-                .map_err(|error| format!("the presented frame could not be mapped: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "the presented frame could not be mapped: {error}; the buffer must be created with MAP_READ usage and polled before its range is read"
+                    )
+                })?;
             for row in 0..self.config.height as usize {
                 let start = row * read_back.padded_row_bytes;
                 out.extend_from_slice(&mapped[start..start + unpadded]);
@@ -759,7 +780,10 @@ impl FramePresenter {
                 }
             }
         }
-        self.renderer.as_mut().ok_or_else(|| "the command renderer vanished".to_string())
+        self.renderer.as_mut().ok_or_else(|| {
+            "the command renderer must be present after ensure_command_renderer created it; the backend's renderer slot is None"
+                .to_string()
+        })
     }
 
     /// Blocks until every submission already handed to the device has completed.
@@ -775,7 +799,7 @@ impl FramePresenter {
             })
             .map(|_| ())
             .map_err(|error| {
-                format!("the presentation device did not reach idle within {GPU_READBACK_TIMEOUT:?}: {error}")
+                format!("the presentation device did not reach idle within {GPU_READBACK_TIMEOUT:?}: {error}; the device must finish the queued work within the timeout")
             })
     }
 
@@ -965,7 +989,10 @@ fn create_blit(
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: Some(wgpu::BufferSize::new(16).expect("16 bytes fits")),
+                    min_binding_size: Some(
+                        wgpu::BufferSize::new(16)
+                            .expect("the blit uniform buffer is 16 bytes; BufferSize::new rejects only a zero size, so 16 must be accepted"),
+                    ),
                 },
                 count: None,
             },
