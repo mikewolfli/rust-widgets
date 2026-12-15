@@ -262,6 +262,16 @@ fn all_kinds() -> Vec<WidgetKind> {
         // Suite controls registered by `rust-widgets-suites`.
         Form,
         FormSet,
+        Plot2D,
+        PolarChart,
+        Chart3D,
+        PlotFigure,
+        ParasitePlot,
+        ScaleSlider,
+        RotaryWheel,
+        Knob,
+        Counter,
+        Thermometer,
     ];
     kinds
 }
@@ -510,6 +520,16 @@ fn exhaustive(kind: WidgetKind) -> &'static str {
         AlertDialog => "AlertDialog",
         ConfirmDialog => "ConfirmDialog",
         AboutDialog => "AboutDialog",
+        Plot2D => "Plot2D",
+        PolarChart => "PolarChart",
+        Chart3D => "Chart3D",
+        PlotFigure => "PlotFigure",
+        ParasitePlot => "ParasitePlot",
+        ScaleSlider => "ScaleSlider",
+        RotaryWheel => "RotaryWheel",
+        Knob => "Knob",
+        Counter => "Counter",
+        Thermometer => "Thermometer",
     }
 }
 
@@ -604,7 +624,7 @@ mod tests {
         // Kept in step with `tools/check_widget_kind_count.sh`, which is the *other* place the
         // number is asserted — it parses `src/widget/kind.rs` and prints the canonical figure.
         // When this assertion and that script disagree, the script is right: it reads the enum.
-        assert_eq!(super::all_kinds().len(), 231);
+        assert_eq!(super::all_kinds().len(), 241);
     }
 
     /// The `match` in `exhaustive` and the `vec!` in `all_kinds` must agree.

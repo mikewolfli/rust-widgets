@@ -711,18 +711,7 @@ pub fn default_widget_property_default_value(
             "alignment" => CapabilityValue::String("left".to_string()),
             _ => return None,
         },
-        WidgetKind::Dial => match property_name {
-            "minimum" => CapabilityValue::Int(0),
-            "maximum" => CapabilityValue::Int(99),
-            "value" => CapabilityValue::Int(0),
-            "single_step" => CapabilityValue::Int(1),
-            "page_step" => CapabilityValue::Int(10),
-            "notches_visible" => CapabilityValue::Bool(false),
-            "notch_target" => CapabilityValue::Float(3.7),
-            "wrapping" => CapabilityValue::Bool(false),
-            _ => return None,
-        },
-        WidgetKind::Window => match property_name {
+                WidgetKind::Window => match property_name {
             "title" => CapabilityValue::String("Window".to_string()),
             "title_bar_height" => CapabilityValue::UInt(32),
             "close_button_size" => CapabilityValue::UInt(14),
@@ -1672,41 +1661,7 @@ pub fn default_widget_property_default_value(
             "interactive" => CapabilityValue::Bool(false),
             _ => return None,
         },
-        WidgetKind::RadarChart => match property_name {
-            // RW-71: a fresh chart has neither axes nor series.
-            "axes" | "series" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "axis_count" => CapabilityValue::UInt(0),
-            "series_count" => CapabilityValue::UInt(0),
-            // Mirrors `RadarChart::new`.
-            "show_grid" => CapabilityValue::Bool(true),
-            "show_axis_labels" => CapabilityValue::Bool(true),
-            "show_legend" => CapabilityValue::Bool(true),
-            "hovered_axis" => CapabilityValue::Null,
-            "series_names" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            _ => return None,
-        },
-        WidgetKind::Heatmap => match property_name {
-            // RW-70: no matrix and no labels on a fresh grid.
-            "values" | "row_labels" | "column_labels" => {
-                CapabilityValue::Tuple(crate::compat::Vec::new())
-            }
-            "row_count" => CapabilityValue::UInt(0),
-            "column_count" => CapabilityValue::UInt(0),
-            // `None` means "derive the scale from the data", so the default is a null
-            // rather than a fabricated 0..1 range — a fabricated range would make an
-            // empty control report a colour scale it is not using.
-            "scale_minimum" => CapabilityValue::Null,
-            "scale_maximum" => CapabilityValue::Null,
-            "resolved_minimum" => CapabilityValue::Null,
-            "resolved_maximum" => CapabilityValue::Null,
-            // Mirrors `Heatmap::new`.
-            "show_labels" => CapabilityValue::Bool(true),
-            "show_legend" => CapabilityValue::Bool(true),
-            "viewport_rows" => CapabilityValue::Null,
-            "viewport_columns" => CapabilityValue::Null,
-            _ => return None,
-        },
-        WidgetKind::Cascader => match property_name {
+                        WidgetKind::Cascader => match property_name {
             // Nothing is selected on a fresh control; the empty index sequence is what a dropped
             // binding resets to.
             "selected_path" => CapabilityValue::Tuple(crate::compat::Vec::new()),
@@ -1783,20 +1738,7 @@ pub fn default_widget_property_default_value(
             "row_height" => CapabilityValue::UInt(24),
             _ => return None,
         },
-        WidgetKind::MiniChart => match property_name {
-            // A fresh chart has no samples; the empty list of the declared schema is what a dropped
-            // binding resets to.
-            "data" => CapabilityValue::Records(crate::widget::capability::RecordList::new(
-                &crate::widget::display_widgets::mini_chart::MINI_CHART_DATA_SCHEMA,
-            )),
-            // Mirrors `MiniChart::new`'s axis bounds.
-            "min_value" => CapabilityValue::UInt(0),
-            "max_value" => CapabilityValue::UInt(100),
-            "chart_type" => CapabilityValue::String("line".to_string()),
-            "hover_enabled" => CapabilityValue::Bool(true),
-            _ => return None,
-        },
-        WidgetKind::ImageView => match property_name {
+                WidgetKind::ImageView => match property_name {
             "scaled" => CapabilityValue::Bool(false),
             "aspect" => CapabilityValue::String("stretch".to_string()),
             "image_alignment" => CapabilityValue::String("center".to_string()),
@@ -2565,35 +2507,7 @@ pub fn default_widget_property_default_value(
         },
 
         // ── New widgets (chart) ─────────────────────────────────────
-        WidgetKind::LineChart => match property_name {
-            // RW-67: a freshly built chart has one empty primary series.
-            "data" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "stroke_width" => CapabilityValue::Float(2.0),
-            _ => return None,
-        },
-        WidgetKind::Sparkline => match property_name {
-            "stroke_width" => CapabilityValue::Float(1.5),
-            "data" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "show_end_value" => CapabilityValue::Bool(false),
-            "fill" => CapabilityValue::Bool(false),
-            "show_points" => CapabilityValue::Bool(false),
-            "show_last_marker" => CapabilityValue::Bool(true),
-            "capacity" => CapabilityValue::UInt(0),
-            _ => return None,
-        },
-        WidgetKind::BarChart => match property_name {
-            // RW-67: no bars on a freshly built chart.
-            "data" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "bar_spacing" => CapabilityValue::Float(0.2),
-            _ => return None,
-        },
-        WidgetKind::PieChart => match property_name {
-            // RW-67: no slices and no labels on a fresh chart.
-            "values" | "labels" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "donut" => CapabilityValue::Bool(false),
-            _ => return None,
-        },
-
+                                
         // ── New widgets (media/animation) ───────────────────────────
         WidgetKind::AnimatedImage => match property_name {
             "playing" => CapabilityValue::Bool(false),
@@ -2820,22 +2734,7 @@ pub fn default_widget_property_default_value(
             "utc_offset" => CapabilityValue::Null,
             _ => return None,
         },
-        WidgetKind::Gauge => match property_name {
-            "value" | "minimum" => CapabilityValue::Float(0.0),
-            "maximum" => CapabilityValue::Float(100.0),
-            "label" | "unit" => CapabilityValue::String(String::new()),
-            "thickness" => CapabilityValue::UInt(10),
-            "zone_count" => CapabilityValue::UInt(0),
-            "animated" => CapabilityValue::Bool(false),
-            "bands" => CapabilityValue::Tuple(crate::compat::Vec::new()),
-            "tick_count" => CapabilityValue::UInt(5),
-            "start_angle" => CapabilityValue::Float(2.3561945),
-            "end_angle" => CapabilityValue::Float(7.0685835),
-            "needle_style" => CapabilityValue::String("none".to_string()),
-            "unit_label" => CapabilityValue::String("".to_string()),
-            _ => return None,
-        },
-
+        
         // ── Menus and modal notices ────────────────────────────────
         WidgetKind::ContextMenu => match property_name {
             "item_count" => CapabilityValue::UInt(0),

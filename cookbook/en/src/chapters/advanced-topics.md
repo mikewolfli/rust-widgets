@@ -425,7 +425,7 @@ assert_eq!(greeting.get(), "Hello, Jane Doe!");
 Implement the chart trait to create custom visualizations:
 
 ```rust
-use rust_widgets::widget::chart_widgets::{
+use rust_widgets_plots::engine::{
     ChartContext, Chart, ChartData,
 };
 
@@ -764,7 +764,7 @@ Findings carry stable codes (`RWCLI-001` …), `--json` emits one JSON object pe
 ```toml
 # Cargo.toml
 [dependencies]
-rust_widgets = { version = "4.5.0", default-features = false, features = [
+rust_widgets = { version = "4.6.0", default-features = false, features = [
     "mini",
 ] }
 

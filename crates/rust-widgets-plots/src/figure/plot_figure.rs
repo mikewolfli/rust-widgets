@@ -1,0 +1,423 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
+// SPDX-License-Identifier: MIT
+
+//! Plot figure — a grid container with title/footer bands and proportioned subfigures.
+
+use rust_widgets::core::{Color, Point, Rect};
+
+use crate::engine::types::{Chart, ChartContext};
+use crate::figure::grid::{FigureError, FigureGrid};
+
+/// Default height of the title band when a title is present.
+const DEFAULT_TITLE_HEIGHT: u32 = 28;
+/// Default height of the footer band when a footer is present.
+const DEFAULT_FOOTER_HEIGHT: u32 = 20;
+
+/// A multi-plot figure container with title/footer bands and a proportioned grid.
+///
+/// A single figure owns a [`FigureGrid`] (whose cell ratios are caller-controlled) and one
+/// optional [`Chart`] per cell. Subfigures draw inside the grid cells of the content area, below
+/// the title band and above the footer band.
+pub struct PlotFigure {
+    rect: Rect,
+    grid: FigureGrid,
+    title: String,
+    footer: String,
+    title_height: u32,
+    footer_height: u32,
+    charts: Vec<Option<Box<dyn Chart>>>,
+}
+
+impl PlotFigure {
+    /// Creates an empty figure with the supplied grid and no title or footer.
+    pub fn new(rect: Rect, grid: FigureGrid) -> Self {
+        let capacity = grid.cell_count();
+        Self {
+            rect,
+            grid,
+            title: String::new(),
+            footer: String::new(),
+            title_height: DEFAULT_TITLE_HEIGHT,
+            footer_height: DEFAULT_FOOTER_HEIGHT,
+            charts: (0..capacity).map(|_| None).collect(),
+        }
+    }
+
+    /// Builder helper setting the title.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// Builder helper setting the footer.
+    pub fn with_footer(mut self, footer: impl Into<String>) -> Self {
+        self.footer = footer.into();
+        self
+    }
+
+    /// The figure's outer rectangle.
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    /// Replaces the figure's outer rectangle.
+    pub fn set_rect(&mut self, rect: Rect) {
+        self.rect = rect;
+    }
+
+    /// The figure's grid.
+    pub fn grid(&self) -> &FigureGrid {
+        &self.grid
+    }
+
+    /// Mutable access to the grid. Replacing ratios preserves existing subfigures.
+    pub fn grid_mut(&mut self) -> &mut FigureGrid {
+        &mut self.grid
+    }
+
+    /// The figure title.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Sets the figure title.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+    }
+
+    /// The figure footer.
+    pub fn footer(&self) -> &str {
+        &self.footer
+    }
+
+    /// Sets the figure footer.
+    pub fn set_footer(&mut self, footer: impl Into<String>) {
+        self.footer = footer.into();
+    }
+
+    /// Sets the title band's height when a title is present.
+    pub fn set_title_height(&mut self, height: u32) {
+        self.title_height = height;
+    }
+
+    /// Sets the footer band's height when a footer is present.
+    pub fn set_footer_height(&mut self, height: u32) {
+        self.footer_height = height;
+    }
+
+    /// Height reserved for the title band for `rect`.
+    fn title_band_height(&self) -> u32 {
+        if self.title.is_empty() {
+            0
+        } else {
+            self.title_height.min(self.rect.height)
+        }
+    }
+
+    /// Height reserved for the footer band for `rect`.
+    fn footer_band_height(&self) -> u32 {
+        if self.footer.is_empty() {
+            0
+        } else {
+            self.footer_height.min(self.rect.height)
+        }
+    }
+
+    /// The title band rectangle.
+    pub fn title_rect(&self) -> Rect {
+        Rect::new(self.rect.x, self.rect.y, self.rect.width, self.title_band_height())
+    }
+
+    /// The footer band rectangle.
+    pub fn footer_rect(&self) -> Rect {
+        let height = self.footer_band_height();
+        Rect::new(
+            self.rect.x,
+            self.rect.y + self.rect.height.saturating_sub(height) as i32,
+            self.rect.width,
+            height,
+        )
+    }
+
+    /// The content area available to subfigures (title and footer bands excluded).
+    pub fn content_rect(&self) -> Rect {
+        let title = self.title_band_height();
+        let footer = self.footer_band_height();
+        let remaining = self.rect.height.saturating_sub(title).saturating_sub(footer);
+        Rect::new(self.rect.x, self.rect.y + title as i32, self.rect.width, remaining)
+    }
+
+    /// All cell rectangles inside the content area, row-major.
+    pub fn cell_rects(&self) -> Vec<Vec<Rect>> {
+        self.grid.allocate(self.content_rect())
+    }
+
+    /// One subfigure cell rectangle in figure coordinates, or `None` outside the grid.
+    pub fn cell_rect(&self, row: usize, column: usize) -> Option<Rect> {
+        self.grid.cell_rect(self.content_rect(), row, column)
+    }
+
+    /// Number of cell slots in the grid.
+    pub fn cell_capacity(&self) -> usize {
+        self.grid.cell_count()
+    }
+
+    /// Places a subfigure at `(row, column)`.
+    pub fn set_chart(
+        &mut self,
+        row: usize,
+        column: usize,
+        chart: Box<dyn Chart>,
+    ) -> Result<(), FigureError> {
+        let rows = self.grid.rows();
+        let columns = self.grid.columns();
+        if row >= rows || column >= columns {
+            return Err(FigureError::CellOutOfBounds { row, column, rows, columns });
+        }
+        self.charts[row * columns + column] = Some(chart);
+        Ok(())
+    }
+
+    /// Alias of [`Self::set_chart`].
+    pub fn set_cell(
+        &mut self,
+        row: usize,
+        column: usize,
+        chart: Box<dyn Chart>,
+    ) -> Result<(), FigureError> {
+        self.set_chart(row, column, chart)
+    }
+
+    /// Places a subfigure in the first empty cell, returning its `(row, column)`.
+    pub fn add_chart(&mut self, chart: Box<dyn Chart>) -> Result<(usize, usize), FigureError> {
+        let columns = self.grid.columns();
+        let Some(index) = self.charts.iter().position(Option::is_none) else {
+            return Err(FigureError::GridFull { capacity: self.cell_capacity() });
+        };
+        self.charts[index] = Some(chart);
+        Ok((index / columns, index % columns))
+    }
+
+    /// Removes the subfigure at `(row, column)`, returning it when present.
+    pub fn take_chart(
+        &mut self,
+        row: usize,
+        column: usize,
+    ) -> Result<Option<Box<dyn Chart>>, FigureError> {
+        let rows = self.grid.rows();
+        let columns = self.grid.columns();
+        if row >= rows || column >= columns {
+            return Err(FigureError::CellOutOfBounds { row, column, rows, columns });
+        }
+        Ok(self.charts[row * columns + column].take())
+    }
+
+    /// Immutable access to a cell's subfigure.
+    pub fn chart_at(&self, row: usize, column: usize) -> Option<&dyn Chart> {
+        let columns = self.grid.columns();
+        if row >= self.grid.rows() || column >= columns {
+            return None;
+        }
+        self.charts[row * columns + column].as_deref()
+    }
+
+    /// Number of occupied cells.
+    pub fn chart_count(&self) -> usize {
+        self.charts.iter().filter(|slot| slot.is_some()).count()
+    }
+
+    /// Draws this figure into `context` at the figure's own rectangle.
+    pub fn draw(&self, context: &mut dyn ChartContext) {
+        self.draw_in(self.rect, context);
+    }
+
+    /// Draws this figure into `rect` in `context`.
+    ///
+    /// The title and footer bands are excluded from the grid allocation, and each subfigure is
+    /// drawn at its allocated cell rectangle. Empty cells receive a faint outline so the grid
+    /// structure remains visible during export.
+    pub fn draw_in(&self, rect: Rect, context: &mut dyn ChartContext) {
+        if rect.width == 0 || rect.height == 0 {
+            return;
+        }
+        // Compute bands against the draw rectangle rather than the stored rect so a figure can
+        // be exported into a different canvas without mutating its geometry.
+        let title_height =
+            if self.title.is_empty() { 0 } else { self.title_height.min(rect.height) };
+        let footer_height =
+            if self.footer.is_empty() { 0 } else { self.footer_height.min(rect.height) };
+        let content_height = rect.height.saturating_sub(title_height).saturating_sub(footer_height);
+        let content = Rect::new(rect.x, rect.y + title_height as i32, rect.width, content_height);
+        let ink = Color::rgb(40, 40, 40);
+        let muted = Color::rgb(150, 150, 150);
+
+        if !self.title.is_empty() {
+            context.draw_text(&self.title, Point::new(rect.x + 8, rect.y + 18), 16.0, ink);
+        }
+        if title_height > 0 {
+            context.draw_line(
+                Point::new(rect.x, content.y),
+                Point::new(rect.x + rect.width as i32, content.y),
+                1.0,
+                muted,
+            );
+        }
+        if !self.footer.is_empty() {
+            let footer_y = rect.y + rect.height as i32 - footer_height as i32;
+            context.draw_line(
+                Point::new(rect.x, footer_y),
+                Point::new(rect.x + rect.width as i32, footer_y),
+                1.0,
+                muted,
+            );
+            context.draw_text(
+                &self.footer,
+                Point::new(rect.x + 8, rect.y + rect.height as i32 - 5),
+                11.0,
+                muted,
+            );
+        }
+
+        let columns = self.grid.columns();
+        let cells = self.grid.allocate(content);
+        for (row_index, row) in cells.iter().enumerate() {
+            for (column_index, cell) in row.iter().enumerate() {
+                let index = row_index * columns + column_index;
+                match self.charts.get(index).and_then(|slot| slot.as_deref()) {
+                    Some(chart) => chart.draw(*cell, context),
+                    None => context.draw_rect(*cell, Color::rgb(220, 220, 220)),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct TitleChart {
+        title: String,
+    }
+
+    impl Chart for TitleChart {
+        fn add_series(&mut self, _series: crate::engine::types::ChartSeries) {}
+        fn remove_series(&mut self, _name: &str) {}
+        fn clear_series(&mut self) {}
+        fn set_title(&mut self, title: String) {
+            self.title = title;
+        }
+        fn set_x_axis_label(&mut self, _label: String) {}
+        fn set_y_axis_label(&mut self, _label: String) {}
+        fn draw(&self, rect: Rect, context: &mut dyn ChartContext) {
+            context.draw_rect(rect, Color::rgb(80, 80, 80));
+            context.draw_text(&self.title, Point::new(rect.x + 4, rect.y + 14), 12.0, Color::BLACK);
+        }
+    }
+
+    #[test]
+    fn title_and_footer_bands_reduce_the_content_area() {
+        let grid = FigureGrid::new(1, 2).expect("valid grid");
+        let figure = PlotFigure::new(Rect::new(0, 0, 400, 300), grid)
+            .with_title("Figure title")
+            .with_footer("footer");
+        assert_eq!(figure.title_rect(), Rect::new(0, 0, 400, DEFAULT_TITLE_HEIGHT));
+        assert_eq!(
+            figure.footer_rect(),
+            Rect::new(0, 300 - DEFAULT_FOOTER_HEIGHT as i32, 400, DEFAULT_FOOTER_HEIGHT)
+        );
+        assert_eq!(figure.content_rect().y, DEFAULT_TITLE_HEIGHT as i32);
+        assert_eq!(
+            figure.content_rect().height,
+            300 - DEFAULT_TITLE_HEIGHT - DEFAULT_FOOTER_HEIGHT
+        );
+        let cells = figure.cell_rects();
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].len(), 2);
+        assert_eq!(cells[0][0].width, 200);
+        assert_eq!(cells[0][1].x, 200);
+    }
+
+    #[test]
+    fn proportion_control_changes_cell_allocation() {
+        let grid = FigureGrid::with_ratios(1, 2, vec![1.0], vec![1.0, 3.0]).expect("valid");
+        let figure = PlotFigure::new(Rect::new(0, 0, 400, 100), grid);
+        let cells = figure.cell_rects();
+        assert_eq!(cells[0][0].width, 100);
+        assert_eq!(cells[0][1].width, 300);
+
+        let mut figure = figure;
+        figure.grid_mut().set_column_ratios(vec![2.0, 2.0]).expect("valid update");
+        let cells = figure.cell_rects();
+        assert_eq!(cells[0][0].width, 200);
+        assert_eq!(cells[0][1].width, 200);
+    }
+
+    #[test]
+    fn subfigures_can_be_placed_and_removed_by_cell() {
+        let grid = FigureGrid::new(2, 2).expect("valid grid");
+        let mut figure = PlotFigure::new(Rect::new(0, 0, 400, 300), grid);
+
+        assert_eq!(figure.chart_count(), 0);
+        let placed = figure.add_chart(Box::new(TitleChart::default())).expect("space");
+        assert_eq!(placed, (0, 0));
+        figure.set_chart(1, 1, Box::new(TitleChart::default())).expect("inside grid");
+        assert_eq!(figure.chart_count(), 2);
+        assert!(figure.chart_at(1, 1).is_some());
+        assert!(figure.set_chart(2, 0, Box::new(TitleChart::default())).is_err());
+        assert!(figure.take_chart(1, 1).expect("valid cell").is_some());
+        assert_eq!(figure.chart_count(), 1);
+
+        figure.add_chart(Box::new(TitleChart::default())).expect("cell 2");
+        figure.add_chart(Box::new(TitleChart::default())).expect("cell 3");
+        figure.add_chart(Box::new(TitleChart::default())).expect("cell 4");
+        assert_eq!(
+            figure.add_chart(Box::new(TitleChart::default())),
+            Err(FigureError::GridFull { capacity: 4 })
+        );
+    }
+
+    #[test]
+    fn zero_dimension_grids_are_rejected_by_the_figure_constructor_input() {
+        assert!(FigureGrid::new(0, 1).is_err());
+        assert!(FigureGrid::new(1, 0).is_err());
+    }
+
+    #[test]
+    fn drawing_paints_title_footer_and_subfigures() {
+        use crate::engine::svg::SvgChartContext;
+
+        let grid = FigureGrid::new(1, 2).expect("valid grid");
+        let mut figure = PlotFigure::new(Rect::new(0, 0, 400, 300), grid)
+            .with_title("Figure title")
+            .with_footer("footer");
+        let mut first = TitleChart::default();
+        first.set_title("left".into());
+        let mut second = TitleChart::default();
+        second.set_title("right".into());
+        figure.set_chart(0, 0, Box::new(first)).expect("cell");
+        figure.set_chart(0, 1, Box::new(second)).expect("cell");
+
+        let mut context = SvgChartContext::new(400, 300);
+        figure.draw(&mut context);
+        let svg = context.to_svg_string();
+        assert!(svg.contains("Figure title"));
+        assert!(svg.contains("footer"));
+        assert!(svg.contains("left"));
+        assert!(svg.contains("right"));
+        assert!(svg.contains("<rect"));
+    }
+
+    #[test]
+    fn drawing_into_a_smaller_rect_scales_the_band_heights() {
+        use crate::engine::svg::SvgChartContext;
+
+        let grid = FigureGrid::new(1, 1).expect("valid grid");
+        let figure = PlotFigure::new(Rect::new(0, 0, 400, 300), grid).with_title("T");
+        let mut context = SvgChartContext::new(400, 10);
+        figure.draw_in(Rect::new(0, 0, 400, 10), &mut context);
+        let svg = context.to_svg_string();
+        assert!(svg.starts_with("<svg"));
+    }
+}

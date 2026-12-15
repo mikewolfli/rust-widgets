@@ -293,26 +293,20 @@ impl Button {
     /// question in both configurations — which is why `implicit_size` and the draw path can both
     /// read it without each carrying a `#[cfg]`.
     fn has_icon(&self) -> bool {
-        if self.icon_source.is_some() {
-            return true;
-        }
         #[cfg(feature = "image")]
-        {
-            self.icon.is_some() || {
-                #[cfg(not(alloc_frugal))]
-                {
-                    self.shared_icon_pixels.is_some()
-                }
-                #[cfg(alloc_frugal)]
-                {
-                    false
-                }
+        let image = self.icon.is_some() || {
+            #[cfg(not(alloc_frugal))]
+            {
+                self.shared_icon_pixels.is_some()
             }
-        }
+            #[cfg(alloc_frugal)]
+            {
+                false
+            }
+        };
         #[cfg(not(feature = "image"))]
-        {
-            false
-        }
+        let image = false;
+        self.icon_source.is_some() || image
     }
 
     /// The band the button's face actually occupies.

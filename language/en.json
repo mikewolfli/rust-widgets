@@ -112,9 +112,6 @@
     "widget.badge.label": {
       "message": "Badge"
     },
-    "widget.bar_chart.label": {
-      "message": "Bar Chart"
-    },
     "widget.barcode_scanner.label": {
       "message": "Barcode Scanner"
     },
@@ -141,9 +138,6 @@
     },
     "widget.carousel.label": {
       "message": "Carousel"
-    },
-    "widget.chart.label": {
-      "message": "Chart"
     },
     "widget.check_box.label": {
       "message": "CheckBox"
@@ -213,9 +207,6 @@
     },
     "widget.date_time_edit.label": {
       "message": "Date/Time Edit"
-    },
-    "widget.dial.label": {
-      "message": "Dial"
     },
     "widget.divider.label": {
       "message": "Divider"
@@ -295,9 +286,6 @@
     "widget.line.label": {
       "message": "Line"
     },
-    "widget.line_chart.label": {
-      "message": "Line Chart"
-    },
     "widget.line_edit.label": {
       "message": "Line Edit"
     },
@@ -343,9 +331,6 @@
     "widget.mini_canvas.label": {
       "message": "Mini Canvas"
     },
-    "widget.mini_chart.label": {
-      "message": "Mini Chart"
-    },
     "widget.mobile_date_picker.label": {
       "message": "Mobile Date Picker"
     },
@@ -366,9 +351,6 @@
     },
     "widget.panel.label": {
       "message": "Panel"
-    },
-    "widget.pie_chart.label": {
-      "message": "Pie Chart"
     },
     "widget.popover.label": {
       "message": "Popover"
@@ -444,9 +426,6 @@
     },
     "widget.slider.label": {
       "message": "Slider"
-    },
-    "widget.sparkline.label": {
-      "message": "Sparkline"
     },
     "widget.spin_box.label": {
       "message": "Spin Box"

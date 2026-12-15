@@ -1,7 +1,73 @@
 # Migration Guide
 
-> **Latest: 4.2.0 → 4.3.0** — see [the 4.3.0 section](#420--430-input-delivery-and-key-code-discipline) below.
-> The 4.1.x → 4.2.0 section and the earlier 1.x/0.9.x notes are kept for projects still on those lines.
+> **Latest: 4.5.0 → 4.6.0** — see [the 4.6.0 section](#450--460-chart-stack-moved-to-rust-widgets-plots) below.
+> Earlier migration notes (4.2.0 → 4.3.0, 4.1.x → 4.2.0, and 1.x/0.9.x) are kept for projects still on those lines.
+
+---
+
+# 4.5.0 → 4.6.0: chart stack moved to `rust-widgets-plots`
+
+4.6.0 follows BLUE33: the chart controls, the 2D drawing engine, the new plot-item framework,
+interaction, polar, meter, figure and spatial3d families now live in the nested package
+`crates/rust-widgets-plots`. The dependency stays one-way: `rust_widgets_plots` depends on
+`rust_widgets`, and the core crate never depends on plots.
+
+## 1. Add the package and register the extension
+
+```toml
+[dependencies]
+rust_widgets = { version = "4.6.0", default-features = false, features = ["desktop"] }
+rust-widgets-plots = { version = "4.6.0", default-features = false, features = ["desktop", "charts", "interact"] }
+```
+
+Register the extension **before** the shared `WidgetFactory` is first used (JSON loader, designer
+manifest and `WidgetFactory::shared()` all read the same table):
+
+```rust
+rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)
+    .expect("register plots before the shared factory is first used");
+```
+
+A build that only needs core controls does not add the package. Features are independent:
+`charts` (default), `interact` (default), `polar`, `meter`, `figure`, `spatial3d`, `export-png`,
+`export-pdf`; pick exactly one device profile (`desktop`/`tablet`/`mobile`).
+
+## 2. Replaced API paths
+
+| 4.5.0 path (removed) | 4.6.0 path |
+|---|---|
+| `rust_widgets::widget::chart_widgets::LineChart` (and `BarChart`, `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`) | `rust_widgets_plots::widget::{LineChart, BarChart, PieChart, RadarChart, Sparkline, Heatmap}` |
+| `rust_widgets::widget::chart_widgets::{Chart, ChartSeries, DataPoint, ChartType, ChartContext, Axis}` | `rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint, ChartType, ChartContext, Axis}` |
+| `rust_widgets::widget::chart_widgets::layout::ChartLayout` | `rust_widgets_plots::engine::layout::ChartLayout` |
+| `rust_widgets::widget::chart_widgets::svg::{SvgChartContext, MemoryChartContext, render_chart_to_svg_file}` | `rust_widgets_plots::engine::svg::{...}` |
+| `rust_widgets::widget::chart_widgets::charts::*` | `rust_widgets_plots::engine::charts::*` |
+| `rust_widgets::widget::chart_widgets::adapter::ChartContextAdapter` | `rust_widgets_plots::engine::adapter::ChartContextAdapter` |
+| `rust_widgets::widget::chart_widgets::ChartWidget`, `ChartCrosshair`, `ChartReferenceLine` | `rust_widgets_plots::widget::{ChartWidget, ChartCrosshair, ChartReferenceLine}` (under `widget::chart_surface`) |
+| `rust_widgets::widget::MiniChart` | `rust_widgets_plots::widget::MiniChart` |
+| `rust_widgets::widget::Dial`, `rust_widgets::widget::Gauge` | `rust_widgets_plots::meter::{Dial, Gauge}` |
+| `rust_widgets::widget::AxisPicker` / `AxisEdge` | `rust_widgets_plots::companions::{AxisPicker, AxisEdge}` |
+| `rust_widgets::data_binding::chart::*` | `rust_widgets_plots::binding::*` |
+| chart capability/constructors (`line_chart`, `bar_chart`, `pie_chart`, `sparkline`, `radar_chart`, `heatmap`, `mini_chart`, `chart`, `chart_crosshair`, `chart_reference_line`, `axis_picker`, `gauge`, `dial`) | registered by `rust_widgets_plots::install` |
+
+The kind metadata (`WidgetKind` variants `Chart`, `LineChart`, `BarChart`, `PieChart`,
+`RadarChart`, `Sparkline`, `Heatmap`, `MiniChart`, `Gauge`, `Dial` and the new `Plot2D`,
+`PolarChart`, `Chart3D`, `PlotFigure`, `ParasitePlot`, `ScaleSlider`, `RotaryWheel`, `Knob`,
+`Counter`, `Thermometer`) remains in `rust_widgets` as the single enum definition; JSON
+`infer_kind`, accessibility roles and routing names stay there too. The new kinds carry
+`// kind-role: external` markers because their constructors live in the plots package.
+
+## 3. Capability schemas and FFI
+
+- `cargo run --example export_capability_schema` (core) still writes `docs/capability_schema.json`
+  for the 230 core controls. The plots package's
+  `cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml --example export_capability_schema -- <path>`
+  explicitly installs the extension and writes the combined manifest including every plot control.
+- The parent C ABI trait keeps its `create_*` chart defaults (B33-M9-06); in a core-only build
+  those methods answer `0` until an explicit FFI extension path is verified. Rust hosts use the
+  factory extension above; the C ABI migration is recorded as deferred rather than claimed.
+- `RangeGauge` is deferred pending a consumer (BLUE33 §8); `DirectPainter` is implemented on the
+  runtime's dirty-rect repaint API; `Chart3D` reports `RasterizerUnavailable` when no GPU
+  rasterizer is available (decision D3).
 
 ---
 

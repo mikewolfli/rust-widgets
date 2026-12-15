@@ -2034,7 +2034,7 @@ fn a_control_offset_from_the_origin_paints_into_its_own_frame() {
     let geometry = Rect::new(12, 42, 200, 160);
     // Any control that paints its whole box serves here; a chart with no data paints its
     // panel plus the no-data state, which is exactly the "substantially painted" case.
-    let chart = crate::widget::chart_widgets::pie_chart::PieChart::new(geometry);
+    let chart = crate::widget::container_widgets::scrollarea::ScrollArea::new(geometry);
     let id = register(Box::new(chart)).expect("registry");
 
     let size = Size::new(geometry.width, geometry.height);

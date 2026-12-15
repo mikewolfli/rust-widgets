@@ -2,10 +2,10 @@
 
 # 控件图像总览 / Control gallery
 
-本页共 **243** 个控件（深/浅各一张，共 **486** 张 SVG）。
-另有 **19** 组伴随合影（**38** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，磁盘合计 **546** 张 SVG。
+本页共 **230** 个控件（深/浅各一张，共 **460** 张 SVG）。
+另有 **18** 组伴随合影（**36** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，磁盘合计 **518** 张 SVG。
 这些名字来自控件注册表（`factory.widget_names()`），每行是一个**规范名**（不含别名）。
-快照名数多于 `WidgetKind` 的枚举数（**231**），是因为多个控件可以共用一个 kind（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。
+快照名数多于 `WidgetKind` 的枚举数（**241**），是因为多个控件可以共用一个 kind（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。
 
 此外还有 **10** 种**状态快照**（下表，各深浅两张），它们不是额外的控件，而是某个控件在用户可切换到的状态下的样子。
 
@@ -42,23 +42,22 @@
 |---|---|---|
 | Base controls (`base_widgets`) | 6 | [跳转](#base-controls) |
 | Input controls (`input_widgets`) | 29 | [跳转](#input-controls) |
-| Display controls (`display_widgets`) | 28 | [跳转](#display-controls) |
+| Display controls (`display_widgets`) | 27 | [跳转](#display-controls) |
 | Containers (`container_widgets`) | 28 | [跳转](#containers) |
 | Navigation (`nav_widgets`) | 7 | [跳转](#navigation) |
 | Menus and toolbars (`menu_toolbar`) | 9 | [跳转](#menus-and-toolbars) |
 | Dialogs (`dialog`) | 17 | [跳转](#dialogs) |
 | Overlays (`overlay_widgets`) | 5 | [跳转](#overlays) |
 | Views (`view_widgets`) | 15 | [跳转](#views) |
-| Charts (`chart_widgets`) | 10 | [跳转](#charts) |
 | Specialised controls (`special_widgets`) | 22 | [跳转](#specialised-controls) |
-| Advanced controls (`advanced_widgets`) | 10 | [跳转](#advanced-controls) |
+| Advanced controls (`advanced_widgets`) | 9 | [跳转](#advanced-controls) |
 | Media and web (`media_widgets`) | 2 | [跳转](#media-and-web) |
 | Miscellaneous (`misc_widgets`) | 12 | [跳转](#miscellaneous) |
 | Cupertino (iOS-style) (`cupertino`) | 8 | [跳转](#cupertino-ios-style) |
-| companions (`companions`) | 28 | [跳转](#companions) |
+| companions (`companions`) | 27 | [跳转](#companions) |
 | macos (`macos`) | 5 | [跳转](#macos) |
 | Core controls (`root`) | 2 | [跳转](#core-controls) |
-| **合计** | **243** | |
+| **合计** | **230** | |
 
 ## Base controls
 
@@ -111,7 +110,7 @@
 
 ## Display controls
 
-`display_widgets` — 28 个控件。
+`display_widgets` — 27 个控件。
 
 | 控件 | 深色 | 浅色 |
 |---|---|---|
@@ -131,7 +130,6 @@
 | `line` | ![line (dark)](snapshots/svg/line.svg) | ![line (light)](snapshots/svg/line.light.svg) |
 | `meter` | ![meter (dark)](snapshots/svg/meter.svg) | ![meter (light)](snapshots/svg/meter.light.svg) |
 | `mini_canvas` | ![mini_canvas (dark)](snapshots/svg/mini_canvas.svg) | ![mini_canvas (light)](snapshots/svg/mini_canvas.light.svg) |
-| `mini_chart` | ![mini_chart (dark)](snapshots/svg/mini_chart.svg) | ![mini_chart (light)](snapshots/svg/mini_chart.light.svg) |
 | `progress_bar` | ![progress_bar (dark)](snapshots/svg/progress_bar.svg) | ![progress_bar (light)](snapshots/svg/progress_bar.light.svg) |
 | `progress_circle` | ![progress_circle (dark)](snapshots/svg/progress_circle.svg) | ![progress_circle (light)](snapshots/svg/progress_circle.light.svg) |
 | `rating` | ![rating (dark)](snapshots/svg/rating.svg) | ![rating (light)](snapshots/svg/rating.light.svg) |
@@ -267,23 +265,6 @@
 | `virtual_list` | ![virtual_list (dark)](snapshots/svg/virtual_list.svg) | ![virtual_list (light)](snapshots/svg/virtual_list.light.svg) |
 | `virtual_table` | ![virtual_table (dark)](snapshots/svg/virtual_table.svg) | ![virtual_table (light)](snapshots/svg/virtual_table.light.svg) |
 
-## Charts
-
-`chart_widgets` — 10 个控件。
-
-| 控件 | 深色 | 浅色 |
-|---|---|---|
-| `bar_chart` | ![bar_chart (dark)](snapshots/svg/bar_chart.svg) | ![bar_chart (light)](snapshots/svg/bar_chart.light.svg) |
-| `chart` | ![chart (dark)](snapshots/svg/chart.svg) | ![chart (light)](snapshots/svg/chart.light.svg) |
-| `chart_crosshair` | ![chart_crosshair (dark)](snapshots/svg/chart_crosshair.svg) | ![chart_crosshair (light)](snapshots/svg/chart_crosshair.light.svg) |
-| `chart_reference_line` | ![chart_reference_line (dark)](snapshots/svg/chart_reference_line.svg) | ![chart_reference_line (light)](snapshots/svg/chart_reference_line.light.svg) |
-| `gauge` | ![gauge (dark)](snapshots/svg/gauge.svg) | ![gauge (light)](snapshots/svg/gauge.light.svg) |
-| `heatmap` | ![heatmap (dark)](snapshots/svg/heatmap.svg) | ![heatmap (light)](snapshots/svg/heatmap.light.svg) |
-| `line_chart` | ![line_chart (dark)](snapshots/svg/line_chart.svg) | ![line_chart (light)](snapshots/svg/line_chart.light.svg) |
-| `pie_chart` | ![pie_chart (dark)](snapshots/svg/pie_chart.svg) | ![pie_chart (light)](snapshots/svg/pie_chart.light.svg) |
-| `radar_chart` | ![radar_chart (dark)](snapshots/svg/radar_chart.svg) | ![radar_chart (light)](snapshots/svg/radar_chart.light.svg) |
-| `sparkline` | ![sparkline (dark)](snapshots/svg/sparkline.svg) | ![sparkline (light)](snapshots/svg/sparkline.light.svg) |
-
 ## Specialised controls
 
 `special_widgets` — 22 个控件。
@@ -315,14 +296,13 @@
 
 ## Advanced controls
 
-`advanced_widgets` — 10 个控件。
+`advanced_widgets` — 9 个控件。
 
 | 控件 | 深色 | 浅色 |
 |---|---|---|
 | `calendar` | ![calendar (dark)](snapshots/svg/calendar.svg) | ![calendar (light)](snapshots/svg/calendar.light.svg) |
 | `date_edit` | ![date_edit (dark)](snapshots/svg/date_edit.svg) | ![date_edit (light)](snapshots/svg/date_edit.light.svg) |
 | `date_time_edit` | ![date_time_edit (dark)](snapshots/svg/date_time_edit.svg) | ![date_time_edit (light)](snapshots/svg/date_time_edit.light.svg) |
-| `dial` | ![dial (dark)](snapshots/svg/dial.svg) | ![dial (light)](snapshots/svg/dial.light.svg) |
 | `key_sequence_editor` | ![key_sequence_editor (dark)](snapshots/svg/key_sequence_editor.svg) | ![key_sequence_editor (light)](snapshots/svg/key_sequence_editor.light.svg) |
 | `pie_menu` | ![pie_menu (dark)](snapshots/svg/pie_menu.svg) | ![pie_menu (light)](snapshots/svg/pie_menu.light.svg) |
 | `ribbon_bar` | ![ribbon_bar (dark)](snapshots/svg/ribbon_bar.svg) | ![ribbon_bar (light)](snapshots/svg/ribbon_bar.light.svg) |
@@ -375,11 +355,10 @@
 
 ## companions
 
-`companions` — 28 个控件。
+`companions` — 27 个控件。
 
 | 控件 | 深色 | 浅色 |
 |---|---|---|
-| `axis_picker` | ![axis_picker (dark)](snapshots/svg/axis_picker.svg) | ![axis_picker (light)](snapshots/svg/axis_picker.light.svg) |
 | `calendar_mark_layer` | ![calendar_mark_layer (dark)](snapshots/svg/calendar_mark_layer.svg) | ![calendar_mark_layer (light)](snapshots/svg/calendar_mark_layer.light.svg) |
 | `chart_data_table` | ![chart_data_table (dark)](snapshots/svg/chart_data_table.svg) | ![chart_data_table (light)](snapshots/svg/chart_data_table.light.svg) |
 | `chart_tooltip` | ![chart_tooltip (dark)](snapshots/svg/chart_tooltip.svg) | ![chart_tooltip (light)](snapshots/svg/chart_tooltip.light.svg) |
@@ -429,7 +408,7 @@
 | `tool_box` | ![tool_box (dark)](snapshots/svg/tool_box.svg) | ![tool_box (light)](snapshots/svg/tool_box.light.svg) |
 | `window` | ![window (dark)](snapshots/svg/window.svg) | ![window (light)](snapshots/svg/window.light.svg) |
 
-## Companion pairings (19)
+## Companion pairings (18)
 
 每张 `pair_<name>.svg`（深色）与 `pair_<name>.light.svg`（浅色）都是**一个主控件**与**它的伴随控件**画在同一张 240 x 120 画布上的合影。`<name>` 是主控件的注册名，因此从控件本身就能找到它的配对图。
 
@@ -441,7 +420,6 @@
 | `pair_fab` | `fab` | `SpeedDial` | ![fab (dark)](snapshots/svg/pair_fab.svg) | ![fab (light)](snapshots/svg/pair_fab.light.svg) |
 | `pair_swipe_to_dismiss` | `swipe_to_dismiss` | `SwipeActions` | ![swipe_to_dismiss (dark)](snapshots/svg/pair_swipe_to_dismiss.svg) | ![swipe_to_dismiss (light)](snapshots/svg/pair_swipe_to_dismiss.light.svg) |
 | `pair_navigation_drawer` | `navigation_drawer` | `DrawerSectionHeader` | ![navigation_drawer (dark)](snapshots/svg/pair_navigation_drawer.svg) | ![navigation_drawer (light)](snapshots/svg/pair_navigation_drawer.light.svg) |
-| `pair_line_chart` | `line_chart` | `ChartCrosshair` | ![line_chart (dark)](snapshots/svg/pair_line_chart.svg) | ![line_chart (light)](snapshots/svg/pair_line_chart.light.svg) |
 | `pair_data_grid` | `data_grid` | `GridFindBar` | ![data_grid (dark)](snapshots/svg/pair_data_grid.svg) | ![data_grid (light)](snapshots/svg/pair_data_grid.light.svg) |
 | `pair_menu_button` | `menu_button` | `MenuPanel` | ![menu_button (dark)](snapshots/svg/pair_menu_button.svg) | ![menu_button (light)](snapshots/svg/pair_menu_button.light.svg) |
 | `pair_canvas` | `canvas` | `LayerPanel` | ![canvas (dark)](snapshots/svg/pair_canvas.svg) | ![canvas (light)](snapshots/svg/pair_canvas.light.svg) |

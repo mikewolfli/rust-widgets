@@ -130,7 +130,7 @@ pub mod overscroll;
 pub mod pointer_event;
 pub use icon_tint::IconTint;
 /// Locale-aware number text (U2-07).
-pub(crate) mod locale_number;
+pub mod locale_number;
 #[cfg(not(alloc_frugal))]
 pub mod runtime;
 /// Hand-written sample data for the data-bearing controls.
@@ -160,8 +160,6 @@ pub mod widget_trait;
 #[cfg(full_widgets)]
 pub mod advanced_widgets;
 pub mod base_widgets;
-#[cfg(full_widgets)]
-pub mod chart_widgets;
 pub mod container_widgets;
 #[cfg(full_widgets)]
 pub mod cupertino;
@@ -362,7 +360,6 @@ pub use display_widgets::lcd_number::LCDNumber;
 pub use display_widgets::line::{Line, LineOrientation};
 pub use display_widgets::meter::Meter;
 pub use display_widgets::mini_canvas::MiniCanvas;
-pub use display_widgets::mini_chart::MiniChart;
 pub use display_widgets::progressbar::ProgressBar;
 pub use display_widgets::roller::Roller;
 pub use display_widgets::scrollbar::ScrollBar;
@@ -449,21 +446,6 @@ pub use companions::{
     StepEntry, StepStrip, StepStripStyle, Swatch, ToastAnchor, ToastHost, ToastOverflowPolicy,
     ToastStackingDirection, TooltipLine, TooltipManager, ZoomMode, ZoomPanController,
 };
-// Re-export chart widgets
-#[cfg(full_widgets)]
-pub use chart_widgets::bar_chart::{BarChart, BarEntry};
-#[cfg(full_widgets)]
-pub use chart_widgets::chart::ChartWidget;
-#[cfg(full_widgets)]
-pub use chart_widgets::heatmap::{Heatmap, HeatmapCell};
-#[cfg(full_widgets)]
-pub use chart_widgets::line_chart::LineChart;
-#[cfg(full_widgets)]
-pub use chart_widgets::pie_chart::{PieChart, PieSlice};
-#[cfg(full_widgets)]
-pub use chart_widgets::radar_chart::RadarChart;
-#[cfg(full_widgets)]
-pub use chart_widgets::sparkline::Sparkline;
 // Re-export media widgets
 #[cfg(full_widgets)]
 pub use media_widgets::animated_image::{AnimatedFrame, AnimatedImage, AnimatedImageFormat};
@@ -510,7 +492,7 @@ pub use misc_widgets::segmented_button::{Segment, SegmentedButton};
 // Re-export advanced widgets
 #[cfg(full_widgets)]
 pub use advanced_widgets::{
-    calendar::Calendar, date_edit::DateEdit, date_time_edit::DateTimeEdit, dial::Dial,
+    calendar::Calendar, date_edit::DateEdit, date_time_edit::DateTimeEdit,
     key_sequence_edit::KeySequenceEdit, pie_menu::PieMenu, pie_menu::PieMenuItem,
     ribbon_bar::RibbonBar, ribbon_bar::RibbonGroup, ribbon_bar::RibbonItem, tab_bar::TabBar,
     tab_bar::TabBarTab, time_edit::TimeEdit,
@@ -638,9 +620,6 @@ pub type DateTimePicker = DateTimeEdit;
 /// Alias for [`GridWidget`]; the `WidgetKind::Grid` spelling.
 #[cfg(full_widgets)]
 pub type Grid = GridWidget;
-/// Alias for [`ChartWidget`]; the `WidgetKind::Chart` spelling.
-#[cfg(full_widgets)]
-pub type Chart = ChartWidget;
 /// Alias for [`GridTableWidget`]; the `WidgetKind::GridTable` spelling.
 #[cfg(full_widgets)]
 pub type GridTable = GridTableWidget;

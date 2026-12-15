@@ -903,6 +903,16 @@ pub(crate) fn infer_kind(widget_type: &str) -> WidgetKind {
         "switch" => WidgetKind::Switch,
         "textarea" => WidgetKind::TextArea,
         "window" => WidgetKind::Window,
+        "plot2d" | "plot_2d" => WidgetKind::Plot2D,
+        "polarchart" | "polar_chart" => WidgetKind::PolarChart,
+        "chart3d" | "chart_3d" => WidgetKind::Chart3D,
+        "plotfigure" | "plot_figure" => WidgetKind::PlotFigure,
+        "parasiteplot" | "parasite_plot" => WidgetKind::ParasitePlot,
+        "scaleslider" | "scale_slider" => WidgetKind::ScaleSlider,
+        "rotarywheel" | "rotary_wheel" => WidgetKind::RotaryWheel,
+        "knob" => WidgetKind::Knob,
+        "counter" => WidgetKind::Counter,
+        "thermometer" => WidgetKind::Thermometer,
         // cfg(not(alloc_frugal)) variants
         #[cfg(not(alloc_frugal))]
         "autocompleteedit" => WidgetKind::AutoCompleteEdit,

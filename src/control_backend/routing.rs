@@ -294,6 +294,16 @@ mod tests {
             | WidgetKind::KanbanColumnHeader
             | WidgetKind::RangePresetBar
             | WidgetKind::GridViewHeader
+            | WidgetKind::Plot2D
+            | WidgetKind::PolarChart
+            | WidgetKind::Chart3D
+            | WidgetKind::PlotFigure
+            | WidgetKind::ParasitePlot
+            | WidgetKind::ScaleSlider
+            | WidgetKind::RotaryWheel
+            | WidgetKind::Knob
+            | WidgetKind::Counter
+            | WidgetKind::Thermometer
             // Suite controls registered by `rust-widgets-suites`; the route is still the
             // library-painted one, because the suite paints them like any other control.
             | WidgetKind::Form

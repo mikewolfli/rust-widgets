@@ -2,7 +2,7 @@
 
 本章提供完整的、按模組劃分的 `rust_widgets` 公開 API 參考文件。當您需要為任務查找正確的型別、函式或特徵時，可將其用作快速查閱手冊。
 
-此處記載的函式庫版本為 **4.5.0**。程式碼範例假設使用 `use rust_widgets::*;` 或如所示使用顯式路徑。
+此處記載的函式庫版本為 **4.6.0**。程式碼範例假設使用 `use rust_widgets::*;` 或如所示使用顯式路徑。
 
 ---
 
@@ -537,7 +537,7 @@ pub trait Draw {
 
 ### 控制項種類列舉
 
-`WidgetKind` 列舉系統中的每一種控制項型別（裝置設定檔下共 231 種）。選取的部分變體：
+`WidgetKind` 列舉系統中的每一種控制項型別（裝置設定檔下共 241 種）。選取的部分變體：
 
 - `Button`, `CheckBox`, `RadioButton`, `Label`
 - `LineEdit`, `TextArea`, `ComboBox`, `ListBox`, `SpinBox`, `Dropdown`
@@ -2531,16 +2531,16 @@ impl GestureEngine {
 
 ### 圖表型別
 
-Data visualization lives under `widget::chart_widgets`. The chart *engine* (layout, axes, ticks, SVG context) and the chart *widgets* are two layers of one feature, so they share a module:
+Data visualization lives under `rust_widgets_plots`. The chart *engine* (layout, axes, ticks, SVG context) and the chart *widgets* are two layers of one feature, so they share a module:
 
 ```rust
-// The engine and the chart widgets both live under `widget::chart_widgets`:
+// The engine and the chart widgets both live under `rust_widgets_plots`:
 // they are two layers of one feature, and there is no top-level `chart` module.
-pub struct ChartLayout { /* ... */ }          // widget::chart_widgets::layout
-pub struct SvgChartContext { /* ... */ }      // widget::chart_widgets::svg
-pub struct MemoryChartContext { /* ... */ }   // widget::chart_widgets::svg
-pub trait Chart { /* ... */ }                 // widget::chart_widgets::types
-pub trait ChartContext { /* ... */ }          // widget::chart_widgets::types
+pub struct ChartLayout { /* ... */ }          // rust_widgets_plots::engine::layout
+pub struct SvgChartContext { /* ... */ }      // rust_widgets_plots::engine::svg
+pub struct MemoryChartContext { /* ... */ }   // rust_widgets_plots::engine::svg
+pub trait Chart { /* ... */ }                 // rust_widgets_plots::engine::types
+pub trait ChartContext { /* ... */ }          // rust_widgets_plots::engine::types
 // 子模組：charts, layout, svg, types
 ```
 

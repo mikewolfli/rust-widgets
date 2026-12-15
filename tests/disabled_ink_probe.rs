@@ -96,7 +96,6 @@ fn the_controls_whose_rows_are_the_feature_show_their_disabled_state() {
         ("command_palette", 240, 160),
         ("segmented_control", 240, 40),
         ("breadcrumb", 240, 32),
-        ("dial", 96, 96),
         ("menu_panel", 200, 96),
         ("speed_dial", 200, 160),
         ("layer_panel", 200, 160),

@@ -167,29 +167,6 @@ pub(crate) fn combo_box_capability() -> WidgetCapability {
     }
 }
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn dial_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Dial,
-        canonical_name: "dial",
-        aliases: &["knob"],
-        properties: DIAL_PROPERTIES,
-        events: events_of!("dial"),
-        // Audit 20261026: `set_range` stays unpublished — the range is the writable
-        // `minimum`/`maximum` pair, so a whole-range write is reachable through the property route
-        // (principle #18).
-        commands: &[
-            "set_value",
-            "set_wrapping",
-            "set_maximum",
-            "set_minimum",
-            "set_notch_target",
-            "set_notches_visible",
-            "set_page_step",
-            "set_single_step",
-        ],
-    }
-}
 
 #[cfg(not(alloc_frugal))]
 pub(crate) fn command_link_capability() -> WidgetCapability {

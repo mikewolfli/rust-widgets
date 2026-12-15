@@ -174,7 +174,7 @@ graph TD
 | **control_backend** | `src/control_backend/` | `ControlBackend` trait (180+ methods), dispatcher, router |
 | **platform** | `src/platform/` | Per-OS backends, clipboard, IME, accessibility, mobile APIs |
 | **i18n** | `src/i18n/` | Translation infrastructure, `tr!()` macro |
-| **chart** | `src/widget/chart_widgets/` | Chart widgets (Line, Bar, Pie, Sparkline) **and** the drawing engine they share (layout/axes/ticks, `ChartContext`, SVG, adapter) |
+| **chart** | `crates/rust-widgets-plots/src/widget/` | Chart widgets (Line, Bar, Pie, Sparkline) **and** the drawing engine they share (layout/axes/ticks, `ChartContext`, SVG, adapter) |
 | **pdf** | `src/pdf/` | PDF document generation |
 | **print** | `src/print/` | System print service integration |
 | **memory** | `src/memory/` | Arena allocation, `no_std` memory model |
@@ -412,7 +412,7 @@ pub trait EventHandler {
 `BaseWidget` provides a default implementation that maps platform events to
 signal emissions (click → `clicked.emit()`, mouse move → `hover.emit(point)`).
 
-### `WidgetKind` Enum — 231 Variants
+### `WidgetKind` Enum — 241 Variants
 
 The `WidgetKind` enum categorizes every widget type. Variants are
 feature-gated: 28 are available under all profiles, and 151 are unlocked with
@@ -908,7 +908,7 @@ pub trait ControlBackend {
 
 The dispatcher in `control_backend::dispatcher` routes widget creation calls
 to the appropriate backend based on compile-time feature flags. The routing
-system in `control_backend::routing` covers all 231 widget kinds. Every one is
+system in `control_backend::routing` covers all 241 widget kinds. Every one is
 custom-painted, so there is no second (platform-held) mechanism left to choose
 between.
 

@@ -81,7 +81,7 @@ impl CustomPaintControlBackend {
     ///
     /// Returns `0` when the name is unknown, when the parent is not a live
     /// container, or when the factory produced no widget.
-    #[cfg(full_widgets)]
+    #[cfg(not(alloc_frugal))]
     pub(crate) fn mount_named_widget(
         &self,
         name: &str,
@@ -92,48 +92,59 @@ impl CustomPaintControlBackend {
         width: u32,
         height: u32,
     ) -> crate::core::ObjectId {
-        let rect = crate::core::Rect::new(x, y, width, height);
-        let factory = crate::widget::WidgetFactory::shared();
-        let Some(capability) = factory.capability(name) else {
+        #[cfg(not(full_widgets))]
+        {
+            let _ = (name, parent, text, x, y, width, height);
             log::warn!(
-                "custom backend: no control is registered under the name {name:?}; returning 0"
+                "custom backend: named widget creation needs the full widget set; returning 0"
             );
-            return 0;
-        };
-        let kind = capability.kind;
-        let Some(mut widget) = crate::widget::WidgetFactory::shared().create(name, rect, text)
-        else {
-            log::warn!(
-                "custom backend: the factory lists {name:?} but produced no widget; returning 0"
-            );
-            return 0;
-        };
-        // A window is a root; anything else must name an existing parent. `0` is the
-        // "no parent" id the API uses, so a non-window with parent `0` is a caller
-        // error — and so is an id that addresses nothing. Rejecting both here keeps
-        // the C ABI's documented contract ("an unknown parent is rejected with 0")
-        // true, which it could not be while creation did not check the parent.
-        if kind != crate::widget::WidgetKind::Window {
-            if parent == 0 || !crate::widget::runtime::is_mounted(parent) {
+            0
+        }
+        #[cfg(full_widgets)]
+        {
+            let rect = crate::core::Rect::new(x, y, width, height);
+            let factory = crate::widget::WidgetFactory::shared();
+            let Some(capability) = factory.capability(name) else {
                 log::warn!(
-                    "custom backend: refusing to create {name:?} under parent {parent}, which \
-                     addresses no live container"
+                    "custom backend: no control is registered under the name {name:?}; returning 0"
                 );
                 return 0;
+            };
+            let kind = capability.kind;
+            let Some(mut widget) = crate::widget::WidgetFactory::shared().create(name, rect, text)
+            else {
+                log::warn!(
+                "custom backend: the factory lists {name:?} but produced no widget; returning 0"
+            );
+                return 0;
+            };
+            // A window is a root; anything else must name an existing parent. `0` is the
+            // "no parent" id the API uses, so a non-window with parent `0` is a caller
+            // error — and so is an id that addresses nothing. Rejecting both here keeps
+            // the C ABI's documented contract ("an unknown parent is rejected with 0")
+            // true, which it could not be while creation did not check the parent.
+            if kind != crate::widget::WidgetKind::Window {
+                if parent == 0 || !crate::widget::runtime::is_mounted(parent) {
+                    log::warn!(
+                        "custom backend: refusing to create {name:?} under parent {parent}, which \
+                     addresses no live container"
+                    );
+                    return 0;
+                }
+                widget.set_parent(Some(parent));
             }
-            widget.set_parent(Some(parent));
+            // Apply the active theme before registering, matching the crate-root
+            // funnel (`mount_widget_object`). Both must do it: a control created
+            // through the C ABI and one mounted onto a window take different code
+            // paths, so a theme applied on only one of them would make appearance
+            // depend on how the control was created.
+            //
+            // The call is unconditional and the body is gated (see
+            // `crate::apply_active_theme`), so this block carries no `cfg` of its
+            // own to drift out of step with the theme module's gate.
+            crate::apply_active_theme(&mut widget);
+            self.adopt_widget_box(widget, Some(parent), 0)
         }
-        // Apply the active theme before registering, matching the crate-root
-        // funnel (`mount_widget_object`). Both must do it: a control created
-        // through the C ABI and one mounted onto a window take different code
-        // paths, so a theme applied on only one of them would make appearance
-        // depend on how the control was created.
-        //
-        // The call is unconditional and the body is gated (see
-        // `crate::apply_active_theme`), so this block carries no `cfg` of its
-        // own to drift out of step with the theme module's gate.
-        crate::apply_active_theme(&mut widget);
-        self.adopt_widget_box(widget, Some(parent), 0)
     }
 
     /// Mounts an already-built widget box: assigns and registers its id, records both

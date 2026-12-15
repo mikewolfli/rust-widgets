@@ -93,8 +93,6 @@ use super::{Widget, WidgetKind};
 #[cfg(full_widgets)]
 use crate::widget::base_widgets::toggle_button::ToggleButton;
 #[cfg(full_widgets)]
-use crate::widget::chart_widgets::chart::ChartWidget;
-#[cfg(full_widgets)]
 #[cfg(full_widgets)]
 use crate::widget::dialog::popup_window::PopupWindow;
 #[cfg(full_widgets)]
@@ -182,7 +180,7 @@ use crate::widget::window::Window;
 // this set, so every name needs a row in the concrete-type tie-break below.
 #[cfg(full_widgets)]
 use crate::widget::companions::{
-    AxisPicker, CalendarMarkLayer, ChartDataTable, DragGhostLayer, FindReplaceBar,
+    CalendarMarkLayer, ChartDataTable, DragGhostLayer, FindReplaceBar,
     LineNumberGutter, ListStateHost, SummaryRow, TreeFindBar, ZoomStrip,
 };
 #[cfg(full_widgets)]
@@ -931,6 +929,16 @@ fn canonical_name_for_kind(kind: crate::widget::WidgetKind) -> &'static str {
         WidgetKind::Line => "line",
         WidgetKind::Meter => "meter",
         WidgetKind::MiniChart => "mini_chart",
+        WidgetKind::Plot2D => "plot2d",
+        WidgetKind::PolarChart => "polar_chart",
+        WidgetKind::Chart3D => "chart3d",
+        WidgetKind::PlotFigure => "plot_figure",
+        WidgetKind::ParasitePlot => "parasite_plot",
+        WidgetKind::ScaleSlider => "scale_slider",
+        WidgetKind::RotaryWheel => "rotary_wheel",
+        WidgetKind::Knob => "knob",
+        WidgetKind::Counter => "counter",
+        WidgetKind::Thermometer => "thermometer",
         WidgetKind::ImageView => "image_view",
         WidgetKind::MiniCanvas => "mini_canvas",
         WidgetKind::Arc => "arc",
@@ -2579,22 +2587,13 @@ impl WidgetFactory {
             // needs its own row or the lookup hands it a sibling's schema (or the sibling's caller
             // an empty one). `chart_reference_line` shares `LineChart`, `web_history_panel`
             // shares `WebEngineView`.
-            "chart_reference_line" => self::coercion::widget_as::<
-                crate::widget::chart_widgets::ChartReferenceLine,
-            >(widget)
-            .is_some(),
             // The owners of the companions above now share their kinds with a second capability,
             // so each owner needs its own row as well — without one, `every_shared_kind_has_a_tie_break`
             // fails and a live owner instance would resolve to the companion's capability.
-            "line_chart" => {
-                self::coercion::widget_as::<crate::widget::chart_widgets::LineChart>(widget)
-                    .is_some()
-            }
             "snackbar" => self::coercion::widget_as::<Snackbar>(widget).is_some(),
             // `WidgetKind::Canvas`
             "canvas" => self::coercion::widget_as::<Canvas>(widget).is_some(),
             // `WidgetKind::Chart`
-            "chart" => self::coercion::widget_as::<ChartWidget>(widget).is_some(),
             "timeline_widget" => self::coercion::widget_as::<TimelineWidget>(widget).is_some(),
             // `WidgetKind::WebEngineView`. The canonical name is `web_engine_view`;
             // `web_view` and `webview` are aliases of it, so all three spellings must
@@ -2648,7 +2647,6 @@ impl WidgetFactory {
             // `EmptyState` one each — which also gives the base control of those three kinds a
             // row it needs now that its kind group is no longer a single entry.
             "line_number_gutter" => self::coercion::widget_as::<LineNumberGutter>(widget).is_some(),
-            "axis_picker" => self::coercion::widget_as::<AxisPicker>(widget).is_some(),
             "calendar_mark_layer" => {
                 self::coercion::widget_as::<CalendarMarkLayer>(widget).is_some()
             }
@@ -2669,10 +2667,6 @@ impl WidgetFactory {
             // Each of these borrows the kind of the control it belongs to, so the kind alone cannot
             // identify it. The owner rows are present too: a shared kind with no owner row would
             // make the owner resolve to its companion's schema.
-            "chart_crosshair" => {
-                self::coercion::widget_as::<crate::widget::chart_widgets::ChartCrosshair>(widget)
-                    .is_some()
-            }
             "chart_tooltip" => {
                 self::coercion::widget_as::<crate::widget::companions::ChartTooltip>(widget)
                     .is_some()

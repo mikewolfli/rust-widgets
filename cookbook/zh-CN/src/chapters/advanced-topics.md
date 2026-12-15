@@ -419,7 +419,7 @@ assert_eq!(greeting.get(), "Hello, Jane Doe!");
 实现图表 trait 以创建自定义可视化：
 
 ```rust
-use rust_widgets::widget::chart_widgets::{
+use rust_widgets_plots::engine::{
     ChartContext, Chart, ChartData,
 };
 
@@ -756,7 +756,7 @@ cargo run --manifest-path crates/rust-widgets-cli/Cargo.toml -- fmt path/to/ui.j
 ```toml
 # Cargo.toml
 [dependencies]
-rust_widgets = { version = "4.5.0", default-features = false, features = [
+rust_widgets = { version = "4.6.0", default-features = false, features = [
     "mini",
 ] }
 

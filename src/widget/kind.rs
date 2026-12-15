@@ -164,6 +164,8 @@ pub enum WidgetKind {
     /// The two data models are not the same shape (see the module docs of
     /// `chart_widgets::radar_chart`), which is the condition rule #80 sets.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     RadarChart,
     /// Heat map — a matrix of values rendered as a grid of coloured cells.
     ///
@@ -173,6 +175,8 @@ pub enum WidgetKind {
     /// value through a colour scale. `ChartWidget`'s model is one value per index, and a
     /// heat map's is one value per coordinate pair — not the same shape (rule #80).
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     Heatmap,
     /// Board of columns holding draggable cards.
     ///
@@ -196,6 +200,8 @@ pub enum WidgetKind {
     DoubleSpinBox,
     /// Rotary knob that maps its angle to a bounded value.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     Dial,
     /// Multi-page dialog that walks the user through ordered steps.
     #[cfg(widgets_unstripped)]
@@ -326,6 +332,8 @@ pub enum WidgetKind {
     /// Meter widget — gauge with arc and needle (BLUE13 R2.14).
     Meter,
     /// MiniChart widget — simplified line/bar chart (BLUE13 R2.10).
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     MiniChart,
     /// ImageView widget — displays an Image as a widget (BLUE13 R2.12).
     ImageView,
@@ -517,12 +525,18 @@ pub enum WidgetKind {
     ModalBottomSheet,
     /// LineChart — a 2D line chart for visualizing data series.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     LineChart,
     /// Sparkline — a compact inline sparkline chart without axes.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     Sparkline,
     /// BarChart — a vertical bar chart for categorical data visualization.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     BarChart,
     /// CandlestickChart — a K-line chart of OHLC bars with indicator overlays.
     #[cfg(widgets_unstripped)]
@@ -568,6 +582,8 @@ pub enum WidgetKind {
     PropertiesPanel,
     /// PieChart — a circular statistical chart with colored sectors.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     PieChart,
     /// CupertinoDatePicker — iOS UIPickerView-style scrolling wheel date picker.
     #[cfg(widgets_unstripped)]
@@ -758,6 +774,8 @@ pub enum WidgetKind {
     TagGroup,
     /// Gauge — a radial dial showing one value against a range.
     #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
     Gauge,
     /// Clock — an analog clock face showing a time of day.
     #[cfg(widgets_unstripped)]
@@ -867,6 +885,57 @@ pub enum WidgetKind {
     // kind-role: external: registered by the `rust-widgets-suites` package (the `form_widgets`
     // group), so this package's factory does not carry a constructor for it.
     FormSet,
+    /// Plot2D — composable 2D plot container from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    Plot2D,
+    /// PolarChart — polar plot container from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    PolarChart,
+    /// Chart3D — 3D chart container from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    Chart3D,
+    /// PlotFigure — multi-plot figure container from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    PlotFigure,
+    /// ParasitePlot — shared-canvas parasite plot container from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    ParasitePlot,
+    /// ScaleSlider — scale ruler slider control from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    ScaleSlider,
+    /// RotaryWheel — infinite rotary wheel control from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    RotaryWheel,
+    /// Knob — rotary knob control from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    Knob,
+    /// Counter — numeric +/- counter control from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    Counter,
+    /// Thermometer — thermometer meter control from the plotting suite.
+    #[cfg(widgets_unstripped)]
+    // kind-role: external: registered by the `rust-widgets-plots` package, so this
+    // package's factory does not carry a constructor for it.
+    Thermometer,
+
 }
 
 impl WidgetKind {
@@ -1298,6 +1367,26 @@ impl WidgetKind {
             #[cfg(widgets_unstripped)]
             Self::UndoView => "view",
             Self::Window => "window",
+            #[cfg(widgets_unstripped)]
+            Self::Plot2D => "chart",
+            #[cfg(widgets_unstripped)]
+            Self::PolarChart => "chart",
+            #[cfg(widgets_unstripped)]
+            Self::Chart3D => "chart",
+            #[cfg(widgets_unstripped)]
+            Self::PlotFigure => "chart",
+            #[cfg(widgets_unstripped)]
+            Self::ParasitePlot => "chart",
+            #[cfg(widgets_unstripped)]
+            Self::ScaleSlider => "input",
+            #[cfg(widgets_unstripped)]
+            Self::RotaryWheel => "input",
+            #[cfg(widgets_unstripped)]
+            Self::Knob => "input",
+            #[cfg(widgets_unstripped)]
+            Self::Counter => "input",
+            #[cfg(widgets_unstripped)]
+            Self::Thermometer => "input",
         }
     }
 
@@ -1717,6 +1806,26 @@ impl WidgetKind {
             Self::PlaylistPanel => "PlaylistPanel",
             Self::Form => "Form",
             Self::FormSet => "FormSet",
+            #[cfg(widgets_unstripped)]
+            Self::Plot2D => "Plot2D",
+            #[cfg(widgets_unstripped)]
+            Self::PolarChart => "PolarChart",
+            #[cfg(widgets_unstripped)]
+            Self::Chart3D => "Chart3D",
+            #[cfg(widgets_unstripped)]
+            Self::PlotFigure => "PlotFigure",
+            #[cfg(widgets_unstripped)]
+            Self::ParasitePlot => "ParasitePlot",
+            #[cfg(widgets_unstripped)]
+            Self::ScaleSlider => "ScaleSlider",
+            #[cfg(widgets_unstripped)]
+            Self::RotaryWheel => "RotaryWheel",
+            #[cfg(widgets_unstripped)]
+            Self::Knob => "Knob",
+            #[cfg(widgets_unstripped)]
+            Self::Counter => "Counter",
+            #[cfg(widgets_unstripped)]
+            Self::Thermometer => "Thermometer",
         }
     }
 
@@ -1837,7 +1946,12 @@ impl WidgetKind {
             | Self::ScrollArea
             | Self::Banner
             | Self::EmptyState
-            | Self::ColorHistory => true,
+            | Self::ColorHistory
+            | Self::ScaleSlider
+            | Self::RotaryWheel
+            | Self::Knob
+            | Self::Counter
+            | Self::Thermometer => true,
             _ => false,
         }
     }

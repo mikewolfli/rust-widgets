@@ -77,7 +77,7 @@ factory
 | `display` | `src/widget/display_widgets/` | 27 | 只读指示器与小型显示标记 |
 | `container` | `src/widget/container_widgets/` | 27 | 放置：滚动、分页、分割与布局盒 |
 | `view` | `src/widget/view_widgets/` | 15 | 模型驱动的列表、树、表格与检查器 |
-| `chart` | `src/widget/chart_widgets/` | 5 | 折线、柱状、饼、迷你与仪表可视化 |
+| `chart` | `crates/rust-widgets-plots/src/widget/` | 5 | 折线、柱状、饼、迷你与仪表可视化 |
 | `menu_toolbar` | `src/widget/menu_toolbar/` | 10 | 菜单、工具栏、状态栏与命令项 |
 | `dialog` | `src/widget/dialog/` | 17 | 模态决策与临时面板 |
 | `special` | `src/widget/special_widgets/` | 39 | 完整应用界面及其配套控件 |
@@ -1996,7 +1996,7 @@ Pinterest 风格瀑布流网格，把条目放入最短列，支持列数与间�
 
 | 控件族 | 源码目录 | 控件数 |
 |---|---|---|
-| `chart` | `src/widget/chart_widgets/` | 5 |
+| `chart` | `crates/rust-widgets-plots/src/widget/` | 5 |
 
 ### LineChart (`line_chart`)
 

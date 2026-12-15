@@ -18,6 +18,11 @@ existing links still resolve.
 - Presentation-only controls (no events / no commands, with reasons):
   [`docs/PRESENTATION_ONLY_CONTROLS.md`](PRESENTATION_ONLY_CONTROLS.md)
 - Snapshot assets: `snapshots/svg/`
+- Plot/chart controls live in [`crates/rust-widgets-plots`](../crates/rust-widgets-plots/README.md)
+  and register through `rust_widgets_plots::install`; the core registry covers 230 of the 241
+  `WidgetKind` variants, while the 11 kind-only plot entries (`Plot2D`, `PolarChart`, `Chart3D`,
+  `PlotFigure`, `ParasitePlot`, `ScaleSlider`, `RotaryWheel`, `Knob`, `Counter`, `Thermometer`,
+  and the migrated chart kinds) are constructed by that package.
 - Regenerate with the full control set (the editor controls are independent features, so a
   profile-only build would silently export 241 of the 243 cards):
   `cargo run --no-default-features --features "desktop,code-editor,markdown-editor,builtin-languages" --example export_control_svgs`,

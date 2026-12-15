@@ -10,8 +10,8 @@
 #           placeholder is not a lie, so it is not required to be answered
 # failed  = declarations that disagree with the implementation
 
-controls   243
-skipped    243
+controls   230
+skipped    230
 failed     0
 
 ## skipped entries (each with its reason)
@@ -85,7 +85,6 @@ failed     0
 - list_box::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - spin_box::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - combo_box::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- dial::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - command_link::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - font_combo_box::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - line_edit::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
@@ -148,16 +147,12 @@ failed     0
 - freeform_shape::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - arc::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - meter::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- radar_chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- heatmap::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - mention::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - emoji_picker::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - query_builder::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - cascader::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- mini_chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - mini_canvas::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - canvas::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - badge::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - skeleton_loader::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - fab::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
@@ -185,10 +180,6 @@ failed     0
 - material_navigation_rail::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - tab_view::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - swipe_to_dismiss::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- line_chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- sparkline::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- bar_chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- pie_chart::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - bezier_curve_editor::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - barcode_scanner::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - grid_status_bar::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
@@ -196,14 +187,11 @@ failed     0
 - drop_down_popup_host::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - command_palette_host::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - header_menu::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- chart_reference_line::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- chart_crosshair::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - drum_column::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - preset_chip_bar::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - tag::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - tag_group::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - clock::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- gauge::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - mac_segmented_control::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - mac_stepper::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - mac_toolbar::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
@@ -234,7 +222,6 @@ failed     0
 - list_state_host::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - summary_row::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - zoom_strip::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
-- axis_picker::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - chart_data_table::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - calendar_mark_layer::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered
 - drag_ghost_layer::geometry: declared neither readable nor writable, so it promises nothing and Q1 does not require it to be answered

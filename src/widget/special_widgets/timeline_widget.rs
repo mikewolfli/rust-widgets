@@ -365,10 +365,10 @@ impl TimelineWidget {
     /// The tick values the header draws.
     ///
     /// The historical layout divides the viewport into [`TIME_LABEL_TICKS`] equal parts. The
-    /// automatic layout picks a 1-2-5 step with the chart family's [`nice_tick_step`] and lands
+    /// automatic layout picks a 1-2-5 step with the shared [`nice_tick_step`] and lands
     /// the ticks on round multiples of that step (SP-112).
     ///
-    /// [`nice_tick_step`]: crate::widget::chart_widgets::charts::nice_tick_step
+    /// [`nice_tick_step`]: crate::core::nice_tick_step
     fn time_ticks(&self) -> Vec<i64> {
         if !self.auto_time_step {
             let span = self.viewport_end.saturating_sub(self.viewport_start);
@@ -380,8 +380,7 @@ impl TimelineWidget {
                 .collect();
         }
         let span = self.viewport_end.saturating_sub(self.viewport_start).max(1) as f64;
-        let step =
-            crate::widget::chart_widgets::charts::nice_tick_step(span, TIME_LABEL_TICKS as usize);
+        let step = crate::core::nice_tick_step(span, TIME_LABEL_TICKS as usize);
         // Timeline coordinates are integer instants, so a fractional step is rounded up to one
         // unit rather than producing duplicate labels.
         let step = if step.is_finite() { (step.round() as i64).max(1) } else { 1 };
@@ -489,7 +488,9 @@ impl TimelineWidget {
         Ref::map(self.lane_cache.borrow(), |cache| {
             &cache
                 .as_ref()
-                .expect("the `lane_cache` must hold the packing for the current item revision and mode")
+                .expect(
+                    "the `lane_cache` must hold the packing for the current item revision and mode",
+                )
                 .2
         })
     }

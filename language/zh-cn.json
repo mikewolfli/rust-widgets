@@ -112,9 +112,6 @@
     "widget.badge.label": {
       "message": "徽章"
     },
-    "widget.bar_chart.label": {
-      "message": "柱状图"
-    },
     "widget.barcode_scanner.label": {
       "message": "条形码扫描器"
     },
@@ -141,9 +138,6 @@
     },
     "widget.carousel.label": {
       "message": "轮播"
-    },
-    "widget.chart.label": {
-      "message": "图表"
     },
     "widget.check_box.label": {
       "message": "复选框"
@@ -213,9 +207,6 @@
     },
     "widget.date_time_edit.label": {
       "message": "日期/时间编辑器"
-    },
-    "widget.dial.label": {
-      "message": "拨号盘"
     },
     "widget.divider.label": {
       "message": "分隔线"
@@ -295,9 +286,6 @@
     "widget.line.label": {
       "message": "线条"
     },
-    "widget.line_chart.label": {
-      "message": "折线图"
-    },
     "widget.line_edit.label": {
       "message": "单行输入框"
     },
@@ -343,9 +331,6 @@
     "widget.mini_canvas.label": {
       "message": "迷你画布"
     },
-    "widget.mini_chart.label": {
-      "message": "迷你图表"
-    },
     "widget.mobile_date_picker.label": {
       "message": "移动端日期选择器"
     },
@@ -366,9 +351,6 @@
     },
     "widget.panel.label": {
       "message": "面板"
-    },
-    "widget.pie_chart.label": {
-      "message": "饼图"
     },
     "widget.popover.label": {
       "message": "弹出气泡"
@@ -444,9 +426,6 @@
     },
     "widget.slider.label": {
       "message": "滑块"
-    },
-    "widget.sparkline.label": {
-      "message": "迷你趋势图"
     },
     "widget.spin_box.label": {
       "message": "数字调节框"

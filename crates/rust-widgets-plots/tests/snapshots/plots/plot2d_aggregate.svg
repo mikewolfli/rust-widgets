@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+<rect x="0" y="0" width="640" height="400" fill="#FFFFFF" fill-opacity="1.000" stroke="none" />
+<text x="261" y="6" fill="#000000" fill-opacity="1.000" font-size="14.00" font-family="sans-serif">Aggregate Plot</text>
+<line x1="56" y1="26" x2="56" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="152" y1="26" x2="152" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="248" y1="26" x2="248" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="344" y1="26" x2="344" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="440" y1="26" x2="440" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="536" y1="26" x2="536" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="362" x2="536" y2="362" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="295" x2="536" y2="295" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="228" x2="536" y2="228" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="160" x2="536" y2="160" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="93" x2="536" y2="93" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="26" x2="536" y2="26" stroke="#E1E1E1" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="362" x2="536" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="56" y1="358" x2="56" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="53" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">0</text>
+<line x1="152" y1="358" x2="152" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="149" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">2</text>
+<line x1="248" y1="358" x2="248" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="245" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">4</text>
+<line x1="344" y1="358" x2="344" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="341" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">6</text>
+<line x1="440" y1="358" x2="440" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="437" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">8</text>
+<line x1="536" y1="358" x2="536" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="530" y="364" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">10</text>
+<line x1="56" y1="26" x2="56" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="52" y1="362" x2="56" y2="362" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="46" y="357" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">0</text>
+<line x1="52" y1="295" x2="56" y2="295" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="46" y="290" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">2</text>
+<line x1="52" y1="228" x2="56" y2="228" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="46" y="223" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">4</text>
+<line x1="52" y1="160" x2="56" y2="160" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="46" y="155" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">6</text>
+<line x1="52" y1="93" x2="56" y2="93" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="46" y="88" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">8</text>
+<line x1="52" y1="26" x2="56" y2="26" stroke="#323232" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="40" y="21" fill="#323232" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">10</text>
+<text x="265" y="388" fill="#000000" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">X</text>
+<text x="4" y="30" fill="#000000" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Y</text>
+<path d="M 56.00 328.00 L 152.00 228.00 L 248.00 278.00 L 344.00 127.00 L 440.00 194.00 L 536.00 261.00" fill="none" stroke="#1F77B4" stroke-opacity="1.000" stroke-width="1.50" />
+<path d="M 56.00 160.00 L 152.00 261.00 L 248.00 144.00 L 344.00 295.00 L 440.00 93.00 L 536.00 144.00" fill="none" stroke="#FF7F0E" stroke-opacity="1.000" stroke-width="1.50" />
+<circle cx="104" cy="295" r="3.00" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<circle cx="200" cy="194" r="3.00" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<circle cx="296" cy="228" r="3.00" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<circle cx="392" cy="160" r="3.00" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<circle cx="488" cy="110" r="3.00" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<rect x="542" y="32" width="92" height="362" fill="#FFFFFF" fill-opacity="0.922" stroke="none" />
+<rect x="546" y="37" width="10" height="10" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<text x="560" y="37" fill="#000000" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Signal A</text>
+<rect x="546" y="57" width="10" height="10" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<text x="560" y="57" fill="#000000" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Signal B</text>
+<rect x="546" y="77" width="10" height="10" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<text x="560" y="77" fill="#000000" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Signal C</text>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+<rect x="18" y="100" width="6" height="80" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<rect x="24" y="148" width="6" height="32" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<rect x="32" y="132" width="6" height="48" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<rect x="38" y="116" width="6" height="64" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<rect x="46" y="68" width="6" height="112" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<rect x="52" y="140" width="6" height="40" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<rect x="60" y="116" width="6" height="64" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<rect x="66" y="100" width="6" height="80" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<polygon points="180,100 188,100 190,102 190,178 188,180 180,180 178,178 178,102" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<polygon points="180,68 188,68 190,70 190,98 188,100 180,100 178,98 178,70" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<polygon points="194,132 202,132 204,134 204,178 202,180 194,180 192,178 192,134" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<polygon points="194,68 202,68 204,70 204,130 202,132 194,132 192,130 192,70" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<polygon points="208,68 216,68 218,70 218,178 216,180 208,180 206,178 206,70" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<polygon points="208,28 216,28 218,30 218,66 216,68 208,68 206,66 206,30" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+<polygon points="222,116 230,116 232,118 232,178 230,180 222,180 220,178 220,118" fill="#1F77B4" fill-opacity="1.000" stroke="none" />
+<polygon points="222,36 230,36 232,38 232,114 230,116 222,116 220,114 220,38" fill="#FF7F0E" fill-opacity="1.000" stroke="none" />
+</svg>

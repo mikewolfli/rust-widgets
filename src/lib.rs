@@ -313,7 +313,7 @@ pub use api::{
     EchoMode, EmbeddedCapabilityContract, Frame, GroupBox, HostedCapabilityContract, IconColorMode,
     IconData, IconItemError, IconMetrics, IconName, IconPaintError, IconPaintOutcome, IconRef,
     IconResourceResolver, IconSource, IconSourceMetadata, IconSpec, Keyboard, Label, Line,
-    LineEdit, LineOrientation, ListBox, Meter, MiniCanvas, MiniChart, MobileBackend, OpenError,
+    LineEdit, LineOrientation, ListBox, Meter, MiniCanvas, MobileBackend, OpenError,
     Panel, PlatformCapabilities, ProgressBar, PropertySchema, PropertyValueKind, RadioButton,
     RuntimeGuiMode, SaveState, SavedState, ScrollBar, SelectionMode, Slider, SpinBox, Spinner,
     StickyRegion, Switch, Widget, WidgetCapability, WidgetKind, WidgetProperties,
@@ -372,30 +372,30 @@ pub use api::{
 
 #[cfg(full_widgets)]
 pub use api::{
-    advanced_widgets, census, chart_widgets, composite, cupertino, dialog, media_widgets,
+    advanced_widgets, census, composite, cupertino, dialog, media_widgets,
     menu_close, menu_open_at, menu_toolbar, misc_widgets, nav_widgets, overlay_widgets,
     sample_fill, special_widgets, view_widgets, Action, ActivityIndicator, AdaptiveScaffold,
     AdaptiveScaffoldBuilder, AnimatedFrame, AnimatedImage, AnimatedImageFormat, AppBar, Avatar,
-    Banner, BarChart, BarEntry, BarcodeFormat, BarcodeResult, BarcodeScanner, BezierCurveEditor,
+    Banner, BarcodeFormat, BarcodeResult, BarcodeScanner, BezierCurveEditor,
     BottomNavigationBar, BottomSheet, Breadcrumb, BreadcrumbSegment, Calendar, Canvas, Cascader,
-    CascaderOption, Chart, ChartWidget, CheckListBox, Chip, ChipItem, ColorDialog, ColorPicker,
+    CascaderOption, CheckListBox, Chip, ChipItem, ColorDialog, ColorPicker,
     ColumnFilter, ColumnView, CommandEntry, CommandPalette, CompletedMention, ContextMenu,
     CupertinoAlertDialog, CupertinoDatePicker, CupertinoNavigationBar, CupertinoSegmentedControl,
     CupertinoSlider, CupertinoSwitch, DataGrid, DataView, DateEdit, DatePicker, DateRangePicker,
-    DateTimeEdit, DateTimePicker, Dial, Dialog, DirectoryDialog, DoubleSpinBox, DropZone,
+    DateTimeEdit, DateTimePicker, Dialog, DirectoryDialog, DoubleSpinBox, DropZone,
     DropdownItem, DropdownMenu, EmojiGlyph, EmojiPicker, FileDialog, FilterCondition,
     FilterConjunction, FilterExpr, FilterField, FilterOperator, FindReplaceDialog, FontDialog,
     FreeformShape, FreeformShapeWidget, GalleryImage, Grid, GridTable, GridTableWidget,
-    GridViewHeader, GridWidget, Heatmap, HeatmapCell, HeroAnimation, ImageGallery, InputDialog,
-    KeySequenceEdit, LineChart, ListModel, ListView, MaterialNavigationRail, MaterialSnackbar,
+    GridViewHeader, GridWidget, HeroAnimation, ImageGallery, InputDialog,
+    KeySequenceEdit, ListModel, ListView, MaterialNavigationRail, MaterialSnackbar,
     Mention, MentionCandidate, Menu, MenuBar, MenuButton, MenuItem, MessageBox, MobileDatePicker,
     ModalBottomSheet, NavItem, NavigationDrawer, NavigationEvent, NavigationStack,
-    NotificationCenter, NotificationItem, NotificationLevel, Pagination, PieChart, PieMenu,
-    PieMenuItem, PieSlice, Popover, PopupWindow, ProgressDialog, PropertiesPanel, PropertyEntry,
+    NotificationCenter, NotificationItem, NotificationLevel, Pagination, PieMenu,
+    PieMenuItem, Popover, PopupWindow, ProgressDialog, PropertiesPanel, PropertyEntry,
     PropertyGrid, PropertyItem, PropertyValue, PullToRefresh, QRCode, QueryBuilder,
-    QueryBuilderRow, RadarChart, RailItem, RangePresetBar, RefreshControl, RibbonBar, RibbonGroup,
+    QueryBuilderRow, RailItem, RangePresetBar, RefreshControl, RibbonBar, RibbonGroup,
     RibbonItem, SdiWorkbench, Segment, SegmentItem, SegmentedButton, SegmentedControl, ShapeCanvas,
-    SignaturePad, SignatureStroke, Snackbar, SortSpec, Sparkline, SplashScreen, SplitAction,
+    SignaturePad, SignatureStroke, Snackbar, SortSpec, SplashScreen, SplitAction,
     SplitButton, StatusBar, SwipeToDismiss, TabBar, TabBarTab, TabPage, TabView, Table, TableModel,
     TableWidget, TimeEdit, TimePicker, TimelineItem, TimelineWidget, Toast, ToastItem, ToastLevel,
     ToastStack, ToolBar, ToolButton, Tooltip, TreeModel, TreeTable, TreeTableModel, TreeView,
@@ -576,11 +576,9 @@ pub fn translate_key(key: &str) -> crate::compat::String {
     log::warn!("i18n translate_key called but the i18n feature is disabled, key={key}");
     crate::compat::String::from(key)
 }
-// NOTE: there is no top-level `chart` module. The chart *engine* (layout, axes,
-// ticks, SVG context, adapter) and the chart *widgets* live together under
-// `crate::widget::chart_widgets`, because they are two layers of one feature.
-// The engine is reachable as `rust_widgets::widget::chart_widgets::charts`
-// (and `::types`/`::layout`/`::svg`/`::adapter`).
+// NOTE: the chart engine and chart widgets moved to the nested `rust-widgets-plots`
+// package. The parent crate keeps the kind metadata (`WidgetKind`), not the
+// implementations.
 /// Translates a message key — the no-`i18n` fallback spelling.
 ///
 /// This macro exists so that code which calls `tr!` still compiles when the `i18n`

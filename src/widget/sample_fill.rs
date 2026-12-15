@@ -53,18 +53,12 @@ use crate::widget::Widget;
 
 use crate::compat::{String, Vec};
 use crate::widget::advanced_widgets::calendar::Calendar;
-use crate::widget::advanced_widgets::dial::Dial;
 use crate::widget::advanced_widgets::pie_menu::PieMenu;
 use crate::widget::advanced_widgets::ribbon_bar::RibbonBar;
 use crate::widget::advanced_widgets::tab_bar::TabBar;
 use crate::widget::advanced_widgets::time_edit::{Time, TimeEdit};
-use crate::widget::chart_widgets::gauge::Gauge;
-use crate::widget::chart_widgets::pie_chart::{PieChart, PieSlice};
-use crate::widget::chart_widgets::{
-    ChartCrosshair, ChartReferenceLine, LineChart, ReferenceLineSpec,
-};
 use crate::widget::companions::{
-    AxisEdge, AxisPicker, ChartDataTable, ChartTooltip, ColumnAggregate, ColumnAggregateKind,
+    ChartDataTable, ChartTooltip, ColumnAggregate, ColumnAggregateKind,
     CommandPaletteHost, DragGhostLayer, DrawerSectionHeader, DropDownPopupHost, FilterRow,
     FindReplaceBar, HeaderMenu, LayerEntry, LayerPanel, Legend, LegendEntry, LineNumberGutter,
     ListState, ListStateHost, MenuPanel, MenuPanelItem, PaletteEntryRef, PlaylistPanel, PopupItem,
@@ -99,7 +93,6 @@ use crate::widget::display_widgets::emoji_picker::{EmojiGlyph, EmojiPicker};
 use crate::widget::display_widgets::image_view::ImageView;
 use crate::widget::display_widgets::lcd_number::LCDNumber;
 use crate::widget::display_widgets::meter::Meter;
-use crate::widget::display_widgets::mini_chart::{DataPoint, MiniChart};
 use crate::widget::display_widgets::progress_circle::ProgressCircle;
 use crate::widget::display_widgets::progressbar::ProgressBar;
 use crate::widget::display_widgets::slider::{Slider, TickPosition};
@@ -884,17 +877,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         // A dial without notches is a disc and a needle: the notch ring, which is the control's
         // whole scale, is only drawn when the caller asks for it. Value 65 puts the needle away
         // from the minimum, where "needle at the left stop" and "no value at all" look alike.
-        "dial" => match widget_as_mut::<Dial>(widget) {
-            Some(dial) => {
-                dial.set_notches_visible(true);
-                // The default target (3.7 px) yields ~70 notches on a 60 px dial — a starburst
-                // rather than a readable scale. 10 px is roughly one notch per 10 degrees.
-                dial.set_notch_target(10.0);
-                dial.set_value(65);
-                true
-            }
-            None => false,
-        },
 
         // The factory builds a one-segment button from the census text, which is a control with
         // no division to review. Three segments and a selection are the state the compound shape
@@ -1334,16 +1316,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         },
         // A reference line needs both an annotation and a value range; the range comes from the
         // chart it annotates, so the fill attaches a seeded chart rather than only setting lines.
-        "chart_reference_line" => match widget_as_mut::<ChartReferenceLine>(widget) {
-            Some(line) => {
-                let mut chart = LineChart::new(Rect::new(0, 0, 200, 120));
-                chart.set_data(vec![(0.0, 10.0), (1.0, 40.0), (2.0, 25.0), (3.0, 60.0)]);
-                line.add_line(ReferenceLineSpec::new(30.0).with_label("Target"));
-                line.attach_line_chart(&chart);
-                true
-            }
-            None => false,
-        },
         "menu_panel" => match widget_as_mut::<MenuPanel>(widget) {
             Some(panel) => {
                 panel.set_items(vec![
@@ -1470,13 +1442,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         // These three are constructible through the factory but carry no data of their own at
         // rest, so the verification paths would photograph an empty frame. The arms give each
         // the smallest state that makes its own drawing branch run.
-        "chart_crosshair" => match widget_as_mut::<ChartCrosshair>(widget) {
-            Some(crosshair) => {
-                crosshair.set_position(Some(Point::new(120, 60)));
-                true
-            }
-            None => false,
-        },
         "preset_chip_bar" => match widget_as_mut::<PresetChipBar>(widget) {
             Some(bar) => {
                 let first = bar.add_preset("Preset A");
@@ -1504,19 +1469,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
             }
             None => false,
         },
-        "axis_picker" => match widget_as_mut::<AxisPicker>(widget) {
-            Some(picker) => {
-                picker.set_series(vec![
-                    "Revenue".to_string(),
-                    "Cost".to_string(),
-                    "Margin".to_string(),
-                ]);
-                picker.set_edge_label(AxisEdge::Left, "Value");
-                picker.set_edge_label(AxisEdge::Bottom, "Time");
-                true
-            }
-            None => false,
-        },
         "barcode_scanner" => match widget_as_mut::<BarcodeScanner>(widget) {
             Some(scanner) => {
                 scanner.detect_barcode("RW-2026-09-16".to_string(), BarcodeFormat::QRCode);
@@ -1533,15 +1485,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
                     })
                     .collect();
                 table.set_from_series(&series);
-                true
-            }
-            None => false,
-        },
-        "gauge" => match widget_as_mut::<Gauge>(widget) {
-            Some(gauge) => {
-                let _ = gauge.set_maximum(100.0);
-                gauge.set_value(65.0);
-                gauge.set_unit_label("deg".to_string());
                 true
             }
             None => false,
@@ -1585,32 +1528,6 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
                         break;
                     }
                 }
-                true
-            }
-            None => false,
-        },
-        "mini_chart" => match widget_as_mut::<MiniChart>(widget) {
-            Some(chart) => {
-                chart.set_data(Vec::from([
-                    DataPoint::new("Mon", 12),
-                    DataPoint::new("Tue", 48),
-                    DataPoint::new("Wed", 31),
-                    DataPoint::new("Thu", 7),
-                    DataPoint::new("Fri", 25),
-                ]));
-                true
-            }
-            None => false,
-        },
-        "pie_chart" => match widget_as_mut::<PieChart>(widget) {
-            Some(chart) => {
-                // The constructor seeds values but no names, which is why the slices read as "...".
-                chart.set_slices(Vec::from([
-                    PieSlice::new("Alpha", 40.0, Color::rgb(33, 150, 243)),
-                    PieSlice::new("Beta", 30.0, Color::rgb(255, 152, 0)),
-                    PieSlice::new("Gamma", 20.0, Color::rgb(76, 175, 80)),
-                    PieSlice::new("Delta", 10.0, Color::rgb(244, 67, 54)),
-                ]));
                 true
             }
             None => false,

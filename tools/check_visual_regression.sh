@@ -48,10 +48,11 @@ mkdir -p "$REPORT_DIR"
 run_snapshot() {
   local label="$1"
   local filter="$2"
+  shift 2
   local out
 
   echo "[*] $label ($filter)"
-  if ! out="$(rw_cargo_cached "$SNAPSHOT_TIMEOUT" test "$filter" 2>&1)"; then
+  if ! out="$(rw_cargo_cached "$SNAPSHOT_TIMEOUT" "$@" 2>&1)"; then
     printf '%s\n' "$out" | grep -E "^test |test result|error|panicked" | tail -20 >&2
     echo "❌ $label FAILED (see above)" >&2
     return 1
@@ -70,11 +71,19 @@ run_snapshot() {
 
 fail=0
 
+# BLUE33: the chart controls and their SVG snapshots moved to the nested
+# `rust-widgets-plots` crate; the two tests now live in its `chart_engine_tests` target.
+PLOTS_MANIFEST="crates/rust-widgets-plots/Cargo.toml"
+
 run_snapshot "line chart SVG snapshot stable" \
-  widget::chart_widgets::tests::svg_snapshot_line_chart_stable || fail=1
+  svg_snapshot_line_chart_stable \
+  test --manifest-path "$PLOTS_MANIFEST" --no-default-features --features "desktop,charts" \
+  --test chart_engine_tests svg_snapshot_line_chart_stable -- --exact || fail=1
 
 run_snapshot "bar chart SVG snapshot stable" \
-  widget::chart_widgets::tests::svg_snapshot_bar_chart_stable || fail=1
+  svg_snapshot_bar_chart_stable \
+  test --manifest-path "$PLOTS_MANIFEST" --no-default-features --features "desktop,charts" \
+  --test chart_engine_tests svg_snapshot_bar_chart_stable -- --exact || fail=1
 
 echo >> "$REPORT_FILE"
 if [ "$fail" -ne 0 ]; then

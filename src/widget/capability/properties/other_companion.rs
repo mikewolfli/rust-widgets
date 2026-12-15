@@ -54,29 +54,6 @@ pub(crate) fn clock_capability() -> WidgetCapability {
     }
 }
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn gauge_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Gauge,
-        canonical_name: "gauge",
-        aliases: &["dial_gauge"],
-        properties: GAUGE_PROPERTIES,
-        events: events_of!("gauge"),
-        commands: &[
-            "set_end_angle",
-            "set_maximum",
-            "set_minimum",
-            "set_needle_style",
-            "set_start_angle",
-            "set_thickness",
-            "set_tick_count",
-            "set_unit",
-            "set_unit_label",
-            "set_label",
-            "set_value",
-        ],
-    }
-}
 
 // ── Menus and dialogs ───────────────────────────────────────────────────────
 
@@ -566,21 +543,6 @@ pub(crate) fn zoom_strip_capability() -> WidgetCapability {
     }
 }
 
-#[cfg(not(alloc_frugal))]
-/// `axis_picker` — per-series axis assignment for a chart (`COMP-26`).
-pub(crate) fn axis_picker_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Panel,
-        canonical_name: "axis_picker",
-        aliases: &[],
-        properties: AXIS_PICKER_PROPERTIES,
-        events: events_of!("axis_picker"),
-        // RW-104: the picker's data path was property-only. Publishing the `set_*` names makes the
-        // three writable lists reachable from the designer's method surface, exactly as the same
-        // names are on every other data-bearing control.
-        commands: &["set_series_names", "set_assignments", "set_edges"],
-    }
-}
 
 #[cfg(not(alloc_frugal))]
 /// `chart_data_table` — the tabular view of a chart's series data (`COMP-27`).

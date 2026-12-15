@@ -76,7 +76,7 @@ Several controls also expose a string spelling of an enum through a property who
 | `display` | `src/widget/display_widgets/` | 27 | Read-only indicators and small display marks |
 | `container` | `src/widget/container_widgets/` | 27 | Placement: scrolling, paging, splitting and layout boxes |
 | `view` | `src/widget/view_widgets/` | 15 | Model-backed lists, trees, tables and inspectors |
-| `chart` | `src/widget/chart_widgets/` | 5 | Line, bar, pie, spark and gauge visualization |
+| `chart` | `crates/rust-widgets-plots/src/widget/` | 5 | Line, bar, pie, spark and gauge visualization |
 | `menu_toolbar` | `src/widget/menu_toolbar/` | 10 | Menus, toolbars, status bars and command items |
 | `dialog` | `src/widget/dialog/` | 17 | Modal decisions and transient panels |
 | `special` | `src/widget/special_widgets/` | 39 | Whole application surfaces and their companions |
@@ -2025,7 +2025,7 @@ Choose `LineChart` for an ordered series, `BarChart` for categorical comparison,
 
 | Family | Source directory | Controls |
 |---|---|---|
-| `chart` | `src/widget/chart_widgets/` | 5 |
+| `chart` | `crates/rust-widgets-plots/src/widget/` | 5 |
 
 ### LineChart (`line_chart`)
 

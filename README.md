@@ -15,7 +15,7 @@ services at all.
 
 ## Highlights
 
-- **231 widget kinds / 243 core controls** — inputs, tables, trees, docks, dialogs, media, charts,
+- **241 widget kinds / 243 core controls** — inputs, tables, trees, docks, dialogs, media, charts,
   editors and more, with one implementation shared by every platform. The optional suites add
   **40 more controls in 7 groups**, installed into the same `WidgetFactory`.
 - **Cascading menus and real session state** — dropdowns, menu buttons and menus open up to four
@@ -61,16 +61,16 @@ is in `demo/atlas_console/src/screens/`.
 
 ## Install
 
-> **4.5.0** is the current release: the BLUE32 verification spiral (S0–S8) plus the designer CLI
-> round-trip. Every layer now has executable evidence — headless UAT journeys, wasm runtime tests,
-> a monotone error-message ratchet, a shape-anchored API-naming gate, and frame-budget/hover
-> baselines — and `rwui` gains `rust2json` and a static CSS cascade. The GPU capability is now the
-> single `gpu` feature (`gpu-wgpu` remains an alias). No public signatures were removed; see the
-> [changelog](CHANGELOG.md).
+> **4.6.0** is the current release: BLUE33 moves the chart stack into the nested
+> [`rust-widgets-plots`](crates/rust-widgets-plots) package. Chart controls (`LineChart`, `BarChart`,
+> `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`, `MiniChart`, `ChartWidget`, `Gauge`, `Dial`,
+> `AxisPicker` and the chart data-binding bridge) are no longer exported by `rust_widgets`; hosts
+> add the package and register `rust_widgets_plots::install` before the shared factory is first
+> used. See the [migration guide](docs/MIGRATION_GUIDE.md) and the [changelog](CHANGELOG.md).
 
 ```toml
 [dependencies]
-rust_widgets = "4.5.0"
+rust_widgets = "4.6.0"
 ```
 
 Choose **exactly one** device profile. They are mutually exclusive: `mini` and `embedded` compile
@@ -78,12 +78,12 @@ parts of the crate *out*, so pairing one with `desktop` is not a lowest common d
 a build that cannot work.
 
 ```toml
-rust_widgets = "4.5.0"                                                             # default set
-rust_widgets = { version = "4.5.0", features = ["desktop"] }                       # desktop profile only
-rust_widgets = { version = "4.5.0", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["mini"] }
+rust_widgets = "4.6.0"                                                             # default set
+rust_widgets = { version = "4.6.0", features = ["desktop"] }                       # desktop profile only
+rust_widgets = { version = "4.6.0", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["mini"] }
 ```
 
 | Profile | Intended for |
@@ -178,12 +178,14 @@ user is actually on the keyboard.
 
 Optional packages sit beside the library rather than inside it, and they are **groups**, not forks:
 [`rust-widgets-suites`](crates/rust-widgets-suites) carries the control groups that are not
-universal (forms, web, finance, maps, project, devtools and media playback). Each group installs
+universal (forms, web, finance, maps, project, devtools and media playback), and
+[`rust-widgets-plots`](crates/rust-widgets-plots) carries the chart controls plus the 2D/3D plot
+engine, items, interaction, polar, meter, figure and spatial3d families. Each package installs
 into the same `WidgetFactory` and owns its names, schemas and constructors.
 
 ## What lives under `crates/`
 
-Five packages sit beside the library. None of them is compiled into the core `rust_widgets`
+Six packages sit beside the library. None of them is compiled into the core `rust_widgets`
 package; a host opts in explicitly.
 
 | Crate | What it is | How a host uses it |
@@ -191,6 +193,7 @@ package; a host opts in explicitly.
 | `rust-widgets-font` | The OFL font payloads behind the `fonts-*` features, split out so the core package stays under crates.io's 10 MiB ceiling. | Implicitly, by enabling a `fonts-*` feature. Do not depend on it directly. |
 | `rust-widgets-icons` | The Material Symbols outlined icon payloads and the `IconName` table behind the `icons-*` features, split out for the same size reason. `IconName` and the `register_icon` family are re-exported by the core package, so existing call sites are unchanged. | Implicitly, by enabling an `icons-*` feature; runtime icons go through `register_icon` / `register_icon_on_grid`. |
 | `rust-widgets-suites` | Seven optional control groups — `form`, `webview`, `finance`, `maps`, `project`, `devtools`, `media-playback` — **40 controls** with the same property, event, layout, wiring and accessibility surfaces as a core control. The web family that used to be the separate `rust-widgets-webview` crate is now the `webview` group. | `rust_widgets_suites::install(&mut factory)`, or one group's `install_*_group`. |
+| `rust-widgets-plots` | The optional plotting suite: migrated chart controls (`LineChart`, `BarChart`, `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`, `MiniChart`, `ChartWidget`, `Gauge`, `Dial`, `AxisPicker`) plus `Plot2D`/`PolarChart`/`PlotFigure`/`ParasitePlot`/`Chart3D` containers, 2D plot items, interaction, meter, figure, polar and spatial3d families. | `rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)` before the shared factory is first used; features `charts`/`interact`/`polar`/`meter`/`figure`/`spatial3d`/`export-png`/`export-pdf`. |
 | `mobile-services` | Mobile application-shell services for Android, iOS and HarmonyOS: keep-awake, haptics, permissions, notifications, share, deep links, safe-area insets and orientation lock. Not GUI core. | `rust_widgets_mobile_services::*` on a mobile target; a desktop build never links it. |
 | `rust-widgets-cli` | The designer CLI, binary `rwui`: validate a project bundle (`check`), generate committed Rust from it (`json2rust`, with `--check` for drift), normalise a document (`fmt`), and scaffold a runnable project for one device profile (`create`). It drives the library's own generator, so it cannot disagree with it. CSS cascade and reverse parsing are later BLUE31 stages, not part of this binary yet. | `cargo run --manifest-path crates/rust-widgets-cli/Cargo.toml -- check <bundle-or-json>`. |
 

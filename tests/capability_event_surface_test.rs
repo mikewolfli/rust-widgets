@@ -257,7 +257,6 @@ fn every_emitted_event_name_is_subscribable() {
         ("slider", "slider_pressed"),
         ("slider", "slider_released"),
         ("tool_button", "triggered"),
-        ("chart", "data_point_unhovered"),
         ("file_dialog", "current_changed"),
         ("popup_window", "opened"),
         ("popup_window", "closed"),

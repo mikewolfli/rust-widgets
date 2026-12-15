@@ -5,7 +5,6 @@
 pub mod calendar;
 pub mod date_edit;
 pub mod date_time_edit;
-pub mod dial;
 pub mod key_sequence_edit;
 pub mod key_tip_badge;
 pub mod pie_menu;
@@ -20,7 +19,6 @@ pub(crate) use range::clamp_ordered_range;
 pub use calendar::Calendar;
 pub use date_edit::DateEdit;
 pub use date_time_edit::DateTimeEdit;
-pub use dial::Dial;
 pub use key_sequence_edit::KeySequenceEdit;
 pub use key_tip_badge::{KeyTipBadge, KeyTipCorner};
 pub use pie_menu::{PieMenu, PieMenuItem};

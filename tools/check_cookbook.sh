@@ -135,6 +135,11 @@ for book in $BOOKS; do
             if [ ! -f "$source" ]; then
                 source="snapshots/suite-svg/$name"
             fi
+            # Chart controls moved to `rust-widgets-plots` (BLUE33); their dark snapshots
+            # live beside the package's snapshots rather than in the core export.
+            if [ ! -f "$source" ]; then
+                source="snapshots/plots-svg/$name"
+            fi
             if [ ! -f "$source" ]; then
                 echo "  FAIL  $book/src/images/$name has no snapshot source"
                 exit 1

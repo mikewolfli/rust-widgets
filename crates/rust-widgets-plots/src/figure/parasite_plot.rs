@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
+// SPDX-License-Identifier: MIT
+
+//! Parasite plot — a shared canvas hosting an unrestricted number of extra axes.
+//!
+//! A host plot owns the shared drawing area; parasite axes attach to any edge of that area and
+//! stack outward in attachment order. The host-parasite relationship is explicit: every attached
+//! axis has an id, can be inspected, and can be removed independently.
+
+use rust_widgets::core::{Color, Point, Rect};
+
+use crate::engine::types::ChartContext;
+
+/// Which edge of the shared canvas a parasite axis sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParasiteEdge {
+    /// Left edge.
+    #[default]
+    Left,
+    /// Right edge.
+    Right,
+    /// Top edge.
+    Top,
+    /// Bottom edge.
+    Bottom,
+}
+
+impl ParasiteEdge {
+    /// The published token for the edge.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// One extra axis attached to a [`ParasitePlot`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParasiteAxis {
+    /// Stable id assigned on attachment.
+    pub id: usize,
+    /// Edge the axis sits on.
+    pub edge: ParasiteEdge,
+    /// Axis caption.
+    pub label: String,
+    /// Lower data bound.
+    pub minimum: f64,
+    /// Upper data bound.
+    pub maximum: f64,
+}
+
+impl ParasiteAxis {
+    /// Whether the axis has a finite, non-empty numeric range.
+    pub fn has_finite_range(&self) -> bool {
+        self.minimum.is_finite() && self.maximum.is_finite() && self.minimum <= self.maximum
+    }
+}
+
+/// One axis rectangle produced by [`ParasitePlot::layout`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParasiteAxisRect {
+    /// Id of the attached axis.
+    pub id: usize,
+    /// Edge of the axis.
+    pub edge: ParasiteEdge,
+    /// Allocated rectangle beside the shared canvas.
+    pub rect: Rect,
+}
+
+/// The shared canvas plus every parasite axis rectangle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParasiteLayout {
+    /// The shared drawing area all plots draw into.
+    pub canvas: Rect,
+    /// One rectangle per attached axis, in attachment order.
+    pub axes: Vec<ParasiteAxisRect>,
+}
+
+/// A host canvas with any number of attached parasite axes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParasitePlot {
+    host_rect: Rect,
+    axes: Vec<ParasiteAxis>,
+    next_id: usize,
+    gutter: u32,
+}
+
+impl ParasitePlot {
+    /// Creates an empty parasite plot over `host_rect` with a `32` px axis gutter.
+    pub fn new(host_rect: Rect) -> Self {
+        Self { host_rect, axes: Vec::new(), next_id: 0, gutter: 32 }
+    }
+
+    /// The host rectangle (canvas plus all axis gutters).
+    pub fn host_rect(&self) -> Rect {
+        self.host_rect
+    }
+
+    /// Replaces the host rectangle.
+    pub fn set_host_rect(&mut self, host_rect: Rect) {
+        self.host_rect = host_rect;
+    }
+
+    /// The width reserved for each axis gutter, in pixels.
+    pub fn gutter_width(&self) -> u32 {
+        self.gutter
+    }
+
+    /// Sets the width reserved for each axis gutter, raised to at least one.
+    pub fn set_gutter_width(&mut self, gutter: u32) {
+        self.gutter = gutter.max(1);
+    }
+
+    /// Attaches an axis with the default `0.0 ..= 1.0` range and returns its id.
+    pub fn attach_axis(&mut self, edge: ParasiteEdge, label: impl Into<String>) -> usize {
+        self.attach_axis_with_range(edge, label, 0.0, 1.0)
+    }
+
+    /// Attaches an axis with an explicit range and returns its id.
+    ///
+    /// Non-finite bounds fall back to `0.0`/`1.0`; reversed finite bounds are ordered so the
+    /// stored range always has `minimum <= maximum`.
+    pub fn attach_axis_with_range(
+        &mut self,
+        edge: ParasiteEdge,
+        label: impl Into<String>,
+        minimum: f64,
+        maximum: f64,
+    ) -> usize {
+        let minimum = if minimum.is_finite() { minimum } else { 0.0 };
+        let maximum = if maximum.is_finite() { maximum } else { 1.0 };
+        let (minimum, maximum) =
+            if minimum <= maximum { (minimum, maximum) } else { (maximum, minimum) };
+        let id = self.next_id;
+        self.next_id += 1;
+        self.axes.push(ParasiteAxis { id, edge, label: label.into(), minimum, maximum });
+        id
+    }
+
+    /// Removes the axis with `id`, returning whether it existed.
+    pub fn remove_axis(&mut self, id: usize) -> bool {
+        let before = self.axes.len();
+        self.axes.retain(|axis| axis.id != id);
+        self.axes.len() != before
+    }
+
+    /// Detaches every axis.
+    pub fn clear_axes(&mut self) {
+        self.axes.clear();
+    }
+
+    /// All attached axes in attachment order.
+    pub fn axes(&self) -> &[ParasiteAxis] {
+        &self.axes
+    }
+
+    /// Looks up an attached axis by id.
+    pub fn axis(&self, id: usize) -> Option<&ParasiteAxis> {
+        self.axes.iter().find(|axis| axis.id == id)
+    }
+
+    /// Mutable access to an attached axis by id.
+    pub fn axis_mut(&mut self, id: usize) -> Option<&mut ParasiteAxis> {
+        self.axes.iter_mut().find(|axis| axis.id == id)
+    }
+
+    /// Number of attached axes.
+    pub fn axis_count(&self) -> usize {
+        self.axes.len()
+    }
+
+    /// Whether an axis with `id` is attached.
+    pub fn has_axis(&self, id: usize) -> bool {
+        self.axis(id).is_some()
+    }
+
+    fn count_on_edge(&self, edge: ParasiteEdge) -> u32 {
+        self.axes.iter().filter(|axis| axis.edge == edge).count() as u32
+    }
+
+    /// The shared canvas left after reserving one gutter per attached axis.
+    pub fn canvas_rect(&self) -> Rect {
+        let left = self.count_on_edge(ParasiteEdge::Left) * self.gutter;
+        let right = self.count_on_edge(ParasiteEdge::Right) * self.gutter;
+        let top = self.count_on_edge(ParasiteEdge::Top) * self.gutter;
+        let bottom = self.count_on_edge(ParasiteEdge::Bottom) * self.gutter;
+        let x = self.host_rect.x.saturating_add(left as i32);
+        let y = self.host_rect.y.saturating_add(top as i32);
+        let width = self.host_rect.width.saturating_sub(left.saturating_add(right));
+        let height = self.host_rect.height.saturating_sub(top.saturating_add(bottom));
+        Rect::new(x, y, width, height)
+    }
+
+    /// Computes the shared canvas and the rectangle of every parasite axis.
+    pub fn layout(&self) -> ParasiteLayout {
+        let canvas = self.canvas_rect();
+        let mut counters = [0u32; 4];
+        let mut axes = Vec::with_capacity(self.axes.len());
+        for axis in &self.axes {
+            let rect = match axis.edge {
+                ParasiteEdge::Left => {
+                    let index = counters[0];
+                    counters[0] += 1;
+                    let offset = (index + 1) * self.gutter;
+                    Rect::new(
+                        canvas.x.saturating_sub(offset as i32),
+                        canvas.y,
+                        self.gutter,
+                        canvas.height,
+                    )
+                }
+                ParasiteEdge::Right => {
+                    let index = counters[1];
+                    counters[1] += 1;
+                    Rect::new(
+                        canvas
+                            .x
+                            .saturating_add(canvas.width as i32)
+                            .saturating_add((index * self.gutter) as i32),
+                        canvas.y,
+                        self.gutter,
+                        canvas.height,
+                    )
+                }
+                ParasiteEdge::Top => {
+                    let index = counters[2];
+                    counters[2] += 1;
+                    let offset = (index + 1) * self.gutter;
+                    Rect::new(
+                        canvas.x,
+                        canvas.y.saturating_sub(offset as i32),
+                        canvas.width,
+                        self.gutter,
+                    )
+                }
+                ParasiteEdge::Bottom => {
+                    let index = counters[3];
+                    counters[3] += 1;
+                    Rect::new(
+                        canvas.x,
+                        canvas
+                            .y
+                            .saturating_add(canvas.height as i32)
+                            .saturating_add((index * self.gutter) as i32),
+                        canvas.width,
+                        self.gutter,
+                    )
+                }
+            };
+            axes.push(ParasiteAxisRect { id: axis.id, edge: axis.edge, rect });
+        }
+        ParasiteLayout { canvas, axes }
+    }
+
+    /// Draws the shared canvas outline and every parasite axis line and label.
+    pub fn draw(&self, context: &mut dyn ChartContext) {
+        let layout = self.layout();
+        let chrome = Color::rgb(120, 120, 120);
+        context.draw_rect(layout.canvas, chrome);
+        for (axis, placed) in self.axes.iter().zip(layout.axes.iter()) {
+            let rect = placed.rect;
+            context.draw_rect(rect, chrome.with_alpha(120));
+            match axis.edge {
+                ParasiteEdge::Left => {
+                    context.draw_line(
+                        Point::new(layout.canvas.x, layout.canvas.y),
+                        Point::new(layout.canvas.x, layout.canvas.y + layout.canvas.height as i32),
+                        1.0,
+                        chrome,
+                    );
+                }
+                ParasiteEdge::Right => {
+                    let x = layout.canvas.x + layout.canvas.width as i32;
+                    context.draw_line(
+                        Point::new(x, layout.canvas.y),
+                        Point::new(x, layout.canvas.y + layout.canvas.height as i32),
+                        1.0,
+                        chrome,
+                    );
+                }
+                ParasiteEdge::Top => {
+                    context.draw_line(
+                        Point::new(layout.canvas.x, layout.canvas.y),
+                        Point::new(layout.canvas.x + layout.canvas.width as i32, layout.canvas.y),
+                        1.0,
+                        chrome,
+                    );
+                }
+                ParasiteEdge::Bottom => {
+                    let y = layout.canvas.y + layout.canvas.height as i32;
+                    context.draw_line(
+                        Point::new(layout.canvas.x, y),
+                        Point::new(layout.canvas.x + layout.canvas.width as i32, y),
+                        1.0,
+                        chrome,
+                    );
+                }
+            }
+            context.draw_text(
+                &axis.label,
+                Point::new(rect.x + 4, rect.y + 12),
+                10.0,
+                Color::rgb(60, 60, 60),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_parasite_relationship_management_tracks_ids_and_removal() {
+        let mut plot = ParasitePlot::new(Rect::new(0, 0, 300, 200));
+        let first = plot.attach_axis(ParasiteEdge::Left, "y2");
+        let second = plot.attach_axis(ParasiteEdge::Right, "y3");
+        let third = plot.attach_axis_with_range(ParasiteEdge::Bottom, "x2", -10.0, 10.0);
+        assert_eq!(plot.axis_count(), 3);
+        assert!(plot.has_axis(first));
+        assert!(plot.has_axis(second));
+        assert_eq!(plot.axis(third).expect("attached").minimum, -10.0);
+        assert_eq!(plot.axis(third).expect("attached").maximum, 10.0);
+
+        assert!(plot.remove_axis(second));
+        assert!(!plot.remove_axis(second));
+        assert_eq!(plot.axis_count(), 2);
+        assert!(!plot.has_axis(second));
+        assert!(plot.has_axis(first));
+        assert!(plot.has_axis(third));
+
+        // New attachments never reuse an id that was handed out before.
+        let fourth = plot.attach_axis(ParasiteEdge::Top, "x3");
+        assert_ne!(fourth, first);
+        assert_ne!(fourth, second);
+
+        plot.clear_axes();
+        assert_eq!(plot.axis_count(), 0);
+        assert!(plot.axes().is_empty());
+    }
+
+    #[test]
+    fn reversed_or_non_finite_axis_ranges_are_normalised() {
+        let mut plot = ParasitePlot::new(Rect::new(0, 0, 200, 200));
+        let reversed = plot.attach_axis_with_range(ParasiteEdge::Left, "a", 10.0, -5.0);
+        let axis = plot.axis(reversed).expect("attached");
+        assert_eq!(axis.minimum, -5.0);
+        assert_eq!(axis.maximum, 10.0);
+        assert!(axis.has_finite_range());
+
+        let fallback =
+            plot.attach_axis_with_range(ParasiteEdge::Left, "b", f64::NAN, f64::INFINITY);
+        let axis = plot.axis(fallback).expect("attached");
+        assert_eq!(axis.minimum, 0.0);
+        assert_eq!(axis.maximum, 1.0);
+    }
+
+    #[test]
+    fn multiple_axes_on_every_edge_share_one_canvas() {
+        let mut plot = ParasitePlot::new(Rect::new(10, 20, 400, 300));
+        plot.set_gutter_width(30);
+        let left_a = plot.attach_axis(ParasiteEdge::Left, "left-a");
+        let left_b = plot.attach_axis(ParasiteEdge::Left, "left-b");
+        let right = plot.attach_axis(ParasiteEdge::Right, "right");
+        let top = plot.attach_axis(ParasiteEdge::Top, "top");
+        let bottom_a = plot.attach_axis(ParasiteEdge::Bottom, "bottom-a");
+        let bottom_b = plot.attach_axis(ParasiteEdge::Bottom, "bottom-b");
+
+        // Two left, one right, one top and two bottom gutters shrink the host by those bands.
+        let canvas = plot.canvas_rect();
+        assert_eq!(canvas, Rect::new(10 + 60, 20 + 30, 400 - 90, 300 - 90));
+
+        let layout = plot.layout();
+        assert_eq!(layout.canvas, canvas);
+        assert_eq!(layout.axes.len(), 6);
+        let rect_of = |id: usize| {
+            layout.axes.iter().find(|placed| placed.id == id).expect("axis placed").rect
+        };
+
+        // Left axes stack outward: nearest to the canvas is left-a.
+        let a = rect_of(left_a);
+        let b = rect_of(left_b);
+        assert_eq!(a, Rect::new(canvas.x - 30, canvas.y, 30, canvas.height));
+        assert_eq!(b, Rect::new(canvas.x - 60, canvas.y, 30, canvas.height));
+
+        let r = rect_of(right);
+        assert_eq!(r, Rect::new(canvas.x + canvas.width as i32, canvas.y, 30, canvas.height));
+
+        let t = rect_of(top);
+        assert_eq!(t, Rect::new(canvas.x, canvas.y - 30, canvas.width, 30));
+
+        // Bottom axes stack outward: nearest to the canvas is bottom-a.
+        let ba = rect_of(bottom_a);
+        let bb = rect_of(bottom_b);
+        assert_eq!(ba, Rect::new(canvas.x, canvas.y + canvas.height as i32, canvas.width, 30));
+        assert_eq!(bb, Rect::new(canvas.x, canvas.y + canvas.height as i32 + 30, canvas.width, 30));
+    }
+
+    #[test]
+    fn without_axes_the_canvas_is_the_host_rect() {
+        let plot = ParasitePlot::new(Rect::new(5, 6, 100, 80));
+        assert_eq!(plot.canvas_rect(), Rect::new(5, 6, 100, 80));
+        let layout = plot.layout();
+        assert_eq!(layout.canvas, Rect::new(5, 6, 100, 80));
+        assert!(layout.axes.is_empty());
+    }
+
+    #[test]
+    fn drawing_with_many_axes_stays_inside_the_canvas() {
+        use crate::engine::svg::SvgChartContext;
+
+        let mut plot = ParasitePlot::new(Rect::new(0, 0, 320, 240));
+        plot.set_gutter_width(24);
+        plot.attach_axis(ParasiteEdge::Left, "y2");
+        plot.attach_axis(ParasiteEdge::Left, "y3");
+        plot.attach_axis(ParasiteEdge::Right, "y4");
+        plot.attach_axis(ParasiteEdge::Top, "x2");
+        plot.attach_axis(ParasiteEdge::Bottom, "x3");
+        let mut context = SvgChartContext::new(320, 240);
+        plot.draw(&mut context);
+        let svg = context.to_svg_string();
+        assert!(svg.contains("<rect"));
+        assert!(svg.contains("<text"));
+        assert!(svg.contains("y2"));
+    }
+}

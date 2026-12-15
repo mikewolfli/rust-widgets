@@ -34,7 +34,10 @@ macro_rules! impl_other_widgets {
             width: u32,
             height: u32,
         ) -> ObjectId {
-            self.mount_widget_of_kind(WidgetKind::Chart, parent, "", x, y, width, height)
+            // `WidgetKind::Chart` is shared with `timeline_widget`; resolving the kind
+            // would mount that control instead of answering 0 when no chart package is
+            // installed, so the name-addressed route is used.
+            self.mount_named_widget("chart", parent, "", x, y, width, height)
         }
         #[cfg(not(alloc_frugal))]
         fn create_radar_chart(

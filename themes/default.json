@@ -499,27 +499,6 @@
         "material": null,
         "hairline": null
       },
-      "axis_picker:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
       "badge:disabled": {
         "background": null,
         "foreground": {
@@ -542,27 +521,6 @@
         "hairline": null
       },
       "banner:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "bar_chart:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -882,70 +840,7 @@
         "material": null,
         "hairline": null
       },
-      "chart:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "chart_crosshair:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
       "chart_data_table:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "chart_reference_line:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -1591,27 +1486,6 @@
         "hairline": null
       },
       "date_time_edit:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "dial:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -2283,27 +2157,6 @@
         "material": null,
         "hairline": null
       },
-      "gauge:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
       "grid:disabled": {
         "background": null,
         "foreground": {
@@ -2436,27 +2289,6 @@
         "hairline": null
       },
       "header_menu:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "heatmap:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -2772,27 +2604,6 @@
         "hairline": null
       },
       "line:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "line_chart:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -3385,27 +3196,6 @@
         "material": null,
         "hairline": null
       },
-      "mini_chart:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
       "mobile_date_picker:disabled": {
         "background": null,
         "foreground": {
@@ -3679,27 +3469,6 @@
         "material": null,
         "hairline": null
       },
-      "pie_chart:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
       "pie_menu:disabled": {
         "background": null,
         "foreground": {
@@ -3932,27 +3701,6 @@
         "hairline": null
       },
       "query_builder:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "radar_chart:disabled": {
         "background": null,
         "foreground": {
           "r": 108,
@@ -4462,27 +4210,6 @@
         "hairline": null
       },
       "spacer:disabled": {
-        "background": null,
-        "foreground": {
-          "r": 108,
-          "g": 108,
-          "b": 108,
-          "a": 255
-        },
-        "border": null,
-        "border_width": null,
-        "radius": null,
-        "padding": null,
-        "font": null,
-        "opacity": null,
-        "shadow": "Inherit",
-        "touch_target": null,
-        "elevation": null,
-        "bevel": "inherit",
-        "material": null,
-        "hairline": null
-      },
-      "sparkline:disabled": {
         "background": null,
         "foreground": {
           "r": 108,

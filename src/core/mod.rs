@@ -46,6 +46,8 @@ mod color;
 pub mod coords;
 mod font;
 mod geometry;
+/// Shared numeric helpers.
+pub mod math;
 mod media_clock;
 mod mutex_ext;
 pub mod rect_merge;
@@ -56,6 +58,7 @@ pub use alignment::{Alignment, HorizontalAlignment, VerticalAlignment};
 pub use color::Color;
 pub use font::Font;
 pub use geometry::{deg_to_rad, Orientation, Point, Rect, Size};
+pub use math::nice_tick_step;
 pub use media_clock::{FrameVerdict, MediaClock, PlaybackState};
 pub use mutex_ext::MutexExt;
 pub use scroll_physics::ScrollPhysics;

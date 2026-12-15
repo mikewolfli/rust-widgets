@@ -117,7 +117,6 @@ fn a_snapshot_is_a_read_and_restores_the_control_geometry() {
 #[test]
 fn the_first_ring_paints_at_one_and_two_times_density() {
     use rust_widgets::widget::base_widgets::toggle_button::ToggleButton;
-    use rust_widgets::widget::chart_widgets::bar_chart::{BarChart, BarEntry};
     use rust_widgets::widget::display_widgets::progressbar::ProgressBar;
     use rust_widgets::widget::display_widgets::slider::Slider;
     use rust_widgets::widget::input_widgets::text_entry::lineedit::LineEdit;
@@ -157,9 +156,4 @@ fn the_first_ring_paints_at_one_and_two_times_density() {
     sweep("line_edit", &mut LineEdit::new(row), row);
     sweep("slider", &mut Slider::new(row), row);
     sweep("progress_bar", &mut ProgressBar::new(row), row);
-    let chart_rect = Rect::new(0, 0, 240, 120);
-    let mut chart = BarChart::new(chart_rect);
-    chart.add_bar(BarEntry::new("A", 4.0));
-    chart.add_bar(BarEntry::new("B", 9.0));
-    sweep("bar_chart", &mut chart, chart_rect);
 }

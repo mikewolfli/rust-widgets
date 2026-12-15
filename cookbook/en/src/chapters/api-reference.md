@@ -4,7 +4,7 @@ This chapter provides a comprehensive, module-by-module reference for the
 entire `rust_widgets` public API. Use this as a quick lookup when you need to
 find the right type, function, or trait for your task.
 
-The library version documented here is **4.5.0**. Code examples assume
+The library version documented here is **4.6.0**. Code examples assume
 `use rust_widgets::*;` or explicit paths as shown.
 
 ---
@@ -550,7 +550,7 @@ pub trait Draw {
 
 ### Widget Kind Enum
 
-`WidgetKind` enumerates every widget type in the system (231 in a device profile). Selected variants:
+`WidgetKind` enumerates every widget type in the system (241 in a device profile). Selected variants:
 
 - `Button`, `CheckBox`, `RadioButton`, `Label`
 - `LineEdit`, `TextArea`, `ComboBox`, `ListBox`, `SpinBox`, `Dropdown`
@@ -672,7 +672,7 @@ Widgets from the former `new_widgets` module have been reclassified into dedicat
 | Directory | Widgets |
 |---|---|
 | `nav_widgets/` | `AdaptiveScaffold`, `AppBar`, `BottomNavigationBar`, `NavigationDrawer`, `NavigationStack`, `TabView` |
-| `chart_widgets/` | `BarChart`, `LineChart`, `PieChart`, `Sparkline` + the shared chart drawing engine (`charts`, `layout`, `svg`, `types`, `adapter`) |
+| `crates/rust-widgets-plots/` | `BarChart`, `LineChart`, `PieChart`, `Sparkline` + the shared chart drawing engine (`engine/charts`, `engine/layout`, `engine/svg`, `engine/types`, `engine/adapter`) |
 | `media_widgets/` | `AnimatedImage`, `AudioVisualizer`, `CameraPreview`, `HeroAnimation`, `LottieWidget`, `RiveWidget`, `VideoPlayer` |
 | `overlay_widgets/` | `FAB`, `PullToRefresh`, `RefreshControl`, `SwipeToDismiss` |
 | `cupertino/` | `CupertinoAlertDialog`, `CupertinoDatePicker`, `CupertinoNavigationBar`, `CupertinoSegmentedControl`, `CupertinoSlider`, `CupertinoSwitch`, `MaterialNavigationRail`, `MaterialSnackbar` |
@@ -2594,16 +2594,16 @@ impl GestureEngine {
 
 ### Chart Types
 
-Data visualization lives under `widget::chart_widgets`. The chart *engine* (layout, axes, ticks, SVG context) and the chart *widgets* are two layers of one feature, so they share a module:
+Data visualization lives under `rust_widgets_plots`. The chart *engine* (layout, axes, ticks, SVG context) and the chart *widgets* are two layers of one feature, so they share a module:
 
 ```rust
-// The engine and the chart widgets both live under `widget::chart_widgets`:
+// The engine and the chart widgets both live under `rust_widgets_plots`:
 // they are two layers of one feature, and there is no top-level `chart` module.
-pub struct ChartLayout { /* ... */ }          // widget::chart_widgets::layout
-pub struct SvgChartContext { /* ... */ }      // widget::chart_widgets::svg
-pub struct MemoryChartContext { /* ... */ }   // widget::chart_widgets::svg
-pub trait Chart { /* ... */ }                 // widget::chart_widgets::types
-pub trait ChartContext { /* ... */ }          // widget::chart_widgets::types
+pub struct ChartLayout { /* ... */ }          // rust_widgets_plots::engine::layout
+pub struct SvgChartContext { /* ... */ }      // rust_widgets_plots::engine::svg
+pub struct MemoryChartContext { /* ... */ }   // rust_widgets_plots::engine::svg
+pub trait Chart { /* ... */ }                 // rust_widgets_plots::engine::types
+pub trait ChartContext { /* ... */ }          // rust_widgets_plots::engine::types
 // Sub-modules: charts, layout, svg, types
 ```
 

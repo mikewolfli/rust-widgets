@@ -19,9 +19,6 @@ use std::sync::Arc;
 
 use rust_widgets::core::{Color, ObjectId, Rect, Size};
 use rust_widgets::widget::capability::{CapabilityValue, WidgetFactory};
-use rust_widgets::widget::chart_widgets::bar_chart::BarSeries;
-use rust_widgets::widget::chart_widgets::line_chart::LineSeries;
-use rust_widgets::widget::chart_widgets::{BarChart, LineChart};
 use rust_widgets::widget::runtime::{register, render_frame_tree, with_widget_mut};
 use rust_widgets::widget::view_widgets::{DataGrid, TableModelDataSource, VecTableModel};
 use rust_widgets::widget::{Widget, Window};
@@ -153,33 +150,6 @@ fn dashboard(name: &str) {
         scene.label(&factory, Rect::new(x + 14, 138, 148, 28), value);
         scene.label(&factory, Rect::new(x + 14, 166, 148, 18), delta);
     }
-
-    // Charts.
-    let mut bars = BarChart::new(Rect::new(232, 212, 360, 200));
-    bars.set_title("Revenue by quarter");
-    bars.set_show_legend(true);
-    bars.set_series(
-        vec![
-            BarSeries::new("Revenue", vec![42.0, 55.0, 48.0, 72.0]),
-            BarSeries::new("Cost", vec![28.0, 31.0, 34.0, 39.0]),
-        ],
-        vec!["Q1".to_string(), "Q2".to_string(), "Q3".to_string(), "Q4".to_string()],
-    );
-    scene.add(Box::new(bars));
-
-    let mut line = LineChart::new(Rect::new(608, 212, 376, 200));
-    line.set_title("Active users (weekly)");
-    line.set_series(vec![
-        LineSeries::new(
-            "Desktop",
-            vec![(0.0, 120.0), (1.0, 148.0), (2.0, 141.0), (3.0, 176.0), (4.0, 190.0)],
-        ),
-        LineSeries::new(
-            "Mobile",
-            vec![(0.0, 82.0), (1.0, 96.0), (2.0, 118.0), (3.0, 126.0), (4.0, 152.0)],
-        ),
-    ]);
-    scene.add(Box::new(line));
 
     // Real virtualised table.
     let mut grid = DataGrid::new(Rect::new(232, 428, 752, 204));
@@ -317,10 +287,6 @@ fn gallery() {
         ("list_view", 240, 120),
         ("tree_view", 240, 120),
         ("scroll_area", 240, 120),
-        ("bar_chart", 240, 140),
-        ("line_chart", 240, 140),
-        ("pie_chart", 240, 140),
-        ("gauge", 160, 120),
         ("qr_code", 140, 140),
         ("timeline_widget", 240, 120),
         ("command_link", 180, 32),

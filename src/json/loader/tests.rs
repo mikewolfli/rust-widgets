@@ -1348,6 +1348,34 @@ fn an_icon_loads_a_typed_source_from_a_document() {
     );
 }
 
+/// BLUE33 M9-02: every new plot-container and meter control name infers its own kind.
+#[cfg(full_widgets)]
+#[test]
+fn new_plot_control_names_infer_their_kind() {
+    use crate::index::WidgetKind;
+    for (name, kind) in [
+        ("plot2d", WidgetKind::Plot2D),
+        ("plot_2d", WidgetKind::Plot2D),
+        ("polar_chart", WidgetKind::PolarChart),
+        ("polarchart", WidgetKind::PolarChart),
+        ("chart3d", WidgetKind::Chart3D),
+        ("chart_3d", WidgetKind::Chart3D),
+        ("plot_figure", WidgetKind::PlotFigure),
+        ("plotfigure", WidgetKind::PlotFigure),
+        ("parasite_plot", WidgetKind::ParasitePlot),
+        ("parasiteplot", WidgetKind::ParasitePlot),
+        ("scale_slider", WidgetKind::ScaleSlider),
+        ("scaleslider", WidgetKind::ScaleSlider),
+        ("rotary_wheel", WidgetKind::RotaryWheel),
+        ("rotarywheel", WidgetKind::RotaryWheel),
+        ("knob", WidgetKind::Knob),
+        ("counter", WidgetKind::Counter),
+        ("thermometer", WidgetKind::Thermometer),
+    ] {
+        assert_eq!(infer_kind(name), kind, "{name} must infer {kind:?}");
+    }
+}
+
 /// The kind a factory-routed control registers must match what `infer_kind`
 /// says, otherwise the registry and the live widget disagree. Checked through
 /// the registry's own kind, not by re-running `infer_kind` (which would be

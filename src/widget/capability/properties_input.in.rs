@@ -237,21 +237,6 @@ macro_rules! impl_properties_input {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
 
-        #[cfg(not(alloc_frugal))]
-        pub(crate) const DIAL_PROPERTIES: &[PropertySchema] = &[
-            PropertySchema::new("minimum", PropertyValueKind::Int, true, true),
-            PropertySchema::new("maximum", PropertyValueKind::Int, true, true),
-            PropertySchema::new("value", PropertyValueKind::Int, true, true),
-            PropertySchema::new("single_step", PropertyValueKind::Int, true, true),
-            PropertySchema::new("page_step", PropertyValueKind::Int, true, true),
-            PropertySchema::new("notches_visible", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("notch_target", PropertyValueKind::Float, true, true),
-            PropertySchema::new("wrapping", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
-            PropertySchema::new("geometry", PropertyValueKind::String, false, false),
-        ];
 
         #[cfg(not(alloc_frugal))]
         pub(crate) const COMMAND_LINK_PROPERTIES: &[PropertySchema] = &[

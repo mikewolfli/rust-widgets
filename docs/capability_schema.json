@@ -1,7 +1,7 @@
 [
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "about_dialog",
@@ -281,7 +281,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "accordion",
@@ -429,7 +429,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "action",
@@ -657,7 +657,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "adaptive_scaffold",
@@ -863,7 +863,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "alert_dialog",
@@ -1134,7 +1134,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "align",
@@ -1257,7 +1257,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "animated_image",
@@ -1414,7 +1414,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "app_bar",
@@ -1600,7 +1600,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "arc",
@@ -1851,7 +1851,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "aspect_ratio",
@@ -1993,7 +1993,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "auto_complete_edit",
@@ -2294,7 +2294,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "avatar",
@@ -2499,135 +2499,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "axis_picker",
-    "category": "container",
-    "alias_of": "",
-    "companion_of": ["line_chart", "bar_chart"],
-    "aliases": [],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "assignments",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "edges",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [["left","left",true],["right","right",true],["top","top",true],["bottom","bottom",true]],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "series_names",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "axis_assigned",
-        "payload": "string",
-        "shape": "mixed"
-      }
-    ],
-    "children": [
-      "*"
-    ],
-    "commands": [
-      {
-        "name": "set_assignments",
-        "signature": "value",
-        "parameter": "assignments",
-        "kind": "string-list",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_edges",
-        "signature": "value",
-        "parameter": "edges",
-        "kind": "string-list",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_series_names",
-        "signature": "value",
-        "parameter": "series_names",
-        "kind": "string-list",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "badge",
@@ -2780,7 +2652,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "banner",
@@ -2980,141 +2852,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "bar_chart",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "bar_graph"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "bar_spacing",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0.2,
-        "constraints": [    ]
-      },
-      {
-        "name": "data",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "bar_clicked",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "bar_clicked_with_series",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "bar_hovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "bar_hovered_with_series",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "bar_unhovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "bar_unhovered_with_series",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "data_changed",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "series_toggled",
-        "payload": "string",
-        "shape": "mixed"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_bar_spacing",
-        "signature": "value",
-        "parameter": "bar_spacing",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "barcode_scanner",
@@ -3204,7 +2942,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "bezier_curve_editor",
@@ -3312,7 +3050,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "bottom_navigation_bar",
@@ -3450,7 +3188,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "bottom_sheet",
@@ -3589,7 +3327,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "breadcrumb",
@@ -3757,7 +3495,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "button",
@@ -4190,7 +3928,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "calendar",
@@ -4499,7 +4237,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "calendar_mark_layer",
@@ -4657,7 +4395,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "canvas",
@@ -4958,7 +4696,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "carousel",
@@ -5145,7 +4883,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cascader",
@@ -5406,7 +5144,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "center",
@@ -5549,300 +5287,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "chart",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "chart_surface",
-      "chart_widget"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "chart_type",
-        "kind": "enum",
-        "readable": true,
-        "writable": true,
-        "tokens": ["bar", "line", "area", "pie", "scatter", "waterfall", "funnel", "candlestick", "box_plot"],
-        "default": "bar",
-        "constraints": [    ]
-      },
-      {
-        "name": "data",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "label_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "point_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "series_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "data_changed",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "data_point_clicked",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "data_point_hovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "data_point_unhovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "series_toggled",
-        "payload": "string",
-        "shape": "mixed"
-      },
-      {
-        "name": "viewport_changed",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "zoom_changed",
-        "payload": "float",
-        "shape": "optional_tuple2"
-      },
-      {
-        "name": "zoom_y_changed",
-        "payload": "float",
-        "shape": "optional_tuple2"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_chart_type",
-        "signature": "value",
-        "parameter": "chart_type",
-        "kind": "enum",
-        "tokens": ["bar", "line", "area", "pie", "scatter", "waterfall", "funnel", "candlestick", "box_plot"],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "chart_crosshair",
-    "category": "companion",
-    "alias_of": "",
-    "companion_of": ["chart", "line_chart", "bar_chart"],
-    "aliases": [
-      "crosshair"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "follow_pointer",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "position",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_x",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_y",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "snap_to_data_point",
-        "kind": "bool",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "crosshair_moved",
-        "payload": "float",
-        "shape": "optional_tuple2"
-      },
-      {
-        "name": "position_changed",
-        "payload": "string",
-        "shape": "scalar"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_follow_pointer",
-        "signature": "value",
-        "parameter": "follow_pointer",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "chart_data_table",
@@ -5990,113 +5435,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "chart_reference_line",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": ["line_chart", "bar_chart"],
-    "aliases": [],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "hit_target",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 8,
-        "constraints": [    ]
-      },
-      {
-        "name": "label_visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "line_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "line_crossed",
-        "payload": "string",
-        "shape": "mixed"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_label_visible",
-        "signature": "value",
-        "parameter": "label_visible",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "chart_tooltip",
@@ -6218,7 +5557,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "check_box",
@@ -6473,7 +5812,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "chip",
@@ -6651,7 +5990,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "chip_input",
@@ -6885,7 +6224,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "clock",
@@ -7079,7 +6418,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "code_editor",
@@ -7688,7 +7027,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "collapsible_pane",
@@ -7828,7 +7167,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "color_dialog",
@@ -8054,7 +7393,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "color_history",
@@ -8152,7 +7491,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "color_picker",
@@ -8306,7 +7645,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "color_well",
@@ -8423,7 +7762,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "combo_box",
@@ -8779,7 +8118,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "command_link",
@@ -8920,7 +8259,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "command_palette",
@@ -9156,7 +8495,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "command_palette_host",
@@ -9291,7 +8630,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "confirm_dialog",
@@ -9581,7 +8920,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "context_menu",
@@ -9850,7 +9189,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_alert_dialog",
@@ -9964,7 +9303,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_date_picker",
@@ -10121,7 +9460,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_navigation_bar",
@@ -10279,7 +9618,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_segmented_control",
@@ -10379,7 +9718,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_slider",
@@ -10507,7 +9846,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "cupertino_switch",
@@ -10634,7 +9973,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "data_grid",
@@ -11060,7 +10399,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "data_view",
@@ -11281,7 +10620,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "date_edit",
@@ -11515,7 +10854,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "date_range_picker",
@@ -11695,7 +11034,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "date_time_edit",
@@ -11920,240 +11259,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "dial",
-    "category": "input",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "knob"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "maximum",
-        "kind": "int",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 99,
-        "constraints": [    ]
-      },
-      {
-        "name": "minimum",
-        "kind": "int",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "notch_target",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 3.7,
-        "constraints": [    ]
-      },
-      {
-        "name": "notches_visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "page_step",
-        "kind": "int",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 10,
-        "constraints": [    ]
-      },
-      {
-        "name": "single_step",
-        "kind": "int",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 1,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "value",
-        "kind": "int",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "wrapping",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "slider_pressed",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "slider_released",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "value_changed",
-        "payload": "int",
-        "shape": "scalar"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_maximum",
-        "signature": "value",
-        "parameter": "maximum",
-        "kind": "int",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_minimum",
-        "signature": "value",
-        "parameter": "minimum",
-        "kind": "int",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_notch_target",
-        "signature": "value",
-        "parameter": "notch_target",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_notches_visible",
-        "signature": "value",
-        "parameter": "notches_visible",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_page_step",
-        "signature": "value",
-        "parameter": "page_step",
-        "kind": "int",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_single_step",
-        "signature": "value",
-        "parameter": "single_step",
-        "kind": "int",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_value",
-        "signature": "value",
-        "parameter": "value",
-        "kind": "int",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_wrapping",
-        "signature": "value",
-        "parameter": "wrapping",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "dialog",
@@ -12365,7 +11471,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "divider",
@@ -12508,7 +11614,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "dock_area",
@@ -12685,7 +11791,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "dock_widget",
@@ -12892,7 +11998,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "drag_ghost_layer",
@@ -13061,7 +12167,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "drawer_section_header",
@@ -13182,7 +12288,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "drop_down_popup_host",
@@ -13374,7 +12480,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "drop_zone",
@@ -13592,7 +12698,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "dropdown",
@@ -13840,7 +12946,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "dropdown_menu",
@@ -14037,7 +13143,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "drum_column",
@@ -14181,7 +13287,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "editable_combo_box",
@@ -14381,7 +13487,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "email_input",
@@ -14871,7 +13977,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "emoji_picker",
@@ -15087,7 +14193,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "empty_state",
@@ -15258,7 +14364,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "expanded",
@@ -15381,7 +14487,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "fab",
@@ -15481,7 +14587,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "file_dialog",
@@ -15793,7 +14899,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "filter_row",
@@ -15933,7 +15039,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "find_bar",
@@ -16120,7 +15226,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "find_replace_bar",
@@ -16341,7 +15447,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "find_replace_dialog",
@@ -16570,7 +15676,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "flex",
@@ -16727,7 +15833,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "flexible",
@@ -16869,7 +15975,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "floating_label",
@@ -17025,7 +16131,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "flow_layout",
@@ -17192,7 +16298,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "font_combo_box",
@@ -17486,7 +16592,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "font_dialog",
@@ -17687,7 +16793,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "font_preview",
@@ -17848,7 +16954,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "frame",
@@ -18049,7 +17155,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "freeform_shape",
@@ -18233,319 +17339,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "gauge",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "dial_gauge"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "animated",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "bands",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "end_angle",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 7.0685835,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "label",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "maximum",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 100.0,
-        "constraints": [    ]
-      },
-      {
-        "name": "minimum",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0.0,
-        "constraints": [    ]
-      },
-      {
-        "name": "needle_style",
-        "kind": "enum",
-        "readable": true,
-        "writable": true,
-        "tokens": ["none", "line", "triangle"],
-        "default": "none",
-        "constraints": [    ]
-      },
-      {
-        "name": "start_angle",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 2.3561945,
-        "constraints": [    ]
-      },
-      {
-        "name": "thickness",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 10,
-        "constraints": [    ]
-      },
-      {
-        "name": "tick_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 5,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "unit",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "unit_label",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "value",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0.0,
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "zone_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "band_clicked",
-        "payload": "string",
-        "shape": "scalar"
-      },
-      {
-        "name": "value_changed",
-        "payload": "float",
-        "shape": "scalar"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_end_angle",
-        "signature": "value",
-        "parameter": "end_angle",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_label",
-        "signature": "value",
-        "parameter": "label",
-        "kind": "string",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_maximum",
-        "signature": "value",
-        "parameter": "maximum",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_minimum",
-        "signature": "value",
-        "parameter": "minimum",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_needle_style",
-        "signature": "value",
-        "parameter": "needle_style",
-        "kind": "enum",
-        "tokens": ["none", "line", "triangle"],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_start_angle",
-        "signature": "value",
-        "parameter": "start_angle",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_thickness",
-        "signature": "value",
-        "parameter": "thickness",
-        "kind": "uint",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_tick_count",
-        "signature": "value",
-        "parameter": "tick_count",
-        "kind": "uint",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_unit",
-        "signature": "value",
-        "parameter": "unit",
-        "kind": "string",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_unit_label",
-        "signature": "value",
-        "parameter": "unit_label",
-        "kind": "string",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_value",
-        "signature": "value",
-        "parameter": "value",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "grid",
@@ -18803,7 +17597,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "grid_status_bar",
@@ -18939,7 +17733,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "grid_table",
@@ -19352,7 +18146,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "grid_view_header",
@@ -19517,7 +18311,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "group_avatar",
@@ -19581,7 +18375,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "group_box",
@@ -19800,7 +18594,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "header_menu",
@@ -19965,285 +18759,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "heatmap",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "heatmap_chart"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "column_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "column_labels",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "resolved_maximum",
-        "kind": "float",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "resolved_minimum",
-        "kind": "float",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "row_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "row_labels",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "scale_maximum",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "scale_minimum",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_labels",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_legend",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "values",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "viewport_columns",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "viewport_rows",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "cell_clicked",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "cell_double_clicked",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "cell_hovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "cell_unhovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "region_selected",
-        "payload": "uint",
-        "shape": "tuple4"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "clear",
-        "signature": "none",
-        "parameter": "",
-        "kind": null,
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_scale_maximum",
-        "signature": "value",
-        "parameter": "scale_maximum",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_scale_minimum",
-        "signature": "value",
-        "parameter": "scale_minimum",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_labels",
-        "signature": "value",
-        "parameter": "show_labels",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_legend",
-        "signature": "value",
-        "parameter": "show_legend",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_viewport_columns",
-        "signature": "value",
-        "parameter": "viewport_columns",
-        "kind": "uint",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_viewport_rows",
-        "signature": "value",
-        "parameter": "viewport_rows",
-        "kind": "uint",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "hero_animation",
@@ -20333,7 +18849,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "icon",
@@ -20504,7 +19020,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "image_gallery",
@@ -20741,7 +19257,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "image_view",
@@ -20998,7 +19514,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "ime_preedit",
@@ -21102,7 +19618,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "inplace_editor",
@@ -21255,7 +19771,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "input_dialog",
@@ -21510,7 +20026,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "intrinsic_width",
@@ -21614,7 +20130,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "key_sequence_editor",
@@ -21756,7 +20272,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "keyboard",
@@ -21915,7 +20431,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "label",
@@ -22179,7 +20695,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "layer_panel",
@@ -22369,7 +20885,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "lcd_number",
@@ -22576,7 +21092,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "legend",
@@ -22726,7 +21242,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "line",
@@ -22868,126 +21384,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "line_chart",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "line_graph"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "data",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "stroke_width",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 2.0,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "data_changed",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "point_clicked",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "point_hovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "point_unhovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "series_toggled",
-        "payload": "string",
-        "shape": "mixed"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_stroke_width",
-        "signature": "value",
-        "parameter": "stroke_width",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "line_edit",
@@ -23480,7 +21877,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "line_number_gutter",
@@ -23621,7 +22018,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "list_box",
@@ -23918,7 +22315,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "list_state_host",
@@ -24085,7 +22482,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "list_view",
@@ -24326,7 +22723,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mac_segmented_control",
@@ -24423,7 +22820,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mac_source_list",
@@ -24572,7 +22969,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mac_stepper",
@@ -24774,7 +23171,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mac_toolbar",
@@ -24937,7 +23334,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mac_window_chrome",
@@ -25149,7 +23546,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "markdown_editor",
@@ -25395,7 +23792,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "markdown_outline_panel",
@@ -25522,7 +23919,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "markdown_toolbar",
@@ -25640,7 +24037,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "masked_edit",
@@ -25821,7 +24218,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "masonry_layout",
@@ -25939,7 +24336,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "material_navigation_rail",
@@ -26030,7 +24427,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "material_snackbar",
@@ -26190,7 +24587,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mdi_area",
@@ -26382,7 +24779,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mention",
@@ -26661,7 +25058,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "menu",
@@ -26930,7 +25327,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "menu_bar",
@@ -27079,7 +25476,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "menu_button",
@@ -27269,7 +25666,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "menu_panel",
@@ -27450,7 +25847,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "message_box",
@@ -27736,7 +26133,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "meter",
@@ -27958,7 +26355,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mini_canvas",
@@ -28047,160 +26444,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "mini_chart",
-    "category": "display",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "mini_chart_widget"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "chart_type",
-        "kind": "enum",
-        "readable": true,
-        "writable": true,
-        "tokens": ["line", "bar"],
-        "default": "line",
-        "constraints": [    ]
-      },
-      {
-        "name": "data",
-        "kind": "records",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ],
-        "fields": [
-          {"name":"label","kind":"string","required":true},
-                  {"name":"value","kind":"uint","required":true}
-        ],
-        "id_field": "label",
-        "ids_unique": false,
-        "ids_required": false
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "hover_enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "max_value",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 100,
-        "constraints": [    ]
-      },
-      {
-        "name": "min_value",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "point_hover_changed",
-        "payload": "uint",
-        "shape": "optional"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_chart_type",
-        "signature": "value",
-        "parameter": "chart_type",
-        "kind": "enum",
-        "tokens": ["line", "bar"],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_data",
-        "signature": "value",
-        "parameter": "data",
-        "kind": "records",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_hover_enabled",
-        "signature": "value",
-        "parameter": "hover_enabled",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "mobile_date_picker",
@@ -28307,7 +26551,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "modal_bottom_sheet",
@@ -28458,7 +26702,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "multi_select_combo_box",
@@ -28628,7 +26872,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "navigation_drawer",
@@ -28793,7 +27037,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "navigation_stack",
@@ -28928,7 +27172,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "notification_center",
@@ -29192,7 +27436,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "number_picker",
@@ -29471,7 +27715,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "otp_input",
@@ -29729,7 +27973,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "padding",
@@ -29869,7 +28113,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "pagination",
@@ -30141,7 +28385,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "panel",
@@ -30360,7 +28604,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "password_edit",
@@ -30850,7 +29094,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "phone_input",
@@ -31340,135 +29584,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "pie_chart",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "pie_graph"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "donut",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "labels",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "values",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "data_changed",
-        "payload": null,
-        "shape": null
-      },
-      {
-        "name": "series_toggled",
-        "payload": "string",
-        "shape": "mixed"
-      },
-      {
-        "name": "slice_clicked",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "slice_hovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "slice_unhovered",
-        "payload": "uint",
-        "shape": "scalar"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_donut",
-        "signature": "value",
-        "parameter": "donut",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "pie_menu",
@@ -31656,7 +29772,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "playlist_panel",
@@ -31902,7 +30018,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "popover",
@@ -32105,7 +30221,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "popup_window",
@@ -32280,7 +30396,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "preset_chip_bar",
@@ -32458,7 +30574,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "progress_bar",
@@ -32726,7 +30842,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "progress_circle",
@@ -32943,7 +31059,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "progress_dialog",
@@ -33216,7 +31332,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "properties_panel",
@@ -33363,7 +31479,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "property_grid",
@@ -33561,7 +31677,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "qr_code",
@@ -33787,7 +31903,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "query_builder",
@@ -34075,220 +32191,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "radar_chart",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "radar",
-      "spider_chart"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "axes",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "axis_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "hovered_axis",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": null,
-        "constraints": [    ]
-      },
-      {
-        "name": "series",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "series_count",
-        "kind": "uint",
-        "readable": true,
-        "writable": false,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "series_names",
-        "kind": "string-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "show_axis_labels",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_grid",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_legend",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "axis_hovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "axis_unhovered",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "series_clicked",
-        "payload": "uint",
-        "shape": "scalar"
-      },
-      {
-        "name": "series_visibility_changed",
-        "payload": "string",
-        "shape": "mixed"
-      },
-      {
-        "name": "vertex_clicked",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "vertex_hovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      },
-      {
-        "name": "vertex_unhovered",
-        "payload": "uint",
-        "shape": "tuple2"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_show_axis_labels",
-        "signature": "value",
-        "parameter": "show_axis_labels",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_grid",
-        "signature": "value",
-        "parameter": "show_grid",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_legend",
-        "signature": "value",
-        "parameter": "show_legend",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "radio_button",
@@ -34514,7 +32417,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "range_preset_bar",
@@ -34641,7 +32544,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "range_slider",
@@ -34931,7 +32834,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "rating",
@@ -35121,7 +33024,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "refresh_control",
@@ -35211,7 +33114,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "ribbon_bar",
@@ -35430,7 +33333,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "rich_edit",
@@ -35654,7 +33557,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "roller",
@@ -35849,7 +33752,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "safe_area",
@@ -35993,7 +33896,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "scroll_area",
@@ -36223,7 +34126,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "scroll_bar",
@@ -36496,7 +34399,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "search_bar",
@@ -36644,7 +34547,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "search_box",
@@ -36802,7 +34705,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "segmented_button",
@@ -36958,7 +34861,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "segmented_control",
@@ -37138,7 +35041,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "shape_canvas",
@@ -37308,7 +35211,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "shortcut_editor",
@@ -37495,7 +35398,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "signature_pad",
@@ -37712,7 +35615,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "sized_box",
@@ -37834,7 +35737,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "skeleton_loader",
@@ -37958,7 +35861,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "slider",
@@ -38251,7 +36154,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "snackbar",
@@ -38407,7 +36310,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "spacer",
@@ -38539,211 +36442,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
-    "profile": "any",
-    "triple": "any",
-    "control": "sparkline",
-    "category": "chart",
-    "alias_of": "",
-    "companion_of": [],
-    "aliases": [
-      "sparkline_chart"
-    ],
-    "properties": [
-      {
-        "name": "a11y_role",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "capacity",
-        "kind": "uint",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 0,
-        "constraints": [    ]
-      },
-      {
-        "name": "data",
-        "kind": "number-list",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": [],
-        "constraints": [    ]
-      },
-      {
-        "name": "enabled",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "fill",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "geometry",
-        "kind": "string",
-        "readable": false,
-        "writable": false,
-        "tokens": [],
-        "default": "0,0,0,0",
-        "constraints": [    ]
-      },
-      {
-        "name": "show_end_value",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_last_marker",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      },
-      {
-        "name": "show_points",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": false,
-        "constraints": [    ]
-      },
-      {
-        "name": "stroke_width",
-        "kind": "float",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": 1.5,
-        "constraints": [    ]
-      },
-      {
-        "name": "tooltip",
-        "kind": "string",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": "",
-        "constraints": [    ]
-      },
-      {
-        "name": "visible",
-        "kind": "bool",
-        "readable": true,
-        "writable": true,
-        "tokens": [],
-        "default": true,
-        "constraints": [    ]
-      }
-    ],
-    "events": [
-      {
-        "name": "last_value_clicked",
-        "payload": "float",
-        "shape": "scalar"
-      },
-      {
-        "name": "value_hovered",
-        "payload": "string",
-        "shape": "mixed"
-      },
-      {
-        "name": "value_unhovered",
-        "payload": "string",
-        "shape": "mixed"
-      }
-    ],
-    "children": [],
-    "commands": [
-      {
-        "name": "set_capacity",
-        "signature": "value",
-        "parameter": "capacity",
-        "kind": "uint",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_fill",
-        "signature": "value",
-        "parameter": "fill",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_end_value",
-        "signature": "value",
-        "parameter": "show_end_value",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_last_marker",
-        "signature": "value",
-        "parameter": "show_last_marker",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_show_points",
-        "signature": "value",
-        "parameter": "show_points",
-        "kind": "bool",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      },
-      {
-        "name": "set_stroke_width",
-        "signature": "value",
-        "parameter": "stroke_width",
-        "kind": "float",
-        "tokens": [],
-        "element": null,
-        "arity": null,
-        "effect": "mutates-control"
-      }
-    ]
-  }
-  ,
-  {
-    "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "speed_dial",
@@ -38909,7 +36608,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "spin_box",
@@ -39278,7 +36977,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "spinner",
@@ -39473,7 +37172,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "splash_screen",
@@ -39659,7 +37358,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "split_button",
@@ -39912,7 +37611,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "split_layout",
@@ -40042,7 +37741,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "splitter",
@@ -40173,7 +37872,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "stacked_widget",
@@ -40274,7 +37973,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "status_bar",
@@ -40369,7 +38068,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "step_strip",
@@ -40569,7 +38268,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "stepper",
@@ -40717,7 +38416,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "summary_row",
@@ -40840,7 +38539,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "swatch",
@@ -40993,7 +38692,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "swipe_actions",
@@ -41153,7 +38852,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "swipe_to_dismiss",
@@ -41260,7 +38959,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "switch",
@@ -41418,7 +39117,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tab_bar",
@@ -41658,7 +39357,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tab_view",
@@ -41843,7 +39542,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tab_widget",
@@ -42113,7 +39812,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "table",
@@ -42363,7 +40062,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "table_widget",
@@ -42613,7 +40312,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tag",
@@ -42784,7 +40483,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tag_group",
@@ -42962,7 +40661,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tag_input",
@@ -43119,7 +40818,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "text_area",
@@ -43391,7 +41090,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "text_edit",
@@ -43613,7 +41312,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "time_edit",
@@ -43838,7 +41537,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "time_picker",
@@ -44062,7 +41761,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "timeline_widget",
@@ -44304,7 +42003,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "toast",
@@ -44467,7 +42166,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "toast_host",
@@ -44681,7 +42380,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "toast_stack",
@@ -44900,7 +42599,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "toggle_button",
@@ -45232,7 +42931,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tool_bar",
@@ -45466,7 +43165,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tool_box",
@@ -45627,7 +43326,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tool_button",
@@ -45779,7 +43478,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tooltip",
@@ -45923,7 +43622,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tooltip_manager",
@@ -46085,7 +43784,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tree_find_bar",
@@ -46236,7 +43935,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tree_table",
@@ -46609,7 +44308,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "tree_view",
@@ -46952,7 +44651,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "virtual_list",
@@ -47173,7 +44872,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "virtual_table",
@@ -47498,7 +45197,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "window",
@@ -47670,7 +45369,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "wizard_dialog",
@@ -47870,7 +45569,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "wrap_layout",
@@ -48047,7 +45746,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "zoom_pan_controller",
@@ -48220,7 +45919,7 @@
   ,
   {
     "protocol": 9,
-    "library": "4.5.0",
+    "library": "4.6.0",
     "profile": "any",
     "triple": "any",
     "control": "zoom_strip",

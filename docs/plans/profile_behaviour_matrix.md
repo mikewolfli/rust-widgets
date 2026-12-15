@@ -258,12 +258,22 @@
 | 229 | `playlist_panel` | `PlaylistPanel` | `companion` | present | present | present | `playlist_panel` |
 | 230 | `form` | `Form` | `external` | present | present | present | `form` |
 | 231 | `form_set` | `FormSet` | `external` | present | present | present | `form_set` |
+| 232 | `plot2d` | `Plot2D` | `chart` | present | present | absent | `plot2d` |
+| 233 | `polar_chart` | `PolarChart` | `chart` | present | present | absent | `polar_chart` |
+| 234 | `chart3d` | `Chart3D` | `chart` | present | present | absent | `chart3d` |
+| 235 | `plot_figure` | `PlotFigure` | `chart` | present | present | absent | `plot_figure` |
+| 236 | `parasite_plot` | `ParasitePlot` | `chart` | present | present | absent | `parasite_plot` |
+| 237 | `scale_slider` | `ScaleSlider` | `input` | present | present | absent | `scale_slider` |
+| 238 | `rotary_wheel` | `RotaryWheel` | `input` | present | present | absent | `rotary_wheel` |
+| 239 | `knob` | `Knob` | `input` | present | present | absent | `knob` |
+| 240 | `counter` | `Counter` | `input` | present | present | absent | `counter` |
+| 241 | `thermometer` | `Thermometer` | `input` | present | present | absent | `thermometer` |
 
 ## Totals
 
 | Measure | Count |
 |---|---|
-| `WidgetKind` variants | 231 |
+| `WidgetKind` variants | 241 |
 | shipped by the stripped profiles | 58 |
-| shipped only by the unstripped profiles | 173 |
-| distinct capability rows consulted | 284 |
+| shipped only by the unstripped profiles | 183 |
+| distinct capability rows consulted | 294 |

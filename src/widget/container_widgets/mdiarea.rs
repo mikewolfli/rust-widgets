@@ -352,17 +352,11 @@ impl MdiSubWindow {
 
     /// Whether the title bar of this sub-window reserves a leading icon slot.
     pub fn has_icon(&self) -> bool {
-        if self.icon_source.is_some() {
-            return true;
-        }
         #[cfg(feature = "image")]
-        {
-            self.icon.is_some()
-        }
+        let image = self.icon.is_some();
         #[cfg(not(feature = "image"))]
-        {
-            false
-        }
+        let image = false;
+        self.icon_source.is_some() || image
     }
     /// Returns whether sub-window is minimized.
     pub fn is_minimized(&self) -> bool {

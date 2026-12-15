@@ -52,7 +52,7 @@
 
 #![cfg(all(not(feature = "mini"), not(target_arch = "wasm32")))]
 
-use rust_widgets::core::{Color, ObjectId, Point, Rect, Size};
+use rust_widgets::core::{Color, ObjectId, Rect, Size};
 use rust_widgets::render::{PaintBackend, RenderContext, SvgPaintBackend};
 use rust_widgets::theme::{theme_test_guard, AppearanceMode};
 use rust_widgets::widget::census::{install_preset_appearances, CENSUS_RECT, CENSUS_TEXT};
@@ -183,7 +183,6 @@ const PAIRS: &[(&str, &str, &str)] = &[
     ("fab", "fab", "SpeedDial"),
     ("swipe_to_dismiss", "swipe_to_dismiss", "SwipeActions"),
     ("navigation_drawer", "navigation_drawer", "DrawerSectionHeader"),
-    ("line_chart", "line_chart", "ChartCrosshair"),
     ("data_grid", "data_grid", "GridFindBar"),
     ("menu_button", "menu_button", "MenuPanel"),
     ("canvas", "canvas", "LayerPanel"),
@@ -460,18 +459,6 @@ fn build_pair_scene(factory: &WidgetFactory, stem: &str) -> Option<PairScene> {
             header.set_label("Library");
             header.set_uppercase(true);
             Some(PairScene::new(primary, Companion::Widget(Box::new(header)), false))
-        }
-        "line_chart" => {
-            use rust_widgets::widget::chart_widgets::chart_crosshair::{
-                ChartCrosshair, CrosshairMode,
-            };
-            let chart = Rect::new(8, 8, 224, 80);
-            let primary = create(chart)?;
-            let mut crosshair = ChartCrosshair::new(chart);
-            crosshair.set_mode(CrosshairMode::Both);
-            crosshair.set_show_axis_values(true);
-            crosshair.show_at_data(Point::new(120, 48), (3.5, 12.0));
-            Some(PairScene::new(primary, Companion::Widget(Box::new(crosshair)), false))
         }
         "data_grid" => {
             use rust_widgets::widget::view_widgets::grid_find_bar::GridFindBar;

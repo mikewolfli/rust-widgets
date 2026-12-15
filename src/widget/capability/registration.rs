@@ -45,13 +45,10 @@ impl WidgetFactory {
         self.register(cupertino_switch_capability(), create_cupertino_switch);
         self.register(line_capability(), create_line);
         self.register(meter_capability(), create_meter);
-        self.register(radar_chart_capability(), create_radar_chart);
-        self.register(heatmap_capability(), create_heatmap);
         self.register(cascader_capability(), create_cascader);
         self.register(query_builder_capability(), create_query_builder);
         self.register(emoji_picker_capability(), create_emoji_picker);
         self.register(mention_capability(), create_mention);
-        self.register(mini_chart_capability(), create_mini_chart);
         self.register(image_view_capability(), create_image_view);
         self.register(mini_canvas_capability(), create_mini_canvas);
 
@@ -96,7 +93,6 @@ impl WidgetFactory {
         // ── Advanced widgets (not available in embedded or mini) ────
         #[cfg(full_widgets)]
         {
-            self.register(dial_capability(), create_dial);
             self.register(tab_bar_capability(), create_tab_bar);
             self.register(calendar_capability(), create_calendar);
             self.register(date_edit_capability(), create_date_edit);
@@ -122,7 +118,6 @@ impl WidgetFactory {
             // The COMP-A1..A7 companions were fully implemented and mounted by their owners but had
             // no registration row, which is why `check_drawn_types_are_covered` reported every one
             // of them: a type that draws and that no factory name can build is outside every gate.
-            self.register(chart_reference_line_capability(), create_chart_reference_line);
             self.register(grid_capability(), create_grid);
             // Controls that existed with a complete implementation but were never
             // registered. Without these rows the factory could not construct them by
@@ -172,7 +167,6 @@ impl WidgetFactory {
 
             // ── Group A widgets (non-mini) ──────────────────────────────
             self.register(canvas_capability(), create_canvas);
-            self.register(chart_capability(), create_chart);
             self.register(search_box_capability(), create_search_box);
             self.register(badge_capability(), create_badge);
             self.register(skeleton_loader_capability(), create_skeleton_loader);
@@ -219,7 +213,6 @@ impl WidgetFactory {
             self.register(tag_capability(), create_tag);
             self.register(tag_group_capability(), create_tag_group);
             self.register(clock_capability(), create_clock);
-            self.register(gauge_capability(), create_gauge);
             self.register(context_menu_capability(), create_context_menu);
             self.register(alert_dialog_capability(), create_alert_dialog);
             self.register(confirm_dialog_capability(), create_confirm_dialog);
@@ -273,10 +266,6 @@ impl WidgetFactory {
             self.register(shortcut_editor_capability(), create_shortcut_editor);
             self.register(key_sequence_editor_capability(), create_key_sequence_editor);
             self.register(swipe_to_dismiss_capability(), create_swipe_to_dismiss);
-            self.register(line_chart_capability(), create_line_chart);
-            self.register(sparkline_capability(), create_sparkline);
-            self.register(bar_chart_capability(), create_bar_chart);
-            self.register(pie_chart_capability(), create_pie_chart);
             self.register(animated_image_capability(), create_animated_image);
             self.register(hero_animation_capability(), create_hero_animation);
             self.register(bezier_curve_editor_capability(), create_bezier_curve_editor);
@@ -325,7 +314,6 @@ impl WidgetFactory {
             self.register(list_state_host_capability(), create_list_state_host);
             self.register(summary_row_capability(), create_summary_row);
             self.register(zoom_strip_capability(), create_zoom_strip);
-            self.register(axis_picker_capability(), create_axis_picker);
             self.register(chart_data_table_capability(), create_chart_data_table);
             self.register(calendar_mark_layer_capability(), create_calendar_mark_layer);
             self.register(drag_ghost_layer_capability(), create_drag_ghost_layer);
@@ -333,7 +321,6 @@ impl WidgetFactory {
             // Controls that were constructible but had no factory row (RW-77/RW-81/RW-100).
             // Each keeps an honest canonical name; the borrowed kind is documented on its
             // capability constructor and needs a concrete-type tie-break in `capability.rs`.
-            self.register(chart_crosshair_capability(), create_chart_crosshair);
             self.register(drum_column_capability(), create_drum_column);
             self.register(preset_chip_bar_capability(), create_preset_chip_bar);
             // `ThumbnailCache` is deliberately not a factory control: it owns no ink and is a
@@ -443,7 +430,7 @@ mod tests {
     #[test]
     fn the_newly_registered_controls_are_constructible_and_manifested() {
         let factory = WidgetFactory::new_with_defaults();
-        for name in ["chart_crosshair", "drum_column", "preset_chip_bar"] {
+        for name in ["drum_column", "preset_chip_bar"] {
             assert!(
                 factory.create(name, crate::core::Rect::new(0, 0, 100, 100), "").is_some(),
                 "`{name}` must be constructible through the factory"

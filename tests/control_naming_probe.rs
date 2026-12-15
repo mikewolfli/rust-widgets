@@ -10,8 +10,7 @@
 //!
 //! Covered names (keep this list in step with the audit; a newly uncovered control belongs here):
 //!
-//! `about_dialog`, `alert_dialog`, `align`, `aspect_ratio`, `axis_picker`, `chart_crosshair`,
-//! `chart_reference_line`, `chart_tooltip`, `command_palette_host`, `confirm_dialog`, `dock_area`,
+//! `about_dialog`, `alert_dialog`, `align`, `aspect_ratio`, `chart_tooltip`, `command_palette_host`, `confirm_dialog`, `dock_area`,
 //! `drag_ghost_layer`, `drop_down_popup_host`, `drop_zone`, `find_replace_bar`, `flex`,
 //! `flexible`, `flow_layout`, `grid_status_bar`, `grid_view_header`, `group_avatar`, `header_menu`,
 //! `intrinsic_width`, `key_sequence_editor`, `line_number_gutter`, `list_state_host`,
@@ -26,14 +25,11 @@ use rust_widgets::widget::capability::WidgetFactory;
 
 #[test]
 fn the_controls_without_a_dedicated_integration_test_construct_through_the_factory() {
-    const NAMES: &[&str] = &[
+    let mut names: Vec<&str> = vec![
         "about_dialog",
         "alert_dialog",
         "align",
         "aspect_ratio",
-        "axis_picker",
-        "chart_crosshair",
-        "chart_reference_line",
         "chart_tooltip",
         "command_palette_host",
         "confirm_dialog",
@@ -58,8 +54,6 @@ fn the_controls_without_a_dedicated_integration_test_construct_through_the_facto
         "mac_stepper",
         "mac_toolbar",
         "mac_window_chrome",
-        "markdown_editor",
-        "markdown_toolbar",
         "preset_chip_bar",
         "shape_canvas",
         "sized_box",
@@ -73,10 +67,14 @@ fn the_controls_without_a_dedicated_integration_test_construct_through_the_facto
         "zoom_pan_controller",
         "zoom_strip",
     ];
+    if cfg!(feature = "markdown-editor") {
+        names.push("markdown_editor");
+        names.push("markdown_toolbar");
+    }
 
     let factory = WidgetFactory::new_with_defaults();
     let geometry = Rect::new(0, 0, 240, 120);
-    for name in NAMES {
+    for name in names {
         assert!(
             factory.capability(name).is_some(),
             "`{name}` must publish a capability through the default factory"

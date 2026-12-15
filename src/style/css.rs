@@ -544,6 +544,26 @@ const CSS_SUPPORTED_KINDS: &[WidgetKind] = &[
     #[cfg(full_widgets)]
     WidgetKind::Heatmap,
     #[cfg(full_widgets)]
+    WidgetKind::Plot2D,
+    #[cfg(full_widgets)]
+    WidgetKind::PolarChart,
+    #[cfg(full_widgets)]
+    WidgetKind::Chart3D,
+    #[cfg(full_widgets)]
+    WidgetKind::PlotFigure,
+    #[cfg(full_widgets)]
+    WidgetKind::ParasitePlot,
+    #[cfg(full_widgets)]
+    WidgetKind::ScaleSlider,
+    #[cfg(full_widgets)]
+    WidgetKind::RotaryWheel,
+    #[cfg(full_widgets)]
+    WidgetKind::Knob,
+    #[cfg(full_widgets)]
+    WidgetKind::Counter,
+    #[cfg(full_widgets)]
+    WidgetKind::Thermometer,
+    #[cfg(full_widgets)]
     WidgetKind::KanbanBoard,
     #[cfg(full_widgets)]
     WidgetKind::Cascader,

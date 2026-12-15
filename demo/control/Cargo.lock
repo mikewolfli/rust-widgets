@@ -378,6 +378,7 @@ name = "control-demo"
 version = "0.1.0"
 dependencies = [
  "preview-common",
+ "rust-widgets-plots",
  "rust_widgets",
 ]
 
@@ -2245,15 +2246,23 @@ dependencies = [
 
 [[package]]
 name = "rust-widgets-font"
-version = "4.5.0"
+version = "4.6.0"
 
 [[package]]
 name = "rust-widgets-icons"
-version = "4.5.0"
+version = "4.6.0"
+
+[[package]]
+name = "rust-widgets-plots"
+version = "4.6.0"
+dependencies = [
+ "log",
+ "rust_widgets",
+]
 
 [[package]]
 name = "rust_widgets"
-version = "4.5.0"
+version = "4.6.0"
 dependencies = [
  "chrono",
  "cocoa",

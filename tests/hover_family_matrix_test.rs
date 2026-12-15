@@ -47,7 +47,6 @@ const FAMILIES: &[&str] = &[
     "container_widgets",
     "nav_widgets",
     "menu_toolbar",
-    "chart_widgets",
     "special_widgets",
     "advanced_widgets",
 ];
@@ -72,8 +71,6 @@ const MATRIX: &[(&str, &str, u32, u32)] = &[
     ("nav_widgets", "breadcrumb", 240, 36),
     // A toolbar button, not the bar: `menu_bar`/`tool_bar` themselves have no hover wash.
     ("menu_toolbar", "tool_button", 100, 36),
-    // A chart marks the hovered point; sparkline has the smallest deterministic fixture.
-    ("chart_widgets", "sparkline", 240, 60),
     // Overlay-like controls answer through the shared hover wash.
     ("special_widgets", "command_palette", 320, 200),
     // The chord recorder paints no state of its own, so the shared layers carry hover.

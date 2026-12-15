@@ -430,57 +430,7 @@ pub(crate) fn meter_capability() -> WidgetCapability {
     }
 }
 
-/// `RadarChart` — series plotted over shared dimension axes.
-///
-/// Not registered as a `chart_type` token: the data model differs (see the
-/// module docs), so it is its own control rather than a style of `ChartWidget`.
-#[cfg(not(alloc_frugal))]
-pub(crate) fn radar_chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::RadarChart,
-        canonical_name: "radar_chart",
-        aliases: &["radar", "spider_chart"],
-        properties: RADAR_CHART_PROPERTIES,
-        events: events_of!("radar_chart"),
-        // Audit 20261026: `set_axes`, `set_series`, `add_series` stay unpublished — a series carries
-        // a numeric sample list and an axis carries a label list, and the chart publishes only the
-        // writable `series_names` StringList plus derived counts; the sample matrix has no property
-        // carrier (principle #18).
-        commands: &["set_show_axis_labels", "set_show_grid", "set_show_legend"],
-    }
-}
 
-/// `Heatmap` — a matrix of values rendered as a grid of coloured cells.
-///
-/// Not registered as a `chart_type` token: the data model differs (two **categorical**
-/// axes and one value per coordinate pair), so it is its own control rather than a style
-/// of `ChartWidget`. See the module docs of `chart_widgets::heatmap`.
-#[cfg(not(alloc_frugal))]
-pub(crate) fn heatmap_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Heatmap,
-        canonical_name: "heatmap",
-        // `heat_map` is deliberately *not* listed: `normalize_key` strips `_`, so both
-        // spellings already reach this row, and an alias that normalises to its own
-        // canonical name is a no-op (`capability_alias_hygiene_test`).
-        aliases: &["heatmap_chart"],
-        properties: HEATMAP_PROPERTIES,
-        events: events_of!("heatmap"),
-        // Audit 20261026: `set_data`, `set_cell` stay unpublished — the matrix is a nested numeric
-        // grid with no property carrier (a `NumberList` is flat), and `set_cell` names a position
-        // while the published cell properties are the scale and viewport, not a cell value
-        // (principle #18).
-        commands: &[
-            "clear",
-            "set_scale_maximum",
-            "set_scale_minimum",
-            "set_show_labels",
-            "set_viewport_columns",
-            "set_viewport_rows",
-            "set_show_legend",
-        ],
-    }
-}
 
 /// `Mention` — completes `@`-mentions from a candidate list.
 ///
@@ -598,19 +548,6 @@ pub(crate) fn cascader_capability() -> WidgetCapability {
     }
 }
 
-pub(crate) fn mini_chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::MiniChart,
-        canonical_name: "mini_chart",
-        aliases: &["mini_chart_widget"],
-        properties: MINI_CHART_PROPERTIES,
-        events: events_of!("mini_chart"),
-        // Audit 20261026: `set_data` is published now that the `data` records property is its
-        // payload channel (B26.03). `set_range` stays unpublished: its name resolves to no
-        // property — the two bounds travel through the writable `min_value` / `max_value` scalars.
-        commands: &["set_chart_type", "set_data", "set_hover_enabled"],
-    }
-}
 
 pub(crate) fn mini_canvas_capability() -> WidgetCapability {
     WidgetCapability {
@@ -654,17 +591,6 @@ pub(crate) fn canvas_capability() -> WidgetCapability {
     }
 }
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Chart,
-        canonical_name: "chart",
-        aliases: &["chart_widget", "chart_surface"],
-        properties: CHART_PROPERTIES,
-        events: events_of!("chart"),
-        commands: &["set_chart_type"],
-    }
-}
 
 #[cfg(not(alloc_frugal))]
 pub(crate) fn badge_capability() -> WidgetCapability {
@@ -1074,59 +1000,9 @@ pub(crate) fn swipe_to_dismiss_capability() -> WidgetCapability {
     }
 }
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn line_chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::LineChart,
-        canonical_name: "line_chart",
-        aliases: &["line_graph"],
-        properties: LINE_CHART_PROPERTIES,
-        events: events_of!("line_chart"),
-        commands: &["set_stroke_width"],
-    }
-}
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn sparkline_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::Sparkline,
-        canonical_name: "sparkline",
-        aliases: &["sparkline_chart"],
-        properties: SPARKLINE_PROPERTIES,
-        events: events_of!("sparkline"),
-        commands: &[
-            "set_stroke_width",
-            "set_capacity",
-            "set_fill",
-            "set_show_end_value",
-            "set_show_last_marker",
-            "set_show_points",
-        ],
-    }
-}
 
-#[cfg(not(alloc_frugal))]
-pub(crate) fn bar_chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::BarChart,
-        canonical_name: "bar_chart",
-        aliases: &["bar_graph"],
-        properties: BAR_CHART_PROPERTIES,
-        events: events_of!("bar_chart"),
-        commands: &["set_bar_spacing"],
-    }
-}
 
-pub(crate) fn pie_chart_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::PieChart,
-        canonical_name: "pie_chart",
-        aliases: &["pie_graph"],
-        properties: PIE_CHART_PROPERTIES,
-        events: events_of!("pie_chart"),
-        commands: &["set_donut"],
-    }
-}
 
 #[cfg(not(alloc_frugal))]
 pub(crate) fn bezier_curve_editor_capability() -> WidgetCapability {
@@ -1228,40 +1104,7 @@ pub(crate) fn header_menu_capability() -> WidgetCapability {
     }
 }
 
-/// Chart reference line (COMP-A1).
-///
-/// It shares `WidgetKind::LineChart` with the chart it annotates, so it needs its own canonical
-/// name and a concrete-type tie-break; the annotations are attached by method call, and the line
-/// publishes no factory event of its own.
-#[cfg(not(alloc_frugal))]
-pub(crate) fn chart_reference_line_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::LineChart,
-        canonical_name: "chart_reference_line",
-        aliases: &[],
-        properties: CHART_REFERENCE_LINE_PROPERTIES,
-        events: events_of!("chart_reference_line"),
-        commands: &["set_label_visible"],
-    }
-}
 
-/// Chart crosshair overlay (RW-77).
-///
-/// The crate has no `ChartCrosshair` kind. It borrows `WidgetKind::ChartTooltip` — the closest
-/// existing role (a pointer-following chart overlay) — and its canonical name is what keeps the two
-/// capabilities distinct. It publishes no events here: its `position_changed`/`crosshair_moved`
-/// signals have no `event_signal_dyn` arm, so publishing names would be a wire that never fires.
-#[cfg(not(alloc_frugal))]
-pub(crate) fn chart_crosshair_capability() -> WidgetCapability {
-    WidgetCapability {
-        kind: WidgetKind::ChartTooltip,
-        canonical_name: "chart_crosshair",
-        aliases: &["crosshair"],
-        properties: CHART_CROSSHAIR_PROPERTIES,
-        events: events_of!("chart_crosshair"),
-        commands: &["set_follow_pointer"],
-    }
-}
 
 /// A scrolling picker column (RW-100). Registered under `MobileDatePicker`, the control it is the
 /// building block of, with its own canonical name.

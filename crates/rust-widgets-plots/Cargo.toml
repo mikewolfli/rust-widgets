@@ -1,0 +1,87 @@
+[package]
+name = "rust-widgets-plots"
+version = "4.6.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "Optional plotting suite for rust_widgets — chart controls, 2D/3D plot families, interaction, polar, meters and multi-plot figures"
+authors = ["Mike Li <mikewolfli@163.com>"]
+repository = "https://github.com/mikewolfli/rust-widgets"
+readme = "README.md"
+keywords = ["gui", "widget", "chart", "plot", "visualization"]
+categories = ["gui", "science"]
+
+# Nested package inside the parent crate's tree, matching `rust-widgets-suites`.
+include = ["/src/**/*", "/tests/**/*", "/README.md"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    "cfg(device_profile)",
+    "cfg(full_widgets)",
+    "cfg(widgets_unstripped)",
+    "cfg(alloc_frugal)",
+    "cfg(stripped_widgets)",
+    "cfg(feature, values(\"mini\", \"touch\"))",
+] }
+
+[features]
+default = ["desktop", "charts", "interact"]
+
+# Device profiles forwarded to the parent crate; mutually exclusive by convention.
+desktop = ["rust_widgets/desktop"]
+tablet = ["rust_widgets/tablet"]
+mobile = ["rust_widgets/mobile"]
+
+# Migrated chart controls, the 2D drawing engine and the base item set.
+charts = []
+# Mirrors the parent touch feature so migrated gesture arms stay gated the same way.
+touch = []
+# Selection, zoom, pan, rescale and data-point picking.
+interact = ["charts"]
+# Polar plot family; reuses the interaction family.
+polar = ["charts", "interact"]
+# Meter family: ScaleSlider, RotaryWheel, Knob, Counter, Thermometer, migrated Dial/Gauge.
+meter = ["charts"]
+# Multi-plot figure containers.
+figure = ["charts"]
+# 3D data and rendering on top of the parent GPU facilities.
+spatial3d = ["rust_widgets/gpu"]
+# Bitmap export from rendered plot content.
+export-png = []
+# PDF export reuses the parent `pdf` module.
+export-pdf = ["rust_widgets/pdf"]
+
+[dependencies]
+rust_widgets = { version = "4.6.0", path = "../..", default-features = false }
+log = "0.4"
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[[example]]
+name = "export_capability_schema"
+path = "examples/export_capability_schema.rs"
+
+[[example]]
+name = "charts_demo"
+path = "examples/charts_demo/main.rs"
+
+[[example]]
+name = "polar_demo"
+path = "examples/polar_demo/main.rs"
+required-features = ["polar"]
+
+[[example]]
+name = "meter_demo"
+path = "examples/meter_demo/main.rs"
+required-features = ["meter"]
+
+[[example]]
+name = "figure_demo"
+path = "examples/figure_demo/main.rs"
+required-features = ["figure"]
+
+[[example]]
+name = "spatial3d_demo"
+path = "examples/spatial3d_demo/main.rs"
+required-features = ["spatial3d"]

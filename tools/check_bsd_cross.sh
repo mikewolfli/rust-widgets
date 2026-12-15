@@ -40,11 +40,38 @@ cd "$ROOT_DIR"
 . "$ROOT_DIR/tools/lib_timeout.sh"
 
 FEATURES="desktop,wayland-native"
+PKG_CONFIG_SHIM=""
+# A pkg-config that exists is not enough: on a macOS host with Homebrew GTK the
+# flags carry `-Wl,-framework,...`, which `gdk-sys` turns into an Apple framework
+# link kind that rustc refuses for a BSD target. Probe the flags, not just
+# existence. `desktop` itself pulls `gtk-native`, so the fix is to filter those
+# flags through `tools/pkgconfig_linux_cross_shim.sh` rather than dropping the
+# feature: a `cargo check` never links, so removing the framework flags costs
+# nothing.
 if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists gtk+-3.0 2>/dev/null; then
   FEATURES="desktop,gtk-native,wayland-native"
+  if pkg-config --libs gtk+-3.0 2>/dev/null | grep -q -- '-framework'; then
+    if [[ -x "$ROOT_DIR/tools/pkgconfig_linux_cross_shim.sh" ]]; then
+      PKG_CONFIG_SHIM="$ROOT_DIR/tools/pkgconfig_linux_cross_shim.sh"
+    else
+      echo "error: gtk+-3.0 pkg-config flags target Apple frameworks and the cross shim is missing" >&2
+      exit 1
+    fi
+  fi
 else
-  echo "note: gtk+-3.0 not found via pkg-config; checking the state backend + Wayland only"
+  echo "note: gtk+-3.0 is unavailable; checking the state backend + Wayland only"
 fi
+
+# Runs a bounded cargo check with `PKG_CONFIG_ALLOW_CROSS=1` plus the cross shim
+# (when needed) ahead of the caller's extra `env` assignments.
+run_cross_check() {
+  if [[ -n "$PKG_CONFIG_SHIM" ]]; then
+    rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env \
+      PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG="$PKG_CONFIG_SHIM" "$@"
+  else
+    rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env PKG_CONFIG_ALLOW_CROSS=1 "$@"
+  fi
+}
 
 installed_targets() {
   rustup target list --installed 2>/dev/null
@@ -68,8 +95,7 @@ check_freebsd() {
   # `env` carries the assignment to the child: a bare `VAR=x rw_run_bounded ...`
   # would leave the variable set for the rest of this bash script (assignments before a
   # function call persist in bash), which is not what the FreeBSD arm intends.
-  rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo check --lib --target "$triple" --no-default-features --features "$FEATURES"
+  run_cross_check cargo check --lib --target "$triple" --no-default-features --features "$FEATURES"
   checked=$((checked + 1))
 }
 
@@ -91,11 +117,10 @@ check_netbsd() {
     return
   fi
   echo "--- $triple"
-  rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env \
+  run_cross_check \
     CC_x86_64_unknown_netbsd=clang \
     AR_x86_64_unknown_netbsd=llvm-ar \
     C_INCLUDE_PATH=/usr/include/x86_64-linux-gnu:/usr/include \
-    PKG_CONFIG_ALLOW_CROSS=1 \
     cargo check --lib --target "$triple" --no-default-features --features "$FEATURES"
   checked=$((checked + 1))
 }

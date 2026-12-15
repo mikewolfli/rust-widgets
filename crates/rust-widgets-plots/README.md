@@ -1,0 +1,50 @@
+# rust-widgets-plots
+
+Optional plotting suite for `rust_widgets`. The parent crate stays one layer; this
+nested package owns the chart controls, the 2D drawing engine, the item framework,
+interaction, polar, meter, figure and 3D families.
+
+## Install
+
+```rust
+rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)
+    .expect("register plots before the shared factory is first used");
+```
+
+The dependency is one-way: `rust_widgets_plots` depends on `rust_widgets`, never the
+reverse. A host adds the path dependency and picks exactly one device profile
+(`desktop`, `tablet` or `mobile`). The default feature set is
+`["desktop", "charts", "interact"]`; mobile and tablet hosts build with
+`default-features = false` and their single profile feature.
+
+## Layout
+
+- `base/` — interval, samples, clipping, color maps, scales, series, rasters, splines
+- `engine/` — migrated engine plus item traits, point mapping, layout, legend, export
+- `items/` — 2D plot item family
+- `interact/` — selection, picker, zoom/pan/rescale and data point picking
+- `polar/` — polar plot family (`polar` feature)
+- `meter/` — gauge/dial/meter family (`meter` feature)
+- `figure/` — multi-plot containers (`figure` feature)
+- `spatial3d/` — 3D data and rendering (`spatial3d` feature)
+- `widget/` — migrated chart controls and new plot containers
+- `companions/` — `AxisPicker` family
+
+## Capability schema export
+
+`examples/export_capability_schema.rs` explicitly installs this package's extension and writes
+the combined capability manifest:
+
+```sh
+cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml --example export_capability_schema -- target/plots-capability-schema.json
+```
+
+The core crate's `examples/export_capability_schema.rs` continues to export the core-only
+`docs/capability_schema.json`; both documents are generated from the same `WidgetFactory` API.
+
+## Feature groups
+
+`charts` (migrated controls + engine + selected items), `interact` (selection/zoom/pan/rescale/pick),
+`polar`, `meter`, `figure`, `spatial3d`, `export-png`, `export-pdf`. `desktop`/`tablet`/`mobile`
+forward the single parent device profile. The 3D container reports `RasterizerUnavailable` when no
+GPU rasterizer is available rather than claiming CPU rendering (D3).

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+<polygon points="64,137 65,139 67,139 65,140 66,142 64,141 62,142 63,140 61,139 63,139" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<text x="69" y="136" fill="#1E1E1E" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">A</text>
+<polygon points="144,47 145,49 147,49 145,50 146,52 144,51 142,52 143,50 141,49 143,49" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<text x="149" y="46" fill="#1E1E1E" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">B</text>
+<polygon points="256,147 257,149 259,149 257,150 258,152 256,151 254,152 255,150 253,149 255,149" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<text x="261" y="146" fill="#1E1E1E" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">C</text>
+<line x1="176" y1="160" x2="272" y2="70" stroke="#464646" stroke-opacity="1.000" stroke-width="1.50" />
+<polygon points="272,70 267,82 260,74" fill="#464646" fill-opacity="1.000" stroke="none" />
+<text x="276" y="66" fill="#1E1E1E" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">head</text>
+</svg>

@@ -4212,7 +4212,7 @@ mod tests {
         const DOCUMENT: &str = r##"{
           "window": { "id": "root", "layout": { "type": "vbox", "children": [
             { "combo_box": { "id": "c", "items": ["One", "Two"] } },
-            { "sparkline": { "id": "s", "data": [1, 2.5] } },
+            { "cascader": { "id": "s", "selected_path": [1, 2.5] } },
             { "swatch": { "id": "w", "colors": ["#ff0000", "#00ff00"] } }
           ] } }
         }"##;
@@ -4227,7 +4227,7 @@ mod tests {
 
         for needle in [
             ".prop(\"items\", CapabilityValue::Tuple(vec![",
-            ".prop(\"data\", CapabilityValue::Tuple(vec![",
+            ".prop(\"selected_path\", CapabilityValue::Tuple(vec![",
             ".prop(\"colors\", CapabilityValue::Tuple(vec![",
             "CapabilityValue::String(String::from(\"One\"))",
             "CapabilityValue::Float(2.5)",

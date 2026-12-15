@@ -5,4 +5,5 @@ edition = "2021"
 
 [dependencies]
 rust_widgets = { path = "../..", features = ["runtime-fonts"] }
+rust-widgets-plots = { path = "../../crates/rust-widgets-plots" }
 preview-common = { path = "../preview_common" }

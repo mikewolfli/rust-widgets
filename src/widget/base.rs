@@ -1623,7 +1623,7 @@ impl BaseWidget {
     /// The redraw signal `request_redraw` emitted is kept, so a host-owned control observes the
     /// same event it did before. In `alloc_frugal` profiles, where damage tracking is not compiled
     /// in, this is exactly `request_redraw`.
-    pub(crate) fn request_frame_repaint(&self) {
+    pub fn request_frame_repaint(&self) {
         #[cfg(not(alloc_frugal))]
         {
             if let Some(id) = crate::widget::runtime::registry_id_of(self.id()) {

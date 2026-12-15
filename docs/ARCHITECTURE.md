@@ -13,7 +13,7 @@
 │  (app, json_engine, c_abi)                              │
 ├─────────────────────────────────────────────────────────┤
 │                    Widget Layer                          │
-│  231 registered widget kinds                              │
+│  241 registered widget kinds                              │
 │  Each: Widget + Draw + EventHandler + Signals           │
 │  Sub-modules: base_widgets, input_widgets,               │
 │               container_widgets, display_widgets,        │
@@ -21,7 +21,7 @@
 │               advanced_widgets, misc_widgets,            │
 │               menu_toolbar, dialog, media_widgets,       │
 │               nav_widgets, overlay_widgets, cupertino,   │
-│               macos, chart_widgets, companions           │
+│               macos, companions  (charts: rust-widgets-plots)│
 ├─────────────────────────────────────────────────────────┤
 │   Layout        │  Event       │  Style / Theme / Anims │
 │   Absolute/Box  │  Mouse/Touch │  ThemeManager          │

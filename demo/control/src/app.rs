@@ -45,7 +45,7 @@ use rust_widgets::app::{App, AppConfig, LabelHandle, WidgetHandle, WindowHandle}
 use rust_widgets::core::{ObjectId, Orientation, Rect};
 use rust_widgets::layout::Layout as LayoutTrait;
 use rust_widgets::theme::global_theme_manager;
-use rust_widgets::widget::chart_widgets::bar_chart::{BarChart, BarEntry};
+use rust_widgets_plots::widget::bar_chart::{BarChart, BarEntry};
 use rust_widgets::widget::container_widgets::mdiarea::MdiArea;
 use rust_widgets::widget::container_widgets::tabwidget::TabWidget;
 use rust_widgets::widget::nav_widgets::adaptive_scaffold::AdaptiveScaffold;
@@ -1912,6 +1912,7 @@ pub fn render_offscreen(dark: bool, width: u32, height: u32) -> Option<Vec<u8>> 
 /// 整个应用的入口逻辑集中于此函数中，`main()` 仅调用 `app::run()`。
 /// 这种设计确保 `main` 只作为启动桩（stub），所有业务逻辑都在 app 层管理。
 pub fn run() {
+    let _ = rust_widgets::widget::register_shared_extension(rust_widgets_plots::install);
     println!();
     println!("╔══════════════════════════════════════════════════════════╗");
     println!("║     rust_widgets  —  Controls Demo v2.1.0             ║");

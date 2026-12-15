@@ -489,6 +489,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--plots",
+        default="crates/rust-widgets-plots/src/capability",
+        help=(
+            "Plot package capability rows; kinds whose capability lives there are "
+            "implemented outside this crate (ExternalSuite, not Placeholder)"
+        ),
+    )
+    parser.add_argument(
         "--fail-on-placeholder",
         action="store_true",
         help="Return non-zero when any hybrid grade is Placeholder",
@@ -506,6 +514,7 @@ def main() -> int:
     custom_file = pathlib.Path(args.custom)
     trait_file = pathlib.Path(args.trait)
     suites_src = pathlib.Path(args.suites)
+    plots_src = pathlib.Path(args.plots)
     output_file = pathlib.Path(args.output)
 
     kinds = parse_widget_kinds(kind_file)
@@ -514,6 +523,9 @@ def main() -> int:
     custom_methods = parse_custom_methods(custom_file)
     trait_methods = parse_trait_methods(trait_file)
     suite_kinds = parse_suite_kinds(suites_src)
+    if plots_src.exists():
+        for path in sorted(plots_src.rglob("*.rs")):
+            suite_kinds.update(kind_use_re.findall(path.read_text(encoding="utf-8")))
 
     missing = sorted(kind for kind in kinds if kind not in preference_map)
 

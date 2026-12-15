@@ -170,7 +170,7 @@ graph TD
 | **control_backend** | `src/control_backend/` | `ControlBackend` trait（180+ 方法）、调度器、路由器 |
 | **platform** | `src/platform/` | 各操作系统后端、剪贴板、输入法、辅助功能、移动端 API |
 | **i18n** | `src/i18n/` | 翻译基础设施、`tr!()` 宏 |
-| **chart** | `src/widget/chart_widgets/` | 图表控件：Line, Bar, Pie, Sparkline，以及它们共享的绘图引擎（布局/坐标轴/刻度、`ChartContext`、SVG、适配器） |
+| **chart** | `crates/rust-widgets-plots/src/widget/` | 图表控件：Line, Bar, Pie, Sparkline，以及它们共享的绘图引擎（布局/坐标轴/刻度、`ChartContext`、SVG、适配器） |
 | **pdf** | `src/pdf/` | PDF 文档生成 |
 | **print** | `src/print/` | 系统打印服务集成 |
 | **memory** | `src/memory/` | 竞技场分配器、`no_std` 内存模型 |
@@ -401,7 +401,7 @@ pub trait EventHandler {
 
 `BaseWidget` 提供了一个默认实现，将平台事件映射为信号发射（click → `clicked.emit()`，鼠标移动 → `hover.emit(point)`）。
 
-### `WidgetKind` Enum — 231 变体
+### `WidgetKind` Enum — 241 变体
 
 `WidgetKind` 枚举对所有控件类型进行分类。变体受功能门控：28 个在所有配置文件中可用，151 个通过非 `mini` 功能解锁：
 
@@ -876,7 +876,7 @@ pub trait ControlBackend {
 
 ### 调度策略
 
-`control_backend::dispatcher` 中的调度器根据编译时的功能标志将控件创建调用路由到相应的后端。`control_backend::routing` 中的路由系统覆盖全部 231 种控件类型；每种控件均为自绘，已无第二套（平台托管）机制可选。
+`control_backend::dispatcher` 中的调度器根据编译时的功能标志将控件创建调用路由到相应的后端。`control_backend::routing` 中的路由系统覆盖全部 241 种控件类型；每种控件均为自绘，已无第二套（平台托管）机制可选。
 
 ---
 

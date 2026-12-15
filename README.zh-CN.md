@@ -13,7 +13,7 @@
 
 ## 特点
 
-- **231 种控件 / 243 个核心控件名**——输入、表格、树、停靠面板、对话框、媒体、图表、编辑器等，所有平台共用同一套实现。可选 suites 另外提供 **7 组、40 个控件**，安装到同一个 `WidgetFactory`。
+- **241 种控件 / 243 个核心控件名**——输入、表格、树、停靠面板、对话框、媒体、图表、编辑器等，所有平台共用同一套实现。可选 suites 另外提供 **7 组、40 个控件**，安装到同一个 `WidgetFactory`。
 - **输出可复现**——每个控件、每种外观都有提交到仓库的 SVG 与像素快照，视觉变化因此是可审阅的 diff，
   而不是聊天窗口里的一张截图。
 - **能力诚实**——宿主提供不了的服务返回 `false` / `None`；不会先假装成功再报告“已完成”。
@@ -52,26 +52,27 @@
 
 ## 安装
 
-> **4.5.0** 是当前版本：BLUE32 验证螺旋（S0–S8）与设计器 CLI 的双向闭环。每一层现在都有可执行证据——
-> headless UAT 旅程、wasm 运行时测试、单调错误消息 ratchet、形状锚定的 API 命名 gate、帧预算与 hover
-> 基线——`rwui` 新增 `rust2json` 与 CSS 静态级联。GPU 能力统一为单一 `gpu` 特性（`gpu-wgpu` 保留为
-> 兼容别名）。未删除任何公开签名；详见 [changelog](CHANGELOG.md)。
+> **4.6.0** 是当前版本：BLUE33 将图表能力迁入嵌套包
+> [`rust-widgets-plots`](crates/rust-widgets-plots)。图表控件（`LineChart`、`BarChart`、`PieChart`、
+> `RadarChart`、`Sparkline`、`Heatmap`、`MiniChart`、`ChartWidget`、`Gauge`、`Dial`、`AxisPicker`
+> 以及图表数据绑定桥）不再由 `rust_widgets` 导出；宿主需添加该包并在共享 factory 首次使用前注册
+> `rust_widgets_plots::install`。详见 [迁移指南](docs/MIGRATION_GUIDE.md) 与 [changelog](CHANGELOG.md)。
 
 ```toml
 [dependencies]
-rust_widgets = "4.5.0"
+rust_widgets = "4.6.0"
 ```
 
 **必须且只能选择一个设备配置**。它们互斥：`mini` 与 `embedded` 会把 crate 的一部分*编译掉*，
 与 `desktop` 叠加不是“取最小公共集”，而是一个无法工作的构建。
 
 ```toml
-rust_widgets = "4.5.0"                                                             # 默认特性集
-rust_widgets = { version = "4.5.0", features = ["desktop"] }                       # 仅 desktop profile
-rust_widgets = { version = "4.5.0", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.5.0", default-features = false, features = ["mini"] }
+rust_widgets = "4.6.0"                                                             # 默认特性集
+rust_widgets = { version = "4.6.0", features = ["desktop"] }                       # 仅 desktop profile
+rust_widgets = { version = "4.6.0", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.6.0", default-features = false, features = ["mini"] }
 ```
 
 | 配置 | 适用场景 |
@@ -147,13 +148,14 @@ fn main() {
 
 ## `crates/` 下的五个包
 
-库旁边有五个包。它们都不会被编译进核心 `rust_widgets` 包；宿主按需显式接入。
+库旁边有六个包。它们都不会被编译进核心 `rust_widgets` 包；宿主按需显式接入。
 
 | 包 | 是什么 | 宿主如何使用 |
 |---|---|---|
 | `rust-widgets-font` | `fonts-*` 特性背后的 OFL 字体数据，单独拆出以让核心包低于 crates.io 的 10 MiB 上限。 | 间接使用：开启某个 `fonts-*` 特性即可；不要直接依赖它。 |
 | `rust-widgets-icons` | `icons-*` 特性背后的 Material Symbols 图标数据与 `IconName` 名称表，拆出原因同上。`IconName` 与 `register_icon` 家族仍由核心包重导出，现有调用点不变。 | 间接使用：开启某个 `icons-*` 特性；运行时图标走 `register_icon` / `register_icon_on_grid`。 |
 | `rust-widgets-suites` | 七个可选控件组——`form`、`webview`、`finance`、`maps`、`project`、`devtools`、`media-playback`——共 **40 个控件**，具备与核心控件相同的属性、事件、布局、接线与无障碍面。原先独立的 `rust-widgets-webview` 包现在是 `webview` 组。 | `rust_widgets_suites::install(&mut factory)`，或单个组的 `install_*_group`。 |
+| `rust-widgets-plots` | 可选绘图套件：迁移的图表控件（`LineChart`、`BarChart`、`PieChart`、`RadarChart`、`Sparkline`、`Heatmap`、`MiniChart`、`ChartWidget`、`Gauge`、`Dial`、`AxisPicker`），以及 `Plot2D`/`PolarChart`/`PlotFigure`/`ParasitePlot`/`Chart3D` 容器、2D 图元、交互、表盘、多图、极坐标与 3D 族。 | 在共享 factory 首次使用前调用 `rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)`；特性 `charts`/`interact`/`polar`/`meter`/`figure`/`spatial3d`/`export-png`/`export-pdf`。 |
 | `mobile-services` | 面向 Android、iOS、HarmonyOS 的移动应用外壳服务：常亮、触感反馈、权限、通知、分享、深链、安全区与方向锁定。不属于 GUI 核心。 | 在移动目标上使用 `rust_widgets_mobile_services::*`；桌面构建不会链接它。 |
 | `rust-widgets-cli` | 设计器命令行工具，二进制名 `rwui`：校验项目 bundle（`check`）、由它生成并校验已提交的 Rust（`json2rust`，`--check` 查漂移）、规范化文档（`fmt`）、为单个设备 profile 生成可运行工程（`create`）。它直接调用库自身的生成器，因此不会与库产生分歧。CSS 级联与反向解析属于 BLUE31 后续阶段，尚不在这个二进制里。 | `cargo run --manifest-path crates/rust-widgets-cli/Cargo.toml -- check <bundle-or-json>`。 |
 

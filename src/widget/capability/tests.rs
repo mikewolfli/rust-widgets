@@ -231,7 +231,6 @@ fn default_factory_registers_core_capabilities() {
     assert!(factory.capability("listbox").is_some());
     assert!(factory.capability("spinbox").is_some());
     assert!(factory.capability("combobox").is_some());
-    assert!(factory.capability("dial").is_some());
     assert!(factory.capability("window").is_some());
     assert!(factory.capability("groupbox").is_some());
     assert!(factory.capability("splitter").is_some());
@@ -910,10 +909,6 @@ fn default_property_value_returns_schema_defaults() {
         Ok(CapabilityValue::UInt(10))
     );
     assert_eq!(
-        factory.default_property_value("dial", "notch_target"),
-        Ok(CapabilityValue::Float(3.7))
-    );
-    assert_eq!(
         factory.default_property_value("lcdnumber", "num_digits"),
         Ok(CapabilityValue::Int(6))
     );
@@ -1161,10 +1156,6 @@ fn unregistered_controls_are_constructible_by_canonical_name_and_alias() {
         ("otp_input", "otp", WidgetKind::OtpInput),
         ("banner", "notice", WidgetKind::Banner),
         ("pagination", "page_numbers", WidgetKind::Pagination),
-        // `RadarChart` (BLUE17 Phase D-3) is a kind of its own rather than a
-        // `chart_type` token, because its data model (series over *dimensions*)
-        // is not the same shape as `ChartWidget`'s (a value over its index).
-        ("radar_chart", "radar", WidgetKind::RadarChart),
         // `Cascader` (BLUE17 Phase D-5) selects a *path* of varying depth, where
         // `dropdown` selects one index into a flat list.
         ("cascader", "cascade", WidgetKind::Cascader),
@@ -1935,15 +1926,6 @@ fn every_event_alias_reaches_the_signal_its_control_emits() {
     let mut tag = crate::widget::display_widgets::tag::Tag::new("tag", rect);
     check("tag", "current_changed", &mut tag, |tag| tag.set_selected(true));
 
-    // W-21: subject-last hover spellings -> subject-first emitted fields.
-    let mut chart = crate::widget::display_widgets::mini_chart::MiniChart::new(rect);
-    chart.set_data(vec![
-        crate::widget::display_widgets::mini_chart::DataPoint::new(0u32, 10),
-        crate::widget::display_widgets::mini_chart::DataPoint::new(1u32, 40),
-    ]);
-    check("mini_chart", "hovered_point_changed", &mut chart, |chart| {
-        chart.handle_event(&Event::MouseMove { pos: crate::core::Point::new(115, 50) });
-    });
 
     let mut picker = crate::widget::display_widgets::emoji_picker::EmojiPicker::new(rect);
     picker.set_categories(vec!["faces".to_string()]);
@@ -2090,16 +2072,6 @@ fn range_controls_refuse_a_value_they_would_clamp() {
         Err(CapabilityAccessError::OutOfRange)
     );
 
-    let mut dial = factory.create("dial", Rect::new(0, 0, 80, 80), "").expect("dial");
-    assert_eq!(
-        factory.write_property(dial.as_mut(), "value", CapabilityValue::Int(1000)),
-        Err(CapabilityAccessError::OutOfRange)
-    );
-    // A step of zero is floored to one by the setter, so the seam reports the move too.
-    assert_eq!(
-        factory.write_property(dial.as_mut(), "single_step", CapabilityValue::Int(0)),
-        Err(CapabilityAccessError::OutOfRange)
-    );
 }
 
 /// A non-finite numeric write is refused rather than being dropped while answering `Ok`.

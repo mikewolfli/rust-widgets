@@ -5,6 +5,71 @@ The canonical project changelog is maintained at [docs/reports/CHANGELOG.md](doc
 This root-level file exists for tools and release automation that expect `CHANGELOG.md` at repository root.
 When the two disagree, this file is the one that ships; `tools/check_changelog_sync.sh` keeps them identical.
 
+## 4.6.0 (2026-12-15) — plotting suite (`rust-widgets-plots`) and BLUE33 closure
+
+BLUE33 moves the chart stack out of the core crate into the nested package
+`crates/rust-widgets-plots`. The dependency direction is one-way: the plots package depends on
+`rust_widgets`, never the reverse.
+
+### Breaking changes
+
+- **Chart controls and engine moved to `rust-widgets-plots`** — `LineChart`, `BarChart`,
+  `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`, `MiniChart`, `ChartWidget`, `ChartCrosshair`,
+  `ChartReferenceLine`, `Gauge`, `Dial`, `AxisPicker`/`AxisEdge`, the chart engine
+  (`types`/`charts`/`layout`/`svg`/`adapter`) and the chart data-binding bridge are no longer
+  exported by `rust_widgets`. Hosts add the package and register
+  `rust_widgets_plots::install` before the shared factory is first used. See
+  [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md) and the cookbook charts chapter.
+- Chart capabilities, constructors and property defaults moved with the controls; the parent
+  C ABI trait keeps its chart defaults and the C ABI migration is explicitly deferred
+  (B33-M9-06) until an FFI extension path is verified end to end.
+
+### Added
+
+- **`rust-widgets-plots` package** — features `charts`, `interact`, `polar`, `meter`, `figure`,
+  `spatial3d`, `export-png`, `export-pdf`, and `desktop`/`tablet`/`mobile` profile forwarding.
+  Default set is `["desktop", "charts", "interact"]`.
+- **`base/`** — intervals, samples/`BoxStats`, clipping, Bézier evaluation, colour maps with 22
+  presets, scale engines and date ticks, series/rasters, splines and fitters.
+- **`engine/`** — migrated engine plus `PlotItem`, `PointMapper`, `PlotLayout`, scale draws,
+  legend model/item, overlay stack, SVG/PNG/PDF export and headless `Plot2D`.
+- **`items/`** — 14 2D item families (`CurveItem`, `BarsItem`, `HistogramItem`, `IntervalCurveItem`,
+  `SpectroCurveItem`, `SpectrogramItem`, `BoxPlotItem`, `TradingItem`, `VectorFieldItem`,
+  `ShapeItem`, `ZoneItem`, `MarkerItem`/`ArrowMarkerItem`, `GridItem`/`AxisScaleItem`, symbol family).
+- **`interact/`** — event patterns, selection machines, picker, zoomers, panners, rescaler,
+  data-point picker and `DirectPainter` (on the runtime dirty-rect repaint API).
+- **`polar/`, `meter/`, `figure/`, `spatial3d/`** — polar chart/curve/grid/spectrogram/fitter,
+  `ScaleSlider`/`RotaryWheel`/`Knob`/`DialNeedle`/`CompassRose`/`Counter`/`Thermometer`,
+  `PlotFigure`/`FigureGrid`/`FigureSplitter`/`ParasitePlot`/`FigureExport`, and 3D surfaces,
+  functions, bars, coordinates, themes, enrichments, IO, viewports and the `Chart3D` container.
+- **10 new `WidgetKind` variants** — `Plot2D`, `PolarChart`, `Chart3D`, `PlotFigure`,
+  `ParasitePlot`, `ScaleSlider`, `RotaryWheel`, `Knob`, `Counter`, `Thermometer`, with JSON
+  inference, accessibility roles and routing names in the parent crate.
+- **Capability exports** — the plots example installs the extension and writes the combined
+  manifest; the core schema exporter continues to describe the 230 core controls.
+
+### Changed
+
+- `nice_tick_step` moved to `src/core/math.rs` and is shared by `timeline_widget` and the plots
+  engine (single definition, decision D5).
+- Root capability schema, theme preset state kinds, platform capability matrix, kind counts and
+  SVG snapshots regenerated after the migration (230 core controls, 241 `WidgetKind` variants).
+- Cookbook charts chapter and API references point at `rust_widgets_plots` paths; README and
+  `docs/WIDGET_GALLERY.md` document the new package.
+
+### Fixed
+
+- `create_chart` now resolves the chart name instead of mounting the shared-kind `timeline_widget`
+  when no plots extension is installed.
+- Plots crate clippy is warning-free across the full supported feature set.
+
+### Validation
+
+- Plots crate: `cargo check`/`test`/`clippy --all-targets` on `desktop` with all feature groups.
+- Root crate: `cargo test --lib` and integration tests pass; capability schema and SVG snapshot
+  gates regenerated and green.
+- BLUE33 plan tracking table (§11) closed with evidence recorded in `docs/log/log-20261215-1.md`.
+
 ## 4.5.0 (2026-12-07) — verification spiral, one GPU capability, and the designer CLI round-trip
 
 The BLUE32 spiral (S0–S8) is closed: every layer now has executable evidence, and the checks that

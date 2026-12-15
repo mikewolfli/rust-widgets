@@ -2,7 +2,9 @@
 
 rust-widgets 包含一個內建的圖表系統，提供五種圖表類型、可插拔的繪圖後端、SVG 匯出以及 widget 整合——全部透過同一個渲染管線，無需外部圖表相依套件。
 
-> **特性門控。** `rust_widgets::widget::chart_widgets` 需要開啟 `chart` 特性；`desktop`/`tablet`/`mobile` 三個 profile 預設已開啟。若以 `--no-default-features` 建置，請明確加入 `chart`。
+> **特性門控。** `rust_widgets_plots` 是巢狀套件（BLUE33）：加入依賴時使用 `default-features = false`，並選擇一個裝置 profile 與 `charts`，然後在共用 factory 首次使用前註冊 `rust_widgets_plots::install`。預設特性集為 `["desktop", "charts", "interact"]`。
+
+> **註冊。** 在共用 `WidgetFactory` 首次使用前，於啟動時呼叫 `rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)`。
 
 ---
 
@@ -11,7 +13,7 @@ rust-widgets 包含一個內建的圖表系統，提供五種圖表類型、可�
 ### `DataPoint`
 
 ```rust
-use rust_widgets::widget::chart_widgets::DataPoint;
+use rust_widgets_plots::engine::DataPoint;
 
 let point = DataPoint {
     x: 1.0,
@@ -36,7 +38,7 @@ let simple = DataPoint {
 ### `ChartSeries`
 
 ```rust
-use rust_widgets::widget::chart_widgets::{ChartSeries, DataPoint};
+use rust_widgets_plots::engine::{ChartSeries, DataPoint};
 use rust_widgets::core::Color;
 
 let series = ChartSeries {
@@ -77,7 +79,7 @@ pub enum ChartType {
 ### 工廠方法
 
 ```rust
-use rust_widgets::widget::chart_widgets::ChartType;
+use rust_widgets_plots::engine::ChartType;
 
 // 從型別變體建立 boxed chart
 let chart: Box<dyn Chart> = ChartType::Line.create_chart();
@@ -106,7 +108,7 @@ pub trait Chart {
 每種圖表型別都實作了此特徵，使它們可以互換使用：
 
 ```rust
-use rust_widgets::widget::chart_widgets::{Chart, ChartType, ChartSeries};
+use rust_widgets_plots::engine::{Chart, ChartType, ChartSeries};
 use rust_widgets::core::Rect;
 
 let mut chart = ChartType::Line.create_chart();
@@ -166,9 +168,10 @@ pub trait ChartContext {
 ### 折線圖 (LineChart)
 
 ```rust
-use rust_widgets::widget::chart_widgets::{LineChart, Chart, ChartSeries, DataPoint};
+use rust_widgets_plots::widget::LineChart;
+use rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
-use rust_widgets::widget::chart_widgets::svg::MemoryChartContext;
+use rust_widgets_plots::engine::svg::MemoryChartContext;
 
 let mut chart = LineChart::new();
 chart.set_title("Temperature Trend".into());
@@ -200,7 +203,7 @@ println!("Commands: {:?}", ctx.commands);
 ### 長條圖 (BarChart)
 
 ```rust
-use rust_widgets::widget::chart_widgets::BarChart;
+use rust_widgets_plots::widget::BarChart;
 
 let mut chart = BarChart::new();
 chart.set_title("Monthly Sales".into());
@@ -237,7 +240,7 @@ chart.add_series(ChartSeries {
 ### 圓餅圖 (PieChart)
 
 ```rust
-use rust_widgets::widget::chart_widgets::PieChart;
+use rust_widgets_plots::widget::PieChart;
 
 let mut chart = PieChart::new();
 chart.set_title("Market Share".into());
@@ -267,8 +270,8 @@ chart.add_series(ChartSeries {
 ### 散佈圖與區域圖 (ScatterChart & AreaChart)
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::{ScatterChart, AreaChart};
-use rust_widgets::widget::chart_widgets::Chart;
+use rust_widgets_plots::engine::charts::{ScatterChart, AreaChart};
+use rust_widgets_plots::engine::Chart;
 
 // 散佈圖 — 個別點
 let mut scatter = ScatterChart::new();
@@ -341,8 +344,8 @@ const PALETTE: [Color; 6] = [
 ### 渲染為 SVG 檔案
 
 ```rust
-use rust_widgets::widget::chart_widgets::{Chart, ChartType};
-use rust_widgets::widget::chart_widgets::svg::render_chart_to_svg_file;
+use rust_widgets_plots::engine::{Chart, ChartType};
+use rust_widgets_plots::engine::svg::render_chart_to_svg_file;
 use rust_widgets::core::Rect;
 
 let mut chart = ChartType::Line.create_chart();
@@ -360,7 +363,7 @@ render_chart_to_svg_file(
 ### 渲染為 SVG 字串
 
 ```rust
-use rust_widgets::widget::chart_widgets::svg::SvgChartContext;
+use rust_widgets_plots::engine::svg::SvgChartContext;
 use rust_widgets::core::Rect;
 
 let mut ctx = SvgChartContext::new(800, 400);
@@ -393,8 +396,8 @@ ctx.save("chart.svg").unwrap();
 `MemoryChartContext` 將繪圖指令記錄為字串，無需實際渲染即可進行測試斷言：
 
 ```rust
-use rust_widgets::widget::chart_widgets::svg::MemoryChartContext;
-use rust_widgets::widget::chart_widgets::{Chart, ChartType, ChartSeries, DataPoint};
+use rust_widgets_plots::engine::svg::MemoryChartContext;
+use rust_widgets_plots::engine::{Chart, ChartType, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
 
 let mut chart = ChartType::Line.create_chart();
@@ -440,7 +443,7 @@ assert!(ctx.commands.iter().any(|cmd| cmd.starts_with("line:")));
 `compute_cartesian_layout()` 從給定的邊界矩形計算繪圖區域、邊距和圖例位置：
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::compute_cartesian_layout;
+use rust_widgets_plots::engine::charts::compute_cartesian_layout;
 use rust_widgets::core::Rect;
 
 let rect = Rect::new(0, 0, 800, 400);
@@ -460,7 +463,7 @@ println!("Legend at: ({}, {})", layout.legend_x, layout.legend_y);
 ### 軸與刻度繪製函式
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::{
+use rust_widgets_plots::engine::charts::{
     draw_cartesian_axes,
     draw_x_ticks,
     draw_y_ticks,
@@ -485,7 +488,7 @@ draw_legend(&mut ctx, &layout, &visible_series);
 `ChartLayout` 將圖表 widget 定位以填滿容器中的可用空間：
 
 ```rust
-use rust_widgets::widget::chart_widgets::layout::ChartLayout;
+use rust_widgets_plots::engine::layout::ChartLayout;
 use rust_widgets::layout::Layout;
 use rust_widgets::core::Rect;
 
@@ -525,10 +528,10 @@ layout.clear();
 ## 11. 完整的圖表範例與真實資料
 
 ```rust
-use rust_widgets::widget::chart_widgets::{
+use rust_widgets_plots::engine::{
     Chart, ChartType, ChartSeries, DataPoint,
 };
-use rust_widgets::widget::chart_widgets::svg::{SvgChartContext, MemoryChartContext};
+use rust_widgets_plots::engine::svg::{SvgChartContext, MemoryChartContext};
 use rust_widgets::core::{Color, Rect};
 
 fn main() {

@@ -1,6 +1,6 @@
 # docs/plans — 计划索引
 
-> **本文件是入口。** 目录里有 24 份 `.md`（4 份是**工具/门禁依赖**，不可移动），
+> **本文件是入口。** 目录里有 26 份 `.md`（4 份是**工具/门禁依赖**，不可移动），
 > 37 份历史计划已归档到 [`archive/`](archive/)。
 
 ---
@@ -142,7 +142,7 @@
 ### 可复跑的检查
 
 ```text
-$ ls docs/plans/*.md | wc -l          # 22
+$ ls docs/plans/*.md | wc -l          # 26
 $ ls docs/plans/archive/*.md | wc -l  # 37
 $ grep -rn "docs/plans/" --include=*.rs --include=*.sh --include=*.py . | grep -v archive
   # 零命中指向 archive/ 的路径（除刻意保留的历史引注）

@@ -1,0 +1,382 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
+// SPDX-License-Identifier: MIT
+
+//! Bar item supporting single series, grouped multi-series, stacked bars and
+//! selectable bar symbols.
+
+use rust_widgets::core::Color;
+
+use crate::engine::item::PlotItem;
+use crate::engine::mapper::PointMapper;
+use crate::engine::types::ChartContext;
+
+pub use super::symbols::BarSymbol;
+use super::util::{
+    bounds_from_points, category_half_width, clamp_to_canvas, is_finite_point, point_tooltip,
+    BoundsAccumulator, DirtyFlag,
+};
+
+/// One named bar series: `(category x, value)` samples plus a draw colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarSeries {
+    /// Series name used for legends and tooltips.
+    pub name: String,
+    /// `(x, value)` bar samples.
+    pub points: Vec<(f64, f64)>,
+    /// Fill colour of the bars.
+    pub color: Color,
+}
+
+impl BarSeries {
+    /// Creates a bar series with the default series colour.
+    pub fn new(name: impl Into<String>, points: Vec<(f64, f64)>) -> Self {
+        Self { name: name.into(), points, color: Color::rgb(31, 119, 180) }
+    }
+
+    /// Sets the series colour.
+    pub fn with_color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+}
+
+/// A bar item that renders one or more [`BarSeries`] at shared category positions.
+///
+/// With a single series the bars stand alone. Multiple series are either grouped
+/// side by side or stacked from the baseline, controlled by [`Self::set_stacked`].
+pub struct BarsItem {
+    title: String,
+    visible: bool,
+    series: Vec<BarSeries>,
+    stacked: bool,
+    baseline: f64,
+    bar_width: f64,
+    symbol: BarSymbol,
+    dirty: DirtyFlag,
+}
+
+impl BarsItem {
+    /// Creates an empty bar item.
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            visible: true,
+            series: Vec::new(),
+            stacked: false,
+            baseline: 0.0,
+            bar_width: 0.8,
+            symbol: BarSymbol::Rect,
+            dirty: DirtyFlag::new(),
+        }
+    }
+
+    /// Creates a bar item from one default-coloured series.
+    pub fn from_points(title: impl Into<String>, points: Vec<(f64, f64)>) -> Self {
+        let title = title.into();
+        let mut item = Self::new(title.clone());
+        item.add_series(BarSeries::new(title, points));
+        item
+    }
+
+    /// Adds a series and returns the item for chaining.
+    pub fn with_series(mut self, series: BarSeries) -> Self {
+        self.add_series(series);
+        self
+    }
+
+    /// Appends a series.
+    pub fn add_series(&mut self, series: BarSeries) {
+        self.series.push(series);
+        self.dirty.mark();
+    }
+
+    /// The configured series.
+    pub fn series(&self) -> &[BarSeries] {
+        &self.series
+    }
+
+    /// Enables or disables stacking of multiple series.
+    pub fn set_stacked(&mut self, stacked: bool) {
+        self.stacked = stacked;
+        self.dirty.mark();
+    }
+
+    /// Whether series are stacked.
+    pub fn is_stacked(&self) -> bool {
+        self.stacked
+    }
+
+    /// Sets the baseline value bars grow from.
+    pub fn set_baseline(&mut self, baseline: f64) {
+        self.baseline = if baseline.is_finite() { baseline } else { 0.0 };
+        self.dirty.mark();
+    }
+
+    /// The baseline value.
+    pub fn baseline(&self) -> f64 {
+        self.baseline
+    }
+
+    /// Sets the bar width as a fraction (`0.05..=1.0`) of the category spacing.
+    pub fn set_bar_width(&mut self, fraction: f64) {
+        self.bar_width = if fraction.is_finite() { fraction.clamp(0.05, 1.0) } else { 0.8 };
+        self.dirty.mark();
+    }
+
+    /// Sets the bar symbol.
+    pub fn set_symbol(&mut self, symbol: BarSymbol) {
+        self.symbol = symbol;
+        self.dirty.mark();
+    }
+
+    /// The bar symbol.
+    pub fn symbol(&self) -> BarSymbol {
+        self.symbol
+    }
+
+    /// Builder helper for the bar symbol.
+    pub fn with_symbol(mut self, symbol: BarSymbol) -> Self {
+        self.set_symbol(symbol);
+        self
+    }
+
+    fn all_points(&self) -> Vec<(f64, f64)> {
+        self.series
+            .iter()
+            .flat_map(|series| series.points.iter().copied())
+            .filter(|p| is_finite_point(*p))
+            .collect()
+    }
+
+    fn category_positions(&self) -> Vec<f64> {
+        let mut xs: Vec<f64> = self
+            .series
+            .iter()
+            .flat_map(|series| series.points.iter().map(|p| p.0))
+            .filter(|x| x.is_finite())
+            .collect();
+        xs.sort_by(|a, b| a.total_cmp(b));
+        xs.dedup();
+        xs
+    }
+
+    fn value_at(series: &BarSeries, x: f64) -> Option<f64> {
+        series.points.iter().find(|(px, py)| *px == x && py.is_finite()).map(|(_, py)| *py)
+    }
+
+    fn draw_bar(
+        &self,
+        mapper: &PointMapper,
+        ctx: &mut dyn ChartContext,
+        x0: f64,
+        x1: f64,
+        base: f64,
+        value: f64,
+        color: Color,
+    ) {
+        let canvas = mapper.canvas();
+        let Some(a) = mapper.map(x0, base) else { return };
+        let Some(b) = mapper.map(x1, value) else { return };
+        let Some(a) = clamp_to_canvas(canvas, a) else { return };
+        let Some(b) = clamp_to_canvas(canvas, b) else { return };
+        if (b.0 - a.0).abs() <= 0.0 || (b.1 - a.1).abs() <= 0.0 {
+            return;
+        }
+        self.symbol.draw(ctx, a.0, a.1, b.0, b.1, color);
+    }
+}
+
+impl PlotItem for BarsItem {
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, visible: bool) {
+        self.visible = visible;
+        self.dirty.mark();
+    }
+
+    fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
+        let points = self.all_points();
+        let base = bounds_from_points(&points)?;
+        let xs: Vec<f64> = points.iter().map(|p| p.0).collect();
+        let half = category_half_width(&xs, self.bar_width);
+        let mut bounds = BoundsAccumulator::new();
+        bounds.add_rect(base.0, base.1, base.2, base.3);
+        bounds.add_point(base.0 - half, self.baseline);
+        bounds.add_point(base.0 + base.2 + half, self.baseline);
+        bounds.finish()
+    }
+
+    fn legend_label(&self) -> Option<&str> {
+        if self.title.is_empty() {
+            None
+        } else {
+            Some(&self.title)
+        }
+    }
+
+    fn tooltip(&self, x: f64, y: f64) -> Option<String> {
+        let points = self.all_points();
+        let name = if self.title.is_empty() { "bars" } else { self.title.as_str() };
+        point_tooltip(name, &points, x, y)
+    }
+
+    fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
+        if !self.visible || self.series.is_empty() {
+            return;
+        }
+        if self.all_points().is_empty() {
+            return;
+        }
+        let categories = self.category_positions();
+        if categories.is_empty() {
+            return;
+        }
+        let half = category_half_width(&categories, self.bar_width);
+        if !half.is_finite() || half <= 0.0 {
+            return;
+        }
+        let series_count = self.series.len().max(1);
+        let slot = (half * 2.0) / series_count as f64;
+
+        for category in categories {
+            if self.stacked {
+                let mut positive_base = self.baseline;
+                let mut negative_base = self.baseline;
+                for series in &self.series {
+                    let Some(value) = Self::value_at(series, category) else {
+                        continue;
+                    };
+                    let (start, end) = if value >= 0.0 {
+                        let start = positive_base;
+                        let end = positive_base + value;
+                        positive_base = end;
+                        (start, end)
+                    } else {
+                        let start = negative_base;
+                        let end = negative_base + value;
+                        negative_base = end;
+                        (start, end)
+                    };
+                    self.draw_bar(
+                        mapper,
+                        ctx,
+                        category - half,
+                        category + half,
+                        start,
+                        end,
+                        series.color,
+                    );
+                }
+            } else {
+                for (index, series) in self.series.iter().enumerate() {
+                    let Some(value) = Self::value_at(series, category) else {
+                        continue;
+                    };
+                    let left = category - half + slot * index as f64;
+                    let right = left + slot;
+                    self.draw_bar(mapper, ctx, left, right, self.baseline, value, series.color);
+                }
+            }
+        }
+        self.dirty.clear();
+    }
+
+    fn dirty_notify(&self) -> bool {
+        self.dirty.get()
+    }
+}
+
+impl std::fmt::Debug for BarsItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BarsItem")
+            .field("title", &self.title)
+            .field("visible", &self.visible)
+            .field("series", &self.series)
+            .field("stacked", &self.stacked)
+            .field("baseline", &self.baseline)
+            .field("bar_width", &self.bar_width)
+            .field("symbol", &self.symbol)
+            .field("dirty", &self.dirty)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::Interval;
+    use crate::engine::svg::MemoryChartContext;
+    use rust_widgets::core::Rect;
+
+    fn mapper() -> PointMapper {
+        PointMapper::new(
+            Rect::new(0, 0, 100, 100),
+            Interval::new(0.0, 10.0),
+            Interval::new(0.0, 10.0),
+        )
+    }
+
+    fn commands(item: &BarsItem) -> Vec<String> {
+        let mut ctx = MemoryChartContext::default();
+        item.draw(&mapper(), &mut ctx);
+        ctx.commands
+    }
+
+    #[test]
+    fn empty_single_and_out_of_range() {
+        let empty = BarsItem::new("empty");
+        assert!(commands(&empty).is_empty());
+        assert!(empty.bounding_rect().is_none());
+
+        let single = BarsItem::from_points("single", vec![(5.0, 5.0)]);
+        assert_eq!(commands(&single).len(), 1);
+        assert!(single.bounding_rect().is_some());
+
+        let out = BarsItem::from_points("out", vec![(100.0, 100.0), (200.0, 50.0)]);
+        assert!(commands(&out).is_empty());
+    }
+
+    #[test]
+    fn grouped_and_stacked_multi_series() {
+        let mut item = BarsItem::new("multi")
+            .with_series(BarSeries::new("a", vec![(1.0, 3.0), (2.0, 4.0)]))
+            .with_series(BarSeries::new("b", vec![(1.0, 2.0), (2.0, 1.0)]));
+        let grouped = commands(&item);
+        assert_eq!(grouped.len(), 4, "two series x two categories");
+
+        item.set_stacked(true);
+        assert!(item.is_stacked());
+        let stacked = commands(&item);
+        assert_eq!(stacked.len(), 4);
+        assert_ne!(grouped, stacked, "stacking changes bar geometry");
+    }
+
+    #[test]
+    fn symbols_and_baseline_and_tooltip() {
+        for symbol in [
+            BarSymbol::Rect,
+            BarSymbol::RoundRect,
+            BarSymbol::Triangle,
+            BarSymbol::Diamond,
+            BarSymbol::Line,
+        ] {
+            let item =
+                BarsItem::from_points("bars", vec![(2.0, 5.0), (5.0, 3.0)]).with_symbol(symbol);
+            assert!(!commands(&item).is_empty(), "{symbol:?} should draw");
+        }
+        let mut item = BarsItem::from_points("bars", vec![(5.0, 5.0)]);
+        item.set_baseline(-1.0);
+        assert_eq!(item.baseline(), -1.0);
+        item.set_bar_width(0.5);
+        assert_eq!(item.legend_label(), Some("bars"));
+        assert_eq!(item.symbol(), BarSymbol::Rect);
+        assert_eq!(item.tooltip(5.0, 5.0).as_deref(), Some("bars: (5, 5)"));
+        assert!(item.dirty_notify());
+    }
+}

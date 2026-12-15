@@ -74,7 +74,6 @@
 //! unsafe preconditions to uphold: geometry and property inputs are validated and clamped in
 //! safe Rust, and every collection is indexed through checked accessors.
 
-mod axis_picker;
 mod calendar_mark_layer;
 mod chart_data_table;
 mod chart_tooltip;
@@ -107,7 +106,6 @@ mod zoom_strip;
 #[cfg(test)]
 mod tests;
 
-pub use crate::widget::chart_widgets::chart_crosshair::{ChartCrosshair, CrosshairMode};
 pub use crate::widget::container_widgets::sticky_header::StickyHeader;
 pub use crate::widget::display_widgets::tag_group::{TagGroup, TagSelectionMode};
 pub use crate::widget::input_widgets::input_companions::{
@@ -117,7 +115,6 @@ pub use crate::widget::input_widgets::input_companions::{
 pub use crate::widget::view_widgets::column_chooser::ColumnChooser;
 pub use crate::widget::view_widgets::grid_find_bar::GridFindBar;
 pub use crate::widget::view_widgets::thumbnail_cache::ThumbnailCache;
-pub use axis_picker::{AxisEdge, AxisPicker};
 // `AxisSpec` is the module's own property-routing type: it has no consumer outside
 // `axis_picker.rs`, so it is not re-exported at the module root (CP2-6) and remains a `pub`
 // spelling inside `axis_picker` (`axis_picker::AxisSpec`) rather than part of this module's

@@ -33,8 +33,6 @@
 # axis rather than the series stroke, so the exemption no longer excused anything and the
 # check required its removal. The series palettes themselves are unchanged and still data;
 # only the dominant colour moved, which is the judgement this table encodes.
-bar_chart series-palette true A series colour identifies which bar group is which; the value it encodes is the data.
-pie_chart series-palette true A pie slice colour identifies the category, and the category is the data.
 # `radar_chart` is **absent** from this table as of round 75, although its series palette is still
 # data. The table is keyed on the **dominant colour** the census measures, and that is no longer the
 # palette: the chart's *chrome* — the plotting surface, frame, grid and both inks — was moved off five

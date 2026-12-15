@@ -93,7 +93,6 @@
 
 src/widget/advanced_widgets/calendar.rs        C-disabled: lightens the error tone by one edge only
 src/widget/base_widgets/frame.rs                A-bevel: the four-line groove arm; raised/sunken/double already use Bevel
-src/widget/chart_widgets/sparkline.rs           B-tint: the last-point dot is its own series colour one step darker (a data accent, not chrome)
 src/widget/container_widgets/toolbox.rs         B-tint: recessed page band, one shade of the page colour
 src/widget/cupertino/core.rs                    C-disabled: the switch track's lighter/darker pair
 src/widget/dialog/bottom_sheet.rs               B-tint: the scrim darkening, one shade

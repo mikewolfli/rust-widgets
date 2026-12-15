@@ -118,7 +118,6 @@ fn probe_disabled_text_contrast_on_real_pixels() {
         ("collapsible_pane", 240, 120),
         ("app_bar", 320, 64),
         ("action", 160, 40),
-        ("sparkline", 200, 60),
         ("progress_circle", 64, 64),
     ];
 

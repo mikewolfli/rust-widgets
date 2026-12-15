@@ -66,7 +66,7 @@ pub(crate) fn grouping_separator() -> char {
 /// Used by paths that build their text with a fixed `write!("{value:.1}")`: replacing the one
 /// character allocates nothing, where routing the value through the formatter would allocate a
 /// `String` per label per frame.
-pub(crate) fn localize_decimal_point(text: &mut crate::compat::String) {
+pub fn localize_decimal_point(text: &mut crate::compat::String) {
     let separator = decimal_separator();
     if separator == '.' {
         return;

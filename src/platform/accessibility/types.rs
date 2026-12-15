@@ -774,7 +774,18 @@ impl From<WidgetKind> for AccessibleRole {
             WidgetKind::ProgressBar | WidgetKind::ActivityIndicator => AccessibleRole::ProgressBar,
             WidgetKind::RadioButton => AccessibleRole::RadioButton,
             WidgetKind::ScrollBar => AccessibleRole::ScrollBar,
-            WidgetKind::Slider | WidgetKind::Dial => AccessibleRole::Slider,
+            WidgetKind::Slider
+            | WidgetKind::ScaleSlider
+            | WidgetKind::RotaryWheel
+            | WidgetKind::Knob
+            | WidgetKind::Thermometer
+            | WidgetKind::Dial => AccessibleRole::Slider,
+            WidgetKind::Counter => AccessibleRole::SpinButton,
+            WidgetKind::Plot2D
+            | WidgetKind::PolarChart
+            | WidgetKind::Chart3D
+            | WidgetKind::PlotFigure
+            | WidgetKind::ParasitePlot => AccessibleRole::Image,
             WidgetKind::SpinBox | WidgetKind::DoubleSpinBox => AccessibleRole::SpinButton,
             WidgetKind::TabWidget | WidgetKind::TabBar => AccessibleRole::TabGroup,
             WidgetKind::Table | WidgetKind::DataView => AccessibleRole::Table,
@@ -933,6 +944,11 @@ impl From<WidgetKind> for A11yRole {
             | WidgetKind::ProgressCircle => A11yRole::ProgressBar,
             WidgetKind::RadioButton => A11yRole::RadioButton,
             WidgetKind::Slider
+            | WidgetKind::ScaleSlider
+            | WidgetKind::RotaryWheel
+            | WidgetKind::Knob
+            | WidgetKind::Counter
+            | WidgetKind::Thermometer
             | WidgetKind::Dial
             | WidgetKind::CupertinoSlider
             | WidgetKind::RangeSlider => A11yRole::Slider,
@@ -952,6 +968,11 @@ impl From<WidgetKind> for A11yRole {
             // in this enum, so `Image` is the honest description of what it exposes.
             WidgetKind::Canvas
             | WidgetKind::MiniCanvas
+            | WidgetKind::Plot2D
+            | WidgetKind::PolarChart
+            | WidgetKind::Chart3D
+            | WidgetKind::PlotFigure
+            | WidgetKind::ParasitePlot
             | WidgetKind::Chart
             | WidgetKind::Heatmap
             | WidgetKind::RadarChart
@@ -1215,6 +1236,41 @@ mod tests {
             (WidgetKind::ScrollBar, A11yRole::Slider),
         ] {
             assert_eq!(A11yRole::from(kind), role, "{kind:?} must not fall through to Unknown");
+        }
+    }
+
+    /// BLUE33 M9-02: every accepted plot-container and meter kind maps to a concrete role
+    /// in both the `AccessibleRole` and `A11yRole` tables.
+    #[test]
+    #[cfg(all(not(alloc_frugal), not(embedded_surface)))]
+    fn plot_and_meter_kinds_map_to_accessible_roles() {
+        for (kind, role) in [
+            (WidgetKind::Plot2D, AccessibleRole::Image),
+            (WidgetKind::PolarChart, AccessibleRole::Image),
+            (WidgetKind::Chart3D, AccessibleRole::Image),
+            (WidgetKind::PlotFigure, AccessibleRole::Image),
+            (WidgetKind::ParasitePlot, AccessibleRole::Image),
+            (WidgetKind::ScaleSlider, AccessibleRole::Slider),
+            (WidgetKind::RotaryWheel, AccessibleRole::Slider),
+            (WidgetKind::Knob, AccessibleRole::Slider),
+            (WidgetKind::Counter, AccessibleRole::SpinButton),
+            (WidgetKind::Thermometer, AccessibleRole::Slider),
+        ] {
+            assert_eq!(AccessibleRole::from(kind), role, "{kind:?}");
+        }
+        for (kind, role) in [
+            (WidgetKind::Plot2D, A11yRole::Image),
+            (WidgetKind::PolarChart, A11yRole::Image),
+            (WidgetKind::Chart3D, A11yRole::Image),
+            (WidgetKind::PlotFigure, A11yRole::Image),
+            (WidgetKind::ParasitePlot, A11yRole::Image),
+            (WidgetKind::ScaleSlider, A11yRole::Slider),
+            (WidgetKind::RotaryWheel, A11yRole::Slider),
+            (WidgetKind::Knob, A11yRole::Slider),
+            (WidgetKind::Counter, A11yRole::Slider),
+            (WidgetKind::Thermometer, A11yRole::Slider),
+        ] {
+            assert_eq!(A11yRole::from(kind), role, "{kind:?}");
         }
     }
 

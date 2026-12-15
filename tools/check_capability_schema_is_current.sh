@@ -27,10 +27,11 @@
 #   (3) sentinels:
 #       * every control carries the shared `a11y_role` row (D3-15's five shared properties);
 #       * `button` publishes `clicked` with no payload;
-#       * `tree_view` publishes `header_clicked` and `chart_reference_line` publishes
-#         `line_crossed` — the DX-10 renames, so a regression that reintroduces the `on_` prefix
-#         in the published document is caught here as well as by the vocabulary gate;
-#       * `property_grid` publishes `category_toggled`.
+#       * `tree_view` publishes `header_clicked` and `property_grid` publishes
+#         `category_toggled` — the DX-10 renames, so a regression that reintroduces the `on_`
+#         prefix in the published document is caught here as well as by the vocabulary gate.
+#         (`chart_reference_line` moved to `rust-widgets-plots` and is covered by that
+#         package's capability tests.)
 #
 # What it does NOT check
 # ----------------------
@@ -119,7 +120,6 @@ checks = [
     ("button", "clicked"),
     ("tree_view", "header_clicked"),
     ("property_grid", "category_toggled"),
-    ("chart_reference_line", "line_crossed"),
 ]
 for control, name in checks:
     if control not in by_name:
@@ -128,7 +128,7 @@ for control, name in checks:
         raise SystemExit(
             f"  FAIL  `{control}` does not publish `{name}` (it publishes {sorted(events(control))[:6]})"
         )
-print("  PASS  the shared row and all four renamed events are present")
+print("  PASS  the shared row and the renamed events are present")
 PY
 
 echo "[4/4] no published event keeps the listener prefix"

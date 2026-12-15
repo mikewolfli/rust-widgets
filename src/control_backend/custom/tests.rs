@@ -413,15 +413,6 @@ fn create_grid_allocates_valid_id() {
     assert_ne!(id, 0);
 }
 
-#[cfg(not(alloc_frugal))]
-#[test]
-fn create_chart_allocates_valid_id() {
-    let backend = CustomPaintControlBackend::new();
-    let parent = backend.create_window("Parent", 0, 0, 800, 600);
-    let id = backend.create_chart(parent, 0, 0, 400, 300);
-    assert_ne!(id, 0);
-}
-
 #[test]
 fn create_toggle_button_sets_text() {
     let backend = CustomPaintControlBackend::new();
@@ -446,15 +437,6 @@ fn create_double_spin_box_allocates_valid_id() {
     let backend = CustomPaintControlBackend::new();
     let parent = backend.create_window("Parent", 0, 0, 800, 600);
     let id = backend.create_double_spin_box(parent, 0, 0, 100, 25);
-    assert_ne!(id, 0);
-}
-
-#[cfg(not(alloc_frugal))]
-#[test]
-fn create_dial_allocates_valid_id() {
-    let backend = CustomPaintControlBackend::new();
-    let parent = backend.create_window("Parent", 0, 0, 800, 600);
-    let id = backend.create_dial(parent, 0, 0, 100, 100);
     assert_ne!(id, 0);
 }
 
@@ -688,10 +670,6 @@ fn modern_widgets_allocate_valid_ids() {
         backend.create_switch(parent, 0, 0, 60, 30),
         backend.create_spinner(parent, 0, 0, 40, 40),
         backend.create_chip(parent, 0, 0, 80, 30),
-        backend.create_bar_chart(parent, 0, 0, 200, 120),
-        backend.create_line_chart(parent, 0, 0, 200, 120),
-        backend.create_pie_chart(parent, 0, 0, 120, 120),
-        backend.create_sparkline(parent, 0, 0, 120, 40),
         backend.create_avatar(parent, 0, 0, 40, 40),
         backend.create_rating(parent, 0, 0, 100, 24),
         backend.create_tooltip(parent, 0, 0, 120, 40),

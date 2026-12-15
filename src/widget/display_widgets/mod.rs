@@ -44,7 +44,6 @@ pub mod lcd_number;
 pub mod line;
 pub mod meter;
 pub mod mini_canvas;
-pub mod mini_chart;
 #[cfg(widgets_unstripped)]
 pub mod progress_circle;
 pub mod progressbar;

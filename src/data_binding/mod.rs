@@ -50,8 +50,6 @@
 //! The widget bridge follows the property contract and is not a removal candidate.
 
 mod binding;
-#[cfg(all(full_widgets, not(alloc_frugal)))]
-pub mod chart;
 mod computed;
 mod list;
 mod macros;
@@ -59,8 +57,6 @@ mod traits;
 mod widget_bridge;
 
 pub use binding::*;
-#[cfg(all(full_widgets, not(alloc_frugal)))]
-pub use chart::*;
 pub use computed::*;
 pub use list::*;
 pub use traits::*;

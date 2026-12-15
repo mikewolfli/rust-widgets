@@ -347,6 +347,17 @@ WIDGETS: Dict[str, Tuple[str, List[str]]] = {
     "DrawerSectionHeader": ("DrawerSectionHeader", CELLS),
     "LayerPanel": ("LayerPanel", CELLS),
     "PlaylistPanel": ("PlaylistPanel", CELLS),
+    # BLUE33 M9: migrated chart containers and new meter controls (constructors live in rust-widgets-plots).
+    "Plot2D": ("Plot2D", CELLS),
+    "PolarChart": ("PolarChart", CELLS),
+    "Chart3D": ("Chart3D", CELLS),
+    "PlotFigure": ("PlotFigure", CELLS),
+    "ParasitePlot": ("ParasitePlot", CELLS),
+    "ScaleSlider": ("ScaleSlider", CELLS),
+    "RotaryWheel": ("RotaryWheel", CELLS),
+    "Knob": ("Knob", CELLS),
+    "Counter": ("Counter", CELLS),
+    "Thermometer": ("Thermometer", CELLS),
 }
 
 # Sort widgets alphabetically by display name

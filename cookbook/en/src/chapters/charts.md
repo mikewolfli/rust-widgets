@@ -4,10 +4,12 @@ rust-widgets includes a built-in charting system with five chart types, a
 pluggable drawing backend, SVG export, and widget integration — all through
 the same rendering pipeline with no external charting dependency.
 
-> **Feature gate.** `rust_widgets::widget::chart_widgets` is compiled when the
-> `chart` feature is on, which the `desktop`/`tablet`/`mobile` profiles enable
-> by default. On a profile built with `--no-default-features` add `chart`
-> explicitly.
+> **Feature gate.** `rust_widgets_plots` is a nested package (BLUE33): add it as a path or crates.io
+> dependency with `default-features = false` and one device profile plus `charts`,
+> then register `rust_widgets_plots::install` before the shared factory is first used.
+> The default feature set is `["desktop", "charts", "interact"]`.
+
+> **Registration.** Call `rust_widgets::widget::register_shared_extension(rust_widgets_plots::install)` at startup before the shared `WidgetFactory` is first used.
 
 ---
 
@@ -16,7 +18,7 @@ the same rendering pipeline with no external charting dependency.
 ### `DataPoint`
 
 ```rust
-use rust_widgets::widget::chart_widgets::DataPoint;
+use rust_widgets_plots::engine::DataPoint;
 
 let point = DataPoint {
     x: 1.0,
@@ -41,7 +43,7 @@ let simple = DataPoint {
 ### `ChartSeries`
 
 ```rust
-use rust_widgets::widget::chart_widgets::{ChartSeries, DataPoint};
+use rust_widgets_plots::engine::{ChartSeries, DataPoint};
 use rust_widgets::core::Color;
 
 let series = ChartSeries {
@@ -82,7 +84,7 @@ pub enum ChartType {
 ### Factory Method
 
 ```rust
-use rust_widgets::widget::chart_widgets::ChartType;
+use rust_widgets_plots::engine::ChartType;
 
 // Create a boxed chart from a type variant
 let chart: Box<dyn Chart> = ChartType::Line.create_chart();
@@ -111,7 +113,7 @@ pub trait Chart {
 Every chart type implements this trait, making them interchangeable:
 
 ```rust
-use rust_widgets::widget::chart_widgets::{Chart, ChartType, ChartSeries};
+use rust_widgets_plots::engine::{Chart, ChartType, ChartSeries};
 use rust_widgets::core::Rect;
 
 let mut chart = ChartType::Line.create_chart();
@@ -172,9 +174,10 @@ pub trait ChartContext {
 ### LineChart
 
 ```rust
-use rust_widgets::widget::chart_widgets::{LineChart, Chart, ChartSeries, DataPoint};
+use rust_widgets_plots::widget::LineChart;
+use rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
-use rust_widgets::widget::chart_widgets::svg::MemoryChartContext;
+use rust_widgets_plots::engine::svg::MemoryChartContext;
 
 let mut chart = LineChart::new();
 chart.set_title("Temperature Trend".into());
@@ -206,7 +209,7 @@ println!("Commands: {:?}", ctx.commands);
 ### BarChart
 
 ```rust
-use rust_widgets::widget::chart_widgets::BarChart;
+use rust_widgets_plots::widget::BarChart;
 
 let mut chart = BarChart::new();
 chart.set_title("Monthly Sales".into());
@@ -243,7 +246,7 @@ chart.add_series(ChartSeries {
 ### PieChart
 
 ```rust
-use rust_widgets::widget::chart_widgets::PieChart;
+use rust_widgets_plots::widget::PieChart;
 
 let mut chart = PieChart::new();
 chart.set_title("Market Share".into());
@@ -273,8 +276,8 @@ chart.add_series(ChartSeries {
 ### ScatterChart & AreaChart
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::{ScatterChart, AreaChart};
-use rust_widgets::widget::chart_widgets::Chart;
+use rust_widgets_plots::engine::charts::{ScatterChart, AreaChart};
+use rust_widgets_plots::engine::Chart;
 
 // Scatter chart — individual points
 let mut scatter = ScatterChart::new();
@@ -350,8 +353,8 @@ verification.
 ### Render to SVG File
 
 ```rust
-use rust_widgets::widget::chart_widgets::{Chart, ChartType};
-use rust_widgets::widget::chart_widgets::svg::render_chart_to_svg_file;
+use rust_widgets_plots::engine::{Chart, ChartType};
+use rust_widgets_plots::engine::svg::render_chart_to_svg_file;
 use rust_widgets::core::Rect;
 
 let mut chart = ChartType::Line.create_chart();
@@ -369,7 +372,7 @@ render_chart_to_svg_file(
 ### Render to SVG String
 
 ```rust
-use rust_widgets::widget::chart_widgets::svg::SvgChartContext;
+use rust_widgets_plots::engine::svg::SvgChartContext;
 use rust_widgets::core::Rect;
 
 let mut ctx = SvgChartContext::new(800, 400);
@@ -404,8 +407,8 @@ Text is XML-escaped (`&`, `<`, `>`).
 without rendering:
 
 ```rust
-use rust_widgets::widget::chart_widgets::svg::MemoryChartContext;
-use rust_widgets::widget::chart_widgets::{Chart, ChartType, ChartSeries, DataPoint};
+use rust_widgets_plots::engine::svg::MemoryChartContext;
+use rust_widgets_plots::engine::{Chart, ChartType, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
 
 let mut chart = ChartType::Line.create_chart();
@@ -452,7 +455,7 @@ assert!(ctx.commands.iter().any(|cmd| cmd.starts_with("line:")));
 position from a given bounding rectangle:
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::compute_cartesian_layout;
+use rust_widgets_plots::engine::charts::compute_cartesian_layout;
 use rust_widgets::core::Rect;
 
 let rect = Rect::new(0, 0, 800, 400);
@@ -472,7 +475,7 @@ println!("Legend at: ({}, {})", layout.legend_x, layout.legend_y);
 ### Axis and Tick Drawing Functions
 
 ```rust
-use rust_widgets::widget::chart_widgets::charts::{
+use rust_widgets_plots::engine::charts::{
     draw_cartesian_axes,
     draw_x_ticks,
     draw_y_ticks,
@@ -498,7 +501,7 @@ draw_legend(&mut ctx, &layout, &visible_series);
 container:
 
 ```rust
-use rust_widgets::widget::chart_widgets::layout::ChartLayout;
+use rust_widgets_plots::engine::layout::ChartLayout;
 use rust_widgets::layout::Layout;
 use rust_widgets::core::Rect;
 
@@ -538,10 +541,10 @@ layout.clear();
 ## 11. Complete Chart Example with Real Data
 
 ```rust
-use rust_widgets::widget::chart_widgets::{
+use rust_widgets_plots::engine::{
     Chart, ChartType, ChartSeries, DataPoint,
 };
-use rust_widgets::widget::chart_widgets::svg::{SvgChartContext, MemoryChartContext};
+use rust_widgets_plots::engine::svg::{SvgChartContext, MemoryChartContext};
 use rust_widgets::core::{Color, Rect};
 
 fn main() {

@@ -19,8 +19,6 @@ pub use widget::base_widgets;
 pub use widget::capability;
 #[cfg(full_widgets)]
 pub use widget::census;
-#[cfg(full_widgets)]
-pub use widget::chart_widgets;
 #[cfg(widgets_unstripped)]
 pub use widget::clear_registered_icons;
 #[cfg(full_widgets)]
@@ -122,10 +120,6 @@ pub use widget::Badge;
 #[cfg(full_widgets)]
 pub use widget::Banner;
 #[cfg(full_widgets)]
-pub use widget::BarChart;
-#[cfg(full_widgets)]
-pub use widget::BarEntry;
-#[cfg(full_widgets)]
 pub use widget::BarcodeFormat;
 #[cfg(full_widgets)]
 pub use widget::BarcodeResult;
@@ -162,10 +156,6 @@ pub use widget::CarouselPage;
 pub use widget::Cascader;
 #[cfg(full_widgets)]
 pub use widget::CascaderOption;
-#[cfg(full_widgets)]
-pub use widget::Chart;
-#[cfg(full_widgets)]
-pub use widget::ChartWidget;
 pub use widget::CheckBox;
 #[cfg(full_widgets)]
 pub use widget::CheckListBox;
@@ -230,8 +220,6 @@ pub use widget::DateTimePicker;
 #[cfg(full_widgets)]
 #[cfg(all(full_widgets, feature = "code-editor"))]
 pub use widget::DiagnosticMarker;
-#[cfg(full_widgets)]
-pub use widget::Dial;
 #[cfg(full_widgets)]
 pub use widget::Dialog;
 #[cfg(full_widgets)]
@@ -304,10 +292,6 @@ pub use widget::GridViewHeader;
 pub use widget::GridWidget;
 pub use widget::GroupBox;
 #[cfg(full_widgets)]
-pub use widget::Heatmap;
-#[cfg(full_widgets)]
-pub use widget::HeatmapCell;
-#[cfg(full_widgets)]
 pub use widget::HeroAnimation;
 #[cfg(widgets_unstripped)]
 pub use widget::Icon;
@@ -346,8 +330,6 @@ pub use widget::Keyboard;
 pub use widget::LCDNumber;
 pub use widget::Label;
 pub use widget::Line;
-#[cfg(full_widgets)]
-pub use widget::LineChart;
 pub use widget::LineEdit;
 pub use widget::LineOrientation;
 pub use widget::ListBox;
@@ -394,7 +376,6 @@ pub use widget::MenuItem;
 pub use widget::MessageBox;
 pub use widget::Meter;
 pub use widget::MiniCanvas;
-pub use widget::MiniChart;
 #[cfg(full_widgets)]
 pub use widget::MobileDatePicker;
 #[cfg(full_widgets)]
@@ -425,13 +406,9 @@ pub use widget::OtpInput;
 pub use widget::Pagination;
 pub use widget::Panel;
 #[cfg(full_widgets)]
-pub use widget::PieChart;
-#[cfg(full_widgets)]
 pub use widget::PieMenu;
 #[cfg(full_widgets)]
 pub use widget::PieMenuItem;
-#[cfg(full_widgets)]
-pub use widget::PieSlice;
 #[cfg(full_widgets)]
 pub use widget::Popover;
 #[cfg(full_widgets)]
@@ -461,8 +438,6 @@ pub use widget::QRCode;
 pub use widget::QueryBuilder;
 #[cfg(full_widgets)]
 pub use widget::QueryBuilderRow;
-#[cfg(full_widgets)]
-pub use widget::RadarChart;
 pub use widget::RadioButton;
 #[cfg(full_widgets)]
 pub use widget::RailItem;
@@ -531,8 +506,6 @@ pub use widget::Slider;
 pub use widget::Snackbar;
 #[cfg(full_widgets)]
 pub use widget::SortSpec;
-#[cfg(full_widgets)]
-pub use widget::Sparkline;
 pub use widget::SpinBox;
 pub use widget::Spinner;
 #[cfg(full_widgets)]

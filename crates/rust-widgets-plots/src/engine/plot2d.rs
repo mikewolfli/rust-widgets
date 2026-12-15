@@ -1,0 +1,557 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
+// SPDX-License-Identifier: MIT
+
+//! Headless 2D plot aggregate.
+//!
+//! [`Plot2D`] combines the composable [`PlotItem`] framework with the migrated
+//! chart engine's layout, axis and SVG rendering. It owns a list of plot items,
+//! two axes with explicit data ranges, an optional grid and a legend, and can
+//! render directly to SVG without a window or event loop. This is the
+//! composition model used by the engine layer; widget/factory registration is a
+//! separate step.
+
+use rust_widgets::core::{Color, Point, Rect};
+
+use crate::base::Interval;
+use crate::engine::item::PlotItem;
+use crate::engine::legend::{draw_legend_entries, LegendModel};
+use crate::engine::mapper::PointMapper;
+use crate::engine::plot_layout::{PlotLayout, PlotLayoutConfig};
+use crate::engine::scale_draw::{AxisScaleDraw, TickAxis};
+use crate::engine::svg::SvgChartContext;
+use crate::engine::types::ChartContext;
+
+/// An axis definition with a label, data range and tick count.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlotAxis {
+    /// Axis caption.
+    pub label: String,
+    /// Data range covered by the axis.
+    pub range: Interval,
+    /// Number of tick intervals.
+    pub tick_count: usize,
+}
+
+impl PlotAxis {
+    /// Creates an axis with a label and explicit range.
+    pub fn new(label: impl Into<String>, range: Interval) -> Self {
+        Self { label: label.into(), range, tick_count: 5 }
+    }
+
+    /// Builder helper setting the tick interval count.
+    pub fn with_tick_count(mut self, tick_count: usize) -> Self {
+        self.tick_count = tick_count.max(1);
+        self
+    }
+}
+
+/// Color assigned to automatically collected legend entries.
+const LEGEND_PALETTE: [Color; 8] = [
+    Color::rgb(31, 119, 180),
+    Color::rgb(255, 127, 14),
+    Color::rgb(44, 160, 44),
+    Color::rgb(214, 39, 40),
+    Color::rgb(148, 103, 189),
+    Color::rgb(140, 86, 75),
+    Color::rgb(227, 119, 194),
+    Color::rgb(127, 127, 127),
+];
+
+fn palette_color(index: usize) -> Color {
+    LEGEND_PALETTE[index % LEGEND_PALETTE.len()]
+}
+
+/// Headless aggregate of plot items, axes, grid and legend.
+pub struct Plot2D {
+    title: String,
+    x_axis: PlotAxis,
+    y_axis: PlotAxis,
+    items: Vec<Box<dyn PlotItem>>,
+    grid: bool,
+    legend: LegendModel,
+    legend_visible: bool,
+    layout_config: PlotLayoutConfig,
+    show_axes: bool,
+    show_title: bool,
+}
+
+impl Default for Plot2D {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Plot2D {
+    /// Creates an empty plot with default `[0, 1]` x/y ranges and axes enabled.
+    pub fn new() -> Self {
+        Self {
+            title: String::new(),
+            x_axis: PlotAxis::new("x", Interval::new(0.0, 1.0)),
+            y_axis: PlotAxis::new("y", Interval::new(0.0, 1.0)),
+            items: Vec::new(),
+            grid: false,
+            legend: LegendModel::new(),
+            legend_visible: true,
+            layout_config: PlotLayoutConfig::default(),
+            show_axes: true,
+            show_title: true,
+        }
+    }
+
+    /// Builder helper setting the plot title.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// Sets the plot title.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+    }
+
+    /// The plot title.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The x axis definition.
+    pub fn x_axis(&self) -> &PlotAxis {
+        &self.x_axis
+    }
+
+    /// Mutable access to the x axis definition.
+    pub fn x_axis_mut(&mut self) -> &mut PlotAxis {
+        &mut self.x_axis
+    }
+
+    /// Replaces the x axis definition.
+    pub fn set_x_axis(&mut self, axis: PlotAxis) {
+        self.x_axis = axis;
+    }
+
+    /// The y axis definition.
+    pub fn y_axis(&self) -> &PlotAxis {
+        &self.y_axis
+    }
+
+    /// Mutable access to the y axis definition.
+    pub fn y_axis_mut(&mut self) -> &mut PlotAxis {
+        &mut self.y_axis
+    }
+
+    /// Replaces the y axis definition.
+    pub fn set_y_axis(&mut self, axis: PlotAxis) {
+        self.y_axis = axis;
+    }
+
+    /// Adds an item on top of the z order and returns its index.
+    ///
+    /// When the item exposes a non-empty legend label, a matching legend entry
+    /// is inserted automatically with a palette colour.
+    pub fn add_item(&mut self, item: Box<dyn PlotItem>) -> usize {
+        let index = self.items.len();
+        let legend_label = item.legend_label().map(str::to_string);
+        self.items.push(item);
+        if let Some(label) = legend_label {
+            if !label.is_empty() && !self.legend.entries().iter().any(|entry| entry.label == label)
+            {
+                self.legend.add_entry(label, palette_color(index));
+            }
+        }
+        index
+    }
+
+    /// Removes the first item with the given title and its legend entry.
+    pub fn remove_item(&mut self, title: &str) -> Option<Box<dyn PlotItem>> {
+        let index = self.items.iter().position(|item| item.title() == title)?;
+        let removed = self.items.remove(index);
+        if let Some(entry_index) =
+            self.legend.entries().iter().position(|entry| entry.label == title)
+        {
+            self.legend.remove_entry(entry_index);
+        }
+        Some(removed)
+    }
+
+    /// All items in z order.
+    pub fn items(&self) -> &[Box<dyn PlotItem>] {
+        &self.items
+    }
+
+    /// Mutable access to all items in z order.
+    pub fn items_mut(&mut self) -> &mut [Box<dyn PlotItem>] {
+        &mut self.items
+    }
+
+    /// Number of registered items.
+    pub fn item_count(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Whether no items are registered.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Enables or disables the background grid.
+    pub fn set_grid_enabled(&mut self, enabled: bool) {
+        self.grid = enabled;
+    }
+
+    /// Whether the background grid is drawn.
+    pub fn grid_enabled(&self) -> bool {
+        self.grid
+    }
+
+    /// The plot legend model.
+    pub fn legend(&self) -> &LegendModel {
+        &self.legend
+    }
+
+    /// Mutable access to the plot legend model.
+    pub fn legend_mut(&mut self) -> &mut LegendModel {
+        &mut self.legend
+    }
+
+    /// Replaces the plot legend model.
+    pub fn set_legend(&mut self, legend: LegendModel) {
+        self.legend = legend;
+    }
+
+    /// Whether the reserved legend region is drawn.
+    pub fn set_legend_visible(&mut self, visible: bool) {
+        self.legend_visible = visible;
+    }
+
+    /// Whether the legend region is visible.
+    pub fn legend_visible(&self) -> bool {
+        self.legend_visible
+    }
+
+    /// The layout configuration used by [`Self::layout`].
+    pub fn layout_config(&self) -> &PlotLayoutConfig {
+        &self.layout_config
+    }
+
+    /// Mutable access to the layout configuration.
+    pub fn layout_config_mut(&mut self) -> &mut PlotLayoutConfig {
+        &mut self.layout_config
+    }
+
+    /// Enables or disables axis drawing.
+    pub fn set_show_axes(&mut self, show: bool) {
+        self.show_axes = show;
+    }
+
+    /// Whether axes are drawn.
+    pub fn show_axes(&self) -> bool {
+        self.show_axes
+    }
+
+    /// Enables or disables title drawing.
+    pub fn set_show_title(&mut self, show: bool) {
+        self.show_title = show;
+    }
+
+    /// Whether the title is drawn.
+    pub fn show_title(&self) -> bool {
+        self.show_title
+    }
+
+    /// Computes the five-region layout for a `width x height` canvas.
+    pub fn layout(&self, width: u32, height: u32) -> PlotLayout {
+        let mut config = self.layout_config;
+        config.has_title = self.show_title && !self.title.is_empty();
+        config.has_legend = self.legend_visible && !self.legend.is_empty();
+        config.has_axes = self.show_axes;
+        PlotLayout::compute(Rect::new(0, 0, width, height), config)
+    }
+
+    /// Renders the plot into an SVG document string.
+    pub fn to_svg(&self, width: u32, height: u32) -> String {
+        let mut context = SvgChartContext::new(width, height);
+        self.draw(&mut context, Rect::new(0, 0, width, height));
+        context.to_svg_string()
+    }
+
+    /// Draws background, title, grid, axes, items and legend into `ctx`.
+    pub fn draw(&self, ctx: &mut dyn ChartContext, bounds: Rect) {
+        let mut config = self.layout_config;
+        config.has_title = self.show_title && !self.title.is_empty();
+        config.has_legend = self.legend_visible && !self.legend.is_empty();
+        config.has_axes = self.show_axes;
+        let layout = PlotLayout::compute(bounds, config);
+
+        if bounds.width > 0 && bounds.height > 0 {
+            ctx.draw_rect(bounds, Color::rgb(255, 255, 255));
+        }
+
+        // Title centered in the title band (through the shared top-left line box primitive).
+        if layout.title.height > 0 && !self.title.is_empty() {
+            let font_size = 14.0_f32;
+            let width = ctx.measure_text(&self.title, font_size);
+            let x = layout.title.x as f32 + (layout.title.width as f32 - width).max(0.0) * 0.5;
+            let line = ctx.text_line(layout.title, font_size);
+            ctx.draw_text(&self.title, Point::from_f32(x, line.y as f32), font_size, Color::BLACK);
+        }
+
+        let mapper = PointMapper::new(layout.canvas, self.x_axis.range, self.y_axis.range);
+        let canvas = layout.canvas;
+
+        if self.grid && canvas.width > 0 && canvas.height > 0 {
+            let grid_color = Color::rgb(225, 225, 225);
+            let x_scale = AxisScaleDraw::new().with_tick_count(self.x_axis.tick_count);
+            let left = canvas.x as f32;
+            let right = left + canvas.width as f32;
+            let top = canvas.y as f32;
+            let bottom = top + canvas.height as f32;
+            for value in x_scale.tick_values(self.x_axis.range) {
+                if let Some(px) = mapper.map_x(value) {
+                    ctx.draw_line(
+                        Point::from_f32(px, top),
+                        Point::from_f32(px, bottom),
+                        1.0,
+                        grid_color,
+                    );
+                }
+            }
+            let y_scale = AxisScaleDraw::new().with_tick_count(self.y_axis.tick_count);
+            for value in y_scale.tick_values(self.y_axis.range) {
+                if let Some(py) = mapper.map_y(value) {
+                    ctx.draw_line(
+                        Point::from_f32(left, py),
+                        Point::from_f32(right, py),
+                        1.0,
+                        grid_color,
+                    );
+                }
+            }
+        }
+
+        if self.show_axes && canvas.width > 0 && canvas.height > 0 {
+            let axis_color = Color::rgb(50, 50, 50);
+            let x_scale = AxisScaleDraw::new().with_tick_count(self.x_axis.tick_count);
+            x_scale.draw_axis(ctx, self.x_axis.range, canvas, TickAxis::Horizontal, axis_color);
+            let y_scale = AxisScaleDraw::new().with_tick_count(self.y_axis.tick_count);
+            y_scale.draw_axis(ctx, self.y_axis.range, canvas, TickAxis::Vertical, axis_color);
+
+            if !self.x_axis.label.is_empty() && layout.axis.height > 0 {
+                let font_size = 11.0_f32;
+                let width = ctx.measure_text(&self.x_axis.label, font_size);
+                let x = layout.axis.x as f32 + (layout.axis.width as f32 - width).max(0.0) * 0.5;
+                let y = layout.axis.y as f32 + layout.axis.height.saturating_sub(14) as f32;
+                ctx.draw_text(&self.x_axis.label, Point::from_f32(x, y), font_size, Color::BLACK);
+            }
+            if !self.y_axis.label.is_empty() {
+                // Place the y caption above the axis's top-left corner instead of
+                // beside the top tick label, where it collided with the `10` label.
+                let font_size = 11.0_f32;
+                let x = canvas.x as f32;
+                let y = (canvas.y as f32 - 15.0).max(layout.bounds.y as f32 + 2.0);
+                ctx.draw_text(&self.y_axis.label, Point::from_f32(x, y), font_size, Color::BLACK);
+            }
+        }
+
+        if canvas.width > 0 && canvas.height > 0 {
+            for item in &self.items {
+                if item.is_visible() {
+                    item.draw(&mapper, ctx);
+                }
+            }
+        }
+
+        if layout.legend.width > 0 && layout.legend.height > 0 && !self.legend.is_empty() {
+            let inset = 6u32;
+            let legend_area = Rect::new(
+                layout.legend.x.saturating_add(inset as i32),
+                layout.legend.y.saturating_add(inset as i32),
+                layout.legend.width.saturating_sub(inset.saturating_mul(2)),
+                layout.legend.height.saturating_sub(inset.saturating_mul(2)),
+            );
+            if legend_area.width > 0 && legend_area.height > 0 {
+                ctx.draw_rect(legend_area, Color::rgba(255, 255, 255, 240));
+                let border = Color::rgb(220, 220, 220);
+                let left = legend_area.x as f32;
+                let top = legend_area.y as f32;
+                let right = left + legend_area.width as f32;
+                let bottom = top + legend_area.height as f32;
+                ctx.draw_line(Point::from_f32(left, top), Point::from_f32(right, top), 1.0, border);
+                ctx.draw_line(
+                    Point::from_f32(left, bottom),
+                    Point::from_f32(right, bottom),
+                    1.0,
+                    border,
+                );
+                ctx.draw_line(
+                    Point::from_f32(left, top),
+                    Point::from_f32(left, bottom),
+                    1.0,
+                    border,
+                );
+                ctx.draw_line(
+                    Point::from_f32(right, top),
+                    Point::from_f32(right, bottom),
+                    1.0,
+                    border,
+                );
+                draw_legend_entries(ctx, &self.legend, legend_area);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::Interval;
+    use crate::engine::svg::MemoryChartContext;
+
+    struct PolylineItem {
+        title: String,
+        visible: bool,
+        points: Vec<(f64, f64)>,
+        color: Color,
+        width: f32,
+        symbols: bool,
+    }
+
+    impl PolylineItem {
+        fn new(title: &str, points: Vec<(f64, f64)>, color: Color) -> Self {
+            Self {
+                title: title.to_string(),
+                visible: true,
+                points,
+                color,
+                width: 1.5,
+                symbols: false,
+            }
+        }
+
+        fn with_symbols(mut self) -> Self {
+            self.symbols = true;
+            self
+        }
+    }
+
+    impl PlotItem for PolylineItem {
+        fn title(&self) -> &str {
+            &self.title
+        }
+
+        fn is_visible(&self) -> bool {
+            self.visible
+        }
+
+        fn set_visible(&mut self, visible: bool) {
+            self.visible = visible;
+        }
+
+        fn legend_label(&self) -> Option<&str> {
+            Some(&self.title)
+        }
+
+        fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
+            if !self.visible {
+                return;
+            }
+            if self.symbols {
+                for &(x, y) in &self.points {
+                    if let Some((px, py)) = mapper.map(x, y) {
+                        ctx.draw_circle(Point::from_f32(px, py), 3.0, self.color);
+                    }
+                }
+                return;
+            }
+            for run in mapper.split_polyline(&self.points) {
+                if run.len() < 2 {
+                    continue;
+                }
+                let points: Vec<Point> =
+                    run.into_iter().map(crate::engine::mapper::to_core_point).collect();
+                ctx.draw_path(&points, self.width, self.color);
+            }
+        }
+    }
+
+    fn sample_plot() -> Plot2D {
+        let mut plot = Plot2D::new().with_title("Aggregate Plot");
+        plot.set_x_axis(PlotAxis::new("X", Interval::new(0.0, 10.0)).with_tick_count(5));
+        plot.set_y_axis(PlotAxis::new("Y", Interval::new(0.0, 10.0)).with_tick_count(5));
+        plot.set_grid_enabled(true);
+
+        let series_a = PolylineItem::new(
+            "Signal A",
+            vec![(0.0, 1.0), (2.0, 4.0), (4.0, 2.5), (6.0, 7.0), (8.0, 5.0), (10.0, 3.0)],
+            Color::rgb(31, 119, 180),
+        );
+        let series_b = PolylineItem::new(
+            "Signal B",
+            vec![(0.0, 6.0), (2.0, 3.0), (4.0, 6.5), (6.0, 2.0), (8.0, 8.0), (10.0, 6.5)],
+            Color::rgb(255, 127, 14),
+        );
+        let series_c = PolylineItem::new(
+            "Signal C",
+            vec![(1.0, 2.0), (3.0, 5.0), (5.0, 4.0), (7.0, 6.0), (9.0, 7.5)],
+            Color::rgb(44, 160, 44),
+        )
+        .with_symbols();
+
+        plot.add_item(Box::new(series_a));
+        plot.add_item(Box::new(series_b));
+        plot.add_item(Box::new(series_c));
+        plot
+    }
+
+    #[test]
+    fn aggregate_plot_composes_items_axes_grid_and_legend() {
+        let mut plot = sample_plot();
+        assert_eq!(plot.item_count(), 3);
+        assert_eq!(plot.x_axis().label, "X");
+        assert_eq!(plot.y_axis().label, "Y");
+        assert!(plot.grid_enabled());
+        assert_eq!(plot.legend().len(), 3);
+
+        let layout = plot.layout(640, 400);
+        assert!(layout.canvas.width > 300);
+        assert!(layout.canvas.height > 200);
+        assert!(layout.title.height > 0);
+        assert!(layout.legend.width > 0);
+        assert!(layout.axis.height > 0);
+
+        let mut ctx = MemoryChartContext::default();
+        plot.draw(&mut ctx, Rect::new(0, 0, 640, 400));
+        assert!(ctx.commands.iter().any(|c| c.starts_with("text:Signal A")));
+        assert!(ctx.commands.iter().filter(|c| c.starts_with("line:")).count() > 10);
+
+        let removed = plot.remove_item("Signal B");
+        assert!(removed.is_some());
+        assert_eq!(plot.item_count(), 2);
+        assert_eq!(plot.legend().len(), 2);
+        assert!(plot.remove_item("missing").is_none());
+    }
+
+    #[test]
+    fn aggregate_plot_handles_degenerate_bounds_without_panicking() {
+        let plot = sample_plot();
+        let mut ctx = MemoryChartContext::default();
+        plot.draw(&mut ctx, Rect::new(0, 0, 0, 0));
+        let _ = plot.to_svg(0, 0);
+
+        let mut empty = Plot2D::new();
+        empty.set_grid_enabled(true);
+        let mut ctx = MemoryChartContext::default();
+        empty.draw(&mut ctx, Rect::new(0, 0, 120, 80));
+        assert!(!empty.to_svg(120, 80).is_empty());
+    }
+
+    #[test]
+    fn aggregate_plot_svg_matches_snapshot() {
+        let plot = sample_plot();
+        let svg = plot.to_svg(640, 400);
+        let snapshot = include_str!("../../tests/snapshots/plots/plot2d_aggregate.svg");
+        assert_eq!(
+            svg, snapshot,
+            "plot2d SVG drifted from tests/snapshots/plots/plot2d_aggregate.svg"
+        );
+    }
+}

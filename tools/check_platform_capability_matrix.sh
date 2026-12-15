@@ -46,7 +46,7 @@ echo "--- [2] Validating widget coverage ---"
 # Widget rows start with "| **<name>** |". We extract the bold text.
 WIDGETS_IN_MATRIX=()
 while IFS= read -r line; do
-  if [[ "$line" =~ ^\|\ \*\*([A-Za-z]+)\*\*\ \| ]]; then
+  if [[ "$line" =~ ^\|\ \*\*([A-Za-z0-9]+)\*\*\ \| ]]; then
     WIDGETS_IN_MATRIX+=("${BASH_REMATCH[1]}")
   fi
 done < "$MATRIX_FILE"

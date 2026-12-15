@@ -124,12 +124,6 @@ pub fn create_combo_box(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(ComboBox::new(geometry)))
 }
 
-#[cfg(full_widgets)]
-/// Creates a rotary dial with the control's default range. `text` is applied as
-/// the control's label.
-pub fn create_dial(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    label(geometry, text, Box::new(Dial::new(geometry)))
-}
 
 /// Creates a top-level window whose title is `text`, or `"Window"` when `text`
 /// is empty.
@@ -685,61 +679,7 @@ pub fn create_meter(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Meter::new(geometry)))
 }
 
-#[cfg(full_widgets)]
-/// Creates a radar chart with no axes and no series. `text` is applied as the
-/// control's label.
-///
-/// Empty rather than pre-populated with sample dimensions: an axis name is the
-/// caller's domain vocabulary, and a default like `"Axis 1"` would have to be
-/// deleted before the control was usable.
-pub fn create_radar_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut chart = RadarChart::new(geometry);
-    // A radar chart needs at least three axes before `set_axes` accepts, and at
-    // least one series to draw a polygon; without both it paints nothing.
-    chart.set_axes(vec!["A".to_string(), "B".to_string(), "C".to_string(), "D".to_string()]);
-    chart.add_series(vec![3.0, 4.0, 2.0, 5.0]);
-    label(geometry, text, Box::new(chart))
-}
 
-#[cfg(full_widgets)]
-/// Creates a heat map pre-filled with a small sample matrix.
-///
-/// Unlike the radar chart and the kanban board, this one *is* pre-populated. The
-/// difference is what the sample has to be for the control to paint anything: a heat
-/// map with no cells draws only its frame, so an empty default would leave a caller
-/// looking at a control they cannot tell apart from a blank panel. The sample's labels
-/// are deliberately generic ("R1"/"C1") because a heat map's real axes are the caller's
-/// data — these exist to be replaced, and the three-row shape is what makes the ramp
-/// visible before any data arrives.
-pub fn create_heatmap(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut heatmap = Heatmap::new(geometry);
-    let rows = vec!["R1".to_string(), "R2".to_string(), "R3".to_string()];
-    let columns = vec!["C1".to_string(), "C2".to_string(), "C3".to_string(), "C4".to_string()];
-    // A ramp-across-the-range sample, so P3 (light ≠ dark) is decided by the chrome rather
-    // than by the data and the control's theme response is not hidden by its values.
-    let values = vec![
-        vec![
-            HeatmapCell::new(1.0),
-            HeatmapCell::new(3.0),
-            HeatmapCell::new(6.0),
-            HeatmapCell::new(9.0),
-        ],
-        vec![
-            HeatmapCell::new(4.0),
-            HeatmapCell::new(7.0),
-            HeatmapCell::new(2.0),
-            HeatmapCell::new(5.0),
-        ],
-        vec![
-            HeatmapCell::new(8.0),
-            HeatmapCell::new(2.0),
-            HeatmapCell::new(5.0),
-            HeatmapCell::new(3.0),
-        ],
-    ];
-    heatmap.set_data(rows, columns, values);
-    label(geometry, text, Box::new(heatmap))
-}
 
 #[cfg(full_widgets)]
 /// Creates an empty cascader. `text` is applied as the control's label.
@@ -778,11 +718,6 @@ pub fn create_mention(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Mention::new(geometry)))
 }
 
-/// Creates a small inline chart with no data. `text` is applied as the control's
-/// label.
-pub fn create_mini_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    label(geometry, text, Box::new(MiniChart::new(geometry)))
-}
 
 /// Creates an image view with no image loaded. `text` is applied as the
 /// control's label.
@@ -957,21 +892,6 @@ pub fn create_canvas(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Canvas::new(geometry)))
 }
 
-#[cfg(full_widgets)]
-/// Creates a chart with no series. `text` is applied as the control's label.
-pub fn create_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut chart = ChartWidget::new(geometry);
-    // Seeded like the other charts: an unseeded chart has no series to plot and
-    // paints only its empty axes, which the census cannot distinguish from a
-    // broken `Draw`.
-    chart.set_labels(vec!["A".to_string(), "B".to_string(), "C".to_string(), "D".to_string()]);
-    chart.set_series(vec![vec![1.0, 3.0, 2.0, 4.0]]);
-    // A chart grows its marks from the baseline when data is set, so a freshly seeded one is caught
-    // **mid-reveal** -- the census rendered it with the bars at three pixels tall. Settling it here is
-    // what puts a chart at its values into the sample, the same remedy the sheets and dialogs use.
-    while chart.tick(1000) {}
-    label(geometry, text, Box::new(chart))
-}
 
 #[cfg(full_widgets)]
 /// Creates a search box with an empty query. `text` is applied as the control's
@@ -1122,12 +1042,6 @@ pub fn create_header_menu(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(crate::widget::companions::HeaderMenu::new(geometry)))
 }
 
-#[cfg(full_widgets)]
-/// Creates a chart reference line with no annotations attached (COMP-A1). `text` is applied as
-/// the control's label; the lines themselves are added with `add_line`.
-pub fn create_chart_reference_line(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    label(geometry, text, Box::new(crate::widget::chart_widgets::ChartReferenceLine::new(geometry)))
-}
 
 #[cfg(full_widgets)]
 /// Creates a chip input: a text line whose committed tokens become chips (SP-121).
@@ -1483,68 +1397,9 @@ pub fn create_swipe_to_dismiss(geometry: Rect, text: &str) -> Box<dyn Widget> {
     Box::new(wrapper)
 }
 
-#[cfg(full_widgets)]
-/// Creates a line chart with a representative series. `text` is applied as the
-/// control's label.
-///
-/// # Why the series is not empty
-///
-/// A chart constructed with no data renders **nothing at all**, so `new()`
-/// returning an empty chart made the control unrenderable and therefore
-/// unverifiable: the rendering census measured zero ink and could not tell a
-/// broken `Draw` from a legitimately empty chart. Seeding one unit step means the
-/// chart has something to draw the moment it exists, which is also what a caller
-/// almost always wants (an empty chart still needs `set_data`).
-pub fn create_line_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut chart = LineChart::new(geometry);
-    chart.set_data(vec![(0.0, 0.0), (1.0, 1.0), (2.0, 0.5), (3.0, 1.5)]);
-    label(geometry, text, Box::new(chart))
-}
 
-#[cfg(full_widgets)]
-/// Creates a sparkline with a representative series. `text` is applied as the
-/// control's label.
-///
-/// Seeded for the same reason as [`create_line_chart`]: a sparkline needs at least
-/// two points to draw a line, so an unseeded one is invisible.
-pub fn create_sparkline(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut sparkline = Sparkline::new(geometry);
-    sparkline.set_data(vec![3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0, 6.0]);
-    label(geometry, text, Box::new(sparkline))
-}
 
-#[cfg(full_widgets)]
-/// Creates a bar chart with a representative series. `text` is applied as the
-/// control's label.
-///
-/// Seeded for the same reason as [`create_line_chart`]: a bar chart with no bars
-/// paints nothing.
-pub fn create_bar_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut chart = BarChart::new(geometry);
-    chart.set_bars(vec![
-        BarEntry::new("A", 3.0),
-        BarEntry::new("B", 5.0),
-        BarEntry::new("C", 2.0),
-        BarEntry::new("D", 4.0),
-    ]);
-    label(geometry, text, Box::new(chart))
-}
 
-#[cfg(full_widgets)]
-/// Creates a pie chart with a representative set of slices. `text` is applied as
-/// the control's label.
-///
-/// Seeded for the same reason as [`create_line_chart`]: a pie chart with no slices
-/// paints nothing, which made it indistinguishable from a broken `Draw`.
-pub fn create_pie_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut chart = PieChart::new(geometry);
-    chart.set_slices(vec![
-        PieSlice::new("A", 30.0, Color::rgb(66, 133, 244)),
-        PieSlice::new("B", 50.0, Color::rgb(219, 68, 55)),
-        PieSlice::new("C", 20.0, Color::rgb(244, 180, 0)),
-    ]);
-    label(geometry, text, Box::new(chart))
-}
 
 #[cfg(full_widgets)]
 /// Creates a view for a multi-frame image with no frames loaded. `text` is
@@ -1808,11 +1663,6 @@ pub fn create_clock(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(crate::widget::display_widgets::clock::Clock::new(geometry)))
 }
 
-#[cfg(full_widgets)]
-/// Creates a gauge reading `0` of `0..=100`. `text` is applied as the control's label.
-pub fn create_gauge(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    label(geometry, text, Box::new(crate::widget::chart_widgets::gauge::Gauge::new(geometry)))
-}
 
 #[cfg(full_widgets)]
 /// Creates the role-spelled name of the menu: the same control `menu` builds.
@@ -2024,11 +1874,6 @@ pub fn create_zoom_strip(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(crate::widget::companions::ZoomStrip::new(geometry))
 }
 
-#[cfg(full_widgets)]
-/// Creates an empty axis picker with all four edge descriptors (`COMP-26`).
-pub fn create_axis_picker(geometry: Rect, _text: &str) -> Box<dyn Widget> {
-    Box::new(crate::widget::companions::AxisPicker::new(geometry))
-}
 
 #[cfg(full_widgets)]
 /// Creates an empty chart data table in preview mode (`COMP-27`).
@@ -2048,14 +1893,6 @@ pub fn create_drag_ghost_layer(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(crate::widget::companions::DragGhostLayer::new(geometry))
 }
 
-#[cfg(full_widgets)]
-/// Creates a chart crosshair overlay (RW-77).
-///
-/// The crosshair borrows `WidgetKind::ChartTooltip` because this crate has no crosshair kind; the
-/// capability row's canonical name `chart_crosshair` is what makes it addressable.
-pub fn create_chart_crosshair(geometry: Rect, _text: &str) -> Box<dyn Widget> {
-    Box::new(crate::widget::chart_widgets::ChartCrosshair::new(geometry))
-}
 
 #[cfg(full_widgets)]
 /// Creates an empty picker drum column (RW-100).

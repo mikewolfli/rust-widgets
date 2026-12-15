@@ -98,9 +98,6 @@ fn disabled_controls_paint_a_different_frame() {
         ("bottom_sheet", 240, 160),
         ("modal_bottom_sheet", 240, 160),
         ("message_box", 240, 120),
-        // Charts.
-        ("heatmap", 240, 160),
-        ("radar_chart", 240, 200),
         ("progress_bar", 200, 20),
     ] {
         assert_state_is_visible(name, w, h, true);

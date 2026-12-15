@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+<polygon points="35,133 93,133 93,95 35,95" fill="#1F77B4" fill-opacity="0.376" stroke="none" />
+<path d="M 35.00 133.00 L 93.00 133.00 L 93.00 95.00 L 35.00 95.00 L 35.00 133.00" fill="none" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="35" y1="115" x2="93" y2="115" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="64" y1="160" x2="64" y2="39" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="50" y1="160" x2="78" y2="160" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="50" y1="39" x2="78" y2="39" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<circle cx="64" cy="10" r="2.50" fill="#9467BD" fill-opacity="1.000" stroke="none" />
+<polygon points="131,155 189,155 189,125 131,125" fill="#1F77B4" fill-opacity="0.376" stroke="none" />
+<path d="M 131.00 155.00 L 189.00 155.00 L 189.00 125.00 L 131.00 125.00 L 131.00 155.00" fill="none" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="131" y1="140" x2="189" y2="140" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="160" y1="180" x2="160" y2="110" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="146" y1="180" x2="174" y2="180" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="146" y1="110" x2="174" y2="110" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<polygon points="227,125 285,125 285,95 227,95" fill="#1F77B4" fill-opacity="0.376" stroke="none" />
+<path d="M 227.00 125.00 L 285.00 125.00 L 285.00 95.00 L 227.00 95.00 L 227.00 125.00" fill="none" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="227" y1="110" x2="285" y2="110" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="256" y1="180" x2="256" y2="40" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="242" y1="180" x2="270" y2="180" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+<line x1="242" y1="40" x2="270" y2="40" stroke="#9467BD" stroke-opacity="1.000" stroke-width="1.50" />
+</svg>

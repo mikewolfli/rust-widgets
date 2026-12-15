@@ -104,7 +104,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ("create_avatar", backend.create_avatar(parent, 0, 0, W, H), "avatar"),
         ("create_badge", backend.create_badge(parent, 0, 0, W, H), "badge"),
         ("create_banner", backend.create_banner(parent, 0, 0, W, H), "banner"),
-        ("create_bar_chart", backend.create_bar_chart(parent, 0, 0, W, H), "bar_chart"),
         (
             "create_barcode_scanner",
             backend.create_barcode_scanner(parent, 0, 0, W, H),
@@ -126,7 +125,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ("create_canvas", backend.create_canvas(parent, 0, 0, W, H), "canvas"),
         ("create_carousel", backend.create_carousel(parent, 0, 0, W, H), "carousel"),
         ("create_cascader", backend.create_cascader(parent, 0, 0, W, H), "cascader"),
-        ("create_chart", backend.create_chart(parent, 0, 0, W, H), "chart"),
         ("create_check_list_box", backend.create_check_list_box(parent, 0, 0, W, H), "list_box"),
         ("create_checkbox", backend.create_checkbox(parent, "t", 0, 0, W, H), "check_box"),
         ("create_chip", backend.create_chip(parent, 0, 0, W, H), "chip"),
@@ -193,7 +191,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
             backend.create_date_time_picker(parent, 0, 0, W, H),
             "date_time_edit",
         ),
-        ("create_dial", backend.create_dial(parent, 0, 0, W, H), "dial"),
         ("create_dialog", backend.create_dialog(parent, "t", 0, 0, W, H), "dialog"),
         (
             "create_directory_dialog",
@@ -259,7 +256,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ("create_label", backend.create_label(parent, "t", 0, 0, W, H), "label"),
         ("create_lcd_number", backend.create_lcd_number(parent, 0, 0, W, H), "lcd_number"),
         ("create_line", backend.create_line(parent, 0, 0, W, H), "line"),
-        ("create_line_chart", backend.create_line_chart(parent, 0, 0, W, H), "line_chart"),
         ("create_line_edit", backend.create_line_edit(parent, "t", 0, 0, W, H), "line_edit"),
         ("create_list_box", backend.create_list_box(parent, 0, 0, W, H), "list_box"),
         ("create_list_view", backend.create_list_view(parent, 0, 0, W, H), "list_view"),
@@ -291,7 +287,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ),
         ("create_meter", backend.create_meter(parent, 0, 0, W, H), "meter"),
         ("create_mini_canvas", backend.create_mini_canvas(parent, 0, 0, W, H), "mini_canvas"),
-        ("create_mini_chart", backend.create_mini_chart(parent, 0, 0, W, H), "mini_chart"),
         (
             "create_mobile_date_picker",
             backend.create_mobile_date_picker(parent, 0, 0, W, H),
@@ -321,7 +316,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ("create_otp_input", backend.create_otp_input(parent, 0, 0, W, H), "otp_input"),
         ("create_pagination", backend.create_pagination(parent, 0, 0, W, H), "pagination"),
         ("create_panel", backend.create_panel(parent, 0, 0, W, H), "group_box"),
-        ("create_pie_chart", backend.create_pie_chart(parent, 0, 0, W, H), "pie_chart"),
         ("create_pie_menu", backend.create_pie_menu(parent, 0, 0, W, H), "pie_menu"),
         ("create_popover", backend.create_popover(parent, 0, 0, W, H), "popover"),
         (
@@ -343,7 +337,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
         ("create_property_grid", backend.create_property_grid(parent, 0, 0, W, H), "property_grid"),
         ("create_qr_code", backend.create_qr_code(parent, 0, 0, W, H), "qr_code"),
         ("create_query_builder", backend.create_query_builder(parent, 0, 0, W, H), "query_builder"),
-        ("create_radar_chart", backend.create_radar_chart(parent, 0, 0, W, H), "radar_chart"),
         (
             "create_radio_button",
             backend.create_radio_button(parent, "t", 0, 0, W, H),
@@ -380,7 +373,6 @@ fn creation_cases(backend: &CustomPaintControlBackend, parent: ObjectId) -> Vec<
             "skeleton_loader",
         ),
         ("create_slider", backend.create_slider(parent, 0, 0, W, H), "slider"),
-        ("create_sparkline", backend.create_sparkline(parent, 0, 0, W, H), "sparkline"),
         ("create_spin_box", backend.create_spin_box(parent, 0, 0, W, H), "spin_box"),
         ("create_spinner", backend.create_spinner(parent, 0, 0, W, H), "spinner"),
         ("create_splash_screen", backend.create_splash_screen(parent, 0, 0, W, H), "splash_screen"),
@@ -470,6 +462,16 @@ fn unavailable_creation_cases(
             backend.create_web_engine_web_channel(parent, 0, 0, W, H),
         ),
         ("create_web_view", backend.create_web_view(parent, 0, 0, W, H)),
+        // Chart controls and `Dial` moved to `rust-widgets-plots` (BLUE33 M1); the C ABI
+        // defaults stay in the trait and answer 0 until the FFI extension path is verified.
+        ("create_bar_chart", backend.create_bar_chart(parent, 0, 0, W, H)),
+        ("create_chart", backend.create_chart(parent, 0, 0, W, H)),
+        ("create_dial", backend.create_dial(parent, 0, 0, W, H)),
+        ("create_line_chart", backend.create_line_chart(parent, 0, 0, W, H)),
+        ("create_mini_chart", backend.create_mini_chart(parent, 0, 0, W, H)),
+        ("create_pie_chart", backend.create_pie_chart(parent, 0, 0, W, H)),
+        ("create_radar_chart", backend.create_radar_chart(parent, 0, 0, W, H)),
+        ("create_sparkline", backend.create_sparkline(parent, 0, 0, W, H)),
     ]
 }
 
