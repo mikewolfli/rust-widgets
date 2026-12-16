@@ -365,8 +365,11 @@ struct TreeFindBarBinding {
     /// The visible row the bar most recently landed on, if it reported one since the last poll.
     matches: Arc<std::sync::Mutex<Option<usize>>>,
     /// The shared source cell the bar reads, refreshed when the tree's visible rows change.
-    source:
-        Option<Arc<std::sync::Mutex<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>>>,
+    source: Option<
+        crate::compat::Rc<
+            crate::compat::RefCell<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>,
+        >,
+    >,
     _scope: ConnectionScope,
 }
 
@@ -810,7 +813,7 @@ impl TreeView {
             return;
         };
         let source = Arc::new(VisibleTreeRows { rows: Arc::new(self.search_rows.clone()) });
-        *handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(source);
+        *handle.borrow_mut() = Some(source);
     }
 
     /// Keeps `scroll_row` inside the current visible projection.

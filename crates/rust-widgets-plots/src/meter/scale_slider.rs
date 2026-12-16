@@ -303,6 +303,7 @@ impl ScaleSlider {
         }
         self.value = value;
         self.value_changed.emit(self.value);
+        super::slider_protocol::notify_value_changed(&self.base);
         self.base.request_redraw();
     }
 }
@@ -556,6 +557,10 @@ impl Draw for ScaleSlider {
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
         let ink = self.base.disabled_ink_on(ink, surface);
         let accent = self.base.disabled_ink_on(accent, surface);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
         let groove = self.groove_rect();
 
         context.fill_rect(rect, surface);
@@ -622,6 +627,7 @@ impl Draw for ScaleSlider {
 
         context.fill_circle(handle, HANDLE_RADIUS, accent);
         context.draw_circle(handle, HANDLE_RADIUS, ink);
+        super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
     }
 }

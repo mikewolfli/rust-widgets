@@ -3,16 +3,17 @@
 
 //! Tick label formatting and scale drawing helpers.
 //!
-//! [`AxisScaleDraw`] draws linear axis ticks and labels through a
-//! [`ChartContext`] and accepts a formatter hook. [`RoundScaleDraw`] computes the
+//! [`AxisScaleDraw`] draws linear, logarithmic or calendar axis ticks and
+//! labels through a [`ChartContext`] and accepts a formatter hook. [`RoundScaleDraw`] computes the
 //! tick geometry of a circular (dial/gauge style) scale using the same formatter
 //! protocol.
 
+use core::cell::{Ref, RefCell};
 use std::sync::Arc;
 
 use rust_widgets::core::{Color, Point, Rect};
 
-use crate::base::Interval;
+use crate::base::{format_date_tick, DateAxis, Interval};
 use crate::engine::types::ChartContext;
 
 /// Shared formatter hook turning a tick value into a label string.
@@ -52,11 +53,44 @@ pub enum TickAxis {
     Vertical,
 }
 
-/// Linear axis tick and label renderer with a formatter hook.
+/// How an axis maps and labels its tick values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AxisKind {
+    /// Evenly spaced linear ticks (default).
+    #[default]
+    Linear,
+    /// Logarithmic tick spacing over a strictly positive interval.
+    Log,
+    /// Calendar ticks with date-formatted labels.
+    Date,
+}
+
+/// The inputs that decide an [`AxisScaleDraw`]'s label list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AxisLabelKey {
+    min_bits: u64,
+    max_bits: u64,
+    tick_count: usize,
+    axis_kind: AxisKind,
+    /// Identity of the installed formatter, or `None` for the default formatter.
+    formatter: Option<usize>,
+}
+
+/// Cached tick values and labels for one [`AxisLabelKey`].
+#[derive(Debug, Clone, PartialEq)]
+struct AxisLabelCache {
+    key: AxisLabelKey,
+    labels: Vec<(f64, String)>,
+}
+
+/// Axis tick and label renderer with a formatter hook.
 #[derive(Clone)]
 pub struct AxisScaleDraw {
     tick_count: usize,
     formatter: Option<LabelFormatter>,
+    axis_kind: AxisKind,
+    /// The tick values and labels, rebuilt only when the key changes.
+    tick_label_cache: RefCell<Option<AxisLabelCache>>,
 }
 
 impl Default for AxisScaleDraw {
@@ -68,18 +102,47 @@ impl Default for AxisScaleDraw {
 impl AxisScaleDraw {
     /// Creates a scale drawing helper with five tick intervals and default formatting.
     pub fn new() -> Self {
-        Self { tick_count: 5, formatter: None }
+        Self {
+            tick_count: 5,
+            formatter: None,
+            axis_kind: AxisKind::Linear,
+            tick_label_cache: RefCell::new(None),
+        }
+    }
+
+    fn invalidate_tick_label_cache(&self) {
+        *self.tick_label_cache.borrow_mut() = None;
+    }
+
+    /// Builder helper selecting the axis kind.
+    pub fn with_axis_kind(mut self, axis_kind: AxisKind) -> Self {
+        self.axis_kind = axis_kind;
+        self.invalidate_tick_label_cache();
+        self
+    }
+
+    /// Selects the axis kind.
+    pub fn set_axis_kind(&mut self, axis_kind: AxisKind) {
+        self.axis_kind = axis_kind;
+        self.invalidate_tick_label_cache();
+    }
+
+    /// The selected axis kind.
+    pub fn axis_kind(&self) -> AxisKind {
+        self.axis_kind
     }
 
     /// Sets the number of tick intervals (at least one).
     pub fn with_tick_count(mut self, tick_count: usize) -> Self {
         self.tick_count = tick_count.max(1);
+        self.invalidate_tick_label_cache();
         self
     }
 
     /// Sets the number of tick intervals (at least one).
     pub fn set_tick_count(&mut self, tick_count: usize) {
         self.tick_count = tick_count.max(1);
+        self.invalidate_tick_label_cache();
     }
 
     /// The number of tick intervals.
@@ -93,6 +156,7 @@ impl AxisScaleDraw {
         F: Fn(f64) -> String + Send + Sync + 'static,
     {
         self.formatter = Some(Arc::new(formatter));
+        self.invalidate_tick_label_cache();
         self
     }
 
@@ -102,25 +166,31 @@ impl AxisScaleDraw {
         F: Fn(f64) -> String + Send + Sync + 'static,
     {
         self.formatter = Some(Arc::new(formatter));
+        self.invalidate_tick_label_cache();
     }
 
     /// Removes any custom formatter, restoring the default formatting.
     pub fn clear_formatter(&mut self) {
         self.formatter = None;
+        self.invalidate_tick_label_cache();
     }
 
-    /// Formats one tick value through the formatter hook or the default formatter.
+    /// Formats one tick value through the formatter hook or the axis-kind default.
     pub fn format_label(&self, value: f64) -> String {
         match &self.formatter {
             Some(formatter) => formatter(value),
-            None => format_tick_label(value),
+            None => match self.axis_kind {
+                AxisKind::Date => format_date_tick(value),
+                AxisKind::Linear | AxisKind::Log => format_tick_label(value),
+            },
         }
     }
 
-    /// The tick values over `interval`, endpoints included.
+    /// The tick values over `interval` for the selected axis kind.
     ///
     /// Non-finite intervals produce no ticks; a degenerate interval produces a
-    /// single tick at its value.
+    /// single tick at its value. Log axes require a strictly positive interval
+    /// and Date axes use calendar divisions.
     pub fn tick_values(&self, interval: Interval) -> Vec<f64> {
         if !interval.min.is_finite() || !interval.max.is_finite() {
             return Vec::new();
@@ -129,18 +199,105 @@ impl AxisScaleDraw {
             return vec![interval.min];
         }
         let intervals = self.tick_count.max(1);
-        let span = interval.max - interval.min;
-        (0..=intervals)
-            .map(|index| interval.min + span * (index as f64 / intervals as f64))
-            .collect()
+        match self.axis_kind {
+            AxisKind::Linear => {
+                let span = interval.max - interval.min;
+                (0..=intervals)
+                    .map(|index| interval.min + span * (index as f64 / intervals as f64))
+                    .collect()
+            }
+            AxisKind::Log => {
+                if interval.min <= 0.0 {
+                    return Vec::new();
+                }
+                let log_min = interval.min.log10();
+                let log_max = interval.max.log10();
+                (0..=intervals)
+                    .map(|index| {
+                        10.0_f64
+                            .powf(log_min + (log_max - log_min) * index as f64 / intervals as f64)
+                    })
+                    .collect()
+            }
+            AxisKind::Date => {
+                let ticks = DateAxis::new().divide(&interval, intervals);
+                if ticks.is_empty() {
+                    vec![interval.min, interval.max]
+                } else {
+                    ticks
+                }
+            }
+        }
+    }
+
+    /// Returns the cached tick labels for `interval`, rebuilding them only when the key changes.
+    fn cached_tick_labels(&self, interval: Interval) -> Ref<'_, AxisLabelCache> {
+        let key = AxisLabelKey {
+            min_bits: interval.min.to_bits(),
+            max_bits: interval.max.to_bits(),
+            tick_count: self.tick_count(),
+            axis_kind: self.axis_kind,
+            formatter: self.formatter.as_ref().map(|f| Arc::as_ptr(f) as *const () as usize),
+        };
+        let needs_rebuild =
+            self.tick_label_cache.borrow().as_ref().is_none_or(|cached| cached.key != key);
+        if needs_rebuild {
+            let labels = self
+                .tick_values(interval)
+                .into_iter()
+                .map(|value| (value, self.format_label(value)))
+                .collect();
+            *self.tick_label_cache.borrow_mut() = Some(AxisLabelCache { key, labels });
+        }
+        Ref::map(self.tick_label_cache.borrow(), |cache| {
+            cache.as_ref().expect("tick label cache is populated")
+        })
     }
 
     /// Tick values paired with their formatted labels.
     pub fn tick_labels(&self, interval: Interval) -> Vec<(f64, String)> {
-        self.tick_values(interval)
-            .into_iter()
-            .map(|value| (value, self.format_label(value)))
-            .collect()
+        self.cached_tick_labels(interval).labels.clone()
+    }
+
+    /// Visits each cached tick value and label without allocating or cloning.
+    ///
+    /// The callback receives every `(value, label)` pair from the same cache
+    /// [`Self::draw_axis`] paints, so a caller that draws gridlines or helper
+    /// marks alongside an axis computes the tick list once per configuration
+    /// rather than once per consumer.
+    pub(crate) fn for_each_tick(&self, interval: Interval, mut visit: impl FnMut(f64, &str)) {
+        let cached = self.cached_tick_labels(interval);
+        for (value, label) in &cached.labels {
+            visit(*value, label);
+        }
+    }
+
+    /// The normalised `0.0..=1.0` canvas fraction of one tick value for the
+    /// selected axis kind.
+    fn tick_fraction(&self, interval: Interval, value: f64) -> f64 {
+        match self.axis_kind {
+            AxisKind::Log => {
+                if interval.min <= 0.0 || interval.max <= 0.0 || value <= 0.0 {
+                    return 0.5;
+                }
+                let min = interval.min.log10();
+                let max = interval.max.log10();
+                let span = max - min;
+                if span > 0.0 {
+                    ((value.log10() - min) / span).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                }
+            }
+            AxisKind::Linear | AxisKind::Date => {
+                let span = interval.max - interval.min;
+                if span > 0.0 {
+                    ((value - interval.min) / span).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                }
+            }
+        }
     }
 
     /// Draws an axis line, ticks and labels along the edge of `canvas`.
@@ -155,12 +312,12 @@ impl AxisScaleDraw {
         if !interval.min.is_finite() || !interval.max.is_finite() {
             return;
         }
-        let labels = self.tick_labels(interval);
+        let cached = self.cached_tick_labels(interval);
+        let labels = &cached.labels;
         if labels.is_empty() {
             return;
         }
         let font_size = 10.0_f32;
-        let span = interval.max - interval.min;
         match axis {
             TickAxis::Horizontal => {
                 let baseline = canvas.y.saturating_add(canvas.height as i32);
@@ -173,11 +330,8 @@ impl AxisScaleDraw {
                     color,
                 );
                 for (value, label) in labels {
-                    let fraction = if span > 0.0 {
-                        ((value - interval.min) / span).clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    };
+                    let value = *value;
+                    let fraction = self.tick_fraction(interval, value);
                     let x = left + canvas.width as f32 * fraction as f32;
                     ctx.draw_line(
                         Point::from_f32(x, baseline as f32 - 4.0),
@@ -185,9 +339,9 @@ impl AxisScaleDraw {
                         1.0,
                         color,
                     );
-                    let width = ctx.measure_text(&label, font_size);
+                    let width = ctx.measure_text(label, font_size);
                     ctx.draw_text(
-                        &label,
+                        label,
                         Point::from_f32(x - width * 0.5, baseline as f32 + 2.0),
                         font_size,
                         color,
@@ -205,11 +359,8 @@ impl AxisScaleDraw {
                     color,
                 );
                 for (value, label) in labels {
-                    let fraction = if span > 0.0 {
-                        ((value - interval.min) / span).clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    };
+                    let value = *value;
+                    let fraction = self.tick_fraction(interval, value);
                     let y = bottom - canvas.height as f32 * fraction as f32;
                     ctx.draw_line(
                         Point::from_f32(baseline as f32 - 4.0, y),
@@ -217,9 +368,9 @@ impl AxisScaleDraw {
                         1.0,
                         color,
                     );
-                    let width = ctx.measure_text(&label, font_size);
+                    let width = ctx.measure_text(label, font_size);
                     ctx.draw_text(
-                        &label,
+                        label,
                         Point::from_f32(baseline as f32 - 4.0 - width, y - font_size * 0.5),
                         font_size,
                         color,

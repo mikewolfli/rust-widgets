@@ -14,7 +14,9 @@ simply stops mentioning a control and nothing fails. `control.md` is a *view* of
 registry rather than a second copy of it, so it cannot drift; this path is kept so
 existing links still resolve.
 
-- Full gallery: [`control.md`](../control.md)
+- Full gallery: [`control.md`](../control.md) — core controls, companion pairings, **suites controls**
+  (`snapshots/suite-svg/`) and **plots controls** (`snapshots/plots-svg/`), each with dark and light
+  snapshots; the plots item snapshots live at the end of the same page.
 - Presentation-only controls (no events / no commands, with reasons):
   [`docs/PRESENTATION_ONLY_CONTROLS.md`](PRESENTATION_ONLY_CONTROLS.md)
 - Snapshot assets: `snapshots/svg/`
@@ -24,6 +26,9 @@ existing links still resolve.
   `PlotFigure`, `ParasitePlot`, `ScaleSlider`, `RotaryWheel`, `Knob`, `Counter`, `Thermometer`,
   and the migrated chart kinds) are constructed by that package.
 - Regenerate with the full control set (the editor controls are independent features, so a
-  profile-only build would silently export 241 of the 243 cards):
+  profile-only build would silently export fewer than all 230 cards):
   `cargo run --no-default-features --features "desktop,code-editor,markdown-editor,builtin-languages" --example export_control_svgs`,
-  then `python3 tools/generate_control_index.py`
+  then `python3 tools/generate_control_index.py`. Suite and plot control snapshots are regenerated
+  with `cargo run --manifest-path crates/rust-widgets-suites/Cargo.toml --no-default-features --features "form,finance,maps,project,devtools,media-playback,webview" --example export_suite_svgs`
+  and `cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml --features "polar,meter,figure,spatial3d" --example export_plots_svgs`
+  (checked by `tools/check_suite_snapshots.sh` and `tools/check_plots_snapshots.sh`).

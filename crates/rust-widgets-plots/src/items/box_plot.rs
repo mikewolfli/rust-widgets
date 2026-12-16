@@ -3,6 +3,8 @@
 
 //! Box plot item built on [`BoxSample`] and [`BoxStats`].
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 pub use crate::base::{BoxSample, BoxStats};
@@ -14,6 +16,16 @@ use super::util::{
     category_half_width, draw_closed_polyline, draw_filled_polygon, format_number, map_inside,
     point_in_canvas, with_alpha, BoundsAccumulator, DirtyFlag,
 };
+
+/// Cached finite samples and their category positions for the current data revision.
+struct BoxCache {
+    /// Data revision the cache was built for.
+    revision: u64,
+    /// Samples with a finite position and at least one value, with computed stats.
+    finite: Vec<(BoxSample, BoxStats)>,
+    /// Category position of every entry in `finite`.
+    positions: Vec<f64>,
+}
 
 /// A box plot item: each [`BoxSample`] is drawn at its category position with a
 /// box, median line, whiskers and optional outlier markers.
@@ -28,6 +40,10 @@ pub struct BoxPlotItem {
     outlier_radius: f32,
     show_outliers: bool,
     dirty: DirtyFlag,
+    /// Bumped whenever the samples change so cached geometry can be reused.
+    data_revision: u64,
+    /// Cached finite samples and positions, rebuilt only when `data_revision` changes.
+    cache: RefCell<Option<BoxCache>>,
 }
 
 impl BoxPlotItem {
@@ -45,12 +61,15 @@ impl BoxPlotItem {
             outlier_radius: 2.5,
             show_outliers: true,
             dirty: DirtyFlag::new(),
+            data_revision: 0,
+            cache: RefCell::new(None),
         }
     }
 
     /// Replaces the box samples.
     pub fn set_samples(&mut self, samples: Vec<BoxSample>) {
         self.samples = samples;
+        self.data_revision = self.data_revision.wrapping_add(1);
         self.dirty.mark();
     }
 
@@ -101,8 +120,19 @@ impl BoxPlotItem {
         self.dirty.mark();
     }
 
-    fn finite_samples(&self) -> Vec<(BoxSample, BoxStats)> {
-        self.samples
+    /// Runs `f` with the cached finite samples and positions for the current revision,
+    /// rebuilding the cache only when the data revision changed.
+    fn with_cache<R>(&self, f: impl FnOnce(&BoxCache) -> R) -> R {
+        {
+            let cache = self.cache.borrow();
+            if let Some(cached) = cache.as_ref() {
+                if cached.revision == self.data_revision {
+                    return f(cached);
+                }
+            }
+        }
+        let finite: Vec<(BoxSample, BoxStats)> = self
+            .samples
             .iter()
             .filter_map(|sample| {
                 if !sample.position.is_finite() {
@@ -111,7 +141,12 @@ impl BoxPlotItem {
                 let stats = sample.stats();
                 (stats.count > 0).then(|| (sample.clone(), stats))
             })
-            .collect()
+            .collect();
+        let positions: Vec<f64> = finite.iter().map(|(sample, _)| sample.position).collect();
+        let built = BoxCache { revision: self.data_revision, finite, positions };
+        let result = f(&built);
+        *self.cache.borrow_mut() = Some(built);
+        result
     }
 
     fn draw_sample(
@@ -185,18 +220,18 @@ impl PlotItem for BoxPlotItem {
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let finite = self.finite_samples();
-        if finite.is_empty() {
-            return None;
-        }
-        let positions: Vec<f64> = finite.iter().map(|(sample, _)| sample.position).collect();
-        let half = category_half_width(&positions, self.box_width);
-        let mut bounds = BoundsAccumulator::new();
-        for (sample, stats) in finite {
-            bounds.add_point(sample.position - half, stats.minimum);
-            bounds.add_point(sample.position + half, stats.maximum);
-        }
-        bounds.finish()
+        self.with_cache(|cache| {
+            if cache.finite.is_empty() {
+                return None;
+            }
+            let half = category_half_width(&cache.positions, self.box_width);
+            let mut bounds = BoundsAccumulator::new();
+            for (sample, stats) in &cache.finite {
+                bounds.add_point(sample.position - half, stats.minimum);
+                bounds.add_point(sample.position + half, stats.maximum);
+            }
+            bounds.finish()
+        })
     }
 
     fn legend_label(&self) -> Option<&str> {
@@ -211,56 +246,60 @@ impl PlotItem for BoxPlotItem {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let finite = self.finite_samples();
-        if finite.is_empty() {
-            return None;
-        }
-        let mut min_pos = f64::INFINITY;
-        let mut max_pos = f64::NEG_INFINITY;
-        for (sample, _) in &finite {
-            min_pos = min_pos.min(sample.position);
-            max_pos = max_pos.max(sample.position);
-        }
-        let tolerance = ((max_pos - min_pos).abs() * 0.1).max(0.5);
-        let mut best: Option<(&BoxSample, BoxStats, f64)> = None;
-        for (sample, stats) in &finite {
-            let distance = (sample.position - x).abs();
-            if best.is_none_or(|(_, _, current)| distance < current) {
-                best = Some((sample, *stats, distance));
+        self.with_cache(|cache| {
+            if cache.finite.is_empty() {
+                return None;
             }
-        }
-        let (sample, stats, distance) = best?;
-        if distance > tolerance {
-            return None;
-        }
-        let prefix = if self.title.is_empty() { "box" } else { self.title.as_str() };
-        Some(format!(
-            "{} @{}: med={} [{}, {}]",
-            prefix,
-            format_number(sample.position),
-            format_number(stats.median),
-            format_number(stats.lower_quartile),
-            format_number(stats.upper_quartile)
-        ))
+            let mut min_pos = f64::INFINITY;
+            let mut max_pos = f64::NEG_INFINITY;
+            for (sample, _) in &cache.finite {
+                min_pos = min_pos.min(sample.position);
+                max_pos = max_pos.max(sample.position);
+            }
+            let tolerance = ((max_pos - min_pos).abs() * 0.1).max(0.5);
+            let mut best: Option<(&BoxSample, BoxStats, f64)> = None;
+            for (sample, stats) in &cache.finite {
+                let distance = (sample.position - x).abs();
+                if best.is_none_or(|(_, _, current)| distance < current) {
+                    best = Some((sample, *stats, distance));
+                }
+            }
+            let (sample, stats, distance) = best?;
+            if distance > tolerance {
+                return None;
+            }
+            let prefix = if self.title.is_empty() { "box" } else { self.title.as_str() };
+            Some(format!(
+                "{} @{}: med={} [{}, {}]",
+                prefix,
+                format_number(sample.position),
+                format_number(stats.median),
+                format_number(stats.lower_quartile),
+                format_number(stats.upper_quartile)
+            ))
+        })
     }
 
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
         if !self.visible {
             return;
         }
-        let finite = self.finite_samples();
-        if finite.is_empty() {
-            return;
+        let drew = self.with_cache(|cache| {
+            if cache.finite.is_empty() {
+                return false;
+            }
+            let half = category_half_width(&cache.positions, self.box_width);
+            if !half.is_finite() || half <= 0.0 {
+                return false;
+            }
+            for (sample, stats) in &cache.finite {
+                self.draw_sample(sample, *stats, half, mapper, ctx);
+            }
+            true
+        });
+        if drew {
+            self.dirty.clear();
         }
-        let positions: Vec<f64> = finite.iter().map(|(sample, _)| sample.position).collect();
-        let half = category_half_width(&positions, self.box_width);
-        if !half.is_finite() || half <= 0.0 {
-            return;
-        }
-        for (sample, stats) in &finite {
-            self.draw_sample(sample, *stats, half, mapper, ctx);
-        }
-        self.dirty.clear();
     }
 
     fn dirty_notify(&self) -> bool {

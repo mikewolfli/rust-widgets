@@ -28,6 +28,7 @@ use super::image_item::{ImageItem3D, ImageItem3DError};
 use super::io::BitmapWriter;
 use super::lines::{Label3D, Line3D, ProjectedLabel3D, ProjectedLineSegment3D};
 use super::scatter::{ProjectedScatterPoint, Scatter3D};
+use core::cell::RefCell;
 use core::fmt;
 use rust_widgets::core::{Color, Rect, Size};
 use rust_widgets::gpu::GpuBackendTier;
@@ -369,6 +370,31 @@ pub fn backend_ladder_tiers() -> Vec<GpuBackendTier> {
     rust_widgets::gpu::ladder_for_target().iter().map(|(tier, _)| *tier).collect()
 }
 
+/// The scene inputs that decide a projected frame's geometry.
+///
+/// Anything that changes a projected vertex, colour, or screen position belongs
+/// in this key; the item revision is bumped by every mutation entry point so
+/// editing a mesh, transform, colour override or visibility invalidates it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ProjectionKey {
+    camera: Camera,
+    model: Mat4,
+    viewport: Rect,
+    target: Size,
+    lighting: Lighting3D,
+    revision: u64,
+}
+
+/// Projected geometry cached for one [`ProjectionKey`].
+#[derive(Debug, Clone, PartialEq)]
+struct ProjectionCache {
+    key: ProjectionKey,
+    triangles: Vec<ProjectedTriangle>,
+    scatter_points: Vec<ProjectedScatterPoint>,
+    line_segments: Vec<ProjectedLineSegment3D>,
+    labels: Vec<ProjectedLabel3D>,
+}
+
 /// 3D chart container: view, lighting, render loop and item list.
 ///
 /// The container holds no raw datasets; items own their already-built meshes.
@@ -384,6 +410,10 @@ pub struct Chart3D {
     lines: Vec<Chart3DLineItem>,
     labels: Vec<Chart3DLabelItem>,
     frame_count: u64,
+    /// Bumped by every item-list mutation so the projection cache invalidates.
+    revision: u64,
+    /// The last projected frame geometry, reused while the scene is unchanged.
+    projection_cache: RefCell<Option<ProjectionCache>>,
 }
 
 impl Default for Chart3D {
@@ -399,6 +429,8 @@ impl Default for Chart3D {
             lines: Vec::new(),
             labels: Vec::new(),
             frame_count: 0,
+            revision: 0,
+            projection_cache: RefCell::new(None),
         }
     }
 }
@@ -523,18 +555,21 @@ impl Chart3D {
     pub fn add_item(&mut self, item: Chart3DItem) -> usize {
         let index = self.items.len();
         self.items.push(item);
+        self.revision = self.revision.wrapping_add(1);
         index
     }
 
     /// Removes the first item with `name`.
     pub fn remove_item(&mut self, name: &str) -> Option<Chart3DItem> {
         let index = self.items.iter().position(|item| item.name == name)?;
+        self.revision = self.revision.wrapping_add(1);
         Some(self.items.remove(index))
     }
 
     /// Removes every item.
     pub fn clear_items(&mut self) {
         self.items.clear();
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// All items in draw order.
@@ -543,7 +578,11 @@ impl Chart3D {
     }
 
     /// Mutable access to all items.
+    ///
+    /// Returning the slice means the caller may mutate any field, so the
+    /// projection revision is bumped eagerly before handing it out.
     pub fn items_mut(&mut self) -> &mut [Chart3DItem] {
+        self.revision = self.revision.wrapping_add(1);
         &mut self.items
     }
 
@@ -556,6 +595,7 @@ impl Chart3D {
     pub fn add_scatter(&mut self, name: impl Into<String>, scatter: Scatter3D) -> usize {
         let index = self.scatters.len();
         self.scatters.push(Chart3DScatterItem::new(name, scatter));
+        self.revision = self.revision.wrapping_add(1);
         index
     }
 
@@ -563,12 +603,14 @@ impl Chart3D {
     pub fn add_scatter_item(&mut self, item: Chart3DScatterItem) -> usize {
         let index = self.scatters.len();
         self.scatters.push(item);
+        self.revision = self.revision.wrapping_add(1);
         index
     }
 
     /// Removes the first scatter item with `name`.
     pub fn remove_scatter(&mut self, name: &str) -> Option<Chart3DScatterItem> {
         let index = self.scatters.iter().position(|item| item.name == name)?;
+        self.revision = self.revision.wrapping_add(1);
         Some(self.scatters.remove(index))
     }
 
@@ -579,6 +621,7 @@ impl Chart3D {
 
     /// Mutable access to all scatter items.
     pub fn scatter_items_mut(&mut self) -> &mut [Chart3DScatterItem] {
+        self.revision = self.revision.wrapping_add(1);
         &mut self.scatters
     }
 
@@ -602,12 +645,14 @@ impl Chart3D {
     pub fn add_line_item(&mut self, item: Chart3DLineItem) -> usize {
         let index = self.lines.len();
         self.lines.push(item);
+        self.revision = self.revision.wrapping_add(1);
         index
     }
 
     /// Removes the first line item with `name`.
     pub fn remove_line(&mut self, name: &str) -> Option<Chart3DLineItem> {
         let index = self.lines.iter().position(|item| item.name == name)?;
+        self.revision = self.revision.wrapping_add(1);
         Some(self.lines.remove(index))
     }
 
@@ -618,6 +663,7 @@ impl Chart3D {
 
     /// Mutable access to all line items.
     pub fn lines_mut(&mut self) -> &mut [Chart3DLineItem] {
+        self.revision = self.revision.wrapping_add(1);
         &mut self.lines
     }
 
@@ -635,12 +681,14 @@ impl Chart3D {
     pub fn add_label_item(&mut self, item: Chart3DLabelItem) -> usize {
         let index = self.labels.len();
         self.labels.push(item);
+        self.revision = self.revision.wrapping_add(1);
         index
     }
 
     /// Removes the first label item with `name`.
     pub fn remove_label(&mut self, name: &str) -> Option<Chart3DLabelItem> {
         let index = self.labels.iter().position(|item| item.name == name)?;
+        self.revision = self.revision.wrapping_add(1);
         Some(self.labels.remove(index))
     }
 
@@ -651,6 +699,7 @@ impl Chart3D {
 
     /// Mutable access to all label items.
     pub fn labels_mut(&mut self) -> &mut [Chart3DLabelItem] {
+        self.revision = self.revision.wrapping_add(1);
         &mut self.labels
     }
 
@@ -712,6 +761,43 @@ impl Chart3D {
     ) -> Result<Chart3DFrame, Chart3DRenderError> {
         self.validate_sizes(target)?;
 
+        let key = ProjectionKey {
+            camera: self.camera,
+            model: self.model,
+            viewport: self.viewport,
+            target,
+            lighting: self.lighting,
+            revision: self.revision,
+        };
+        let cached = {
+            let cache = self.projection_cache.borrow();
+            cache.as_ref().filter(|cached| cached.key == key).map(|cached| {
+                (
+                    cached.triangles.clone(),
+                    cached.scatter_points.clone(),
+                    cached.line_segments.clone(),
+                    cached.labels.clone(),
+                )
+            })
+        };
+        if let Some((triangles, scatter_points, line_segments, labels)) = cached {
+            return Ok(Chart3DFrame {
+                frame_index,
+                target,
+                viewport: self.viewport,
+                camera: self.camera,
+                model: self.model,
+                lighting: self.lighting,
+                background: self.background,
+                triangles,
+                scatter_points,
+                line_segments,
+                labels,
+                gpu_tier: self.gpu_tier(),
+                rasterized: false,
+            });
+        }
+
         let mut triangles = Vec::new();
         for item in &self.items {
             if !item.visible {
@@ -767,6 +853,13 @@ impl Chart3D {
             }
         }
 
+        *self.projection_cache.borrow_mut() = Some(ProjectionCache {
+            key,
+            triangles: triangles.clone(),
+            scatter_points: scatter_points.clone(),
+            line_segments: line_segments.clone(),
+            labels: labels.clone(),
+        });
         Ok(Chart3DFrame {
             frame_index,
             target,

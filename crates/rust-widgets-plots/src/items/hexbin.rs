@@ -9,7 +9,36 @@ use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
 use crate::engine::types::ChartContext;
 use rust_widgets::core::Color;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+
+/// Inputs that determine a bin count result: data revision, cell configuration and the
+/// mapper state that affects where points land (canvas, source ranges and transform probes).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BinCountKey {
+    revision: u64,
+    columns: usize,
+    canvas: rust_widgets::core::Rect,
+    x_min_bits: u64,
+    x_max_bits: u64,
+    y_min_bits: u64,
+    y_max_bits: u64,
+    x_probe_bits: Option<u32>,
+    y_probe_bits: Option<u32>,
+}
+
+/// Cached bin counts and the key they were computed for.
+struct BinCountCache {
+    key: BinCountKey,
+    counts: Vec<((i32, i32), usize)>,
+}
+
+/// Unit hexagon vertex offsets for one cell size.
+#[derive(Clone, Copy)]
+struct HexTemplate {
+    radius_bits: u32,
+    offsets: [(f32, f32); 6],
+}
 
 pub struct HexbinItem {
     title: String,
@@ -20,6 +49,12 @@ pub struct HexbinItem {
     count_range: Option<(f64, f64)>,
     border_color: Option<Color>,
     dirty: DirtyFlag,
+    /// Bumped whenever the points or column count change.
+    data_revision: u64,
+    /// Cached bin counts, rebuilt only when the key changes.
+    bin_counts_cache: RefCell<Option<BinCountCache>>,
+    /// Cached unit hexagon offsets, rebuilt only when the cell radius changes.
+    hex_template: RefCell<Option<HexTemplate>>,
 }
 
 impl HexbinItem {
@@ -33,6 +68,9 @@ impl HexbinItem {
             count_range: None,
             border_color: None,
             dirty: DirtyFlag::new(),
+            data_revision: 0,
+            bin_counts_cache: RefCell::new(None),
+            hex_template: RefCell::new(None),
         }
     }
     pub fn points(&self) -> &[(f64, f64)] {
@@ -40,10 +78,12 @@ impl HexbinItem {
     }
     pub fn set_points(&mut self, points: Vec<(f64, f64)>) {
         self.points = points;
+        self.invalidate_cache();
         self.dirty.mark();
     }
     pub fn set_columns(&mut self, columns: usize) {
         self.columns = columns.max(1);
+        self.invalidate_cache();
         self.dirty.mark();
     }
     pub fn with_columns(mut self, columns: usize) -> Self {
@@ -82,7 +122,61 @@ impl HexbinItem {
         }
         (width / (self.columns.max(1) as f32 * 3.0_f32.sqrt())).max(1.0)
     }
-    pub fn bin_counts(&self, mapper: &PointMapper) -> Vec<((i32, i32), usize)> {
+    /// Advances the data revision so cached bin counts are rebuilt on the next read.
+    fn invalidate_cache(&mut self) {
+        self.data_revision = self.data_revision.wrapping_add(1);
+    }
+
+    /// Builds the cache key from the data revision, column count and mapper state.
+    fn bin_count_key(&self, mapper: &PointMapper) -> BinCountKey {
+        let x = mapper.x_source();
+        let y = mapper.y_source();
+        let x_mid = if x.min.is_finite() && x.max.is_finite() {
+            Some(x.min + (x.max - x.min) * 0.5)
+        } else {
+            None
+        };
+        let y_mid = if y.min.is_finite() && y.max.is_finite() {
+            Some(y.min + (y.max - y.min) * 0.5)
+        } else {
+            None
+        };
+        BinCountKey {
+            revision: self.data_revision,
+            columns: self.columns.max(1),
+            canvas: mapper.canvas(),
+            x_min_bits: x.min.to_bits(),
+            x_max_bits: x.max.to_bits(),
+            y_min_bits: y.min.to_bits(),
+            y_max_bits: y.max.to_bits(),
+            x_probe_bits: x_mid.and_then(|value| mapper.map_x(value)).map(f32::to_bits),
+            y_probe_bits: y_mid.and_then(|value| mapper.map_y(value)).map(f32::to_bits),
+        }
+    }
+
+    /// Runs `f` with the cached bin counts for `mapper`, rebuilding only when the key changes.
+    fn with_bin_counts<R>(
+        &self,
+        mapper: &PointMapper,
+        f: impl FnOnce(&[((i32, i32), usize)]) -> R,
+    ) -> R {
+        let key = self.bin_count_key(mapper);
+        {
+            let cache = self.bin_counts_cache.borrow();
+            if let Some(cached) = cache.as_ref() {
+                if cached.key == key {
+                    return f(&cached.counts);
+                }
+            }
+        }
+        let counts = self.compute_bin_counts(mapper);
+        let result = f(&counts);
+        *self.bin_counts_cache.borrow_mut() = Some(BinCountCache { key, counts });
+        result
+    }
+
+    /// Recomputes the histogram of axial bin counts for `mapper`.
+    fn compute_bin_counts(&self, mapper: &PointMapper) -> Vec<((i32, i32), usize)> {
         let radius = self.cell_radius(mapper);
         if radius <= 0.0 {
             return Vec::new();
@@ -98,6 +192,29 @@ impl HexbinItem {
             *counts.entry(cell).or_insert(0) += 1;
         }
         counts.into_iter().collect()
+    }
+
+    /// Returns the unit hexagon offsets for `radius`, reusing the cached template when
+    /// the cell size has not changed.
+    fn hex_offsets(&self, radius: f32) -> [(f32, f32); 6] {
+        let key = radius.to_bits();
+        let cached = {
+            let borrow = self.hex_template.borrow();
+            borrow
+                .as_ref()
+                .filter(|template| template.radius_bits == key)
+                .map(|template| template.offsets)
+        };
+        if let Some(offsets) = cached {
+            return offsets;
+        }
+        let offsets = unit_hexagon(radius);
+        *self.hex_template.borrow_mut() = Some(HexTemplate { radius_bits: key, offsets });
+        offsets
+    }
+
+    pub fn bin_counts(&self, mapper: &PointMapper) -> Vec<((i32, i32), usize)> {
+        self.with_bin_counts(mapper, |counts| counts.to_vec())
     }
 }
 
@@ -123,14 +240,11 @@ fn axial_center(axial: (i32, i32), radius: f32) -> (f32, f32) {
     (radius * 3.0_f32.sqrt() * (q + r / 2.0), radius * 1.5 * r)
 }
 
-fn hexagon(center: (f32, f32), radius: f32, origin: (f32, f32)) -> [(f32, f32); 6] {
+fn unit_hexagon(radius: f32) -> [(f32, f32); 6] {
     let mut points = [(0.0, 0.0); 6];
     for (index, point) in points.iter_mut().enumerate() {
         let angle = core::f32::consts::FRAC_PI_6 + core::f32::consts::FRAC_PI_3 * index as f32;
-        *point = (
-            origin.0 + center.0 + radius * angle.cos(),
-            origin.1 + center.1 + radius * angle.sin(),
-        );
+        *point = (radius * angle.cos(), radius * angle.sin());
     }
     points
 }
@@ -162,42 +276,47 @@ impl PlotItem for HexbinItem {
             self.dirty.clear();
             return;
         }
-        let counts = self.bin_counts(mapper);
-        if counts.is_empty() {
-            self.dirty.clear();
-            return;
-        }
-        let max_count = counts.iter().map(|(_, c)| *c as f64).fold(0.0_f64, f64::max);
-        let (low, high) = self.count_range.unwrap_or((0.0, max_count.max(1.0)));
-        let bounds = (
-            canvas.x as f64,
-            canvas.y as f64,
-            (canvas.x + canvas.width as i32) as f64,
-            (canvas.y + canvas.height as i32) as f64,
-        );
-        let origin = (canvas.x as f32, canvas.y as f32);
-        for (axial, count) in counts {
-            let center = axial_center(axial, radius);
-            let hex = hexagon(center, radius * 0.96, origin);
-            let polygon: Vec<(f64, f64)> =
-                hex.iter().map(|(x, y)| (*x as f64, *y as f64)).collect();
-            let clipped = polygon_clip(&polygon, bounds);
-            if clipped.len() < 3 {
-                continue;
+        self.with_bin_counts(mapper, |counts| {
+            if counts.is_empty() {
+                return;
             }
-            let clipped_px: Vec<(f32, f32)> =
-                clipped.into_iter().map(|(x, y)| (x as f32, y as f32)).collect();
-            let t = ((count as f64 - low) / (high - low).max(f64::EPSILON)).clamp(0.0, 1.0);
-            draw_filled_polygon(ctx, &clipped_px, self.color_map.color(t));
-            if let Some(border) = self.border_color {
-                let mut ring: Vec<rust_widgets::core::Point> =
-                    clipped_px.iter().map(|p| to_core_point(*p)).collect();
-                if let Some(first) = ring.first().copied() {
-                    ring.push(first);
+            let max_count = counts.iter().map(|(_, c)| *c as f64).fold(0.0_f64, f64::max);
+            let (low, high) = self.count_range.unwrap_or((0.0, max_count.max(1.0)));
+            let bounds = (
+                canvas.x as f64,
+                canvas.y as f64,
+                (canvas.x + canvas.width as i32) as f64,
+                (canvas.y + canvas.height as i32) as f64,
+            );
+            let origin = (canvas.x as f32, canvas.y as f32);
+            let offsets = self.hex_offsets(radius * 0.96);
+            let mut clipped_px: Vec<(f32, f32)> = Vec::with_capacity(8);
+            let mut ring: Vec<rust_widgets::core::Point> = Vec::with_capacity(9);
+            for &(axial, count) in counts {
+                let center = axial_center(axial, radius);
+                let mut polygon = [(0.0_f64, 0.0_f64); 6];
+                for (slot, (dx, dy)) in polygon.iter_mut().zip(offsets.iter()) {
+                    *slot =
+                        ((origin.0 + center.0 + *dx) as f64, (origin.1 + center.1 + *dy) as f64);
                 }
-                ctx.draw_path(&ring, 1.0, border);
+                let clipped = polygon_clip(&polygon, bounds);
+                if clipped.len() < 3 {
+                    continue;
+                }
+                clipped_px.clear();
+                clipped_px.extend(clipped.into_iter().map(|(x, y)| (x as f32, y as f32)));
+                let t = ((count as f64 - low) / (high - low).max(f64::EPSILON)).clamp(0.0, 1.0);
+                draw_filled_polygon(ctx, &clipped_px, self.color_map.color(t));
+                if let Some(border) = self.border_color {
+                    ring.clear();
+                    ring.extend(clipped_px.iter().map(|p| to_core_point(*p)));
+                    if let Some(first) = ring.first().copied() {
+                        ring.push(first);
+                    }
+                    ctx.draw_path(&ring, 1.0, border);
+                }
             }
-        }
+        });
         self.dirty.clear();
     }
     fn dirty_notify(&self) -> bool {

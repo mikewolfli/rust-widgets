@@ -1,0 +1,36 @@
+# Published capability events for the plots package, one control per line:
+# control: name, name, ...
+# Derived from the `EV_*` constants in crates/rust-widgets-plots/src/capability/*_schemas.rs.
+# Kept separate from tools/event_published_census.txt because that file belongs to the root
+# crate's capability table: its generator (tools/derive_event_payloads.py) and payload gate
+# resolve every row against root-crate signals, which do not contain the plots controls.
+# tools/check_event_signal_dyn.py merges both files so the plots controls are audited too.
+axis_picker: axis_assigned
+bar_chart: bar_clicked, bar_clicked_with_series, bar_hovered, bar_hovered_with_series, bar_unhovered, bar_unhovered_with_series, data_changed, series_toggled
+chart: data_changed, data_point_clicked, data_point_hovered, data_point_unhovered, series_toggled, viewport_changed, zoom_changed, zoom_y_changed
+chart3d: frame_changed, point_picked
+chart_crosshair: crosshair_moved, position_changed
+chart_reference_line: line_crossed
+compass_rose: heading_changed
+counter: value_changed
+dial: slider_pressed, slider_released, value_changed
+dial_needle: fraction_changed
+gauge: band_clicked, value_changed
+heatmap: cell_clicked, cell_double_clicked, cell_hovered, cell_unhovered, region_selected
+knob: value_changed, knob_pressed, knob_released
+line_chart: data_changed, point_clicked, point_hovered, point_unhovered, series_toggled
+mini_chart: point_hover_changed
+parasite_plot: axis_attached, axis_removed
+pie_chart: data_changed, series_toggled, slice_clicked, slice_hovered, slice_unhovered
+plot2d: view_changed, item_hovered, item_clicked
+plot_figure: subplot_activated
+plot_legend: entry_toggled
+polar_chart:
+radar_chart: axis_hovered, axis_unhovered, series_clicked, series_visibility_changed, vertex_clicked, vertex_hovered, vertex_unhovered
+range_gauge: band_clicked, value_changed
+rotary_wheel: value_changed, wheel_pressed, wheel_released
+scale_display:
+scale_slider: value_changed, slider_pressed, slider_released
+scale_widget:
+sparkline: last_value_clicked, value_hovered, value_unhovered
+thermometer: value_changed

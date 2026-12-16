@@ -19,6 +19,7 @@ fn extended_factory() -> WidgetFactory {
 fn install_registers_every_accepted_control_and_constructs_it() {
     let factory = extended_factory();
     let rect = Rect::new(0, 0, 240, 160);
+    let mut applied: Vec<&str> = Vec::new();
     let cases: &[(&str, WidgetKind)] = &[
         ("line_chart", WidgetKind::LineChart),
         ("bar_chart", WidgetKind::BarChart),
@@ -37,13 +38,19 @@ fn install_registers_every_accepted_control_and_constructs_it() {
     ];
     for (name, expected_kind) in cases {
         assert!(factory.capability(name).is_some(), "{name} must be registered");
-        let widget = factory
+        let mut widget = factory
             .create(name, rect, "")
             .unwrap_or_else(|| panic!("{name} must be constructible"));
         assert_eq!(widget.kind(), *expected_kind, "{name} reported the wrong kind");
+        if rust_widgets_plots::sample::apply(name, widget.as_mut()) {
+            applied.push(name);
+        }
     }
     #[cfg(feature = "meter")]
     for (name, kind) in [
+        ("range_gauge", WidgetKind::Gauge),
+        ("compass_rose", WidgetKind::Compass),
+        ("dial_needle", WidgetKind::Dial),
         ("scale_slider", WidgetKind::ScaleSlider),
         ("rotary_wheel", WidgetKind::RotaryWheel),
         ("knob", WidgetKind::Knob),
@@ -51,30 +58,75 @@ fn install_registers_every_accepted_control_and_constructs_it() {
         ("thermometer", WidgetKind::Thermometer),
     ] {
         assert!(factory.capability(name).is_some(), "{name} must be registered");
-        let widget = factory
+        let mut widget = factory
             .create(name, rect, "")
             .unwrap_or_else(|| panic!("{name} must be constructible"));
         assert_eq!(widget.kind(), kind);
+        if rust_widgets_plots::sample::apply(name, widget.as_mut()) {
+            applied.push(name);
+        }
     }
     #[cfg(feature = "polar")]
     {
-        let widget = factory.create("polar_chart", rect, "").expect("polar_chart");
+        let mut widget = factory.create("polar_chart", rect, "").expect("polar_chart");
         assert_eq!(widget.kind(), WidgetKind::PolarChart);
+        if rust_widgets_plots::sample::apply("polar_chart", widget.as_mut()) {
+            applied.push("polar_chart");
+        }
     }
     #[cfg(feature = "figure")]
     for (name, kind) in
         [("plot_figure", WidgetKind::PlotFigure), ("parasite_plot", WidgetKind::ParasitePlot)]
     {
-        let widget = factory
+        let mut widget = factory
             .create(name, rect, "")
             .unwrap_or_else(|| panic!("{name} must be constructible"));
         assert_eq!(widget.kind(), kind);
+        if rust_widgets_plots::sample::apply(name, widget.as_mut()) {
+            applied.push(name);
+        }
     }
     #[cfg(feature = "spatial3d")]
     {
-        let widget = factory.create("chart3d", rect, "").expect("chart3d");
+        let mut widget = factory.create("chart3d", rect, "").expect("chart3d");
         assert_eq!(widget.kind(), WidgetKind::Chart3D);
+        if rust_widgets_plots::sample::apply("chart3d", widget.as_mut()) {
+            applied.push("chart3d");
+        }
     }
+    let mut expected = vec![
+        "axis_picker",
+        "chart_crosshair",
+        "chart_reference_line",
+        "dial",
+        "gauge",
+        "mini_chart",
+        "pie_chart",
+        "plot2d",
+    ];
+    #[cfg(feature = "polar")]
+    expected.push("polar_chart");
+    #[cfg(feature = "meter")]
+    expected.extend([
+        "range_gauge",
+        "compass_rose",
+        "dial_needle",
+        "scale_slider",
+        "rotary_wheel",
+        "knob",
+        "counter",
+        "thermometer",
+    ]);
+    #[cfg(feature = "figure")]
+    expected.extend(["plot_figure", "parasite_plot"]);
+    #[cfg(feature = "spatial3d")]
+    expected.push("chart3d");
+    applied.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(
+        applied, expected,
+        "the verification path must apply the sample table to every control that has an arm"
+    );
 }
 
 #[test]

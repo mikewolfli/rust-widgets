@@ -24,6 +24,13 @@ Suites controls (`crates/rust-widgets-suites`: form, webview, finance, maps, pro
 devtools, media playback) are not in this table: they are optional packages installed into
 the same factory, and `check_suite_control_count.sh` owns their census.
 
+Plots controls (`crates/rust-widgets-plots`: charts, items, polar, meter, figure and 3D)
+are another optional package installed into the same factory: `rust_widgets_plots::install`
+registers 29 controls (canonical names) using 24 distinct `WidgetKind`
+variants (4 shared with the core registry above and 20 additional
+kinds that package constructs). `docs/WIDGET_GALLERY.md` records the kind split and
+`crates/rust-widgets-plots/README.md` lists the feature groups.
+
 ## 2. Families (membership derived from the registry)
 
 | Family | Controls | Registered controls (canonical names) |

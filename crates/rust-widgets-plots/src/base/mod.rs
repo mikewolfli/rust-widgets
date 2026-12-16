@@ -28,11 +28,14 @@ pub use clipping::{polygon_clip, segment_clip};
 pub use color_map::{
     ColorCycle, ColorMap, ColorMapPreset, HsvColorMap, LinearColorMap, RgbColorMap,
 };
-pub use downsample::{AdaptiveDownsampler, LttbFitter, MinMaxLttbFitter};
+pub use downsample::{
+    AdaptiveDownsampler, DownsamplePolicy, LttbFitter, MinMaxLttbFitter, DOWNSAMPLE_TARGET_POINTS,
+    DOWNSAMPLE_TRIGGER_POINTS,
+};
 pub use fitter::{CurveFitter, CurveSmoothingFitter, SplineCurveFitter, WeedingFitter};
 pub use geometry::{Point3, PolarPoint};
 pub use interval::{Interval, IntervalBound};
-pub use raster::{GridRaster, MatrixRaster, RasterData};
+pub use raster::{GridField, GridRaster, MatrixRaster, RasterData};
 pub use realtime::{SamplingState, SamplingThread};
 pub use samples::{BoxSample, BoxStats, IntervalSample, SetSample, VectorSample};
 pub use scale::{

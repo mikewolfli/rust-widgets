@@ -5,7 +5,7 @@
 
 use rust_widgets::core::Color;
 
-use crate::base::{Bin2D, ColorMap, ColorMapPreset, Interval};
+use crate::base::{Bin2D, ColorMap, ColorMapPreset, GridField, Interval};
 use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
 use crate::engine::types::ChartContext;
@@ -68,6 +68,12 @@ impl Histogram2DItem {
     /// The backing bin grid.
     pub fn bins(&self) -> Option<&Bin2D> {
         self.bins.as_ref()
+    }
+
+    /// The histogram grid as the shared [`GridField`] (raw counts, or density when
+    /// [`Self::is_normalized`] is set).
+    pub fn grid_field(&self) -> Option<GridField> {
+        GridField::from_bin2d(self.bins.as_ref()?, self.normalized)
     }
 
     /// Replaces or clears the bin grid.

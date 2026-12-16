@@ -5,6 +5,8 @@
 
 use std::collections::VecDeque;
 
+use rust_widgets::core::Color;
+
 use super::interval::Interval;
 use super::samples::{IntervalSample, SetSample};
 
@@ -237,12 +239,63 @@ impl SeriesData for SampleSeries {
 pub struct CyclicPointSeries {
     capacity: usize,
     points: VecDeque<(f64, f64)>,
+    title: String,
+    color: Color,
+    visible: bool,
 }
 
 impl CyclicPointSeries {
     /// Creates an empty ring buffer holding at most `capacity` samples.
     pub fn new(capacity: usize) -> Self {
-        Self { capacity, points: VecDeque::new() }
+        Self {
+            capacity,
+            points: VecDeque::new(),
+            title: String::new(),
+            color: Color::rgb(31, 119, 180),
+            visible: true,
+        }
+    }
+
+    /// Sets the legend/plot title for the item view.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+    }
+
+    /// The legend/plot title for the item view.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Whether the item view paints this series.
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    /// Sets whether the item view paints this series.
+    pub fn set_visible(&mut self, visible: bool) {
+        self.visible = visible;
+    }
+
+    /// Builder helper setting the title.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// Sets the stroke colour used when drawn as a plot item.
+    pub fn set_color(&mut self, color: Color) {
+        self.color = color;
+    }
+
+    /// Builder helper setting the stroke colour.
+    pub fn with_color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// The stroke colour used when drawn as a plot item.
+    pub fn color(&self) -> Color {
+        self.color
     }
 
     /// The configured capacity.

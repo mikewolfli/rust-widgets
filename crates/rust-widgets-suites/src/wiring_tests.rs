@@ -235,6 +235,7 @@ fn every_published_suite_property_reads_on_its_control() {
     feature = "media-playback"
 ))]
 #[test]
+#[allow(clippy::vec_init_then_push)]
 fn every_registered_suite_control_exports_a_designer_manifest() {
     use rust_widgets::widget::capability::designer_manifest;
 

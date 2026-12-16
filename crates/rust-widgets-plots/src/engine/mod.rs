@@ -60,7 +60,7 @@ pub use plot2d::PlotAxis;
 #[cfg(device_profile)]
 pub use plot2d_widget::Plot2D;
 pub use plot_layout::{AxisGaps, PlotLayout, PlotLayoutConfig};
-pub use scale_draw::{AxisScaleDraw, RoundScaleDraw, RoundTick, TickAxis};
+pub use scale_draw::{AxisKind, AxisScaleDraw, RoundScaleDraw, RoundTick, TickAxis};
 pub use session::PlotSession;
 pub use style_spec::{LineStyle, StyleSpec, StyleSpecError};
 pub use svg::{MemoryChartContext, SvgChartContext};

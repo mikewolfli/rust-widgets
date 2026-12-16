@@ -9,6 +9,59 @@
 //! same range clamping, step quantisation, inversion and tick specification. This
 //! module states those rules once so the controls cannot drift apart.
 
+/// Submits a value change to the accessibility bridge when the control is mounted.
+///
+/// Shared by the meter controls so every clamped value write reports the same way
+/// as the core controls (`CheckBox`, `Slider`).
+#[cfg(not(alloc_frugal))]
+pub(crate) fn notify_value_changed(base: &rust_widgets::widget::BaseWidget) {
+    if let Some(id) = rust_widgets::widget::runtime::registry_id_of(base.id()) {
+        rust_widgets::widget::a11y_submit::submit_value_changed(id);
+    }
+}
+
+/// The interaction strength used by the meter controls' hover/pressed feedback:
+/// `0.0` at rest or disabled, `0.5` while hovered, `1.0` while pressed.
+pub(crate) fn hover_strength(base: &rust_widgets::widget::BaseWidget) -> f32 {
+    if !base.is_enabled() {
+        0.0
+    } else if base.is_pressed() {
+        1.0
+    } else if base.is_hovered() {
+        0.5
+    } else {
+        0.0
+    }
+}
+
+/// Lifts an accent colour toward white by the interaction strength.
+pub(crate) fn lift_color(
+    color: rust_widgets::core::Color,
+    strength: f32,
+) -> rust_widgets::core::Color {
+    if strength <= 0.0 {
+        color
+    } else {
+        color.blend(&rust_widgets::core::Color::WHITE, (0.22 * strength).clamp(0.0, 0.5))
+    }
+}
+
+/// Paints the hover/pressed halo around a meter control.
+pub(crate) fn paint_hover_halo(
+    context: &mut rust_widgets::render::RenderContext,
+    base: &rust_widgets::widget::BaseWidget,
+    rect: rust_widgets::core::Rect,
+    accent: rust_widgets::core::Color,
+    radius: u32,
+) {
+    let strength = hover_strength(base);
+    if strength <= 0.0 {
+        return;
+    }
+    let color = accent.with_alpha((60.0 + 80.0 * strength) as u8);
+    context.draw_rounded_rect_stroke(rect, radius, color, 2);
+}
+
 /// An inclusive numeric range for a slider-like control.
 ///
 /// Bounds are stored in the order supplied, but every arithmetic helper works on

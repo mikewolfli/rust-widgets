@@ -40,6 +40,7 @@
 
 use core::cell::RefCell;
 use core::fmt::Write as _;
+use rust_widgets::compat::{lock, Arc, Mutex};
 use rust_widgets::impl_draw_bridge;
 
 use rust_widgets::core::{deg_to_rad, Color, HorizontalAlignment, Point, Rect, Size};
@@ -51,6 +52,7 @@ use rust_widgets::widget::capability::coercion::expect_bool;
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use rust_widgets::widget::capability::WidgetProperties;
+use rust_widgets::widget::companions::{Legend, LegendEntry};
 use rust_widgets::widget::metrics::role_font;
 use rust_widgets::widget::{BaseWidget, Draw, Widget, WidgetKind};
 
@@ -201,6 +203,15 @@ pub struct RadarChart {
     projection: RefCell<RadarProjection>,
     /// Reused polygon-vertex buffer for the paint pass.
     vertices_scratch: RefCell<Vec<Point>>,
+    crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
+    /// An attached standard legend; when set it replaces the self-drawn column.
+    legend: Option<Legend>,
+    /// Bumped whenever the legend rows (names, count, visibility) change.
+    legend_revision: u64,
+    /// The rows cache for the attached legend and the revision they were built from.
+    legend_entries_cache: Option<(u64, rust_widgets::compat::Vec<LegendEntry>)>,
+    /// Toggles queued by the attached legend's `series_toggled` signal.
+    legend_events: Arc<Mutex<rust_widgets::compat::Vec<(usize, bool)>>>,
 }
 
 impl RadarChart {
@@ -218,6 +229,7 @@ impl RadarChart {
             show_legend: true,
             hovered_axis: None,
             hovered_vertex: None,
+            crosshair: None,
             series_visible: Vec::new(),
             axis_maxima: Vec::new(),
             ring_count: 4,
@@ -233,12 +245,110 @@ impl RadarChart {
             data_revision: 0,
             projection: RefCell::new(RadarProjection::default()),
             vertices_scratch: RefCell::new(Vec::new()),
+            legend: None,
+            legend_revision: 0,
+            legend_entries_cache: None,
+            legend_events: Arc::new(Mutex::new(rust_widgets::compat::Vec::new())),
         }
     }
 
     /// Marks the projection cache stale after a change to the data or the axis maxima.
     fn invalidate_projection(&mut self) {
         self.data_revision = self.data_revision.wrapping_add(1);
+    }
+
+    /// Marks the attached legend's row cache stale after a name/count/visibility change.
+    fn invalidate_legend(&mut self) {
+        self.legend_revision = self.legend_revision.wrapping_add(1);
+    }
+
+    /// Mounts `legend` as this chart's legend, or restores the self-drawn column with `None`.
+    ///
+    /// The attached legend is checkable, and its `series_toggled` signal drives
+    /// [`Self::set_series_visible`]. While one is attached the chart paints it and skips its own
+    /// column; the self-drawn path is unchanged when no legend is attached.
+    pub fn set_legend(&mut self, legend: Option<Legend>) {
+        lock(&self.legend_events).clear();
+        let mut legend = legend;
+        if let Some(attached) = legend.as_mut() {
+            attached.set_checkable(true);
+            let events = Arc::clone(&self.legend_events);
+            attached.series_toggled.connect(move |value| {
+                lock(&events).push(*value);
+            });
+        }
+        self.legend = legend;
+        self.sync_legend();
+        self.base.request_redraw();
+    }
+
+    /// The attached standard legend, when one is mounted.
+    pub fn legend(&self) -> Option<&Legend> {
+        self.legend.as_ref()
+    }
+
+    /// The attached standard legend mutably, when one is mounted.
+    pub fn legend_mut(&mut self) -> Option<&mut Legend> {
+        self.legend.as_mut()
+    }
+
+    /// The entries the attached legend should show for the current series.
+    fn legend_entries(&self) -> rust_widgets::compat::Vec<LegendEntry> {
+        (0..self.series.len())
+            .map(|index| {
+                let label = self
+                    .series_name(index)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("Series {}", index + 1));
+                LegendEntry::new(label, Self::series_color(index))
+                    .with_visible(self.is_series_visible(index))
+            })
+            .collect()
+    }
+
+    /// Brings the attached legend's rows in line with the chart's series and visibility.
+    fn sync_legend(&mut self) {
+        self.drain_legend_toggles();
+        if self.legend.is_none() {
+            return;
+        }
+        let stale = match &self.legend_entries_cache {
+            Some((revision, _)) => *revision != self.legend_revision,
+            None => true,
+        };
+        if stale {
+            let entries = self.legend_entries();
+            self.legend_entries_cache = Some((self.legend_revision, entries));
+        }
+        let Some((_, desired)) = self.legend_entries_cache.as_ref() else {
+            return;
+        };
+        let differs =
+            self.legend.as_ref().is_some_and(|legend| legend.entries() != desired.as_slice());
+        if differs {
+            let desired = desired.clone();
+            if let Some(legend) = self.legend.as_mut() {
+                legend.set_entries(desired);
+            }
+        }
+    }
+
+    /// Applies toggles the attached legend reported through `series_toggled`.
+    fn drain_legend_toggles(&mut self) {
+        let pending = {
+            let mut events = lock(&self.legend_events);
+            core::mem::take(&mut *events)
+        };
+        for (index, visible) in pending {
+            let _ = self.set_series_visible(index, visible);
+        }
+    }
+
+    /// Whether the attached legend owns `pos`.
+    fn legend_owns(&self, pos: Point) -> bool {
+        self.legend
+            .as_ref()
+            .is_some_and(|legend| legend.is_visible() && legend.geometry().contains_point(pos))
     }
 
     /// Sets a maximum for each dimension.
@@ -309,6 +419,43 @@ impl RadarChart {
         self.hovered_vertex
     }
 
+    /// Attaches a crosshair companion driven by the hovered vertex.
+    pub fn set_crosshair(
+        &mut self,
+        crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
+    ) {
+        self.crosshair = crosshair;
+        self.sync_crosshair();
+        self.base.request_redraw();
+    }
+
+    /// The attached crosshair, when one is mounted.
+    pub fn crosshair(&self) -> Option<&crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_ref()
+    }
+
+    /// The attached crosshair mutably, when one is mounted.
+    pub fn crosshair_mut(&mut self) -> Option<&mut crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_mut()
+    }
+
+    fn sync_crosshair(&mut self) {
+        let anchor = self.hovered_vertex.and_then(|(series, axis)| {
+            let (center, radius) = self.geometry_center_radius()?;
+            let ratio = self.projection_ratio(series, axis).unwrap_or(0.0);
+            let point = Self::vertex_from_ratio(center, radius, self.axis_angle(axis), ratio);
+            let value = self.value_at(series, axis).unwrap_or(0.0);
+            Some((point, (axis as f64, value)))
+        });
+        let Some(crosshair) = self.crosshair.as_mut() else {
+            return;
+        };
+        match anchor {
+            Some((point, data)) => crosshair.show_at_data(point, data),
+            None => crosshair.hide(),
+        }
+    }
+
     /// The radius scale the polygons are drawn at, in `0.0..=1.0`.
     fn reveal_scale(&self) -> f32 {
         if self.animate_entry {
@@ -352,6 +499,8 @@ impl RadarChart {
         // per-position choices where they still address a series.
         self.series_visible.resize(self.series.len(), true);
         self.invalidate_projection();
+        self.invalidate_legend();
+        self.sync_legend();
         self.base.request_redraw();
     }
 
@@ -367,6 +516,8 @@ impl RadarChart {
             return true;
         }
         self.series_visible[index] = visible;
+        self.invalidate_legend();
+        self.sync_legend();
         self.series_visibility_changed.emit((index, visible));
         self.base.request_redraw();
         true
@@ -410,6 +561,8 @@ impl RadarChart {
             return;
         }
         self.series_names = names;
+        self.invalidate_legend();
+        self.sync_legend();
         self.base.request_redraw();
     }
 
@@ -428,6 +581,8 @@ impl RadarChart {
             self.series_names.resize(index + 1, String::new());
         }
         self.series_names[index] = name.into();
+        self.invalidate_legend();
+        self.sync_legend();
         self.base.request_redraw();
         true
     }
@@ -443,6 +598,8 @@ impl RadarChart {
         self.series.push(values);
         self.series_visible.resize(self.series.len(), true);
         self.invalidate_projection();
+        self.invalidate_legend();
+        self.sync_legend();
         self.base.request_redraw();
         index
     }
@@ -953,6 +1110,7 @@ impl WidgetProperties for RadarChart {
 
 impl Draw for RadarChart {
     fn draw(&mut self, context: &mut RenderContext) {
+        self.sync_legend();
         let rect = self.base.geometry();
         if rect.width == 0 || rect.height == 0 {
             return;
@@ -1022,7 +1180,7 @@ impl Draw for RadarChart {
                 }
             }
         }
-        if self.show_legend && self.series.len() > 1 {
+        if self.legend.is_none() && self.show_legend && self.series.len() > 1 {
             self.draw_legend(context, rect, &font, &chrome);
         }
         // The hovered spoke last, so it is legible over every polygon.
@@ -1032,6 +1190,15 @@ impl Draw for RadarChart {
         // Release the vertex scratch before the veil: the veil is a `&self` call that must not
         // run while a `RefCell` borrow of the same control is still held.
         drop(vertices);
+        if let Some(legend) = self.legend.as_mut() {
+            if legend.is_visible() {
+                legend.draw(context);
+            }
+        }
+        if let Some(crosshair) = self.crosshair.as_mut() {
+            crosshair.base_mut().set_geometry(rect);
+            crosshair.draw(context);
+        }
         // A disabled radar refuses hover and selection, so the painted chart must recede (W5-03).
         self.base.paint_disabled_veil(context, rect);
     }
@@ -1412,6 +1579,21 @@ impl EventHandler for RadarChart {
         if !self.base.is_enabled() {
             return;
         }
+        // A mounted legend owns its rectangle: forward the pointer there, apply the toggles its
+        // `series_toggled` queued, and keep the radar hit paths out of the same press.
+        let over_legend = match event {
+            Event::MouseMove { pos } | Event::MousePress { pos, .. } => self.legend_owns(*pos),
+            _ => false,
+        };
+        if let Some(legend) = self.legend.as_mut() {
+            if over_legend || !matches!(event, Event::MouseMove { .. } | Event::MousePress { .. }) {
+                legend.handle_event(event);
+            }
+        }
+        self.drain_legend_toggles();
+        if over_legend {
+            return;
+        }
         match event {
             Event::MouseMove { pos } => {
                 let axis = self.axis_at(*pos);
@@ -1434,6 +1616,7 @@ impl EventHandler for RadarChart {
                 } else if axis_changed {
                     self.base.request_redraw();
                 }
+                self.sync_crosshair();
             }
             Event::MouseLeave { .. } => {
                 let left_axis = self.hovered_axis.take();
@@ -1447,6 +1630,7 @@ impl EventHandler for RadarChart {
                 if left_axis.is_some() || left_vertex.is_some() {
                     self.base.request_redraw();
                 }
+                self.sync_crosshair();
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 self.base.set_mouse_pressed(true);
@@ -1538,7 +1722,7 @@ impl RadarChart {
 
     /// The legend row under `pos`, when the inline legend is painted.
     fn legend_entry_at(&self, pos: Point) -> Option<usize> {
-        if !self.show_legend || self.series.len() <= 1 {
+        if self.legend.is_some() || !self.show_legend || self.series.len() <= 1 {
             return None;
         }
         let rect = self.geometry();
@@ -1750,6 +1934,28 @@ mod tests {
         // Series zero's colour must be on the canvas, which proves the polygon was
         // actually drawn rather than only stored.
         assert!(count_near(&rgba, (66, 133, 244)) > 0);
+    }
+
+    /// W11-03: a mounted standard legend toggles a series through the chart's existing
+    /// visibility path, and the legend's own entry follows it.
+    #[test]
+    fn an_attached_legend_toggle_hides_the_series() {
+        let mut chart = chart();
+        chart.add_series(vec![50.0, 90.0, 60.0, 85.0, 95.0]);
+        chart.set_series_names(vec!["First".to_string(), "Second".to_string()]);
+        chart.set_legend(Some(rust_widgets::widget::companions::Legend::new(Rect::new(
+            0, 0, 120, 60,
+        ))));
+        {
+            let legend = chart.legend().expect("attached");
+            assert_eq!(legend.entries().len(), 2);
+            assert_eq!(legend.entries()[0].label, "First");
+            assert_eq!(legend.entries()[1].label, "Second");
+            assert!(legend.entries()[0].visible);
+        }
+        chart.handle_event(&Event::mouse_press(10, 10, 1));
+        assert!(!chart.is_series_visible(0));
+        assert!(!chart.legend().expect("attached").entries()[0].visible);
     }
 
     #[test]

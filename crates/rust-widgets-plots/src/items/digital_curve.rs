@@ -160,6 +160,11 @@ impl PlotItem for DigitalCurveItem {
         &self.title
     }
 
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        let name = if self.title.is_empty() { "digital".to_string() } else { self.title.clone() };
+        vec![(name, self.points.clone())]
+    }
+
     fn is_visible(&self) -> bool {
         self.visible
     }

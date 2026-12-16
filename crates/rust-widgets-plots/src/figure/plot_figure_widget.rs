@@ -6,6 +6,7 @@
 use rust_widgets::core::{Rect, Size};
 use rust_widgets::event::{Event, EventHandler};
 use rust_widgets::render::RenderContext;
+use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use rust_widgets::widget::capability::WidgetProperties;
@@ -19,6 +20,8 @@ use crate::figure::{plot_figure::PlotFigure as PlotFigureModel, FigureGrid};
 pub struct PlotFigure {
     base: BaseWidget,
     model: PlotFigureModel,
+    /// Emitted with the activated cell index when a subplot is clicked.
+    pub subplot_activated: Signal1<usize>,
 }
 
 impl PlotFigure {
@@ -26,7 +29,11 @@ impl PlotFigure {
     pub fn new(geometry: Rect) -> Self {
         let grid = FigureGrid::new(1, 1).expect("1x1 grid is valid");
         let model = PlotFigureModel::new(geometry, grid);
-        Self { base: BaseWidget::new(WidgetKind::PlotFigure, geometry, "PlotFigure"), model }
+        Self {
+            base: BaseWidget::new(WidgetKind::PlotFigure, geometry, "PlotFigure"),
+            model,
+            subplot_activated: Signal1::new(),
+        }
     }
 
     /// Creates a figure with an explicit grid; falls back to 1x1 when the grid has zero size.
@@ -34,7 +41,11 @@ impl PlotFigure {
         let grid = FigureGrid::new(rows, columns)
             .unwrap_or_else(|_| FigureGrid::new(1, 1).expect("1x1 grid is valid"));
         let model = PlotFigureModel::new(geometry, grid);
-        Self { base: BaseWidget::new(WidgetKind::PlotFigure, geometry, "PlotFigure"), model }
+        Self {
+            base: BaseWidget::new(WidgetKind::PlotFigure, geometry, "PlotFigure"),
+            model,
+            subplot_activated: Signal1::new(),
+        }
     }
 
     /// Access to the figure model.
@@ -74,8 +85,31 @@ impl Widget for PlotFigure {
         Size::new(480, 360)
     }
 
+    fn accessible_name(&self) -> String {
+        if !self.title().trim().is_empty() {
+            return self.title().to_string();
+        }
+        let tooltip = self.tooltip().trim();
+        if !tooltip.is_empty() {
+            return tooltip.to_string();
+        }
+        format!("{:?}", self.kind())
+    }
+
     impl_draw_bridge!();
     impl_widget_property_hooks!();
+
+    fn event_signal_dyn(&self, name: &str) -> Option<rust_widgets::signal::EventSignalRef> {
+        use rust_widgets::signal::EventSignalRef;
+        match name {
+            "subplot_activated" => Some(EventSignalRef::mapped(
+                "subplot_activated",
+                &self.subplot_activated,
+                |index| CapabilityValue::UInt(*index as u64),
+            )),
+            _ => None,
+        }
+    }
 }
 
 impl WidgetProperties for PlotFigure {
@@ -108,6 +142,17 @@ impl WidgetProperties for PlotFigure {
 impl EventHandler for PlotFigure {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
+        if !self.base.is_enabled() {
+            return;
+        }
+        if let Event::MousePress { pos, button: 1, .. } = event {
+            self.model.set_rect(self.base.geometry());
+            if let Some((index, _)) =
+                self.model.placed_rects().into_iter().find(|(_, rect)| rect.contains_point(*pos))
+            {
+                self.subplot_activated.emit(index);
+            }
+        }
     }
 }
 

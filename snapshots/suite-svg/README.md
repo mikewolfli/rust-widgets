@@ -7,7 +7,9 @@ canonical factory name. Each control appears twice:
 * `<name>.light.svg` — the light one.
 
 Both files differ for every control; a pair that matched would prove nothing about the theme,
-which is why `tools/check_suite_snapshots.sh` fails on one.
+which is why `tools/check_suite_snapshots.sh` fails on one. The exporter applies
+`rust_widgets_suites::sample::apply` before drawing, so each picture shows the control with
+representative data. `control.md` renders this set as the **Suites controls** section.
 
 ## Why this is not `snapshots/svg/`
 

@@ -6,6 +6,67 @@
 
 use super::fitter::CurveFitter;
 
+/// Default sample count above which curve downsampling engages automatically.
+pub const DOWNSAMPLE_TRIGGER_POINTS: usize = 4_000;
+/// Default LTTB output budget.
+pub const DOWNSAMPLE_TARGET_POINTS: usize = 2_000;
+
+/// Downsampling policy attached to a curve item.
+///
+/// The default policy is LTTB with a 2,000-point budget and a 4,000-sample
+/// trigger, so small curves are never touched and dense curves are reduced
+/// before mapping. Variants keep the existing fitter types as the engine.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DownsamplePolicy {
+    /// Largest-triangle-three-buckets above `threshold` samples.
+    Lttb { target_points: usize, threshold: usize },
+    /// Min-max LTTB above `threshold` samples.
+    MinMaxLttb { target_points: usize, threshold: usize },
+    /// Adaptive render-time downsampler.
+    Adaptive(AdaptiveDownsampler),
+}
+
+impl Default for DownsamplePolicy {
+    fn default() -> Self {
+        Self::Lttb { target_points: DOWNSAMPLE_TARGET_POINTS, threshold: DOWNSAMPLE_TRIGGER_POINTS }
+    }
+}
+
+impl DownsamplePolicy {
+    /// An LTTB policy with explicit target and trigger.
+    pub fn lttb(target_points: usize, threshold: usize) -> Self {
+        Self::Lttb { target_points, threshold }
+    }
+
+    /// A min-max LTTB policy with explicit target and trigger.
+    pub fn min_max_lttb(target_points: usize, threshold: usize) -> Self {
+        Self::MinMaxLttb { target_points, threshold }
+    }
+
+    /// Whether the policy reduces a series of `point_count` samples.
+    pub fn should_downsample(&self, point_count: usize) -> bool {
+        match self {
+            Self::Lttb { target_points, threshold }
+            | Self::MinMaxLttb { target_points, threshold } => {
+                *target_points > 0 && point_count > (*threshold).max(*target_points)
+            }
+            Self::Adaptive(adaptive) => adaptive.should_downsample(point_count),
+        }
+    }
+
+    /// Applies the policy, returning the unchanged samples when it does not engage.
+    pub fn downsample(&self, points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        if !self.should_downsample(points.len()) {
+            return points.to_vec();
+        }
+        match self {
+            Self::Lttb { target_points, .. } => lttb(points, *target_points),
+            Self::MinMaxLttb { target_points, .. } => min_max_lttb(points, *target_points),
+            Self::Adaptive(adaptive) => adaptive.downsample(points),
+        }
+    }
+}
+
 /// Largest-triangle-three-buckets downsampler implementing [`CurveFitter`].
 ///
 /// The output never exceeds `target_points` samples and always keeps the first

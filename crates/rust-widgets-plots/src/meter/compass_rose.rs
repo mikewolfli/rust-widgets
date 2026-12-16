@@ -418,22 +418,26 @@ impl Draw for CompassRose {
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
         let ink = self.base.disabled_ink_on(ink, surface);
         let accent = self.base.disabled_ink_on(accent, surface);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
 
         context.fill_rect(rect, surface);
         let rose_radius = self.rose_radius().round().max(0.0) as u32;
+        // The vertex ring is the same for both styles, so build it once and reuse it.
+        let points = self.rose_points();
         match self.style {
             RoseStyle::Circle => {
                 context.draw_circle(center, rose_radius.max(1), ink);
                 context.draw_circle(center, (rose_radius / 2).max(1), muted);
             }
             RoseStyle::Fan => {
-                let points = self.rose_points();
                 if let (Some(first), Some(last)) = (points.first(), points.last()) {
                     context.draw_line(*first, *last, ink);
                 }
             }
         }
-        let points = self.rose_points();
         if points.len() >= 3 {
             context.draw_path(&points, true, accent.with_alpha_f32(0.35), true, 1);
             context.draw_path(&points, true, ink, false, 1);
@@ -441,6 +445,7 @@ impl Draw for CompassRose {
         if rose_radius > 0 {
             context.fill_circle(center, 2, accent);
         }
+        super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
     }
 }

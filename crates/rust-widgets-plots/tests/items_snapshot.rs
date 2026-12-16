@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 //! SVG snapshots for every 2D plot item family.
+//!
+//! Regenerate with `UPDATE_SNAPSHOTS=1 cargo test --manifest-path
+//! crates/rust-widgets-plots/Cargo.toml --all-features --test items_snapshot`;
+//! `tests/polar_smoke.rs` uses the same variable name.
 
 use rust_widgets::core::{Color, Point, Rect};
 use rust_widgets_plots::base::{
-    BoxSample, ColorMapPreset, Interval, MatrixRaster, SplineCurveFitter, VectorSample,
+    BoxSample, ColorMapPreset, GridField, Interval, MatrixRaster, SplineCurveFitter, VectorSample,
 };
 use rust_widgets_plots::engine::item::PlotItem;
 use rust_widgets_plots::engine::mapper::PointMapper;
@@ -390,62 +394,147 @@ fn snapshot_paint_record() {
 
 #[test]
 fn snapshot_text_label() {
-    let item = TextLabelItem::new("label", "Canvas label")
-        .with_alignment(TextAlignment::BottomRight)
-        .with_margin(8.0)
-        .with_padding(2.0)
-        .with_font_size(11.0)
-        .with_background(Some(Color::rgba(240, 240, 240, 200)));
-    let svg = render(&item, &mapper());
-    assert_snapshot("text_label", &svg);
+    let mut svg = SvgChartContext::new(WIDTH, HEIGHT);
+    let map = mapper();
+    let labels = [
+        TextLabelItem::new("top-left", "Top-left legend")
+            .with_alignment(TextAlignment::TopLeft)
+            .with_margin(10.0)
+            .with_padding(3.0)
+            .with_font_size(13.0)
+            .with_background(Some(Color::rgba(240, 240, 240, 200))),
+        TextLabelItem::new("center", "Centred callout")
+            .with_alignment(TextAlignment::Center)
+            .with_margin(4.0)
+            .with_padding(2.0)
+            .with_font_size(16.0)
+            .with_background(Some(Color::rgba(220, 235, 250, 220))),
+        TextLabelItem::new("bottom-right", "Bottom-right note")
+            .with_alignment(TextAlignment::BottomRight)
+            .with_margin(8.0)
+            .with_padding(2.0)
+            .with_font_size(10.0)
+            .with_background(Some(Color::rgba(240, 240, 240, 200))),
+    ];
+    for label in &labels {
+        label.draw(&map, &mut svg);
+    }
+    assert_snapshot("text_label", &svg.to_svg_string());
 }
 
 #[test]
 fn snapshot_annotation() {
-    let item = AnnotationItem::new("note", "Peak (5.0, 7.0)", 5.0, 7.0)
-        .with_pixel_offset(8.0, -18.0)
-        .with_padding(3.0)
-        .with_font_size(11.0)
-        .with_background(Some(Color::rgba(255, 255, 255, 235)))
-        .with_text_color(Color::rgb(30, 30, 30));
-    let svg = render(&item, &mapper());
-    assert_snapshot("annotation", &svg);
+    let mut svg = SvgChartContext::new(WIDTH, HEIGHT);
+    let map = mapper();
+    let annotations = [
+        AnnotationItem::new("peak", "Peak (5.0, 7.0)", 5.0, 7.0)
+            .with_pixel_offset(8.0, -18.0)
+            .with_padding(3.0)
+            .with_font_size(12.0)
+            .with_background(Some(Color::rgba(255, 255, 255, 235)))
+            .with_text_color(Color::rgb(30, 30, 30)),
+        AnnotationItem::new("low", "Low (2.0, 2.5)", 2.0, 2.5)
+            .with_pixel_offset(-14.0, 16.0)
+            .with_padding(4.0)
+            .with_font_size(9.0)
+            .with_background(Some(Color::rgba(230, 245, 230, 235)))
+            .with_text_color(Color::rgb(20, 90, 30)),
+        AnnotationItem::new("edge", "Edge (8.8, 8.2)", 8.8, 8.2)
+            .with_pixel_offset(6.0, 4.0)
+            .with_padding(2.0)
+            .with_font_size(14.0)
+            .with_background(Some(Color::rgba(250, 235, 220, 235)))
+            .with_text_color(Color::rgb(120, 40, 10)),
+    ];
+    for annotation in &annotations {
+        annotation.draw(&map, &mut svg);
+    }
+    assert_snapshot("annotation", &svg.to_svg_string());
 }
 
 #[test]
 fn snapshot_image() {
-    let pixels = vec![
-        Color::rgb(255, 0, 0),
-        Color::rgb(0, 255, 0),
-        Color::rgb(0, 0, 255),
-        Color::rgb(255, 255, 0),
-    ];
-    let image = ImageData::new(2, 2, pixels).expect("valid image");
+    // A 20x14 procedural gradient wave so the snapshot shows real pixel content
+    // instead of a 2x2 flat block.
+    let (width, height) = (20usize, 14usize);
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        for x in 0..width {
+            let fx = x as f32 / (width - 1) as f32;
+            let fy = y as f32 / (height - 1) as f32;
+            let r = (fx * 255.0) as u8;
+            let g = (fy * 255.0) as u8;
+            let b = (((fx + fy) * 0.5 + 0.25 * (fx * 12.0).sin()) * 255.0).clamp(0.0, 255.0) as u8;
+            pixels.push(Color::rgb(r, g, b));
+        }
+    }
+    let image = ImageData::new(width, height, pixels).expect("valid image");
     let item = ImageItem::new("image", image)
-        .with_data_rect(1.0, 2.0, 4.0, 4.0)
+        .with_data_rect(1.0, 2.0, 8.0, 5.5)
         .with_tint(Some(Color::rgb(255, 220, 200)));
     let svg = render(&item, &mapper());
     assert_snapshot("image", &svg);
 }
 
 #[test]
+fn snapshot_contour() {
+    let (rows, columns) = (18, 22);
+    let mut values = Vec::with_capacity(rows * columns);
+    for y in 0..rows {
+        for x in 0..columns {
+            let fx = x as f64 / (columns - 1) as f64;
+            let fy = y as f64 / (rows - 1) as f64;
+            values.push((fx * 6.0).sin() * (fy * 3.0).cos() * 4.0 + (fx - 0.5).powi(2) * 8.0 + 5.0);
+        }
+    }
+    let field =
+        GridField::new(rows, columns, values, Interval::new(0.0, 10.0), Interval::new(0.0, 10.0))
+            .expect("valid grid");
+    let item = ContourItem::new("contour", field)
+        .with_levels(vec![2.0, 4.0, 6.0, 8.0])
+        .with_labels(true)
+        .with_line_width(1.5)
+        .with_color(Color::rgb(31, 119, 180));
+    let svg = render(&item, &mapper());
+    assert_snapshot("contour", &svg);
+}
+
+#[test]
 fn snapshot_digital_curve() {
-    let item = DigitalCurveItem::new(
-        "clock",
-        vec![(0.5, 0.0), (2.0, 1.0), (4.0, 1.0), (5.0, 0.0), (8.0, 1.0)],
-    )
-    .with_color(Color::rgb(40, 120, 220));
+    // 60 clock samples with irregular pulse widths so the step shape is real.
+    let mut points = Vec::with_capacity(60);
+    let mut level = 0.0;
+    for index in 0..60 {
+        let x = 0.2 + index as f64 * 0.16;
+        if index % 7 == 0 || index % 11 == 3 {
+            level = if level > 0.5 { 0.0 } else { 1.0 };
+        }
+        points.push((x, level));
+    }
+    let item = DigitalCurveItem::new("clock", points).with_color(Color::rgb(40, 120, 220));
     let svg = render(&item, &mapper());
     assert_snapshot("digital_curve", &svg);
 }
 
 #[test]
 fn snapshot_histogram2d() {
-    let points = [(1.0, 1.0), (1.5, 1.5), (8.0, 8.0), (2.0, 8.0), (6.0, 3.0), (7.0, 4.0)];
+    // 240 deterministic bivariate samples across two clusters.
+    let mut seed = 0x1234_5678_9abc_def0u64;
+    let mut next = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+    };
+    let mut points = Vec::with_capacity(240);
+    for index in 0..240 {
+        let (cx, cy) = if index % 2 == 0 { (3.2, 6.8) } else { (7.1, 3.4) };
+        let x = (cx + (next() - 0.5) * 3.4).clamp(0.05, 9.95);
+        let y = (cy + (next() - 0.5) * 3.4).clamp(0.05, 9.95);
+        points.push((x, y));
+    }
     let item = Histogram2DItem::from_points(
         "hist2d",
-        4,
-        4,
+        10,
+        10,
         Interval::new(0.0, 10.0),
         Interval::new(0.0, 10.0),
         &points,

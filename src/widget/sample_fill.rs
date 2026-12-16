@@ -15,6 +15,16 @@
 //! seed their own data, which is why their snapshots have 30–2073 shapes. They are the existence proof
 //! that seeding is the right fix and the evidence for where it is still missing.
 //!
+//! # Division of sample-data responsibility (W11-07)
+//!
+//! A constructor may seed a minimal representative default where the factory entry is the only place
+//! the control's data shape is known (`create_step_strip`, `create_chip`, and the plots-package
+//! constructors). This table is the verification-only enrichment applied **after** construction for
+//! controls whose constructors return an honest empty state, and the plots package keeps its half of
+//! the same table in `crates/rust-widgets-plots/src/sample.rs`. The two halves are one convention:
+//! constructor defaults belong to the control's entry point, verification samples belong to these
+//! tables, and the production factory path never consults a sample table.
+//!
 //! # Why this is a separate step and not part of `WidgetFactory::create`
 //!
 //! `create` is the production construction path: the C ABI, the JSON loader, the designer and every host

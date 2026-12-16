@@ -209,9 +209,43 @@ def family_names() -> set[str]:
     return {path.name for path in pathlib.Path("src/widget").iterdir() if path.is_dir()}
 
 
+PLOTS_CAPABILITY = pathlib.Path("crates/rust-widgets-plots/src/capability/mod.rs")
+
+
+def plots_package_facts(index) -> dict[str, int]:
+    """Plots control/kind totals derived from that package's capability table.
+
+    Derived rather than typed so a newly registered plots control rewrites the page instead of
+    leaving the paragraph stale. "Shared" kinds are variants the root capability table also
+    declares; "additional" kinds are declared only by the plots package.
+    """
+    if not PLOTS_CAPABILITY.is_file():
+        return {"controls": 0, "kinds": 0, "shared": 0, "additional": 0}
+    source = PLOTS_CAPABILITY.read_text(encoding="utf-8")
+    bodies = re.findall(r"fn \w+\(\) -> WidgetCapability \{(.*?)\n\}", source, re.S)
+    controls = 0
+    kinds: set[str] = set()
+    for body in bodies:
+        if re.search(r'canonical_name:\s*"[^"]+"', body):
+            controls += 1
+        kind = re.search(r"kind:\s*WidgetKind::(\w+)", body)
+        if kind:
+            kinds.add(kind.group(1))
+    root_kinds = set(
+        re.findall(r"kind:\s*WidgetKind::(\w+)", index.read_capability_properties())
+    )
+    return {
+        "controls": controls,
+        "kinds": len(kinds),
+        "shared": len(kinds & root_kinds),
+        "additional": len(kinds - root_kinds),
+    }
+
+
 def render() -> str:
     codemap = load("gen_codemap_counts.py")
     index = load("generate_control_index.py")
+    plots = plots_package_facts(index)
 
     grouped = codemap.family_members()
     kinds = codemap.variants()
@@ -257,6 +291,13 @@ def render() -> str:
         "Suites controls (`crates/rust-widgets-suites`: form, webview, finance, maps, project,",
         "devtools, media playback) are not in this table: they are optional packages installed into",
         "the same factory, and `check_suite_control_count.sh` owns their census.",
+        "",
+        "Plots controls (`crates/rust-widgets-plots`: charts, items, polar, meter, figure and 3D)",
+        "are another optional package installed into the same factory: `rust_widgets_plots::install`",
+        f"registers {plots['controls']} controls (canonical names) using {plots['kinds']} distinct `WidgetKind`",
+        f"variants ({plots['shared']} shared with the core registry above and {plots['additional']} additional",
+        "kinds that package constructs). `docs/WIDGET_GALLERY.md` records the kind split and",
+        "`crates/rust-widgets-plots/README.md` lists the feature groups.",
         "",
         "## 2. Families (membership derived from the registry)",
         "",

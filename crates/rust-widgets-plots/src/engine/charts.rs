@@ -495,36 +495,38 @@ fn draw_attached_axes(
         let color = axis_chrome_color(0.55);
         for step in 0..=4 {
             let value = low + span * f64::from(step) / 4.0;
-            let mut label = String::new();
-            let _ = core::fmt::Write::write_fmt(&mut label, format_args!("{value:.1}"));
-            match edge {
-                AxisEdge::Left => {
-                    let y = layout.plot_y + layout.plot_h * (1.0 - step as f32 / 4.0);
-                    context.draw_text(
-                        &label,
-                        Point::from_f32(layout.plot_x - 52.0, y + 4.0),
-                        9.0,
-                        color,
-                    );
-                }
-                AxisEdge::Right => {
-                    let y = layout.plot_y + layout.plot_h * (1.0 - step as f32 / 4.0);
-                    context.draw_text(
-                        &label,
-                        Point::from_f32(layout.plot_x + layout.plot_w + 6.0, y + 4.0),
-                        9.0,
-                        color,
-                    );
-                }
-                AxisEdge::Top | AxisEdge::Bottom => {
-                    let x = layout.plot_x + layout.plot_w * (step as f32 / 4.0);
-                    let y = if matches!(edge, AxisEdge::Top) {
-                        layout.plot_y - 14.0
-                    } else {
-                        layout.plot_y + layout.plot_h + 18.0
-                    };
-                    context.draw_text(&label, Point::from_f32(x - 10.0, y), 9.0, color);
-                }
+            let (x, y) = match edge {
+                AxisEdge::Left => (
+                    layout.plot_x - 52.0,
+                    layout.plot_y + layout.plot_h * (1.0 - step as f32 / 4.0) + 4.0,
+                ),
+                AxisEdge::Right => (
+                    layout.plot_x + layout.plot_w + 6.0,
+                    layout.plot_y + layout.plot_h * (1.0 - step as f32 / 4.0) + 4.0,
+                ),
+                AxisEdge::Top => (
+                    layout.plot_x + layout.plot_w * (step as f32 / 4.0) - 10.0,
+                    layout.plot_y - 14.0,
+                ),
+                AxisEdge::Bottom => (
+                    layout.plot_x + layout.plot_w * (step as f32 / 4.0) - 10.0,
+                    layout.plot_y + layout.plot_h + 18.0,
+                ),
+            };
+            if vertical {
+                Y_TICK_LABEL.with(|label| {
+                    let mut label = label.borrow_mut();
+                    label.clear();
+                    let _ = core::fmt::Write::write_fmt(&mut *label, format_args!("{value:.1}"));
+                    context.draw_text(&label, Point::from_f32(x, y), 9.0, color);
+                });
+            } else {
+                X_TICK_LABEL.with(|label| {
+                    let mut label = label.borrow_mut();
+                    label.clear();
+                    let _ = core::fmt::Write::write_fmt(&mut *label, format_args!("{value:.1}"));
+                    context.draw_text(&label, Point::from_f32(x, y), 9.0, color);
+                });
             }
         }
         if !axis.label.is_empty() {

@@ -453,6 +453,10 @@ impl Draw for DialNeedle {
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
         let ink = self.base.disabled_ink_on(ink, surface);
         let accent = self.base.disabled_ink_on(accent, surface);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
 
         context.fill_rect(rect, surface);
         let tip = self.needle_tip();
@@ -481,6 +485,7 @@ impl Draw for DialNeedle {
         if self.hub_radius > 0 {
             context.fill_circle(center, self.hub_radius, ink);
         }
+        super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
     }
 }

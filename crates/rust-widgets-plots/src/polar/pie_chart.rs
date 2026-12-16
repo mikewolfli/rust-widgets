@@ -144,6 +144,7 @@ pub struct PieChart {
     last_legend_area: Option<LegendArea>,
     /// An attached standard legend; when set it replaces the self-drawn column.
     legend: Option<Legend>,
+    crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
     /// The rows the attached legend should show, and the slice revision they were built from.
     ///
     /// `sync_legend` runs on every paint; without this cache it rebuilt a `Vec<LegendEntry>` and
@@ -224,6 +225,7 @@ impl PieChart {
             legend_scroll: 0,
             last_legend_area: None,
             legend: None,
+            crosshair: None,
             legend_entries_cache: None,
             legend_events: rust_widgets::compat::Arc::new(rust_widgets::compat::Mutex::new(
                 rust_widgets::compat::Vec::new(),
@@ -459,6 +461,39 @@ impl PieChart {
     /// The attached standard legend mutably, when one is mounted.
     pub fn legend_mut(&mut self) -> Option<&mut Legend> {
         self.legend.as_mut()
+    }
+
+    /// Attaches a crosshair companion driven by the hovered slice.
+    pub fn set_crosshair(
+        &mut self,
+        crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
+    ) {
+        self.crosshair = crosshair;
+        self.sync_crosshair();
+        self.base.request_redraw();
+    }
+
+    /// The attached crosshair, when one is mounted.
+    pub fn crosshair(&self) -> Option<&crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_ref()
+    }
+
+    /// The attached crosshair mutably, when one is mounted.
+    pub fn crosshair_mut(&mut self) -> Option<&mut crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_mut()
+    }
+
+    fn sync_crosshair(&mut self) {
+        let Some(crosshair) = self.crosshair.as_mut() else {
+            return;
+        };
+        match (self.hovered_slice, self.last_pointer) {
+            (Some(index), Some(point)) => {
+                let value = self.slices.get(index).map(|slice| slice.value).unwrap_or(0.0);
+                crosshair.show_at_data(point, (index as f64, value));
+            }
+            _ => crosshair.hide(),
+        }
     }
 
     /// The entries the attached legend should show for the current slices.
@@ -1700,6 +1735,10 @@ impl Draw for PieChart {
                 legend.draw(context);
             }
         }
+        if let Some(crosshair) = self.crosshair.as_mut() {
+            crosshair.base_mut().set_geometry(rect);
+            crosshair.draw(context);
+        }
     }
 }
 
@@ -1738,12 +1777,14 @@ impl EventHandler for PieChart {
                     }
                     self.base.request_redraw();
                 }
+                self.sync_crosshair();
             }
             Event::MouseLeave { .. } => {
                 if let Some(index) = self.hovered_slice.take() {
                     self.slice_unhovered.emit(index);
                     self.base.request_redraw();
                 }
+                self.sync_crosshair();
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 // A legend row toggles its slice; it is not a pie hit, so consume it first.

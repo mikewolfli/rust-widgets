@@ -789,7 +789,16 @@ in `snapshots/suite-svg/` and need their own gate.
 
 | gate | injected | reported |
 |---|---|---|
-| `check_suite_snapshots.sh` | appended one byte to `snapshots/suite-svg/map_view.svg` | `[2/3] regenerate with the suite exporter and compare byte for byte` / `FAIL  the committed suite snapshots differ from a fresh export:` (the SHA-256 line for `map_view.svg` changes), exit 1. Restored from the saved copy; re-run `PASS  regeneration reproduces every committed byte` / `checked=38`, exit 0 |
+| `check_suite_snapshots.sh` | appended one byte to `snapshots/suite-svg/map_view.svg` | `[2/3] regenerate with the suite exporter and compare byte for byte` / `FAIL  the committed suite snapshots differ from a fresh export:` (the SHA-256 line for `map_view.svg` changes), exit 1. Restored from the saved copy; re-run `PASS  regeneration reproduces every committed byte` / `checked=40`, exit 0 |
+
+## Plot control snapshot set (2026-12-17)
+
+The plots package registers controls the core and suite exporters cannot see, so their pictures live
+in `snapshots/plots-svg/` and need their own gate (`tools/check_plots_snapshots.sh`).
+
+| gate | injected | reported |
+|---|---|---|
+| `check_plots_snapshots.sh` | appended one byte to `snapshots/plots-svg/bar_chart.svg` | `[2/3] regenerate with the plots exporter and compare byte for byte` / `FAIL  the committed plot snapshots differ from a fresh export:` (the SHA-256 line for `bar_chart.svg` changes), exit 1. Re-run `PASS  regeneration reproduces every committed byte` / `checked=29`, exit 0 |
 
 ## Control five-element coverage (BLUE32 S2-01, 2026-12-03)
 

@@ -276,4 +276,4 @@
 | `WidgetKind` variants | 241 |
 | shipped by the stripped profiles | 58 |
 | shipped only by the unstripped profiles | 183 |
-| distinct capability rows consulted | 294 |
+| distinct capability rows consulted | 300 |

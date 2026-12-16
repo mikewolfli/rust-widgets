@@ -10,14 +10,17 @@
 //! composition model used by the engine layer; widget/factory registration is a
 //! separate step.
 
+use core::cell::RefCell;
+
 use rust_widgets::core::{Color, Point, Rect};
 
-use crate::base::Interval;
+use crate::base::{Interval, ScaleTransform};
+use crate::engine::charts::axis_chrome_color;
 use crate::engine::item::PlotItem;
-use crate::engine::legend::{draw_legend_entries, LegendModel};
+use crate::engine::legend::{draw_legend_entries, LegendModel, PlotLegendItem};
 use crate::engine::mapper::PointMapper;
 use crate::engine::plot_layout::{PlotLayout, PlotLayoutConfig};
-use crate::engine::scale_draw::{AxisScaleDraw, TickAxis};
+use crate::engine::scale_draw::{AxisKind, AxisScaleDraw, TickAxis};
 use crate::engine::svg::SvgChartContext;
 use crate::engine::types::ChartContext;
 
@@ -30,18 +33,33 @@ pub struct PlotAxis {
     pub range: Interval,
     /// Number of tick intervals.
     pub tick_count: usize,
+    /// How ticks are spaced and labelled.
+    pub axis_kind: AxisKind,
 }
 
 impl PlotAxis {
     /// Creates an axis with a label and explicit range.
     pub fn new(label: impl Into<String>, range: Interval) -> Self {
-        Self { label: label.into(), range, tick_count: 5 }
+        Self { label: label.into(), range, tick_count: 5, axis_kind: AxisKind::Linear }
     }
 
     /// Builder helper setting the tick interval count.
     pub fn with_tick_count(mut self, tick_count: usize) -> Self {
         self.tick_count = tick_count.max(1);
         self
+    }
+
+    /// Builder helper selecting the axis kind.
+    pub fn with_axis_kind(mut self, axis_kind: AxisKind) -> Self {
+        self.axis_kind = axis_kind;
+        self
+    }
+}
+
+fn axis_transform(kind: AxisKind) -> ScaleTransform {
+    match kind {
+        AxisKind::Log => ScaleTransform::Logarithmic { min_positive: 1e-12 },
+        AxisKind::Linear | AxisKind::Date => ScaleTransform::Linear,
     }
 }
 
@@ -61,6 +79,49 @@ fn palette_color(index: usize) -> Color {
     LEGEND_PALETTE[index % LEGEND_PALETTE.len()]
 }
 
+/// The axis inputs that decide a cached [`AxisScaleDraw`]'s tick list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PlotAxisKey {
+    min_bits: u64,
+    max_bits: u64,
+    tick_count: usize,
+    axis_kind: AxisKind,
+}
+
+impl PlotAxisKey {
+    fn of(axis: &PlotAxis) -> Self {
+        Self {
+            min_bits: axis.range.min.to_bits(),
+            max_bits: axis.range.max.to_bits(),
+            tick_count: axis.tick_count.max(1),
+            axis_kind: axis.axis_kind,
+        }
+    }
+}
+
+/// Cached scale renderers for both axes, rebuilt only when an axis changes.
+struct PlotScaleCache {
+    x_key: PlotAxisKey,
+    y_key: PlotAxisKey,
+    x_scale: AxisScaleDraw,
+    y_scale: AxisScaleDraw,
+}
+
+impl PlotScaleCache {
+    fn new(x_axis: &PlotAxis, y_axis: &PlotAxis) -> Self {
+        Self {
+            x_key: PlotAxisKey::of(x_axis),
+            y_key: PlotAxisKey::of(y_axis),
+            x_scale: AxisScaleDraw::new()
+                .with_tick_count(x_axis.tick_count)
+                .with_axis_kind(x_axis.axis_kind),
+            y_scale: AxisScaleDraw::new()
+                .with_tick_count(y_axis.tick_count)
+                .with_axis_kind(y_axis.axis_kind),
+        }
+    }
+}
+
 /// Headless aggregate of plot items, axes, grid and legend.
 pub struct Plot2D {
     title: String,
@@ -73,6 +134,8 @@ pub struct Plot2D {
     layout_config: PlotLayoutConfig,
     show_axes: bool,
     show_title: bool,
+    legend_item: Option<PlotLegendItem>,
+    scale_cache: RefCell<Option<PlotScaleCache>>,
 }
 
 impl Default for Plot2D {
@@ -95,6 +158,8 @@ impl Plot2D {
             layout_config: PlotLayoutConfig::default(),
             show_axes: true,
             show_title: true,
+            legend_item: None,
+            scale_cache: RefCell::new(None),
         }
     }
 
@@ -121,12 +186,14 @@ impl Plot2D {
 
     /// Mutable access to the x axis definition.
     pub fn x_axis_mut(&mut self) -> &mut PlotAxis {
+        *self.scale_cache.borrow_mut() = None;
         &mut self.x_axis
     }
 
     /// Replaces the x axis definition.
     pub fn set_x_axis(&mut self, axis: PlotAxis) {
         self.x_axis = axis;
+        *self.scale_cache.borrow_mut() = None;
     }
 
     /// The y axis definition.
@@ -136,12 +203,14 @@ impl Plot2D {
 
     /// Mutable access to the y axis definition.
     pub fn y_axis_mut(&mut self) -> &mut PlotAxis {
+        *self.scale_cache.borrow_mut() = None;
         &mut self.y_axis
     }
 
     /// Replaces the y axis definition.
     pub fn set_y_axis(&mut self, axis: PlotAxis) {
         self.y_axis = axis;
+        *self.scale_cache.borrow_mut() = None;
     }
 
     /// Adds an item on top of the z order and returns its index.
@@ -156,6 +225,7 @@ impl Plot2D {
             if !label.is_empty() && !self.legend.entries().iter().any(|entry| entry.label == label)
             {
                 self.legend.add_entry(label, palette_color(index));
+                self.sync_legend_item_entries();
             }
         }
         index
@@ -169,6 +239,7 @@ impl Plot2D {
             self.legend.entries().iter().position(|entry| entry.label == title)
         {
             self.legend.remove_entry(entry_index);
+            self.sync_legend_item_entries();
         }
         Some(removed)
     }
@@ -216,6 +287,81 @@ impl Plot2D {
     /// Replaces the plot legend model.
     pub fn set_legend(&mut self, legend: LegendModel) {
         self.legend = legend;
+        self.sync_legend_item_entries();
+    }
+
+    /// Attaches an interactive legend item that replaces the plain legend painting.
+    pub fn attach_legend_item(&mut self, mut item: PlotLegendItem) {
+        item.model_mut().set_entries(self.legend.entries());
+        self.legend_item = Some(item);
+    }
+
+    /// Detaches the interactive legend item, restoring the plain legend painting.
+    pub fn detach_legend_item(&mut self) -> Option<PlotLegendItem> {
+        self.legend_item.take()
+    }
+
+    /// The attached interactive legend item, when one is mounted.
+    pub fn legend_item(&self) -> Option<&PlotLegendItem> {
+        self.legend_item.as_ref()
+    }
+
+    /// The attached interactive legend item mutably, when one is mounted.
+    pub fn legend_item_mut(&mut self) -> Option<&mut PlotLegendItem> {
+        self.legend_item.as_mut()
+    }
+
+    /// Whether an interactive legend item is attached.
+    pub fn is_legend_item_attached(&self) -> bool {
+        self.legend_item.is_some()
+    }
+
+    /// Copies the current legend entries into the attached legend item.
+    pub fn sync_legend_item_entries(&mut self) {
+        if let Some(item) = self.legend_item.as_mut() {
+            item.model_mut().set_entries(self.legend.entries());
+        }
+    }
+
+    /// Applies a visibility toggle made on the attached legend item back to the
+    /// model legend entries and the matching items.
+    pub fn sync_from_legend_item(&mut self) -> bool {
+        let Some(item) = self.legend_item.as_ref() else {
+            return false;
+        };
+        let entries = item.entries().to_vec();
+        let mut changed = false;
+        for (target, source) in self.legend.entries_mut().iter_mut().zip(entries.iter()) {
+            if target.visible != source.visible {
+                target.visible = source.visible;
+                changed = true;
+            }
+        }
+        for entry in entries.iter() {
+            for item in self.items.iter_mut() {
+                let label = item.legend_label().unwrap_or_else(|| item.title());
+                if label == entry.label && item.is_visible() != entry.visible {
+                    item.set_visible(entry.visible);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// The legend rectangle for `bounds` using the current layout configuration.
+    pub fn legend_bounds(&self, bounds: Rect) -> Rect {
+        let layout = self.layout_in(bounds);
+        if layout.legend.width == 0 || layout.legend.height == 0 {
+            return Rect::new(0, 0, 0, 0);
+        }
+        let inset = 6u32;
+        Rect::new(
+            layout.legend.x.saturating_add(inset as i32),
+            layout.legend.y.saturating_add(inset as i32),
+            layout.legend.width.saturating_sub(inset.saturating_mul(2)),
+            layout.legend.height.saturating_sub(inset.saturating_mul(2)),
+        )
     }
 
     /// Whether the reserved legend region is drawn.
@@ -260,11 +406,16 @@ impl Plot2D {
 
     /// Computes the five-region layout for a `width x height` canvas.
     pub fn layout(&self, width: u32, height: u32) -> PlotLayout {
+        self.layout_in(Rect::new(0, 0, width, height))
+    }
+
+    /// Computes the five-region layout for an arbitrary bounds rectangle.
+    pub fn layout_in(&self, bounds: Rect) -> PlotLayout {
         let mut config = self.layout_config;
         config.has_title = self.show_title && !self.title.is_empty();
         config.has_legend = self.legend_visible && !self.legend.is_empty();
         config.has_axes = self.show_axes;
-        PlotLayout::compute(Rect::new(0, 0, width, height), config)
+        PlotLayout::compute(bounds, config)
     }
 
     /// Builds the point mapper for a `width x height` canvas at origin `(0, 0)`.
@@ -272,7 +423,13 @@ impl Plot2D {
     /// The mapper matches the one used by [`Self::draw`] and [`Self::to_svg`].
     pub fn mapper(&self, width: u32, height: u32) -> PointMapper {
         let layout = self.layout(width, height);
-        PointMapper::new(layout.canvas, self.x_axis.range, self.y_axis.range)
+        PointMapper::with_transforms(
+            layout.canvas,
+            self.x_axis.range,
+            self.y_axis.range,
+            axis_transform(self.x_axis.axis_kind),
+            axis_transform(self.y_axis.axis_kind),
+        )
     }
 
     /// Converts data coordinates into screen pixels on a `width x height` canvas.
@@ -339,14 +496,19 @@ impl Plot2D {
 
     /// Draws background, title, grid, axes, items and legend into `ctx`.
     pub fn draw(&self, ctx: &mut dyn ChartContext, bounds: Rect) {
-        let mut config = self.layout_config;
-        config.has_title = self.show_title && !self.title.is_empty();
-        config.has_legend = self.legend_visible && !self.legend.is_empty();
-        config.has_axes = self.show_axes;
-        let layout = PlotLayout::compute(bounds, config);
+        let layout = self.layout_in(bounds);
+        // Chrome follows the shared appearance palette rather than a light-chart
+        // assumption: the background is the surface, text is the ink, and grid and
+        // axes are steps along the same surface-to-ink blend the cartesian engine uses.
+        let (surface, ink) = rust_widgets::style::palette_shared()
+            .map(|colors| (colors.background, colors.foreground))
+            .unwrap_or((Color::WHITE, Color::BLACK));
+        let grid_color = axis_chrome_color(0.16);
+        let axis_color = axis_chrome_color(0.45);
+        let label_color = axis_chrome_color(0.70);
 
         if bounds.width > 0 && bounds.height > 0 {
-            ctx.draw_rect(bounds, Color::rgb(255, 255, 255));
+            ctx.draw_rect(bounds, surface);
         }
 
         // Title centered in the title band (through the shared top-left line box primitive).
@@ -355,20 +517,44 @@ impl Plot2D {
             let width = ctx.measure_text(&self.title, font_size);
             let x = layout.title.x as f32 + (layout.title.width as f32 - width).max(0.0) * 0.5;
             let line = ctx.text_line(layout.title, font_size);
-            ctx.draw_text(&self.title, Point::from_f32(x, line.y as f32), font_size, Color::BLACK);
+            ctx.draw_text(&self.title, Point::from_f32(x, line.y as f32), font_size, ink);
         }
 
-        let mapper = PointMapper::new(layout.canvas, self.x_axis.range, self.y_axis.range);
+        let mapper = PointMapper::with_transforms(
+            layout.canvas,
+            self.x_axis.range,
+            self.y_axis.range,
+            axis_transform(self.x_axis.axis_kind),
+            axis_transform(self.y_axis.axis_kind),
+        );
         let canvas = layout.canvas;
 
+        // Build (or reuse) both scale renderers once per draw. Each scale caches its
+        // tick values and formatted labels internally, so the grid pass and the axis
+        // pass below share one tick computation instead of repeating it per frame.
+        {
+            let x_key = PlotAxisKey::of(&self.x_axis);
+            let y_key = PlotAxisKey::of(&self.y_axis);
+            let needs_rebuild = {
+                let cache = self.scale_cache.borrow();
+                cache.as_ref().is_none_or(|cached| cached.x_key != x_key || cached.y_key != y_key)
+            };
+            if needs_rebuild {
+                *self.scale_cache.borrow_mut() =
+                    Some(PlotScaleCache::new(&self.x_axis, &self.y_axis));
+            }
+        }
+        let scale_cache = self.scale_cache.borrow();
+        let Some(scale_cache) = scale_cache.as_ref() else {
+            return;
+        };
+
         if self.grid && canvas.width > 0 && canvas.height > 0 {
-            let grid_color = Color::rgb(225, 225, 225);
-            let x_scale = AxisScaleDraw::new().with_tick_count(self.x_axis.tick_count);
             let left = canvas.x as f32;
             let right = left + canvas.width as f32;
             let top = canvas.y as f32;
             let bottom = top + canvas.height as f32;
-            for value in x_scale.tick_values(self.x_axis.range) {
+            scale_cache.x_scale.for_each_tick(self.x_axis.range, |value, _| {
                 if let Some(px) = mapper.map_x(value) {
                     ctx.draw_line(
                         Point::from_f32(px, top),
@@ -377,9 +563,8 @@ impl Plot2D {
                         grid_color,
                     );
                 }
-            }
-            let y_scale = AxisScaleDraw::new().with_tick_count(self.y_axis.tick_count);
-            for value in y_scale.tick_values(self.y_axis.range) {
+            });
+            scale_cache.y_scale.for_each_tick(self.y_axis.range, |value, _| {
                 if let Some(py) = mapper.map_y(value) {
                     ctx.draw_line(
                         Point::from_f32(left, py),
@@ -388,22 +573,31 @@ impl Plot2D {
                         grid_color,
                     );
                 }
-            }
+            });
         }
 
         if self.show_axes && canvas.width > 0 && canvas.height > 0 {
-            let axis_color = Color::rgb(50, 50, 50);
-            let x_scale = AxisScaleDraw::new().with_tick_count(self.x_axis.tick_count);
-            x_scale.draw_axis(ctx, self.x_axis.range, canvas, TickAxis::Horizontal, axis_color);
-            let y_scale = AxisScaleDraw::new().with_tick_count(self.y_axis.tick_count);
-            y_scale.draw_axis(ctx, self.y_axis.range, canvas, TickAxis::Vertical, axis_color);
+            scale_cache.x_scale.draw_axis(
+                ctx,
+                self.x_axis.range,
+                canvas,
+                TickAxis::Horizontal,
+                axis_color,
+            );
+            scale_cache.y_scale.draw_axis(
+                ctx,
+                self.y_axis.range,
+                canvas,
+                TickAxis::Vertical,
+                axis_color,
+            );
 
             if !self.x_axis.label.is_empty() && layout.axis.height > 0 {
                 let font_size = 11.0_f32;
                 let width = ctx.measure_text(&self.x_axis.label, font_size);
                 let x = layout.axis.x as f32 + (layout.axis.width as f32 - width).max(0.0) * 0.5;
                 let y = layout.axis.y as f32 + layout.axis.height.saturating_sub(14) as f32;
-                ctx.draw_text(&self.x_axis.label, Point::from_f32(x, y), font_size, Color::BLACK);
+                ctx.draw_text(&self.x_axis.label, Point::from_f32(x, y), font_size, label_color);
             }
             if !self.y_axis.label.is_empty() {
                 // Place the y caption above the axis's top-left corner instead of
@@ -411,7 +605,7 @@ impl Plot2D {
                 let font_size = 11.0_f32;
                 let x = canvas.x as f32;
                 let y = (canvas.y as f32 - 15.0).max(layout.bounds.y as f32 + 2.0);
-                ctx.draw_text(&self.y_axis.label, Point::from_f32(x, y), font_size, Color::BLACK);
+                ctx.draw_text(&self.y_axis.label, Point::from_f32(x, y), font_size, label_color);
             }
         }
 
@@ -432,8 +626,8 @@ impl Plot2D {
                 layout.legend.height.saturating_sub(inset.saturating_mul(2)),
             );
             if legend_area.width > 0 && legend_area.height > 0 {
-                ctx.draw_rect(legend_area, Color::rgba(255, 255, 255, 235));
-                let border = Color::rgb(220, 220, 220);
+                ctx.draw_rect(legend_area, surface.with_alpha(235));
+                let border = axis_chrome_color(0.16);
                 let left = legend_area.x as f32;
                 let top = legend_area.y as f32;
                 let right = left + legend_area.width as f32;
@@ -457,7 +651,11 @@ impl Plot2D {
                     1.0,
                     border,
                 );
-                draw_legend_entries(ctx, &self.legend, legend_area);
+                if let Some(item) = self.legend_item.as_ref() {
+                    item.draw_in_area(ctx, bounds, legend_area);
+                } else {
+                    draw_legend_entries(ctx, &self.legend, legend_area);
+                }
             }
         }
     }

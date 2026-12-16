@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use rust_widgets_plots::base::{CyclicPointSeries, Interval, SamplingState, SamplingThread};
 use rust_widgets_plots::engine::plot2d::{Plot2D, PlotAxis};
-use rust_widgets_plots::items::CurveItem;
 
 /// Samples retained by the rolling window.
 pub const WINDOW_CAPACITY: usize = 48;
@@ -32,16 +31,20 @@ pub fn render_frame(ticks: usize) -> String {
         sampler.step();
     }
     sampler.stop();
+    drop(sampler);
 
-    let samples = series.borrow().samples();
-    let min_x = samples.first().map(|sample| sample.0).unwrap_or(0.0);
-    let max_x = samples.last().map(|sample| sample.0).unwrap_or(1.0).max(min_x + 1e-6);
-    let curve = CurveItem::new("live signal", samples)
-        .with_color(rust_widgets::core::Color::rgb(90, 170, 255));
+    let mut borrowed = match Rc::try_unwrap(series) {
+        Ok(cell) => cell.into_inner(),
+        Err(shared) => shared.borrow().clone(),
+    };
+    let min_x = borrowed.iter().next().map(|sample| sample.0).unwrap_or(0.0);
+    let max_x = borrowed.iter().last().map(|sample| sample.0).unwrap_or(1.0).max(min_x + 1e-6);
+    borrowed.set_title("live signal");
+    borrowed.set_color(rust_widgets::core::Color::rgb(90, 170, 255));
     let mut plot = Plot2D::new().with_title("Real-time rolling window");
     plot.set_x_axis(PlotAxis::new("time", Interval::new(min_x, max_x)));
     plot.set_y_axis(PlotAxis::new("value", Interval::new(-1.5, 1.5)));
-    plot.add_item(Box::new(curve));
+    plot.add_item(Box::new(borrowed));
     plot.to_svg(480, 260)
 }
 

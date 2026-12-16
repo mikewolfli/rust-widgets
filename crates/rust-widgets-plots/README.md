@@ -55,3 +55,16 @@ The core crate's `examples/export_capability_schema.rs` continues to export the 
 `polar`, `meter`, `figure`, `spatial3d`, `export-png`, `export-pdf`. `desktop`/`tablet`/`mobile`
 forward the single parent device profile. The 3D container reports `RasterizerUnavailable` when no
 GPU rasterizer is available rather than claiming CPU rendering (D3).
+
+## SVG snapshots
+
+`snapshots/plots-svg/` holds a dark and a light SVG for every registered plot control, exported
+with the representative `sample::apply` state so each picture shows real data:
+
+```sh
+cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml \
+    --features "polar,meter,figure,spatial3d" --example export_plots_svgs
+```
+
+`tools/check_plots_snapshots.sh` regenerates the set and requires a byte-for-byte match, and the
+**Plots controls** section of the repository `control.md` embeds the same dark/light pairs.

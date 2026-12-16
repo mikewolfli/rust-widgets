@@ -76,6 +76,21 @@ import sys
 PROPERTIES_DIR = pathlib.Path("src/widget/capability/properties")
 PROPERTIES = PROPERTIES_DIR / "mod.rs"
 EVENT_PAYLOADS = pathlib.Path("src/widget/capability/event_payloads.rs")
+SRC = pathlib.Path("src")
+# The plots package owns its own capability table and event schema constants. It is a separate
+# crate rather than a child module of `src`, so the gate reads both roots instead of silently
+# skipping the controls that moved there (W9-15).
+PLOTS_SRC = pathlib.Path("crates/rust-widgets-plots/src")
+PLOTS_CAPABILITY_DIR = PLOTS_SRC / "capability"
+SRC_ROOTS = (SRC, PLOTS_SRC)
+
+
+def source_files():
+    """Every Rust source file under the roots this gate covers."""
+    for root in SRC_ROOTS:
+        if not root.exists():
+            continue
+        yield from sorted(root.rglob("*.rs"))
 
 
 def read_properties() -> str:
@@ -85,7 +100,75 @@ def read_properties() -> str:
         [PROPERTIES.read_text(encoding="utf-8")]
         + [path.read_text(encoding="utf-8") for path in children]
     )
-SRC = pathlib.Path("src")
+
+
+def read_plots_capability_module() -> str:
+    """The plots package's capability constructors, when the package is present."""
+    module = PLOTS_CAPABILITY_DIR / "mod.rs"
+    return module.read_text(encoding="utf-8") if module.exists() else ""
+
+
+def read_plots_capability_schemas() -> str:
+    """The plots capability schema files as one text."""
+    if not PLOTS_CAPABILITY_DIR.exists():
+        return ""
+    files = sorted(path for path in PLOTS_CAPABILITY_DIR.glob("*.rs") if path.name != "mod.rs")
+    return "\n".join(path.read_text(encoding="utf-8") for path in files)
+
+
+PLOTS_CAPABILITY_RE = re.compile(r"fn \w+\(\) -> WidgetCapability \{(.*?)\n\}", re.S)
+PLOTS_EVENT_CONST_RE = re.compile(
+    r"const\s+(EV_[A-Z0-9_]+)\s*:\s*&\[EventSchema\]\s*=\s*(.*?);", re.S
+)
+PLOTS_CONST_REF_RE = re.compile(r"^\s*(EV_[A-Z0-9_]+)\s*$")
+PLOTS_EVENTS_FIELD_RE = re.compile(r"events:\s*(&\[\s*\]|EV_[A-Z0-9_]+)")
+
+
+def collect_plots_event_constants(text: str) -> dict[str, list[str] | None]:
+    """`EV_*` constant name -> published event names.
+
+    Unlike the root crate's capability tables, plots spells the list as an `EventSchema` constant
+    (and may alias another constant, e.g. `EV_RANGE_GAUGE = EV_GAUGE`). A constant that cannot be
+    resolved maps to `None` so the caller reports it as unverifiable instead of treating it as an
+    empty list.
+    """
+    raw: dict[str, tuple[str, str | list[str]]] = {}
+    for match in PLOTS_EVENT_CONST_RE.finditer(text):
+        name, body = match.group(1), match.group(2)
+        alias = PLOTS_CONST_REF_RE.match(body)
+        if alias is not None:
+            raw[name] = ("alias", alias.group(1))
+            continue
+        names = re.findall(r'name:\s*"([^"]+)"', body)
+        names += re.findall(r'EventSchema::unit\(\s*"([^"]+)"\s*\)', body)
+        raw[name] = ("names", names)
+
+    resolved: dict[str, list[str] | None] = {}
+    for name in raw:
+        cursor = name
+        seen: set[str] = set()
+        while cursor in raw and raw[cursor][0] == "alias" and cursor not in seen:
+            seen.add(cursor)
+            cursor = str(raw[cursor][1])
+        if cursor in raw and raw[cursor][0] == "names":
+            resolved[name] = list(raw[cursor][1])  # type: ignore[arg-type]
+        else:
+            resolved[name] = None
+    return resolved
+
+
+def plots_published_events(body: str, constants: dict[str, list[str] | None]):
+    """The event names a plots capability publishes, resolved from its `events:` constant."""
+    match = PLOTS_EVENTS_FIELD_RE.search(body)
+    if match is None:
+        return [], True
+    token = match.group(1)
+    if token.startswith("&["):
+        return [], True
+    names = constants.get(token)
+    if names is None:
+        return [], False
+    return names, True
 
 # Signals owned by a data-source trait, emitted by the model rather than the widget layer.
 DATA_SOURCE_SIGNALS: dict[str, str] = {
@@ -163,6 +246,18 @@ PRODUCER_ELSEWHERE: dict[str, tuple[str, str]] = {
         "Menu",
         "`context_menu` is the role spelling of `Menu` (`pub type ContextMenu = Menu;`)",
     ),
+    # Plots controls whose emitting type does not match the `canonical_name` convention. The
+    # struct names live in `crates/rust-widgets-plots/src`; the gate covers both roots.
+    "plot2d": ("Plot2D", "the type is spelled `Plot2D`, not `Plot2d`"),
+    "chart3d": ("Chart3D", "the type is spelled `Chart3D`, not `Chart3d`"),
+    "plot_legend": (
+        "PlotLegendItem",
+        "`PlotLegendControl` adapts `PlotLegendItem`, which owns and emits `entry_toggled`",
+    ),
+    "range_gauge": (
+        "Gauge",
+        "`RangeGauge` wraps `Gauge` and forwards every signal from its inner gauge",
+    ),
 }
 
 # Emitting type -> the capability whose events it owns, for types that serve two capabilities.
@@ -214,7 +309,7 @@ def pascal_case(name: str) -> str:
 
 def collect_signals() -> set[str]:
     names: set[str] = set()
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in source_files():
         text = path.read_text()
         for match in FIELD_RE.finditer(text):
             names.add(match.group(1))
@@ -231,7 +326,7 @@ def collect_type_aliases() -> dict[str, str]:
     the gate stale the moment one is added; reading them keeps the convention honest.
     """
     aliases: dict[str, str] = {}
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in source_files():
         for match in re.finditer(r"\npub type (\w+)\s*=\s*(\w+)\s*;", path.read_text()):
             aliases[match.group(1)] = match.group(2)
     return aliases
@@ -254,7 +349,7 @@ def control_only_files() -> dict[str, set[str]]:
     """
     definitions: dict[str, set[str]] = {}
     widget_impls: dict[str, set[str]] = {}
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in source_files():
         text = path.read_text()
         for match in STRUCT_DEF_RE.finditer(text):
             definitions.setdefault(match.group(1), set()).add(str(path))
@@ -290,7 +385,7 @@ def collect_struct_emits() -> dict[str, set[str]]:
     header_re = re.compile(
         r"\nimpl(?:<[^>]*>)?\s+(?:(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*\s+for\s+)?([A-Za-z_]\w*)\b[^{;]*\{"
     )
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in source_files():
         production = strip_test_modules(path.read_text())
         for match in header_re.finditer(production):
             # With the optional trait part made non-capturing, group 1 is always the type.
@@ -329,7 +424,7 @@ def collect_struct_declares() -> dict[str, set[str]]:
     """
     declares: dict[str, set[str]] = {}
     control_files = control_only_files()
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in source_files():
         production = strip_test_modules(path.read_text())
         for match in re.finditer(r"\npub struct (\w+)[^{]*\{", production):
             struct = match.group(1)
@@ -422,12 +517,26 @@ def main() -> int:
         return 1
 
     source = read_properties()
+    plots_module = read_plots_capability_module()
+    plots_constants = collect_plots_event_constants(read_plots_capability_schemas())
     signals = collect_signals()
     struct_emits = collect_struct_emits()
     struct_declares = collect_struct_declares()
     aliases = collect_type_aliases()
     spans = collect_control_spans()
     schema_names = collect_schema_names()
+
+    def capability_bodies():
+        """Yield `(body, is_plots)` for every capability constructor in both roots."""
+        for match in CAPABILITY_RE.finditer(source):
+            yield match.group(1), False
+        for match in PLOTS_CAPABILITY_RE.finditer(plots_module):
+            yield match.group(1), True
+
+    def events_for(body: str, is_plots: bool):
+        if is_plots:
+            return plots_published_events(body, plots_constants)
+        return published_events(body, spans, schema_names)
 
     def resolve_owner(capability: str) -> tuple[str, bool]:
         """The struct that should carry this capability's emit sites, and whether it was named
@@ -449,13 +558,12 @@ def main() -> int:
     pairs = 0
     distinct: set[str] = set()
 
-    for match in CAPABILITY_RE.finditer(source):
-        body = match.group(1)
+    for body, is_plots in capability_bodies():
         name_match = NAME_RE.search(body)
         if not name_match:
             continue
         capability = name_match.group(1)
-        events, resolved_ok = published_events(body, spans, schema_names)
+        events, resolved_ok = events_for(body, is_plots)
         if not resolved_ok:
             # The `events_of!` lookup could not be performed, so this capability's published
             # names are *unknown*, not empty. Skipping it here is exactly the vacuity this gate
@@ -522,13 +630,12 @@ def main() -> int:
     # Only names the struct **both declares and emits** count, which is what keeps framework noise
     # out: `BaseWidget`'s `hover`/`mouse_down`/`focus_gained` are declared there but emitted by
     # `BaseWidget` rather than by the control, so no capability owns them.
-    for match in CAPABILITY_RE.finditer(source):
-        body = match.group(1)
+    for body, is_plots in capability_bodies():
         name_match = NAME_RE.search(body)
         if not name_match:
             continue
         capability = name_match.group(1)
-        published, resolved_ok = published_events(body, spans, schema_names)
+        published, resolved_ok = events_for(body, is_plots)
         if not resolved_ok:
             continue
         published = set(published)

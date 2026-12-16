@@ -62,7 +62,18 @@ impl Widget for PolarChart {
     }
 
     fn size_hint(&self) -> Size {
-        Size::new(320, 320)
+        Size::new(320, 240)
+    }
+
+    fn accessible_name(&self) -> String {
+        if !self.title().trim().is_empty() {
+            return self.title().to_string();
+        }
+        let tooltip = self.tooltip().trim();
+        if !tooltip.is_empty() {
+            return tooltip.to_string();
+        }
+        format!("{:?}", self.kind())
     }
 
     impl_draw_bridge!();

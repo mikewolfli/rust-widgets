@@ -24,7 +24,7 @@
 //! "contains" means. Navigation wraps at both ends, which is the default the grid bar shipped
 //! with.
 
-use crate::compat::{lock, Arc, Mutex, String};
+use crate::compat::{Arc, Rc, RefCell, String};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes::{BACKSPACE, ENTER, ESCAPE};
 use crate::event::{Event, EventHandler};
@@ -57,7 +57,10 @@ pub trait TreeSearchSource {
 pub struct TreeFindBar {
     base: BaseWidget,
     /// The shared row source cell, so an attached tree can bind itself through `&TreeFindBar`.
-    source: Arc<Mutex<Option<Arc<dyn TreeSearchSource>>>>,
+    ///
+    /// A tree implements [`TreeSearchSource`] itself, so the source is a UI-thread handle
+    /// rather than a cross-thread one: `Rc<RefCell<...>>` states that ownership honestly.
+    source: Rc<RefCell<Option<Arc<dyn TreeSearchSource>>>>,
     query: String,
     case_sensitive: bool,
     match_mode: FilterOperator,
@@ -98,7 +101,7 @@ impl TreeFindBar {
         // closed bar from taking a press, and `close` also clears the base flag.
         Self {
             base: BaseWidget::new(WidgetKind::Panel, geometry, "TreeFindBar"),
-            source: Arc::new(Mutex::new(None)),
+            source: Rc::new(RefCell::new(None)),
             query: String::new(),
             case_sensitive: false,
             match_mode: FilterOperator::Contains,
@@ -124,18 +127,18 @@ impl TreeFindBar {
 
     /// Binds a source through a shared reference, for an attached tree (W10-02).
     pub(crate) fn set_source(&self, source: Arc<dyn TreeSearchSource>) {
-        *lock(&self.source) = Some(source);
+        *self.source.borrow_mut() = Some(source);
         self.invalidate_search();
     }
 
     /// The shared source cell an attached tree refreshes when its visible rows change.
-    pub(crate) fn source_handle(&self) -> Arc<Mutex<Option<Arc<dyn TreeSearchSource>>>> {
-        Arc::clone(&self.source)
+    pub(crate) fn source_handle(&self) -> Rc<RefCell<Option<Arc<dyn TreeSearchSource>>>> {
+        Rc::clone(&self.source)
     }
 
     /// The bound source, cloned out of the shared cell.
     fn source(&self) -> Option<Arc<dyn TreeSearchSource>> {
-        lock(&self.source).clone()
+        self.source.borrow().clone()
     }
 
     /// Clears the cursor and recomputes the cached match count.
@@ -458,7 +461,7 @@ impl Draw for TreeFindBar {
             count_cache.as_ref().map(|(_, _, _, text)| text.as_str())
         };
         let count_width =
-            count_label.map(|text| context.measure_text(text, font).width as u32 + 10).unwrap_or(0);
+            count_label.map(|text| context.measure_text(text, font).width + 10).unwrap_or(0);
         let count_box = Rect::new(
             rect.right().saturating_sub(6 + count_width as i32),
             rect.y,

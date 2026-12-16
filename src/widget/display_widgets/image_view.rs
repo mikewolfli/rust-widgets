@@ -2112,6 +2112,9 @@ mod tests {
         assert!((view.zoom_level() - 2.0).abs() < 1e-6, "the controller zoom reaches the view");
         assert!(!view.poll_zoom_pan(), "a drained slot reports nothing on the next poll");
 
+        // Zoom past the fit size so the clamped pan range has room for a non-zero offset.
+        controller.set_zoom_level(10.0);
+        assert!(view.poll_zoom_pan());
         controller.set_pan_offset(Point::new(12, -4));
         assert!(view.poll_zoom_pan());
         assert_eq!(view.pan_offset(), Point::new(12, -4), "the controller pan reaches the view");

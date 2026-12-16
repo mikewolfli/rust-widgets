@@ -374,7 +374,7 @@ Rust API → extern "C" (C ABI)
 
 | Category | Count |
 |----------|-------|
-| Rust source files | 1,004 |
+| Rust source files | 1,005 |
 | Widget kinds (`WidgetKind` variants) | 241 |
 | Layout managers | 15 |
 | Platform backends | 12 |

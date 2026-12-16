@@ -3,6 +3,8 @@
 
 //! Stacked area item: multiple series accumulated into filled area bands.
 
+use std::cell::RefCell;
+
 use super::util::{draw_filled_polygon, with_alpha, BoundsAccumulator, DirtyFlag};
 use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
@@ -26,6 +28,16 @@ impl StackedSeries {
     }
 }
 
+/// Cached x positions and cumulative stack levels for the current data revision.
+struct StackedCache {
+    /// Data revision the cache was built for.
+    revision: u64,
+    /// X positions taken from the first series.
+    xs: Vec<f64>,
+    /// Cumulative level after each series, one vector per series.
+    levels: Vec<Vec<f64>>,
+}
+
 pub struct StackedAreaItem {
     title: String,
     visible: bool,
@@ -34,6 +46,10 @@ pub struct StackedAreaItem {
     fill_alpha: u8,
     line_width: f32,
     dirty: DirtyFlag,
+    /// Bumped whenever the item's data changes so cached levels can be reused.
+    data_revision: u64,
+    /// Cached x positions and stack levels, rebuilt only when `data_revision` changes.
+    cache: RefCell<Option<StackedCache>>,
 }
 
 impl StackedAreaItem {
@@ -46,6 +62,8 @@ impl StackedAreaItem {
             fill_alpha: 150,
             line_width: 1.2,
             dirty: DirtyFlag::new(),
+            data_revision: 0,
+            cache: RefCell::new(None),
         }
     }
     pub fn from_series(title: impl Into<String>, series: Vec<StackedSeries>) -> Self {
@@ -58,14 +76,17 @@ impl StackedAreaItem {
     }
     pub fn set_series(&mut self, series: Vec<StackedSeries>) {
         self.series = series;
+        self.invalidate_cache();
         self.dirty.mark();
     }
     pub fn with_series(mut self, series: StackedSeries) -> Self {
         self.series.push(series);
+        self.invalidate_cache();
         self
     }
     pub fn set_baseline(&mut self, baseline: f64) {
         self.baseline = if baseline.is_finite() { baseline } else { 0.0 };
+        self.invalidate_cache();
         self.dirty.mark();
     }
     pub fn with_baseline(mut self, baseline: f64) -> Self {
@@ -89,36 +110,94 @@ impl StackedAreaItem {
         self
     }
 
-    fn x_values(&self) -> Vec<f64> {
-        let Some(first) = self.series.first() else {
-            return Vec::new();
-        };
-        first.points.iter().filter_map(|(x, _)| x.is_finite().then_some(*x)).collect()
+    /// Advances the data revision so cached levels are rebuilt on the next read.
+    fn invalidate_cache(&mut self) {
+        self.data_revision = self.data_revision.wrapping_add(1);
     }
 
-    fn stacked_levels(&self, xs: &[f64]) -> Vec<Vec<f64>> {
-        let mut level = vec![self.baseline; xs.len()];
-        let mut levels = Vec::with_capacity(self.series.len());
-        for series in &self.series {
-            let mut next = level.clone();
-            for (index, level_value) in next.iter_mut().enumerate() {
-                let value = series
-                    .points
-                    .get(index)
-                    .and_then(|(_, y)| y.is_finite().then_some(*y))
-                    .unwrap_or(0.0);
-                *level_value += value;
+    /// Computes cumulative stack levels directly from the previous level without
+    /// cloning an intermediate buffer for every series.
+    fn compute_stacked_levels(
+        series: &[StackedSeries],
+        xs: &[f64],
+        baseline: f64,
+    ) -> Vec<Vec<f64>> {
+        let mut levels: Vec<Vec<f64>> = Vec::with_capacity(series.len());
+        for series in series {
+            let mut level = Vec::with_capacity(xs.len());
+            if let Some(previous) = levels.last() {
+                for (index, previous_value) in previous.iter().enumerate() {
+                    let value = series
+                        .points
+                        .get(index)
+                        .and_then(|(_, y)| y.is_finite().then_some(*y))
+                        .unwrap_or(0.0);
+                    level.push(*previous_value + value);
+                }
+            } else {
+                for index in 0..xs.len() {
+                    let value = series
+                        .points
+                        .get(index)
+                        .and_then(|(_, y)| y.is_finite().then_some(*y))
+                        .unwrap_or(0.0);
+                    level.push(baseline + value);
+                }
             }
-            levels.push(next.clone());
-            level = next;
+            levels.push(level);
         }
         levels
+    }
+
+    /// Runs `f` with the cached x positions and stack levels for the current revision,
+    /// rebuilding the cache only when the data revision changed.
+    fn with_cache<R>(&self, f: impl FnOnce(&StackedCache) -> R) -> R {
+        {
+            let cache = self.cache.borrow();
+            if let Some(cached) = cache.as_ref() {
+                if cached.revision == self.data_revision {
+                    return f(cached);
+                }
+            }
+        }
+        let xs: Vec<f64> = match self.series.first() {
+            Some(first) => {
+                first.points.iter().filter_map(|(x, _)| x.is_finite().then_some(*x)).collect()
+            }
+            None => Vec::new(),
+        };
+        let levels = Self::compute_stacked_levels(&self.series, &xs, self.baseline);
+        let built = StackedCache { revision: self.data_revision, xs, levels };
+        let result = f(&built);
+        *self.cache.borrow_mut() = Some(built);
+        result
+    }
+
+    #[cfg(test)]
+    fn x_values(&self) -> Vec<f64> {
+        self.with_cache(|cache| cache.xs.clone())
+    }
+
+    #[cfg(test)]
+    fn stacked_levels(&self, xs: &[f64]) -> Vec<Vec<f64>> {
+        Self::compute_stacked_levels(&self.series, xs, self.baseline)
     }
 }
 
 impl PlotItem for StackedAreaItem {
     fn title(&self) -> &str {
         &self.title
+    }
+
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        self.series
+            .iter()
+            .map(|series| {
+                let name =
+                    if series.name.is_empty() { self.title.clone() } else { series.name.clone() };
+                (name, series.points.clone())
+            })
+            .collect()
     }
     fn is_visible(&self) -> bool {
         self.visible
@@ -131,59 +210,69 @@ impl PlotItem for StackedAreaItem {
         (!self.title.is_empty()).then_some(self.title.as_str())
     }
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let xs = self.x_values();
-        if xs.is_empty() {
-            return None;
-        }
-        let levels = self.stacked_levels(&xs);
-        let mut bounds = BoundsAccumulator::new();
-        for (index, x) in xs.iter().enumerate() {
-            let mut low = self.baseline;
-            let mut high = self.baseline;
-            for level in &levels {
-                if let Some(value) = level.get(index).filter(|v| v.is_finite()) {
-                    low = low.min(*value);
-                    high = high.max(*value);
-                }
+        self.with_cache(|cache| {
+            if cache.xs.is_empty() {
+                return None;
             }
-            bounds.add_rect(*x, low, 0.0, high - low);
-        }
-        bounds.finish()
+            let mut bounds = BoundsAccumulator::new();
+            for (index, x) in cache.xs.iter().enumerate() {
+                let mut low = self.baseline;
+                let mut high = self.baseline;
+                for level in &cache.levels {
+                    if let Some(value) = level.get(index).filter(|v| v.is_finite()) {
+                        low = low.min(*value);
+                        high = high.max(*value);
+                    }
+                }
+                bounds.add_rect(*x, low, 0.0, high - low);
+            }
+            bounds.finish()
+        })
     }
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
         if !self.visible {
             return;
         }
-        let xs = self.x_values();
-        if xs.is_empty() || self.series.is_empty() {
-            self.dirty.clear();
-            return;
-        }
-        let levels = self.stacked_levels(&xs);
-        let mut previous = vec![self.baseline; xs.len()];
-        for (series, level) in self.series.iter().zip(levels.iter()) {
+        self.with_cache(|cache| {
+            if cache.xs.is_empty() || self.series.is_empty() {
+                return;
+            }
+            let xs = &cache.xs;
             let mut polygon = Vec::with_capacity(xs.len() * 2);
-            for (x, y) in xs.iter().zip(previous.iter()) {
-                polygon.push((*x, *y));
+            let mut top: Vec<rust_widgets::core::Point> = Vec::with_capacity(xs.len());
+            for (series_index, (series, level)) in
+                self.series.iter().zip(cache.levels.iter()).enumerate()
+            {
+                polygon.clear();
+                if series_index == 0 {
+                    for x in xs.iter() {
+                        polygon.push((*x, self.baseline));
+                    }
+                } else {
+                    let previous = &cache.levels[series_index - 1];
+                    for (x, y) in xs.iter().zip(previous.iter()) {
+                        polygon.push((*x, *y));
+                    }
+                }
+                for (x, y) in xs.iter().zip(level.iter()).rev() {
+                    polygon.push((*x, *y));
+                }
+                let clipped = mapper.clip_polygon(&polygon);
+                if clipped.len() >= 3 {
+                    draw_filled_polygon(ctx, &clipped, with_alpha(series.color, self.fill_alpha));
+                }
+                top.clear();
+                top.extend(
+                    xs.iter()
+                        .zip(level.iter())
+                        .filter_map(|(x, y)| mapper.map(*x, *y))
+                        .map(to_core_point),
+                );
+                if top.len() >= 2 {
+                    ctx.draw_path(&top, self.line_width, series.color);
+                }
             }
-            for (x, y) in xs.iter().zip(level.iter()).rev() {
-                polygon.push((*x, *y));
-            }
-            let clipped = mapper.clip_polygon(&polygon);
-            if clipped.len() >= 3 {
-                draw_filled_polygon(ctx, &clipped, with_alpha(series.color, self.fill_alpha));
-            }
-            let top: Vec<rust_widgets::core::Point> = xs
-                .iter()
-                .zip(level.iter())
-                .filter_map(|(x, y)| mapper.map(*x, *y))
-                .map(to_core_point)
-                .collect();
-            if top.len() >= 2 {
-                ctx.draw_path(&top, self.line_width, series.color);
-            }
-            previous = level.clone();
-        }
+        });
         self.dirty.clear();
     }
     fn dirty_notify(&self) -> bool {

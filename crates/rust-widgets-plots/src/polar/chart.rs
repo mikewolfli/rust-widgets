@@ -3,6 +3,8 @@
 
 //! Polar chart container: scales, layout, item registration, tick labels and SVG export.
 
+use core::cell::RefCell;
+
 use rust_widgets::core::{Color, Point, Rect};
 
 use crate::base::Interval;
@@ -18,6 +20,28 @@ const TITLE_COLOR: Color = Color::rgb(30, 30, 30);
 /// Height of the title band reserved above the polar canvas.
 const TITLE_BAND_HEIGHT: u32 = 20;
 
+/// The inputs that decide the polar tick label texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PolarTickLabelKey {
+    radial_min: u64,
+    radial_max: u64,
+    angular_min: u64,
+    angular_max: u64,
+    radial_ticks: usize,
+    angular_ticks: usize,
+    canvas_width: u32,
+    canvas_height: u32,
+    margin_bits: u32,
+}
+
+/// Cached radial and angular tick labels for one [`PolarTickLabelKey`].
+#[derive(Debug, Clone, PartialEq)]
+struct PolarTickLabelCache {
+    key: PolarTickLabelKey,
+    radial: Vec<(f64, String)>,
+    angular: Vec<(f64, String)>,
+}
+
 /// Polar chart container holding radial/angular scales and a z-ordered item registry.
 pub struct PolarChart {
     title: String,
@@ -29,6 +53,8 @@ pub struct PolarChart {
     radial_ticks: usize,
     angular_ticks: usize,
     items: Vec<Box<dyn PolarItem>>,
+    /// The radial and angular tick labels, rebuilt only when the scales or ticks change.
+    tick_label_cache: RefCell<Option<PolarTickLabelCache>>,
 }
 
 impl PolarChart {
@@ -44,6 +70,7 @@ impl PolarChart {
             radial_ticks: 4,
             angular_ticks: 8,
             items: Vec::new(),
+            tick_label_cache: RefCell::new(None),
         }
     }
 
@@ -260,25 +287,55 @@ impl PolarChart {
         let max_x = (bounds.x + bounds.width as i32) as f32 - 2.0;
         let min_y = bounds.y as f32 + 2.0;
         let max_y = (bounds.y + bounds.height as i32) as f32 - 2.0 - font_size;
-        for value in layout.radial_tick_values(self.radial_ticks) {
-            let Some(fraction) = layout.radial_fraction(value) else {
+        let radial_scale = layout.radial_scale();
+        let angular_scale = layout.angular_scale();
+        let key = PolarTickLabelKey {
+            radial_min: radial_scale.min.to_bits(),
+            radial_max: radial_scale.max.to_bits(),
+            angular_min: angular_scale.min.to_bits(),
+            angular_max: angular_scale.max.to_bits(),
+            radial_ticks: self.radial_ticks,
+            angular_ticks: self.angular_ticks,
+            canvas_width: bounds.width,
+            canvas_height: bounds.height,
+            margin_bits: self.margin.to_bits(),
+        };
+        // The labels are a pure function of the key, so a still chart reuses the strings
+        // instead of formatting one per tick per frame.
+        let mut cache = self.tick_label_cache.borrow_mut();
+        if cache.as_ref().is_none_or(|cached| cached.key != key) {
+            let radial = layout
+                .radial_tick_values(self.radial_ticks)
+                .into_iter()
+                .map(|value| (value, format_tick_value(value)))
+                .collect();
+            let angular = layout
+                .angular_tick_values(self.angular_ticks)
+                .into_iter()
+                .map(|angle| (angle, format!("{:.0} deg", angle.to_degrees())))
+                .collect();
+            *cache = Some(PolarTickLabelCache { key, radial, angular });
+        }
+        let Some(cached) = cache.as_ref() else {
+            return;
+        };
+        for (value, label) in &cached.radial {
+            let Some(fraction) = layout.radial_fraction(*value) else {
                 continue;
             };
             let Some((px, py)) = layout.map_fraction(fraction, -std::f64::consts::FRAC_PI_4) else {
                 continue;
             };
-            let label = format_tick_value(value);
             let x = (px + 3.0).clamp(min_x, max_x);
             let y = (py + 3.0).clamp(min_y, max_y);
-            ctx.draw_text(&label, Point::from_f32(x, y), 9.0, AXIS_COLOR);
+            ctx.draw_text(label, Point::from_f32(x, y), 9.0, AXIS_COLOR);
         }
-        for angle in layout.angular_tick_values(self.angular_ticks) {
+        for (angle, label) in &cached.angular {
             let dir_x = angle.cos() as f32;
             let dir_y = -angle.sin() as f32;
             let x = (cx + dir_x * (radius + 9.0)).clamp(min_x, max_x);
             let y = (cy + dir_y * (radius + 9.0)).clamp(min_y, max_y);
-            let label = format!("{:.0} deg", angle.to_degrees());
-            ctx.draw_text(&label, Point::from_f32(x, y), 9.0, LABEL_COLOR);
+            ctx.draw_text(label, Point::from_f32(x, y), 9.0, LABEL_COLOR);
         }
     }
 }
@@ -414,6 +471,34 @@ mod tests {
         assert!(svg.starts_with("<svg"));
         assert!(svg.contains("<path"));
         assert!(svg.contains("</svg>"));
+    }
+
+    #[test]
+    fn tick_labels_are_cached_and_rebuilt_on_config_change() {
+        let mut chart = PolarChart::from_rect("Polar", Rect::new(0, 0, 200, 200))
+            .with_radial_scale(Interval::new(0.0, 5.0))
+            .with_tick_counts(3, 4);
+        let mut ctx = MemoryChartContext::default();
+        chart.draw(&mut ctx);
+        let first = chart.tick_label_cache.borrow().as_ref().expect("cache populated").clone();
+        assert_eq!(first.radial.len(), 3);
+        assert_eq!(first.angular.len(), 4);
+        assert_eq!(first.radial[2].1, "5");
+
+        let mut second_ctx = MemoryChartContext::default();
+        chart.draw(&mut second_ctx);
+        assert_eq!(second_ctx.commands, ctx.commands);
+        let second = chart.tick_label_cache.borrow().as_ref().expect("cache populated").clone();
+        assert_eq!(first.key, second.key);
+        assert_eq!(first.radial, second.radial);
+        assert_eq!(first.angular, second.angular);
+
+        chart.set_radial_scale(Interval::new(0.0, 10.0));
+        let mut third_ctx = MemoryChartContext::default();
+        chart.draw(&mut third_ctx);
+        let third = chart.tick_label_cache.borrow().as_ref().expect("cache populated").clone();
+        assert_ne!(first.key, third.key);
+        assert_eq!(third.radial[2].1, "10");
     }
 
     #[test]

@@ -40,6 +40,13 @@ pub trait PlotItem {
         None
     }
 
+    /// Optional extractable data series for container-level data tables and pickers.
+    ///
+    /// Each entry is `(series name, points)`. Non-data items keep the empty default.
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        Vec::new()
+    }
+
     /// Draws the item using `mapper` and the chart context.
     fn draw(
         &self,

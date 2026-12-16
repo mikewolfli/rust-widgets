@@ -93,6 +93,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .push(format!("{name}: the registry publishes it but `create` returned None"));
                 continue;
             };
+            // Give data-bearing suite controls their representative state before the theme is
+            // applied, so a state-dependent theme key resolves for the state the picture shows.
+            rust_widgets_suites::sample::apply(name, widget.as_mut());
             // The theme is applied the way the runtime applies it (after construction), so the
             // two appearances describe what a user gets.
             apply_theme_to_widget(widget.as_mut());

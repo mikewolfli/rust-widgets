@@ -6,8 +6,22 @@
 //! [`LegendModel`] stores the entries and computes a multi-column grid layout
 //! inside an arbitrary rectangle. [`PlotLegendItem`] implements [`PlotItem`] so
 //! a legend can be registered and painted like any other plot item.
+//!
+//! # Layer distinction (principle #49)
+//!
+//! * **Engine layer** (this module): the headless [`LegendModel`] and the in-plot
+//!   [`PlotLegendItem`], which owns entry layout, visibility toggling and dragging
+//!   for a composed plot and reports toggles through `entry_toggled`.
+//! * **Companion/control layer** (`rust_widgets::widget::companions::Legend`): the
+//!   standalone mountable legend widget with its own geometry, property contract and
+//!   `series_toggled` signal, used beside chart controls such as `LineChart`.
+//!
+//! The two share no state; the lower layer does not depend on the control layer.
 
+use core::cell::Cell;
 use rust_widgets::core::{Color, Point, Rect};
+use rust_widgets::event::Event;
+use rust_widgets::signal::Signal1;
 
 use crate::engine::item::PlotItem;
 use crate::engine::mapper::PointMapper;
@@ -74,6 +88,11 @@ impl LegendModel {
         let mut model = Self::new();
         model.entries = entries;
         model
+    }
+
+    /// Replaces all entries with a copy of `entries`.
+    pub fn set_entries(&mut self, entries: &[LegendEntry]) {
+        self.entries = entries.to_vec();
     }
 
     /// Adds an entry and returns its index.
@@ -306,43 +325,149 @@ pub struct PlotLegendItem {
     visible: bool,
     position: LegendPosition,
     padding: u32,
+    interactive: bool,
+    draggable: bool,
+    custom_origin: Option<(i32, i32)>,
+    drag_state: Option<(Point, i32, i32, Rect)>,
+    last_canvas: Cell<Rect>,
+    last_bounds: Cell<Rect>,
+    /// Emitted with the entry index after a click toggled its visibility.
+    pub entry_toggled: Signal1<usize>,
 }
 
 impl PlotLegendItem {
     /// Creates a legend item wrapping `model` anchored at the top-right.
     pub fn new(model: LegendModel) -> Self {
-        Self { model, visible: true, position: LegendPosition::TopRight, padding: 6 }
+        Self {
+            model,
+            visible: true,
+            position: LegendPosition::TopRight,
+            padding: 6,
+            interactive: false,
+            draggable: false,
+            custom_origin: None,
+            drag_state: None,
+            last_canvas: Cell::new(Rect::new(0, 0, 0, 0)),
+            last_bounds: Cell::new(Rect::new(0, 0, 0, 0)),
+            entry_toggled: Signal1::new(),
+        }
     }
 
-    /// Builder helper selecting the anchor position.
-    pub fn with_position(mut self, position: LegendPosition) -> Self {
-        self.position = position;
-        self
+    /// Enables or disables click-to-toggle on entries.
+    pub fn set_interactive(&mut self, interactive: bool) {
+        self.interactive = interactive;
     }
 
-    /// Builder helper setting the inset from the canvas edge.
-    pub fn with_padding(mut self, padding: u32) -> Self {
-        self.padding = padding;
-        self
+    /// Whether entries toggle on click.
+    pub fn is_interactive(&self) -> bool {
+        self.interactive
     }
 
-    /// The wrapped legend model.
-    pub fn model(&self) -> &LegendModel {
-        &self.model
+    /// Enables or disables dragging the legend inside its canvas.
+    pub fn set_draggable(&mut self, draggable: bool) {
+        self.draggable = draggable;
+        if !draggable {
+            self.drag_state = None;
+        }
     }
 
-    /// Mutable access to the wrapped legend model.
-    pub fn model_mut(&mut self) -> &mut LegendModel {
-        &mut self.model
+    /// Whether the legend can be dragged.
+    pub fn is_draggable(&self) -> bool {
+        self.draggable
     }
 
-    /// The anchor position.
-    pub fn position(&self) -> LegendPosition {
-        self.position
+    /// The entries in order.
+    pub fn entries(&self) -> &[LegendEntry] {
+        self.model.entries()
     }
 
-    /// Computes the legend rectangle inside `canvas` for drawing.
-    pub fn layout_bounds(&self, canvas: Rect) -> Rect {
+    /// The index of the entry containing `point`, using the last painted bounds.
+    ///
+    /// Returns `None` before the first paint, for an empty legend, or when the
+    /// point lies outside every laid-out entry cell.
+    pub fn hit_entry(&self, point: Point) -> Option<usize> {
+        let bounds = self.last_bounds.get();
+        if bounds.width == 0 || bounds.height == 0 {
+            return None;
+        }
+        self.model
+            .layout(bounds)
+            .into_iter()
+            .find(|(cell, _)| cell.contains_point(point))
+            .map(|(_, index)| index)
+    }
+
+    /// Toggles one entry's visibility and emits its index when it changed.
+    pub fn toggle_entry(&mut self, index: usize) -> bool {
+        let Some(entry) = self.model.entries_mut().get_mut(index) else {
+            return false;
+        };
+        entry.visible = !entry.visible;
+        self.entry_toggled.emit(index);
+        true
+    }
+
+    /// Feeds a pointer event to the interactive legend.
+    ///
+    /// Returns whether a toggle or a drag offset changed. A press on an entry
+    /// followed by a release without movement toggles that entry; movement while
+    /// `draggable` is set updates the legend's custom origin inside the canvas.
+    pub fn handle_event(&mut self, event: &Event) -> bool {
+        if !self.interactive && !self.draggable {
+            return false;
+        }
+        match event {
+            Event::MousePress { pos, button: 1, .. } => {
+                let bounds = self.last_bounds.get();
+                if bounds.width == 0 || bounds.height == 0 || !bounds.contains_point(*pos) {
+                    return false;
+                }
+                if self.draggable {
+                    let canvas = self.last_canvas.get();
+                    let base = self.base_layout_bounds(canvas);
+                    self.drag_state = Some((*pos, base.x, base.y, canvas));
+                }
+                false
+            }
+            Event::MouseMove { pos } => {
+                let Some((origin, base_x, base_y, canvas)) = self.drag_state else {
+                    return false;
+                };
+                if !self.draggable {
+                    return false;
+                }
+                let dx = pos.x - origin.x;
+                let dy = pos.y - origin.y;
+                let bounds = self.base_layout_bounds(canvas);
+                let max_x = canvas.x.saturating_add(canvas.width as i32 - bounds.width as i32);
+                let max_y = canvas.y.saturating_add(canvas.height as i32 - bounds.height as i32);
+                let x = (base_x + dx).clamp(canvas.x, max_x.max(canvas.x));
+                let y = (base_y + dy).clamp(canvas.y, max_y.max(canvas.y));
+                if self.custom_origin != Some((x, y)) {
+                    self.custom_origin = Some((x, y));
+                    return true;
+                }
+                false
+            }
+            Event::MouseRelease { pos, button: 1, .. } => {
+                let Some((origin, _, _, _)) = self.drag_state.take() else {
+                    return false;
+                };
+                let moved = (pos.x - origin.x).abs() > 3 || (pos.y - origin.y).abs() > 3;
+                if moved || !self.interactive {
+                    return moved;
+                }
+                match self.hit_entry(*pos) {
+                    Some(index) => self.toggle_entry(index),
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// The legend rectangle with no custom drag offset applied.
+    fn base_layout_bounds(&self, canvas: Rect) -> Rect {
         let inset = self.padding.min(canvas.width / 2).min(canvas.height / 2);
         let inner = Rect::new(
             canvas.x.saturating_add(inset as i32),
@@ -374,6 +499,72 @@ impl PlotLegendItem {
         };
         Rect::new(x, y, width, height)
     }
+
+    /// Paints the legend inside `area`, updating the hit-test bounds.
+    fn paint(&self, ctx: &mut dyn ChartContext, area: Rect) {
+        self.last_bounds.set(area);
+        if !self.visible || self.model.is_empty() || area.width == 0 || area.height == 0 {
+            return;
+        }
+        ctx.draw_rect(area, Color::rgba(255, 255, 255, 235));
+        draw_legend_entries(ctx, &self.model, area);
+    }
+
+    /// Paints the legend in an explicit area supplied by a host container.
+    pub fn draw_in_area(&self, ctx: &mut dyn ChartContext, canvas: Rect, area: Rect) {
+        self.last_canvas.set(canvas);
+        self.paint(ctx, area);
+    }
+
+    /// Builder helper selecting the anchor position.
+    pub fn with_position(mut self, position: LegendPosition) -> Self {
+        self.position = position;
+        self
+    }
+
+    /// Builder helper setting the inset from the canvas edge.
+    pub fn with_padding(mut self, padding: u32) -> Self {
+        self.padding = padding;
+        self
+    }
+
+    /// The wrapped legend model.
+    pub fn model(&self) -> &LegendModel {
+        &self.model
+    }
+
+    /// Mutable access to the wrapped legend model.
+    pub fn model_mut(&mut self) -> &mut LegendModel {
+        &mut self.model
+    }
+
+    /// The anchor position.
+    pub fn position(&self) -> LegendPosition {
+        self.position
+    }
+
+    /// Replaces the anchor position.
+    pub fn set_position(&mut self, position: LegendPosition) {
+        self.position = position;
+    }
+
+    /// Computes the legend rectangle inside `canvas` for drawing.
+    pub fn layout_bounds(&self, canvas: Rect) -> Rect {
+        self.last_canvas.set(canvas);
+        let base = self.base_layout_bounds(canvas);
+        if let Some((x, y)) = self.custom_origin {
+            let max_x = canvas.x.saturating_add(canvas.width as i32 - base.width as i32);
+            let max_y = canvas.y.saturating_add(canvas.height as i32 - base.height as i32);
+            Rect::new(
+                x.clamp(canvas.x, max_x.max(canvas.x)),
+                y.clamp(canvas.y, max_y.max(canvas.y)),
+                base.width,
+                base.height,
+            )
+        } else {
+            base
+        }
+    }
 }
 
 impl PlotItem for PlotLegendItem {
@@ -390,15 +581,10 @@ impl PlotItem for PlotLegendItem {
     }
 
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
-        if !self.visible || self.model.is_empty() {
-            return;
-        }
-        let area = self.layout_bounds(mapper.canvas());
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
-        ctx.draw_rect(area, Color::rgba(255, 255, 255, 235));
-        draw_legend_entries(ctx, &self.model, area);
+        let canvas = mapper.canvas();
+        let area = self.layout_bounds(canvas);
+        self.last_canvas.set(canvas);
+        self.paint(ctx, area);
     }
 }
 

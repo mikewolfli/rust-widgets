@@ -1536,7 +1536,7 @@ mod tests {
 
         // The RGBA entry accepts an already-decoded image as well.
         let image = crate::image::Image::from_raw(
-            crate::image::ImageData::Rgba8(vec![255, 0, 0, 255].repeat(4)),
+            crate::image::ImageData::Rgba8([255, 0, 0, 255].repeat(4)),
             2,
             2,
         );

@@ -63,14 +63,28 @@ print(len(variants))
 
 echo "WidgetKind variants (parsed from $KIND_FILE): $ACTUAL"
 
+# The registered-control total is a different measurement from the kind total (several controls
+# borrow one kind), and the same prose drifted on it: README and WIDGET_GALLERY kept "243 core
+# controls" after the registry moved to 230. Derive it from the capability tables so the two
+# claims cannot drift apart again (W9-17).
+CONTROL_COUNT="$("$PYTHON" -c '
+import pathlib, re
+props = pathlib.Path("src/widget/capability/properties")
+text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(props.glob("*.rs")))
+print(len(re.findall(r"canonical_name:\s*\"[a-z0-9_]+\"", text)))
+')"
+echo "Registered controls (canonical_name rows in src/widget/capability/properties): $CONTROL_COUNT"
+
 # Scans the documents below for widget-kind total claims and reports any that
-# disagree with ACTUAL. Exit code 1 when at least one mismatched.
-"$PYTHON" - "$ACTUAL" <<'PY'
+# disagree with ACTUAL (and for the explicit registered-control claims, agrees with
+# CONTROL_COUNT). Exit code 1 when at least one mismatched.
+"$PYTHON" - "$ACTUAL" "$CONTROL_COUNT" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 actual = sys.argv[1]
+actual_controls = sys.argv[2]
 
 # Every document that states the widget-kind total. Kept explicit rather than
 # globbed so a renamed chapter cannot silently drop out of coverage; the
@@ -168,11 +182,46 @@ if scanned == 0:
     print("check_widget_kind_count: FAILED (no documents were scanned)", file=sys.stderr)
     sys.exit(1)
 
+# Explicit registered-control claims (control count, not kind count). Each entry is a phrase
+# whose number states the canonical-control total, so a stale "243 core controls" is caught
+# instead of being skipped by the kind-only patterns above.
+CONTROL_CLAIMS = [
+    ("README.md", re.compile(r"(?<![\d,])(\d{3})\s+core controls\b")),
+    ("README.zh-CN.md", re.compile(r"(?<![\d,])(\d{3})\s*(?:个|個)\s*核心控件")),
+    ("docs/WIDGET_GALLERY.md", re.compile(r"covers\s+(\d{3})\s+of the")),
+    ("control.md", re.compile(r"本页共\s*\*\*(\d{3})\*\*\s*个控件")),
+]
+control_claims = 0
+for fname, pattern in CONTROL_CLAIMS:
+    path = Path(fname)
+    if not path.is_file():
+        print(f"❌ {fname} is listed in the control-count gate but does not exist", file=sys.stderr)
+        errors += 1
+        continue
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    for match in pattern.finditer(text):
+        control_claims += 1
+        num = match.group(1)
+        if num == actual_controls:
+            continue
+        lineno = text.count("\n", 0, match.start()) + 1
+        snippet = lines[lineno - 1].strip() if lineno <= len(lines) else ""
+        print(
+            f"❌ {fname}:{lineno} states '{num}' but the registry has {actual_controls} "
+            f"canonical controls: {snippet}",
+            file=sys.stderr,
+        )
+        errors += 1
+
 if errors:
     print(f"\ncheck_widget_kind_count: FAILED ({errors} mismatch(es))", file=sys.stderr)
     sys.exit(1)
 
-print(f"check_widget_kind_count: {scanned} document(s) state the correct count ({actual})")
+print(
+    f"check_widget_kind_count: {scanned} document(s) state the correct count ({actual}); "
+    f"{control_claims} control-count claim(s) agree with {actual_controls}"
+)
 PY
 
 echo "✅ check_widget_kind_count: documented variant counts match the enum"

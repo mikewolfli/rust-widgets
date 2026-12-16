@@ -6,7 +6,7 @@
 
 use rust_widgets::core::Color;
 
-use crate::base::{ColorMap, ColorMapPreset, GridRaster, Interval, MatrixRaster, RasterData};
+use crate::base::{ColorMap, ColorMapPreset, GridField, Interval, RasterData};
 use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
 use crate::engine::types::ChartContext;
@@ -41,11 +41,9 @@ pub struct SpectrogramItem {
 }
 
 impl SpectrogramItem {
-    /// Creates a spectrogram over `raster` using the viridis colour map.
-    pub fn new(title: impl Into<String>, raster: Box<dyn RasterData>) -> Self {
-        let mut item = Self::empty(title);
-        item.raster = Some(raster);
-        item
+    /// Creates a spectrogram over `field` using the viridis colour map.
+    pub fn new(title: impl Into<String>, field: impl Into<GridField>) -> Self {
+        Self::from_grid_field(title, field.into())
     }
 
     /// Creates a spectrogram without raster data.
@@ -65,6 +63,13 @@ impl SpectrogramItem {
         }
     }
 
+    /// Creates a spectrogram from the shared [`GridField`] input.
+    pub fn from_grid_field(title: impl Into<String>, field: GridField) -> Self {
+        let mut item = Self::empty(title);
+        item.raster = Some(field.into_raster());
+        item
+    }
+
     /// Creates a spectrogram from a dense matrix raster.
     pub fn from_matrix(
         title: impl Into<String>,
@@ -74,8 +79,8 @@ impl SpectrogramItem {
         x_interval: Interval,
         y_interval: Interval,
     ) -> Option<Self> {
-        let raster = MatrixRaster::new(rows, columns, values, x_interval, y_interval)?;
-        Some(Self::new(title, Box::new(raster)))
+        let field = GridField::new(rows, columns, values, x_interval, y_interval)?;
+        Some(Self::from_grid_field(title, field))
     }
 
     /// Creates a spectrogram from explicit grid coordinates and values.
@@ -85,14 +90,19 @@ impl SpectrogramItem {
         y: Vec<f64>,
         values: Vec<f64>,
     ) -> Option<Self> {
-        let raster = GridRaster::new(x, y, values)?;
-        Some(Self::new(title, Box::new(raster)))
+        let field = GridField::from_coords(x, y, values)?;
+        Some(Self::from_grid_field(title, field))
     }
 
     /// Replaces or clears the raster data.
     pub fn set_raster(&mut self, raster: Option<Box<dyn RasterData>>) {
         self.raster = raster;
         self.dirty.mark();
+    }
+
+    /// Replaces or clears the raster through the shared [`GridField`] input.
+    pub fn set_grid_field(&mut self, field: Option<GridField>) {
+        self.set_raster(field.map(GridField::into_raster));
     }
 
     /// Whether raster data is present.

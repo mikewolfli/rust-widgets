@@ -12,6 +12,9 @@
 //! * **Control layer** (`figure` + `device_profile`): [`plot_figure_widget::PlotFigure`]
 //!   and [`parasite_plot_widget::ParasitePlot`] wrap the models and re-export as the
 //!   default names; the models stay reachable through their submodules.
+//! * **Standalone parts** ([`scale_widget`]): [`ScaleWidget`] and [`ScaleDisplay`] are
+//!   host-assembled axis components exposed through the `scale_widget` / `scale_display`
+//!   capabilities; `PlotFigure` does not attach them implicitly.
 
 pub mod axis_alignment;
 pub mod export;

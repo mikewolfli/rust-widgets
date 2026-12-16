@@ -151,6 +151,10 @@ impl ChartContext for ChartContextAdapter<'_, '_> {
         self.inner.draw_path(rounded, true, color, true, 0);
     }
 
+    fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
+        self.draw_polygon(&[a, b, c], color);
+    }
+
     fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, color: Color) {
         self.draw_line(start, end, width, color);
     }

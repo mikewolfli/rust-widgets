@@ -60,7 +60,7 @@ use rust_widgets::widget::capability::properties_trait::{base_property_get, base
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use rust_widgets::widget::capability::WidgetProperties;
 use rust_widgets::widget::companions::{
-    ChartDataTable, ChartSeriesSnapshot, Legend, LegendEntry, ZoomStrip,
+    ChartDataTable, ChartSeriesSnapshot, ChartTooltip, Legend, LegendEntry, TooltipLine, ZoomStrip,
 };
 #[cfg(not(feature = "charts"))]
 use rust_widgets::widget::metrics::role_font;
@@ -265,6 +265,8 @@ pub struct LineChart {
     y_axis_label: Option<String>,
     /// An attached reference-line companion (COMP-F01).
     crosshair: Option<crate::engine::chart_surface::chart_crosshair::ChartCrosshair>,
+    /// An attached standard tooltip painting the hover read-out.
+    chart_tooltip: Option<ChartTooltip>,
     /// The X window set by zooming or panning, or `None` for the resolved data range.
     view_x: Option<(f64, f64)>,
     /// The pointer position where a pan drag began, while one is in progress.
@@ -418,6 +420,7 @@ impl LineChart {
             x_axis_label: None,
             y_axis_label: None,
             crosshair: None,
+            chart_tooltip: None,
             view_x: None,
             pan_origin: None,
             last_plot_area: None,
@@ -728,6 +731,47 @@ impl LineChart {
         &mut self,
     ) -> Option<&mut crate::engine::chart_surface::chart_crosshair::ChartCrosshair> {
         self.crosshair.as_mut()
+    }
+
+    /// Attaches a standard tooltip that paints the hover read-out at [`Self::hover_anchor`].
+    pub fn attach_tooltip(&mut self, tooltip: ChartTooltip) {
+        self.chart_tooltip = Some(tooltip);
+        self.sync_chart_tooltip();
+        self.base.request_redraw();
+    }
+
+    /// Detaches the standard tooltip.
+    pub fn detach_tooltip(&mut self) -> Option<ChartTooltip> {
+        let removed = self.chart_tooltip.take();
+        if removed.is_some() {
+            self.base.request_redraw();
+        }
+        removed
+    }
+
+    /// Whether a standard tooltip is attached.
+    pub fn is_tooltip_attached(&self) -> bool {
+        self.chart_tooltip.is_some()
+    }
+
+    /// The attached standard tooltip, when one is mounted.
+    pub fn tooltip(&self) -> Option<&ChartTooltip> {
+        self.chart_tooltip.as_ref()
+    }
+
+    /// The attached standard tooltip mutably, when one is mounted.
+    pub fn tooltip_mut(&mut self) -> Option<&mut ChartTooltip> {
+        self.chart_tooltip.as_mut()
+    }
+
+    fn sync_chart_tooltip(&mut self) {
+        let anchor = self.hover_anchor();
+        if let Some(tooltip) = self.chart_tooltip.as_mut() {
+            match anchor {
+                Some((point, lines)) => tooltip.show_at(point, lines),
+                None => tooltip.hide(),
+            }
+        }
     }
 
     /// The chart title, when one is set (CH-07).
@@ -1684,7 +1728,6 @@ impl LineChart {
         &self,
     ) -> Option<(Point, rust_widgets::compat::Vec<rust_widgets::widget::companions::TooltipLine>)>
     {
-        use rust_widgets::widget::companions::TooltipLine;
         let (series_index, point_index) = self.hovered?;
         let point = *self.series.get(series_index)?.points.get(point_index)?;
         let plot = self.last_plot_area?;
@@ -2375,7 +2418,11 @@ impl Draw for LineChart {
                 if is_enabled {
                     context.fill_circle(pixel, 3, self.series_color(series_index));
                 }
-                if self.show_tooltip && !self.hover_readout_external && is_enabled {
+                if self.show_tooltip
+                    && !self.hover_readout_external
+                    && self.chart_tooltip.is_none()
+                    && is_enabled
+                {
                     self.draw_tooltip(context, pixel, point, series_index, index, plot_area);
                 }
             }
@@ -2385,6 +2432,13 @@ impl Draw for LineChart {
         if let Some(crosshair) = self.crosshair.as_mut() {
             crosshair.base_mut().set_geometry(plot_area);
             crosshair.draw(context);
+        }
+        let chart_rect = self.base.geometry();
+        if let Some(tooltip) = self.chart_tooltip.as_mut() {
+            tooltip.base_mut().set_geometry(chart_rect);
+            if tooltip.is_visible() {
+                tooltip.draw(context);
+            }
         }
     }
 }
@@ -2830,6 +2884,7 @@ impl EventHandler for LineChart {
                         None => crosshair.hide(),
                     }
                 }
+                self.sync_chart_tooltip();
             }
             Event::MouseLeave { .. } => {
                 self.pan_origin = None;
@@ -2840,6 +2895,7 @@ impl EventHandler for LineChart {
                     self.point_unhovered.emit((series, index));
                     self.base.request_redraw();
                 }
+                self.sync_chart_tooltip();
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 // A legend row is a toggle, not a plot gesture: consume the press before

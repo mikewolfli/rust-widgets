@@ -267,6 +267,13 @@ pub trait ChartContext {
     fn draw_circle(&mut self, center: Point, radius: f32, color: Color);
     /// Draw filled polygon from a list of points.
     fn draw_polygon(&mut self, points: &[Point], color: Color);
+    /// Draw a filled triangle from three points.
+    ///
+    /// Backends that have a native triangle or polygon fill override this to
+    /// avoid going through a slice; the default delegates to [`Self::draw_polygon`].
+    fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
+        self.draw_polygon(&[a, b, c], color);
+    }
     /// Draw a path segment (line) with specified width.
     fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, color: Color);
     /// Draw an arc approximated by a series of line segments.

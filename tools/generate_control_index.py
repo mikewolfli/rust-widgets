@@ -44,6 +44,19 @@ KIND_SRC = ROOT / "src" / "widget" / "kind.rs"
 CAPABILITY_DIR = ROOT / "src" / "widget" / "capability" / "properties"
 DEFAULT_OUTPUT = ROOT / "control.md"
 PLOT_SNAPSHOTS = ROOT / "crates" / "rust-widgets-plots" / "tests" / "snapshots" / "plots"
+SUITE_SNAPSHOTS = ROOT / "snapshots" / "suite-svg"
+PLOT_CONTROL_SNAPSHOTS = ROOT / "snapshots" / "plots-svg"
+
+
+def pair_names(directory: pathlib.Path) -> list[str]:
+    """Dark snapshot names in `directory`, one per `(name.svg, name.light.svg)` pair."""
+    if not directory.is_dir():
+        return []
+    return sorted(
+        path.name[: -len(".svg")]
+        for path in directory.glob("*.svg")
+        if not path.name.endswith(".light.svg")
+    )
 
 
 def read_capability_properties() -> str:
@@ -437,6 +450,8 @@ def main() -> int:
     names = registry_names()
     extras = extra_appearances()
     pairs = pair_appearances()
+    suite_controls = pair_names(SUITE_SNAPSHOTS)
+    plot_controls = pair_names(PLOT_CONTROL_SNAPSHOTS)
     if not names:
         print(f"error: no snapshots found in {SNAPSHOTS}", file=sys.stderr)
         return 1
@@ -461,11 +476,21 @@ def main() -> int:
         f"本页共 **{len(names)}** 个控件（深/浅各一张，共 **{len(names) * 2}** 张 SVG）。\n"
         f"另有 **{len(pairs)}** 组伴随合影（**{len(pairs) * 2}** 张）、"
         f"**{len(extras)}** 种状态快照（各深浅两张，共 **{len(extras) * 2}** 张）"
-        f"以及 **2** 张图标雪碧图，磁盘合计 **{len(list(SNAPSHOTS.glob('*.svg')))}** 张 SVG。\n"
+        f"以及 **2** 张图标雪碧图，核心目录磁盘合计 **{len(list(SNAPSHOTS.glob('*.svg')))}** 张 SVG。\n"
         "这些名字来自控件注册表（`factory.widget_names()`），每行是一个**规范名**（不含别名）。\n"
         f"快照名数多于 `WidgetKind` 的枚举数（**{widget_kind_count()}**），是因为多个控件可以共用一个 kind"
         "（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。"
     )
+    if suite_controls:
+        out.append("")
+        out.append(
+            f"本页末尾另列出 **{len(suite_controls)}** 个 suites 注册控件（深/浅各一张，共 "
+            f"**{len(suite_controls) * 2}** 张，`snapshots/suite-svg/`）与 "
+            f"**{len(plot_controls)}** 个 plots 注册控件（深/浅各一张，共 "
+            f"**{len(plot_controls) * 2}** 张，`snapshots/plots-svg/`），均由各自的导出器在"
+            "应用样本数据后生成；三个快照目录合计 **"
+            f"{len(list(SNAPSHOTS.glob('*.svg')) + list(SUITE_SNAPSHOTS.glob('*.svg')) + list(PLOT_CONTROL_SNAPSHOTS.glob('*.svg')))}** 张 SVG。"
+        )
     if extras:
         out.append("")
         out.append(
@@ -499,6 +524,8 @@ def main() -> int:
     out.append("| 深色 | `snapshots/svg/<name>.svg` |")
     out.append("| 浅色 | `snapshots/svg/<name>.light.svg` |")
     out.append("| 重新生成 | `cargo run --no-default-features --features \"desktop,code-editor,markdown-editor,builtin-languages\" --example export_control_svgs` |")
+    out.append("| Suites 快照 | `snapshots/suite-svg/<name>.svg` / `.light.svg`；`cargo run --manifest-path crates/rust-widgets-suites/Cargo.toml --no-default-features --features \"form,finance,maps,project,devtools,media-playback,webview\" --example export_suite_svgs` |")
+    out.append("| Plots 快照 | `snapshots/plots-svg/<name>.svg` / `.light.svg`；`cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml --features \"polar,meter,figure,spatial3d\" --example export_plots_svgs` |")
     out.append(
         "| 分组依据 | 控件实现所在的模块目录（`src/widget/<family>/`），由本脚本自动推导 |"
     )
@@ -572,12 +599,46 @@ def main() -> int:
         if PLOT_SNAPSHOTS.is_dir()
         else []
     )
+    if suite_controls:
+        out.append(f"## Suites controls（crates/rust-widgets-suites） ({len(suite_controls)})")
+        out.append("")
+        out.append(
+            "以下为 `crates/rust-widgets-suites` 注册的控件，由 "
+            "`examples/export_suite_svgs.rs` 应用样本数据后导出，"
+            "并由 `tools/check_suite_snapshots.sh` 门禁校验字节一致。"
+        )
+        out.append("")
+        out.append("| 控件 | 深色 | 浅色 |")
+        out.append("|---|---|---|")
+        for name in suite_controls:
+            out.append(
+                f"| `{name}` | ![{name} (dark)](snapshots/suite-svg/{name}.svg) "
+                f"| ![{name} (light)](snapshots/suite-svg/{name}.light.svg) |"
+            )
+        out.append("")
+    if plot_controls:
+        out.append(f"## Plots controls（crates/rust-widgets-plots） ({len(plot_controls)})")
+        out.append("")
+        out.append(
+            "以下为 `crates/rust-widgets-plots` 注册的控件，由 "
+            "`examples/export_plots_svgs.rs` 应用 `sample::apply` 的数据后导出，"
+            "并由 `tools/check_plots_snapshots.sh` 门禁校验字节一致。"
+        )
+        out.append("")
+        out.append("| 控件 | 深色 | 浅色 |")
+        out.append("|---|---|---|")
+        for name in plot_controls:
+            out.append(
+                f"| `{name}` | ![{name} (dark)](snapshots/plots-svg/{name}.svg) "
+                f"| ![{name} (light)](snapshots/plots-svg/{name}.light.svg) |"
+            )
+        out.append("")
     if plot_snapshots:
         out.append(f"## 图表快照 / Plot snapshots ({len(plot_snapshots)})")
         out.append("")
         out.append(
             "以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），"
-            "由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` / `UPDATE_SNAPSHOT=1` 更新。"
+            "由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` 更新。"
         )
         out.append("")
         out.append("| 图表快照 | 预览 |")

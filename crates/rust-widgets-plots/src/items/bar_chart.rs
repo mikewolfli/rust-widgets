@@ -73,7 +73,7 @@ thread_local! {
 }
 use crate::companions::{AxisEdge, AxisPicker};
 use rust_widgets::widget::companions::{
-    ChartDataTable, ChartSeriesSnapshot, Legend, LegendEntry, ZoomStrip,
+    ChartDataTable, ChartSeriesSnapshot, ChartTooltip, Legend, LegendEntry, TooltipLine, ZoomStrip,
 };
 use rust_widgets::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use rust_widgets::{impl_widget_property_hooks, property_names_of};
@@ -322,6 +322,8 @@ pub struct BarChart {
     y_axis_label: Option<String>,
     /// An attached reference-line companion (COMP-F01).
     crosshair: Option<crate::engine::chart_surface::chart_crosshair::ChartCrosshair>,
+    /// An attached standard tooltip painting the hover read-out.
+    chart_tooltip: Option<ChartTooltip>,
     /// An attached standard legend; when set it replaces the self-drawn column.
     legend: Option<Legend>,
     /// The rows the attached legend should show, and the `data_revision` they were built from.
@@ -479,6 +481,7 @@ impl BarChart {
             x_axis_label: None,
             y_axis_label: None,
             crosshair: None,
+            chart_tooltip: None,
             legend: None,
             legend_entries_cache: None,
             legend_events: rust_widgets::compat::Arc::new(rust_widgets::compat::Mutex::new(
@@ -1418,6 +1421,87 @@ impl BarChart {
         self.crosshair.as_mut()
     }
 
+    /// Attaches a standard tooltip painting the hover read-out.
+    pub fn attach_tooltip(&mut self, tooltip: ChartTooltip) {
+        self.chart_tooltip = Some(tooltip);
+        self.sync_chart_tooltip();
+        self.base.request_redraw();
+    }
+
+    /// Detaches the standard tooltip.
+    pub fn detach_tooltip(&mut self) -> Option<ChartTooltip> {
+        let removed = self.chart_tooltip.take();
+        if removed.is_some() {
+            self.base.request_redraw();
+        }
+        removed
+    }
+
+    /// Whether a standard tooltip is attached.
+    pub fn is_tooltip_attached(&self) -> bool {
+        self.chart_tooltip.is_some()
+    }
+
+    /// The attached standard tooltip, when one is mounted.
+    pub fn tooltip(&self) -> Option<&ChartTooltip> {
+        self.chart_tooltip.as_ref()
+    }
+
+    /// The attached standard tooltip mutably, when one is mounted.
+    pub fn tooltip_mut(&mut self) -> Option<&mut ChartTooltip> {
+        self.chart_tooltip.as_mut()
+    }
+
+    /// The hovered bar's anchor and suggested tooltip content.
+    pub fn hover_anchor(&self) -> Option<(Point, rust_widgets::compat::Vec<TooltipLine>)> {
+        let index = self.hovered?;
+        let plot = self.last_plot_area?;
+        let band = self.hover_band(index, plot)?;
+        let point = Point::new(band.x + band.width as i32 + 8, band.y + 6);
+        let category_label = self
+            .category_labels
+            .get(index)
+            .cloned()
+            .or_else(|| self.bars.get(index).map(|bar| bar.label.clone()))
+            .unwrap_or_else(|| index.to_string());
+        let mut lines = rust_widgets::compat::Vec::new();
+        lines.push(TooltipLine::new(category_label));
+        if self.series.is_empty() {
+            if let Some(bar) = self.bars.get(index) {
+                lines.push(TooltipLine::new(std::format!("{}", bar.value)));
+            }
+        } else {
+            for (series_index, series) in self.series.iter().enumerate() {
+                if !series.visible {
+                    continue;
+                }
+                let Some(value) = series.values.get(index).copied() else {
+                    continue;
+                };
+                let name = if series.name.is_empty() {
+                    std::format!("Series {}", series_index + 1)
+                } else {
+                    series.name.clone()
+                };
+                lines.push(TooltipLine::colored(
+                    std::format!("{name}: {value}"),
+                    self.series_color(series_index),
+                ));
+            }
+        }
+        Some((point, lines))
+    }
+
+    fn sync_chart_tooltip(&mut self) {
+        let anchor = self.hover_anchor();
+        if let Some(tooltip) = self.chart_tooltip.as_mut() {
+            match anchor {
+                Some((point, lines)) => tooltip.show_at(point, lines),
+                None => tooltip.hide(),
+            }
+        }
+    }
+
     /// Sets the chart title, painted centred at the top.
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = Some(title.into());
@@ -2341,6 +2425,13 @@ impl Draw for BarChart {
                 crosshair.base_mut().set_geometry(plot_area);
                 crosshair.draw(context);
             }
+            let chart_rect = self.base.geometry();
+            if let Some(tooltip) = self.chart_tooltip.as_mut() {
+                tooltip.base_mut().set_geometry(chart_rect);
+                if tooltip.is_visible() {
+                    tooltip.draw(context);
+                }
+            }
             return;
         }
         if self.bars.is_empty() {
@@ -2443,6 +2534,13 @@ impl Draw for BarChart {
         if let Some(crosshair) = self.crosshair.as_mut() {
             crosshair.base_mut().set_geometry(plot_area);
             crosshair.draw(context);
+        }
+        let chart_rect = self.base.geometry();
+        if let Some(tooltip) = self.chart_tooltip.as_mut() {
+            tooltip.base_mut().set_geometry(chart_rect);
+            if tooltip.is_visible() {
+                tooltip.draw(context);
+            }
         }
     }
 }
@@ -2659,7 +2757,7 @@ impl BarChart {
         };
         let highlight = axis_chrome_color(0.10);
         context.fill_rect(band, highlight);
-        if !self.show_tooltip {
+        if !self.show_tooltip || self.chart_tooltip.is_some() {
             return;
         }
         let font = role_font(self.base.style(), 10.0);
@@ -2964,6 +3062,7 @@ impl EventHandler for BarChart {
                         None => crosshair.hide(),
                     }
                 }
+                self.sync_chart_tooltip();
             }
             Event::MouseLeave { .. } => {
                 if let Some(crosshair) = self.crosshair.as_mut() {
@@ -2974,6 +3073,7 @@ impl EventHandler for BarChart {
                     self.emit_bar_unhovered(series, index);
                     self.base.request_redraw();
                 }
+                self.sync_chart_tooltip();
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 // A legend row is a visibility toggle; consume it before the bar hit path.

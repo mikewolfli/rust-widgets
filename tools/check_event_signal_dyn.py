@@ -292,6 +292,36 @@ CONVERTED: dict[str, str] = {
     "wrap_layout": "src/widget/container_widgets/linear_layouts.rs",
     "zoom_pan_controller": "src/widget/companions/zoom_pan.rs",
     "zoom_strip": "src/widget/companions/zoom_strip.rs",
+    # Plots package controls. They moved out of the root crate into
+    # `crates/rust-widgets-plots`, so they are listed here with their real paths; their published
+    # names come from `tools/event_published_census_plots.txt` (merged in `read_census`).
+    "axis_picker": "crates/rust-widgets-plots/src/companions/axis_picker.rs",
+    "bar_chart": "crates/rust-widgets-plots/src/items/bar_chart.rs",
+    "chart": "crates/rust-widgets-plots/src/engine/chart_surface/chart.rs",
+    "chart3d": "crates/rust-widgets-plots/src/spatial3d/chart3d_widget.rs",
+    "chart_crosshair": "crates/rust-widgets-plots/src/engine/chart_surface/chart_crosshair.rs",
+    "chart_reference_line":
+        "crates/rust-widgets-plots/src/engine/chart_surface/chart_reference_line.rs",
+    "compass_rose": "crates/rust-widgets-plots/src/meter/compass_rose.rs",
+    "counter": "crates/rust-widgets-plots/src/meter/counter.rs",
+    "dial": "crates/rust-widgets-plots/src/meter/dial.rs",
+    "dial_needle": "crates/rust-widgets-plots/src/meter/dial_needle.rs",
+    "gauge": "crates/rust-widgets-plots/src/meter/gauge.rs",
+    "heatmap": "crates/rust-widgets-plots/src/items/heatmap.rs",
+    "knob": "crates/rust-widgets-plots/src/meter/knob.rs",
+    "line_chart": "crates/rust-widgets-plots/src/items/line_chart.rs",
+    "mini_chart": "crates/rust-widgets-plots/src/items/mini_chart.rs",
+    "parasite_plot": "crates/rust-widgets-plots/src/figure/parasite_plot_widget.rs",
+    "pie_chart": "crates/rust-widgets-plots/src/polar/pie_chart.rs",
+    "plot2d": "crates/rust-widgets-plots/src/engine/plot2d_widget.rs",
+    "plot_figure": "crates/rust-widgets-plots/src/figure/plot_figure_widget.rs",
+    "plot_legend": "crates/rust-widgets-plots/src/capability/part_controls.rs",
+    "radar_chart": "crates/rust-widgets-plots/src/polar/radar_chart.rs",
+    "range_gauge": "crates/rust-widgets-plots/src/meter/range_gauge.rs",
+    "rotary_wheel": "crates/rust-widgets-plots/src/meter/rotary_wheel.rs",
+    "scale_slider": "crates/rust-widgets-plots/src/meter/scale_slider.rs",
+    "sparkline": "crates/rust-widgets-plots/src/items/sparkline.rs",
+    "thermometer": "crates/rust-widgets-plots/src/meter/thermometer.rs",
 }
 
 STRUCT_IMPL: dict[str, str] = {
@@ -517,6 +547,20 @@ STRUCT_IMPL: dict[str, str] = {
     "wrap_layout": "WrapLayout",
     "zoom_pan_controller": "ZoomPanController",
     "zoom_strip": "ZoomStrip",
+    # Plots package structs not already listed above.
+    "chart3d": "Chart3D",
+    "compass_rose": "CompassRose",
+    "counter": "Counter",
+    "dial_needle": "DialNeedle",
+    "knob": "Knob",
+    "parasite_plot": "ParasitePlot",
+    "plot2d": "Plot2D",
+    "plot_figure": "PlotFigure",
+    "plot_legend": "PlotLegendControl",
+    "range_gauge": "RangeGauge",
+    "rotary_wheel": "RotaryWheel",
+    "scale_slider": "ScaleSlider",
+    "thermometer": "Thermometer",
 }
 
 
@@ -540,6 +584,9 @@ STRUCT_IMPL: dict[str, str] = {
 # nothing, and that is exactly the mistake this table has to be able to catch.
 DELEGATES: dict[str, str] = {
     "cupertino_switch": "switch",
+    # `RangeGauge` is a thin wrapper over `Gauge` (principle #49) and forwards every dyn wire
+    # through `<Gauge as Widget>::event_signal_dyn`; it has no arms of its own.
+    "range_gauge": "gauge",
 }
 
 # Converted controls that live outside the root crate, keyed by control.
@@ -589,6 +636,10 @@ NOT_YET_CONVERTED_REASON = (
 NOT_YET_CONVERTED: dict[str, str] = {}
 
 CENSUS = REPO / "tools/event_published_census.txt"
+# The plots package owns a separate capability table, so its census is a separate file. It is
+# merged into `read_census` rather than appended to the root census, which `derive_event_payloads.py`
+# and `check_event_payload_types.py` resolve against root-crate signals only.
+PLOTS_CENSUS = REPO / "tools/event_published_census_plots.txt"
 
 # The one table of alias identity, read out of the crate instead of restated here.
 #
@@ -601,14 +652,14 @@ ALIAS_ROW_RE = re.compile(r"AliasRow\s*\{(.*?)\}", re.S)
 ALIAS_FIELD_RE = re.compile(r'(\w+)\s*:\s*"([^"]*)"')
 
 
-def read_census() -> dict[str, list[str]]:
-    """control -> published event names, from the same file the payload table is derived from.
+def read_census_file(path: pathlib.Path) -> dict[str, list[str]]:
+    """One census file as control -> published event names.
 
     A census row may end with `[alias_of=<canonical>]`; the annotation describes the control's
     identity, not a published name, so it is removed before the event list is split.
     """
     published: dict[str, list[str]] = {}
-    for line in CENSUS.read_text().splitlines():
+    for line in path.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
         annotation = line.find("[")
@@ -616,6 +667,20 @@ def read_census() -> dict[str, list[str]]:
             line = line[:annotation]
         control, _, rest = line.partition(":")
         published[control.strip()] = [name.strip() for name in rest.split(",") if name.strip()]
+    return published
+
+
+def read_census() -> dict[str, list[str]]:
+    """control -> published event names, from the root census and the plots census."""
+    published = read_census_file(CENSUS)
+    if PLOTS_CENSUS.is_file():
+        plots = read_census_file(PLOTS_CENSUS)
+        overlap = sorted(set(published) & set(plots))
+        if overlap:
+            raise ValueError(
+                f"{PLOTS_CENSUS.name} repeats control(s) from {CENSUS.name}: {', '.join(overlap)}"
+            )
+        published.update(plots)
     return published
 
 
@@ -942,7 +1007,7 @@ def main() -> int:
                     "the forward resolves nothing"
                 )
                 continue
-            if not re.search(r"\.event_signal_dyn\s*\(", arm_source):
+            if not re.search(r"(?:\.|::)\s*event_signal_dyn\s*\(", arm_source):
                 failures.append(
                     f"{control}: is listed as forwarding to `{delegate}` but its "
                     "`event_signal_dyn` does not call through to one"

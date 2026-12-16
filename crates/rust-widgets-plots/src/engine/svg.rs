@@ -118,6 +118,19 @@ impl ChartContext for SvgChartContext {
             svg_alpha(color)
         ));
     }
+    fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
+        self.elements.push(format!(
+            "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"none\" />",
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            c.x,
+            c.y,
+            svg_color_hex(color),
+            svg_alpha(color)
+        ));
+    }
     fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, color: Color) {
         self.elements.push(format!(
             "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{:.2}\" />",
@@ -263,6 +276,9 @@ impl ChartContext for MemoryChartContext {
             points.iter().map(|p| format!("{},{}", p.x, p.y)).collect::<Vec<_>>().join(" ");
         self.commands.push(format!("polygon:[{pts}]"));
     }
+    fn fill_triangle(&mut self, a: Point, b: Point, c: Point, _color: Color) {
+        self.commands.push(format!("triangle:{},{},{},{},{},{}", a.x, a.y, b.x, b.y, c.x, c.y));
+    }
     fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, _color: Color) {
         self.commands
             .push(format!("path_segment:{},{}->{},{}:{width}", start.x, start.y, end.x, end.y));
@@ -316,6 +332,20 @@ mod tests {
     /// The SVG backend called `to_radians` on an already-radian angle and emitted a filled fan:
     /// `draw_arc(c, r, -1.57, 0.0, color)` exported a ~1.5 degree wedge while the widget painted
     /// a quarter circle.
+    #[test]
+    fn fill_triangle_emits_a_single_filled_polygon() {
+        let mut context = SvgChartContext::new(80, 80);
+        context.fill_triangle(
+            Point::new(10, 10),
+            Point::new(70, 10),
+            Point::new(40, 60),
+            Color::rgb(10, 20, 30),
+        );
+        let svg = context.to_svg_string();
+        assert!(svg.contains("<polygon points=\"10,10 70,10 40,60\""), "{svg}");
+        assert!(!svg.contains("<path"), "a filled triangle is one polygon, not a stroke: {svg}");
+    }
+
     #[test]
     fn draw_arc_uses_radians_and_strokes_the_arc() {
         let mut context = SvgChartContext::new(120, 120);

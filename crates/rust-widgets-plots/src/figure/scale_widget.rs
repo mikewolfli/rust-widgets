@@ -2,6 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 //! Standalone axis widget and read-only scale display part.
+//!
+//! # Mounting (W9-05, principle #21)
+//!
+//! [`ScaleWidget`] and [`ScaleDisplay`] are **standalone-mount components**, not implicitly woven
+//! into `PlotFigure`: the host assembles them beside the plot (or mounts them through the capability
+//! factory as `scale_widget` / `scale_display`), because which edge carries the scale and which
+//! plot it annotates is a composition decision. `PlotFigure` therefore does not attach a scale on
+//! its own. The unit tests below cover layout and drawing directly, and
+//! `tests/figure_features.rs` mounts both controls through the capability factory and asserts
+//! their geometry, properties and rendered SVG.
+
+use core::cell::{Ref, RefCell};
 
 use rust_widgets::core::{Color, Point, Rect};
 
@@ -33,8 +45,23 @@ impl ScaleSide {
 /// Height of the optional title band.
 const TITLE_BAND: u32 = 18;
 
-/// A standalone axis part with a title, side/orientation and tick labels.
+/// The inputs that decide a [`ScaleWidget`]'s tick labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScaleLabelKey {
+    min_bits: u64,
+    max_bits: u64,
+    tick_count: usize,
+}
+
+/// Cached tick values and labels for one [`ScaleLabelKey`].
 #[derive(Debug, Clone, PartialEq)]
+struct ScaleLabelCache {
+    key: ScaleLabelKey,
+    labels: Vec<(f64, String)>,
+}
+
+/// A standalone axis part with a title, side/orientation and tick labels.
+#[derive(Debug, Clone)]
 pub struct ScaleWidget {
     title: String,
     side: ScaleSide,
@@ -45,6 +72,22 @@ pub struct ScaleWidget {
     title_color: Color,
     font_size: f32,
     tick_length: f32,
+    /// The tick values and labels, rebuilt only when the interval or tick count changes.
+    tick_label_cache: RefCell<Option<ScaleLabelCache>>,
+}
+
+impl PartialEq for ScaleWidget {
+    fn eq(&self, other: &Self) -> bool {
+        self.title == other.title
+            && self.side == other.side
+            && self.interval == other.interval
+            && self.tick_count == other.tick_count
+            && self.axis_color == other.axis_color
+            && self.label_color == other.label_color
+            && self.title_color == other.title_color
+            && self.font_size == other.font_size
+            && self.tick_length == other.tick_length
+    }
 }
 
 impl ScaleWidget {
@@ -60,12 +103,18 @@ impl ScaleWidget {
             title_color: Color::rgb(30, 30, 30),
             font_size: 10.0,
             tick_length: 5.0,
+            tick_label_cache: RefCell::new(None),
         }
+    }
+
+    fn invalidate_tick_label_cache(&self) {
+        *self.tick_label_cache.borrow_mut() = None;
     }
 
     /// Builder helper setting the tick count (at least one interval).
     pub fn with_tick_count(mut self, tick_count: usize) -> Self {
         self.tick_count = tick_count.max(1);
+        self.invalidate_tick_label_cache();
         self
     }
 
@@ -83,6 +132,7 @@ impl ScaleWidget {
     /// Replaces the axis title.
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = title.into();
+        self.invalidate_tick_label_cache();
     }
 
     /// The axis side.
@@ -93,6 +143,7 @@ impl ScaleWidget {
     /// Replaces the axis side.
     pub fn set_side(&mut self, side: ScaleSide) {
         self.side = side;
+        self.invalidate_tick_label_cache();
     }
 
     /// The scale interval.
@@ -103,6 +154,7 @@ impl ScaleWidget {
     /// Replaces the scale interval.
     pub fn set_interval(&mut self, interval: Interval) {
         self.interval = interval;
+        self.invalidate_tick_label_cache();
     }
 
     /// The tick interval count.
@@ -110,9 +162,28 @@ impl ScaleWidget {
         self.tick_count.max(1)
     }
 
+    /// Returns the cached tick labels, rebuilding them only when the key changes.
+    fn cached_tick_labels(&self) -> Ref<'_, ScaleLabelCache> {
+        let key = ScaleLabelKey {
+            min_bits: self.interval.min.to_bits(),
+            max_bits: self.interval.max.to_bits(),
+            tick_count: self.tick_count(),
+        };
+        let needs_rebuild =
+            self.tick_label_cache.borrow().as_ref().is_none_or(|cached| cached.key != key);
+        if needs_rebuild {
+            let labels =
+                AxisScaleDraw::new().with_tick_count(self.tick_count).tick_labels(self.interval);
+            *self.tick_label_cache.borrow_mut() = Some(ScaleLabelCache { key, labels });
+        }
+        Ref::map(self.tick_label_cache.borrow(), |cache| {
+            cache.as_ref().expect("tick label cache is populated")
+        })
+    }
+
     /// The formatted tick labels.
     pub fn tick_labels(&self) -> Vec<(f64, String)> {
-        AxisScaleDraw::new().with_tick_count(self.tick_count).tick_labels(self.interval)
+        self.cached_tick_labels().labels.clone()
     }
 
     /// Splits `rect` into the title band and the remaining axis area.
@@ -136,7 +207,8 @@ impl ScaleWidget {
         if area.width == 0 || area.height == 0 || !self.interval.is_valid() {
             return;
         }
-        let labels = self.tick_labels();
+        let cached = self.cached_tick_labels();
+        let labels = &cached.labels;
         if labels.is_empty() {
             return;
         }
@@ -156,6 +228,7 @@ impl ScaleWidget {
                     self.axis_color,
                 );
                 for (value, label) in labels {
+                    let value = *value;
                     let fraction = if span > 0.0 {
                         ((value - self.interval.min) / span).clamp(0.0, 1.0)
                     } else {
@@ -168,14 +241,14 @@ impl ScaleWidget {
                         1.0,
                         self.axis_color,
                     );
-                    let width = ctx.measure_text(&label, self.font_size);
+                    let width = ctx.measure_text(label, self.font_size);
                     let label_x = if direction > 0.0 {
                         x + self.tick_length + 2.0
                     } else {
                         x - self.tick_length - 2.0 - width
                     };
                     ctx.draw_text(
-                        &label,
+                        label,
                         Point::from_f32(label_x, y - self.font_size * 0.5),
                         self.font_size,
                         self.label_color,
@@ -192,6 +265,7 @@ impl ScaleWidget {
                     self.axis_color,
                 );
                 for (value, label) in labels {
+                    let value = *value;
                     let fraction = if span > 0.0 {
                         ((value - self.interval.min) / span).clamp(0.0, 1.0)
                     } else {
@@ -204,14 +278,14 @@ impl ScaleWidget {
                         1.0,
                         self.axis_color,
                     );
-                    let width = ctx.measure_text(&label, self.font_size);
+                    let width = ctx.measure_text(label, self.font_size);
                     let label_y = if direction > 0.0 {
                         y + self.tick_length + 1.0
                     } else {
                         y - self.tick_length - self.font_size * 1.2
                     };
                     ctx.draw_text(
-                        &label,
+                        label,
                         Point::from_f32(x - width * 0.5, label_y),
                         self.font_size,
                         self.label_color,

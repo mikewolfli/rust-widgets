@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 //! Polar smoke test: layout, picking and an SVG snapshot of the polar family.
+//!
+//! Snapshot refresh uses the shared `UPDATE_SNAPSHOTS=1` environment variable — the
+//! same plural spelling as `tests/items_snapshot.rs` (W9-22).
 
 #![cfg(feature = "polar")]
 
@@ -95,14 +98,14 @@ fn polar_smoke_matches_svg_snapshot() {
 
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/plots/polar_smoke.svg");
-    if std::env::var_os("UPDATE_SNAPSHOT").is_some() {
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create snapshot directory");
         }
         std::fs::write(&path, &svg).expect("write snapshot");
     }
     let expected = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("cannot read snapshot {}: {error}; run with UPDATE_SNAPSHOT=1", path.display())
+        panic!("cannot read snapshot {}: {error}; run with UPDATE_SNAPSHOTS=1", path.display())
     });
     assert_eq!(svg, expected, "polar smoke SVG differs from snapshot {}", path.display());
 }

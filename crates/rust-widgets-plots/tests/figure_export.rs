@@ -133,14 +133,14 @@ fn figure_export_snapshot_has_two_subfigures() {
 
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/plots/figure_export.svg");
-    if std::env::var_os("UPDATE_SNAPSHOT").is_some() {
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create snapshot directory");
         }
         std::fs::write(&path, &svg).expect("write snapshot");
     }
     let expected = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("cannot read snapshot {}: {error}; run with UPDATE_SNAPSHOT=1", path.display())
+        panic!("cannot read snapshot {}: {error}; run with UPDATE_SNAPSHOTS=1", path.display())
     });
     assert_eq!(svg, expected, "figure export SVG differs from snapshot {}", path.display());
 }

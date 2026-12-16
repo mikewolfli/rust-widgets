@@ -82,6 +82,58 @@ fn public_spatial3d_surface_scales_axes_viewport_and_theme() {
     assert_ne!(presets[0], Theme3D::default());
 }
 
+#[test]
+fn navigation_controller_orbits_pans_and_zooms_the_chart3d_widget() {
+    use rust_widgets::event::{Event, EventHandler};
+    use rust_widgets_plots::spatial3d::chart3d_widget::Chart3D;
+    use rust_widgets_plots::spatial3d::navigation::Navigation3D;
+
+    let mut widget = Chart3D::new(Rect::new(0, 0, 200, 160));
+    widget.set_camera_controller(Navigation3D::new());
+    let initial = widget.model().camera();
+    assert!(widget.camera_controller().is_some());
+
+    widget.handle_event(&Event::MousePress {
+        pos: rust_widgets::core::Point::new(50, 50),
+        button: 1,
+        modifiers: 0,
+    });
+    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(70, 50) });
+    widget.handle_event(&Event::MouseRelease {
+        pos: rust_widgets::core::Point::new(70, 50),
+        button: 1,
+        modifiers: 0,
+    });
+    let orbited = widget.model().camera();
+    assert_ne!(orbited.eye, initial.eye, "left drag orbits the camera");
+
+    widget.handle_event(&Event::MousePress {
+        pos: rust_widgets::core::Point::new(50, 50),
+        button: 3,
+        modifiers: 0,
+    });
+    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(60, 55) });
+    widget.handle_event(&Event::MouseRelease {
+        pos: rust_widgets::core::Point::new(60, 55),
+        button: 3,
+        modifiers: 0,
+    });
+    let panned = widget.model().camera();
+    assert_ne!(panned.target, orbited.target, "right drag pans the target");
+
+    let distance_before = widget
+        .camera_controller()
+        .map(|controller| controller.distance())
+        .expect("controller remains attached");
+    widget
+        .handle_event(&Event::Wheel { delta: rust_widgets::core::Point::new(0, 1), modifiers: 0 });
+    let distance_after = widget
+        .camera_controller()
+        .map(|controller| controller.distance())
+        .expect("controller remains attached");
+    assert!(distance_after < distance_before, "positive wheel delta zooms in");
+}
+
 fn chart_camera() -> rust_widgets_plots::spatial3d::Camera {
     rust_widgets_plots::spatial3d::Camera::new(
         rust_widgets_plots::spatial3d::Vec3::new(0.0, 0.0, 4.0),

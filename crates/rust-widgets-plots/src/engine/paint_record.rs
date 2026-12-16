@@ -8,9 +8,20 @@
 //! box. Replaying a record maps its recorded coordinate space onto a target
 //! rectangle, so the same record can be displayed at any size.
 
+use core::cell::RefCell;
+
 use rust_widgets::core::{Color, Point, Rect};
 
 use crate::engine::types::ChartContext;
+
+thread_local! {
+    /// Scratch vertex buffer reused across polygon replays.
+    ///
+    /// A record may contain many polygons and is replayed every frame, so mapping each ring
+    /// into a fresh `Vec<Point>` used to allocate once per polygon per frame. One thread-local
+    /// buffer keeps the steady state allocation-free.
+    static POLYGON_SCRATCH: RefCell<Vec<Point>> = const { RefCell::new(Vec::new()) };
+}
 
 /// One drawable command stored in a [`PaintRecord`].
 #[derive(Debug, Clone, PartialEq)]
@@ -265,14 +276,15 @@ impl PaintRecord {
                     ctx.draw_circle(Point::from_f32(center.0, center.1), radius, *color);
                 }
                 PaintCommand::Polygon { points, color } => {
-                    let mapped: Vec<Point> = points
-                        .iter()
-                        .map(|point| {
+                    POLYGON_SCRATCH.with(|scratch| {
+                        let mut mapped = scratch.borrow_mut();
+                        mapped.clear();
+                        mapped.extend(points.iter().map(|point| {
                             let point = map_point(*point);
                             Point::from_f32(point.0, point.1)
-                        })
-                        .collect();
-                    ctx.draw_polygon(&mapped, *color);
+                        }));
+                        ctx.draw_polygon(mapped.as_slice(), *color);
+                    });
                 }
                 PaintCommand::Text { text, pos, font_size, color } => {
                     let pos = map_point(*pos);

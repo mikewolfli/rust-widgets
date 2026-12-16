@@ -213,6 +213,7 @@ impl Gauge {
             self.display.set_target(self.raw_fraction());
         }
         self.value_changed.emit(clamped);
+        super::slider_protocol::notify_value_changed(&self.base);
         self.base.request_redraw();
     }
 
@@ -235,6 +236,7 @@ impl Gauge {
         self.reset_display();
         if self.value != previous {
             self.value_changed.emit(self.value);
+            super::slider_protocol::notify_value_changed(&self.base);
         }
         self.base.request_redraw();
         Ok(())
@@ -259,6 +261,7 @@ impl Gauge {
         self.reset_display();
         if self.value != previous {
             self.value_changed.emit(self.value);
+            super::slider_protocol::notify_value_changed(&self.base);
         }
         self.base.request_redraw();
         Ok(())
@@ -863,6 +866,10 @@ impl Draw for Gauge {
             .or_else(|| themed.as_ref().and_then(|resolved| resolved.text_color))
             .unwrap_or(window_foreground);
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
         // The unfilled track is the resolved ink pulled most of the way towards the surface: it
         // reads as "the rest of the scale" in both appearances, and `legible_on` keeps it from
         // collapsing into the surface on a theme whose ink and background are close.
@@ -1044,6 +1051,7 @@ impl Draw for Gauge {
                 HorizontalAlignment::Center,
             );
         }
+        super::slider_protocol::paint_hover_halo(ctx, &self.base, rect, accent, 4);
     }
 }
 

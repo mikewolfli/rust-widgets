@@ -390,8 +390,11 @@ pub struct TreeTable {
 struct TreeFindBarBinding {
     matches: Arc<std::sync::Mutex<Option<usize>>>,
     /// The shared source cell the bar reads, refreshed when the projection changes.
-    source:
-        Option<Arc<std::sync::Mutex<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>>>,
+    source: Option<
+        crate::compat::Rc<
+            crate::compat::RefCell<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>,
+        >,
+    >,
     _scope: ConnectionScope,
 }
 
@@ -2012,7 +2015,7 @@ impl TreeTable {
             return;
         };
         let source = Arc::new(VisibleTreeTableRows { rows: Arc::new(self.search_rows.clone()) });
-        *handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(source);
+        *handle.borrow_mut() = Some(source);
     }
 
     fn rebuild_projection(&mut self) {

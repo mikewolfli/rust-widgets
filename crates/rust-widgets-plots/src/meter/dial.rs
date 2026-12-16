@@ -248,6 +248,7 @@ impl Dial {
                     let clamped = ordered_clamp_i32(value, self.minimum, self.maximum);
                     self.value = clamped;
                     self.value_changed.emit(clamped);
+                    super::slider_protocol::notify_value_changed(&self.base);
                     self.base.request_redraw();
                 }
                 return;
@@ -260,6 +261,7 @@ impl Dial {
         if self.value != clamped {
             self.value = clamped;
             self.value_changed.emit(clamped);
+            super::slider_protocol::notify_value_changed(&self.base);
             self.base.request_redraw();
         }
     }
@@ -865,12 +867,17 @@ impl Draw for Dial {
             x: center.x + (needle_len as f32 * angle.cos() as f32) as i32,
             y: center.y + (needle_len as f32 * angle.sin() as f32) as i32,
         };
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
         context.draw_line(center, to, accent);
         context.fill_circle(center, HUB_RADIUS as u32, ink);
 
         // Tab and Shortcut focus must be visible here as on every other control (U3-04).
         let ring_rect = self.base.geometry();
         let ring_radius = self.style().resolved_corner_radii().to_array()[0];
+        super::slider_protocol::paint_hover_halo(context, &self.base, ring_rect, accent, 4);
         self.base.draw_focus_ring(context, ring_rect, ring_radius);
     }
 }

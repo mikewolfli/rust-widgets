@@ -3,6 +3,8 @@
 
 //! Histogram item rendered from interval samples.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::base::{Interval, IntervalSample};
@@ -25,6 +27,14 @@ pub enum HistogramNormalization {
     Cumulative,
 }
 
+/// Cached valid finite samples for the current data revision.
+struct HistogramCache {
+    /// Data revision the cache was built for.
+    revision: u64,
+    /// Samples with valid finite intervals and finite values.
+    finite: Vec<IntervalSample>,
+}
+
 /// A histogram item: each [`IntervalSample`] is one bin whose horizontal span is
 /// the sample interval and whose height is the sample value above the baseline.
 pub struct HistogramItem {
@@ -37,6 +47,10 @@ pub struct HistogramItem {
     symbol: BarSymbol,
     normalization: HistogramNormalization,
     dirty: DirtyFlag,
+    /// Bumped whenever the samples change so cached bins can be reused.
+    data_revision: u64,
+    /// Cached valid finite samples, rebuilt only when `data_revision` changes.
+    cache: RefCell<Option<HistogramCache>>,
 }
 
 impl HistogramItem {
@@ -52,6 +66,8 @@ impl HistogramItem {
             symbol: BarSymbol::Rect,
             normalization: HistogramNormalization::Counts,
             dirty: DirtyFlag::new(),
+            data_revision: 0,
+            cache: RefCell::new(None),
         }
     }
 
@@ -185,6 +201,7 @@ impl HistogramItem {
     /// Replaces the interval samples.
     pub fn set_samples(&mut self, samples: Vec<IntervalSample>) {
         self.samples = samples;
+        self.data_revision = self.data_revision.wrapping_add(1);
         self.dirty.mark();
     }
 
@@ -239,8 +256,19 @@ impl HistogramItem {
         self
     }
 
-    fn finite_samples(&self) -> Vec<IntervalSample> {
-        self.samples
+    /// Runs `f` with the cached valid finite samples for the current revision,
+    /// rebuilding the cache only when the data revision changed.
+    fn with_cache<R>(&self, f: impl FnOnce(&[IntervalSample]) -> R) -> R {
+        {
+            let cache = self.cache.borrow();
+            if let Some(cached) = cache.as_ref() {
+                if cached.revision == self.data_revision {
+                    return f(&cached.finite);
+                }
+            }
+        }
+        let finite: Vec<IntervalSample> = self
+            .samples
             .iter()
             .copied()
             .filter(|sample| {
@@ -249,7 +277,10 @@ impl HistogramItem {
                     && sample.interval.min.is_finite()
                     && sample.interval.max.is_finite()
             })
-            .collect()
+            .collect();
+        let result = f(&finite);
+        *self.cache.borrow_mut() = Some(HistogramCache { revision: self.data_revision, finite });
+        result
     }
 
     fn draw_bin(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext, sample: IntervalSample) {
@@ -288,6 +319,16 @@ impl PlotItem for HistogramItem {
         &self.title
     }
 
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        let name = if self.title.is_empty() { "histogram".to_string() } else { self.title.clone() };
+        let points = self
+            .samples
+            .iter()
+            .map(|sample| ((sample.interval.min + sample.interval.max) * 0.5, sample.value))
+            .collect();
+        vec![(name, points)]
+    }
+
     fn is_visible(&self) -> bool {
         self.visible
     }
@@ -298,18 +339,19 @@ impl PlotItem for HistogramItem {
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let finite = self.finite_samples();
-        if finite.is_empty() {
-            return None;
-        }
-        let mut bounds = BoundsAccumulator::new();
-        for sample in finite {
-            bounds.add_point(sample.interval.min, self.baseline);
-            bounds.add_point(sample.interval.max, self.baseline);
-            bounds.add_point(sample.interval.min, self.baseline + sample.value);
-            bounds.add_point(sample.interval.max, self.baseline + sample.value);
-        }
-        bounds.finish()
+        self.with_cache(|finite| {
+            if finite.is_empty() {
+                return None;
+            }
+            let mut bounds = BoundsAccumulator::new();
+            for sample in finite {
+                bounds.add_point(sample.interval.min, self.baseline);
+                bounds.add_point(sample.interval.max, self.baseline);
+                bounds.add_point(sample.interval.min, self.baseline + sample.value);
+                bounds.add_point(sample.interval.max, self.baseline + sample.value);
+            }
+            bounds.finish()
+        })
     }
 
     fn legend_label(&self) -> Option<&str> {
@@ -324,56 +366,59 @@ impl PlotItem for HistogramItem {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let finite = self.finite_samples();
-        if finite.is_empty() {
-            return None;
-        }
-        let exact = finite.iter().find(|sample| sample.interval.contains(x)).copied();
-        let sample = match exact {
-            Some(sample) => sample,
-            None => {
-                let mut min_x = f64::INFINITY;
-                let mut max_x = f64::NEG_INFINITY;
-                for s in &finite {
-                    min_x = min_x.min(s.interval.min);
-                    max_x = max_x.max(s.interval.max);
-                }
-                let tolerance = ((max_x - min_x).abs() * 0.05).max(1e-9);
-                let mut best: Option<(IntervalSample, f64)> = None;
-                for s in &finite {
-                    if !is_finite_point((s.interval.min, s.value)) {
-                        continue;
-                    }
-                    let mid = (s.interval.min + s.interval.max) * 0.5;
-                    let distance = (mid - x).abs();
-                    if best.is_none_or(|(_, current)| distance < current) {
-                        best = Some((*s, distance));
-                    }
-                }
-                let (candidate, distance) = best?;
-                if distance > tolerance {
-                    return None;
-                }
-                candidate
+        self.with_cache(|finite| {
+            if finite.is_empty() {
+                return None;
             }
-        };
-        let prefix = if self.title.is_empty() { "bin" } else { self.title.as_str() };
-        Some(format!(
-            "{}: [{}, {}] = {}",
-            prefix,
-            format_number(sample.interval.min),
-            format_number(sample.interval.max),
-            format_number(sample.value)
-        ))
+            let exact = finite.iter().find(|sample| sample.interval.contains(x)).copied();
+            let sample = match exact {
+                Some(sample) => sample,
+                None => {
+                    let mut min_x = f64::INFINITY;
+                    let mut max_x = f64::NEG_INFINITY;
+                    for s in finite {
+                        min_x = min_x.min(s.interval.min);
+                        max_x = max_x.max(s.interval.max);
+                    }
+                    let tolerance = ((max_x - min_x).abs() * 0.05).max(1e-9);
+                    let mut best: Option<(IntervalSample, f64)> = None;
+                    for s in finite {
+                        if !is_finite_point((s.interval.min, s.value)) {
+                            continue;
+                        }
+                        let mid = (s.interval.min + s.interval.max) * 0.5;
+                        let distance = (mid - x).abs();
+                        if best.is_none_or(|(_, current)| distance < current) {
+                            best = Some((*s, distance));
+                        }
+                    }
+                    let (candidate, distance) = best?;
+                    if distance > tolerance {
+                        return None;
+                    }
+                    candidate
+                }
+            };
+            let prefix = if self.title.is_empty() { "bin" } else { self.title.as_str() };
+            Some(format!(
+                "{}: [{}, {}] = {}",
+                prefix,
+                format_number(sample.interval.min),
+                format_number(sample.interval.max),
+                format_number(sample.value)
+            ))
+        })
     }
 
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
         if !self.visible {
             return;
         }
-        for sample in self.finite_samples() {
-            self.draw_bin(mapper, ctx, sample);
-        }
+        self.with_cache(|finite| {
+            for sample in finite {
+                self.draw_bin(mapper, ctx, *sample);
+            }
+        });
         self.dirty.clear();
     }
 

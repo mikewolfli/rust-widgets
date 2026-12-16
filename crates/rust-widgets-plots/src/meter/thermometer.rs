@@ -3,6 +3,8 @@
 
 //! Thermometer — a vertical liquid column with a bulb, scale ticks and a warning zone.
 
+use core::cell::RefCell;
+
 use super::slider_protocol::SliderRange;
 use rust_widgets::compat::String;
 use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
@@ -36,6 +38,11 @@ pub struct Thermometer {
     unit: String,
     tick_count: u32,
     dragging: bool,
+    /// The readout text, keyed by the bits of the value it was formatted from.
+    ///
+    /// The unit is part of the text, so [`Self::set_unit`] clears the cache; the key keeps
+    /// still repaints allocation-free.
+    readout_cache: RefCell<Option<(u64, String)>>,
     /// Emitted with the new value whenever it changes.
     pub value_changed: Signal1<f64>,
 }
@@ -51,6 +58,7 @@ impl Thermometer {
             unit: String::new(),
             tick_count: DEFAULT_TICKS,
             dragging: false,
+            readout_cache: RefCell::new(None),
             value_changed: Signal1::new(),
         }
     }
@@ -153,6 +161,7 @@ impl Thermometer {
             return;
         }
         self.unit = unit;
+        *self.readout_cache.borrow_mut() = None;
         self.base.request_redraw();
     }
 
@@ -231,6 +240,7 @@ impl Thermometer {
         }
         self.value = value;
         self.value_changed.emit(self.value);
+        super::slider_protocol::notify_value_changed(&self.base);
         self.base.request_redraw();
     }
 
@@ -431,6 +441,10 @@ impl Draw for Thermometer {
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
         let ink = self.base.disabled_ink_on(ink, surface);
         let accent = self.base.disabled_ink_on(accent, surface);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
 
         context.fill_rect(rect, surface);
 
@@ -499,11 +513,16 @@ impl Draw for Thermometer {
 
         // Readout text beside the tube when there is room.
         let font = style.font.clone().unwrap_or_else(|| Font::simple("Arial", 11.0));
-        let readout = if self.unit.is_empty() {
-            format!("{:.1}", self.value)
-        } else {
-            format!("{:.1}{}", self.value, self.unit)
-        };
+        let mut cache = self.readout_cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(bits, _)| *bits != self.value.to_bits()) {
+            let readout = if self.unit.is_empty() {
+                format!("{:.1}", self.value)
+            } else {
+                format!("{:.1}{}", self.value, self.unit)
+            };
+            *cache = Some((self.value.to_bits(), readout));
+        }
+        let readout = cache.as_ref().map(|(_, text)| text.as_str()).unwrap_or("");
         let label_rect = Rect::new(
             rect.x + 2,
             rect.y + rect.height as i32 - EDGE_PADDING - 12,
@@ -513,12 +532,13 @@ impl Draw for Thermometer {
         if rect.width >= 40 {
             let _ = context.draw_text_line(
                 label_rect,
-                &readout,
+                readout,
                 &font,
                 ink,
                 HorizontalAlignment::Center,
             );
         }
+        super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
     }
 }

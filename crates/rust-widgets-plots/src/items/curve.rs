@@ -3,17 +3,19 @@
 
 //! Curve item supporting five drawing styles, baseline fill and curve fitters.
 
-use rust_widgets::core::Color;
+use std::cell::RefCell;
 
-use crate::base::{CurveFitter, CurveSmoothingFitter};
+use rust_widgets::core::{Color, Point, Rect};
+
+use crate::base::{CurveFitter, CurveSmoothingFitter, DownsamplePolicy};
 use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
 use crate::engine::types::ChartContext;
 
 pub use super::symbols::MarkerSymbol;
 use super::util::{
-    bounds_from_points, draw_pixel_polyline, finite_points, is_finite_point, map_inside,
-    point_tooltip, with_alpha, BoundsAccumulator, DirtyFlag,
+    bounds_from_points, finite_points, is_finite_point, map_inside, point_tooltip, with_alpha,
+    BoundsAccumulator, DirtyFlag,
 };
 
 /// Drawing style of a [`CurveItem`].
@@ -38,6 +40,47 @@ pub enum CurveStyle {
     Symbols,
 }
 
+/// Bit-level identity of the mapper inputs that determine pixel geometry.
+///
+/// `PointMapper` does not expose its scale transforms, so the key records the canvas, the
+/// source intervals and a few mapped probes that distinguish linear, logarithmic and power
+/// transforms even when the source intervals and canvas are identical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MapperKey {
+    canvas: Rect,
+    x_source: (u64, u64),
+    y_source: (u64, u64),
+    x_valid: bool,
+    y_valid: bool,
+    x_probes: [Option<u32>; 3],
+    y_probes: [Option<u32>; 3],
+    data_per_pixel: Option<(u64, u64)>,
+}
+
+/// Identity of the derived pixel geometry: the item revision plus the mapper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GeometryKey {
+    revision: u64,
+    mapper: MapperKey,
+}
+
+/// Fitted segments and derived pixel-space geometry reused across frames.
+///
+/// `segments_revision` keys the data-space fitted segments, so an unchanged revision skips
+/// the raw-segment split, the curve fitter and the downsampler. `geometry_key` additionally
+/// records the mapper, so the clipped fills, closed-loop rings and split line runs are only
+/// rebuilt when the item or the mapper changed.
+#[derive(Debug, Default)]
+struct CurveCache {
+    segments_revision: Option<u64>,
+    segments: Vec<Vec<(f64, f64)>>,
+    geometry_key: Option<GeometryKey>,
+    fills: Vec<Vec<Point>>,
+    rings: Vec<Vec<Point>>,
+    line_runs: Vec<Vec<Vec<Point>>>,
+    polygon_scratch: Vec<(f64, f64)>,
+}
+
 /// A 2D curve item with selectable rendering style, optional baseline fill and an
 /// optional [`CurveFitter`] applied before drawing.
 pub struct CurveItem {
@@ -53,7 +96,38 @@ pub struct CurveItem {
     symbol: MarkerSymbol,
     symbol_size: f32,
     fitter: Option<Box<dyn CurveFitter>>,
+    downsample: Option<DownsamplePolicy>,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw path, keying [`CurveCache`].
+    revision: u64,
+    cache: RefCell<CurveCache>,
+}
+
+fn probe_values(min: f64, max: f64) -> [f64; 3] {
+    let span = max - min;
+    if span.is_finite() && span != 0.0 {
+        [min + span * 0.25, min + span * 0.5, min + span * 0.75]
+    } else {
+        [min, max, min]
+    }
+}
+
+fn mapper_key(mapper: &PointMapper) -> MapperKey {
+    let canvas = mapper.canvas();
+    let xs = mapper.x_source();
+    let ys = mapper.y_source();
+    let x_values = probe_values(xs.min, xs.max);
+    let y_values = probe_values(ys.min, ys.max);
+    MapperKey {
+        canvas,
+        x_source: (xs.min.to_bits(), xs.max.to_bits()),
+        y_source: (ys.min.to_bits(), ys.max.to_bits()),
+        x_valid: xs.is_valid(),
+        y_valid: ys.is_valid(),
+        x_probes: x_values.map(|value| mapper.map_x(value).map(f32::to_bits)),
+        y_probes: y_values.map(|value| mapper.map_y(value).map(f32::to_bits)),
+        data_per_pixel: mapper.data_per_pixel().map(|(dx, dy)| (dx.to_bits(), dy.to_bits())),
+    }
 }
 
 impl CurveItem {
@@ -72,8 +146,17 @@ impl CurveItem {
             symbol: MarkerSymbol::Circle,
             symbol_size: 5.0,
             fitter: None,
+            downsample: Some(DownsamplePolicy::default()),
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(CurveCache::default()),
         }
+    }
+
+    /// Marks the item dirty and advances the draw-cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
     }
 
     /// Builder helper that sets the curve style.
@@ -140,7 +223,7 @@ impl CurveItem {
     /// Replaces the sample points.
     pub fn set_points(&mut self, points: Vec<(f64, f64)>) {
         self.points = points;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The sample points.
@@ -151,7 +234,7 @@ impl CurveItem {
     /// Sets the drawing style.
     pub fn set_style(&mut self, style: CurveStyle) {
         self.style = style;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The current drawing style.
@@ -162,7 +245,7 @@ impl CurveItem {
     /// Sets the stroke/marker color.
     pub fn set_color(&mut self, color: Color) {
         self.color = color;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The stroke/marker color.
@@ -173,7 +256,7 @@ impl CurveItem {
     /// Sets the line/stick stroke width in pixels.
     pub fn set_line_width(&mut self, width: f32) {
         self.line_width = if width.is_finite() { width.max(0.1) } else { 1.0 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The line width in pixels.
@@ -184,7 +267,7 @@ impl CurveItem {
     /// Enables or disables baseline fill. `None` disables fill.
     pub fn set_baseline(&mut self, baseline: Option<f64>) {
         self.baseline = baseline.filter(|value| value.is_finite());
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The configured baseline.
@@ -195,7 +278,7 @@ impl CurveItem {
     /// Sets the horizontal-stick x reference value; `None` uses `0.0`.
     pub fn set_x_baseline(&mut self, baseline: Option<f64>) {
         self.x_baseline = baseline.filter(|value| value.is_finite());
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The configured horizontal-stick x reference.
@@ -206,13 +289,13 @@ impl CurveItem {
     /// Sets the baseline fill color. `None` derives a translucent tint of the line color.
     pub fn set_baseline_color(&mut self, color: Option<Color>) {
         self.baseline_color = color;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the marker used by [`CurveStyle::Symbols`].
     pub fn set_symbol(&mut self, symbol: MarkerSymbol) {
         self.symbol = symbol;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The marker used by [`CurveStyle::Symbols`].
@@ -223,18 +306,37 @@ impl CurveItem {
     /// Sets the marker diameter used by [`CurveStyle::Symbols`].
     pub fn set_symbol_size(&mut self, size: f32) {
         self.symbol_size = if size.is_finite() { size.max(1.0) } else { 5.0 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Attaches or removes a curve fitter.
     pub fn set_fitter(&mut self, fitter: Option<Box<dyn CurveFitter>>) {
         self.fitter = fitter;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Whether a fitter is attached.
     pub fn has_fitter(&self) -> bool {
         self.fitter.is_some()
+    }
+
+    /// Sets or disables the downsampling policy.
+    ///
+    /// The default is [`DownsamplePolicy::default`] (LTTB above 4,000 samples).
+    pub fn set_downsample(&mut self, policy: Option<DownsamplePolicy>) {
+        self.downsample = policy;
+        self.touch();
+    }
+
+    /// Builder helper setting the downsampling policy.
+    pub fn with_downsample(mut self, policy: Option<DownsamplePolicy>) -> Self {
+        self.set_downsample(policy);
+        self
+    }
+
+    /// The active downsampling policy, when enabled.
+    pub fn downsample(&self) -> Option<DownsamplePolicy> {
+        self.downsample
     }
 
     /// Splits the raw samples at every non-finite coordinate, preserving NaN gaps
@@ -258,7 +360,7 @@ impl CurveItem {
     /// Segments after applying the optional fitter to each finite run.
     fn fitted_segments(&self) -> Vec<Vec<(f64, f64)>> {
         let segments = self.raw_segments();
-        match &self.fitter {
+        let fitted: Vec<Vec<(f64, f64)>> = match &self.fitter {
             Some(fitter) => segments
                 .into_iter()
                 .filter_map(|segment| {
@@ -271,6 +373,20 @@ impl CurveItem {
                 })
                 .collect(),
             None => segments,
+        };
+        match self.downsample {
+            Some(policy) => fitted
+                .into_iter()
+                .filter_map(|segment| {
+                    if policy.should_downsample(segment.len()) {
+                        let reduced = finite_points(&policy.downsample(&segment));
+                        (!reduced.is_empty()).then_some(reduced)
+                    } else {
+                        (!segment.is_empty()).then_some(segment)
+                    }
+                })
+                .collect(),
+            None => fitted,
         }
     }
 
@@ -284,33 +400,121 @@ impl CurveItem {
         self.baseline_color.unwrap_or_else(|| with_alpha(self.color, 64))
     }
 
-    fn draw_baseline_fill(
+    /// Rebuilds the fitted segments and pixel geometry when their keys changed.
+    fn refresh_cache(&self, mapper: &PointMapper) {
+        let mut guard = self.cache.borrow_mut();
+        let cache = &mut *guard;
+        if cache.segments_revision != Some(self.revision) {
+            cache.segments = self.fitted_segments();
+            cache.segments_revision = Some(self.revision);
+            cache.geometry_key = None;
+        }
+        let key = GeometryKey { revision: self.revision, mapper: mapper_key(mapper) };
+        if cache.geometry_key == Some(key) {
+            return;
+        }
+        cache.fills.clear();
+        cache.rings.clear();
+        cache.line_runs.clear();
+        if cache.segments.is_empty() {
+            cache.geometry_key = Some(key);
+            return;
+        }
+        let style = self.style;
+        let wants_fill = self.baseline.is_some_and(|value| value.is_finite())
+            && matches!(style, CurveStyle::Lines | CurveStyle::Steps | CurveStyle::StepsPre);
+        let wants_lines = matches!(
+            style,
+            CurveStyle::Lines | CurveStyle::Steps | CurveStyle::StepsPre | CurveStyle::ClosedLoop
+        );
+        let wants_ring = style == CurveStyle::ClosedLoop;
+        let segments = std::mem::take(&mut cache.segments);
+        let mut scratch = std::mem::take(&mut cache.polygon_scratch);
+        if wants_fill {
+            cache.fills.reserve(segments.len());
+        }
+        if wants_ring {
+            cache.rings.reserve(segments.len());
+        }
+        if wants_lines {
+            cache.line_runs.reserve(segments.len());
+        }
+        for segment in &segments {
+            let stepped = match style {
+                CurveStyle::Steps => Some(step_points_post(segment)),
+                CurveStyle::StepsPre => Some(step_points_pre(segment)),
+                _ => None,
+            };
+            let shape = stepped.as_deref().unwrap_or(segment.as_slice());
+            if wants_fill {
+                cache.fills.push(self.clipped_fill_polygon(shape, mapper, &mut scratch));
+            }
+            if wants_lines {
+                let runs = mapper.split_polyline(shape);
+                cache.line_runs.push(
+                    runs.into_iter()
+                        .map(|run| run.into_iter().map(to_core_point).collect())
+                        .collect(),
+                );
+            }
+            if wants_ring {
+                cache.rings.push(self.clipped_ring(shape, mapper));
+            }
+        }
+        cache.segments = segments;
+        cache.polygon_scratch = scratch;
+        cache.geometry_key = Some(key);
+    }
+
+    /// Clips the baseline-filled polygon for one geometry shape into cached core points.
+    fn clipped_fill_polygon(
         &self,
         shape: &[(f64, f64)],
         mapper: &PointMapper,
-        ctx: &mut dyn ChartContext,
-    ) {
+        scratch: &mut Vec<(f64, f64)>,
+    ) -> Vec<Point> {
         let Some(baseline) = self.baseline.filter(|value| value.is_finite()) else {
-            return;
+            return Vec::new();
         };
         if shape.len() < 2 {
-            return;
+            return Vec::new();
         }
-        let Some(first) = shape.first().copied() else { return };
-        let Some(last) = shape.last().copied() else { return };
-        let mut polygon = shape.to_vec();
-        polygon.push((last.0, baseline));
-        polygon.push((first.0, baseline));
-        let clipped = mapper.clip_polygon(&polygon);
-        if clipped.len() >= 3 {
-            let points: Vec<_> = clipped.iter().map(|p| to_core_point(*p)).collect();
-            ctx.draw_polygon(&points, self.fill_color());
+        let Some(first) = shape.first().copied() else { return Vec::new() };
+        let Some(last) = shape.last().copied() else { return Vec::new() };
+        scratch.clear();
+        scratch.extend_from_slice(shape);
+        scratch.push((last.0, baseline));
+        scratch.push((first.0, baseline));
+        let clipped = mapper.clip_polygon(scratch);
+        if clipped.len() < 3 {
+            return Vec::new();
+        }
+        clipped.iter().map(|point| to_core_point(*point)).collect()
+    }
+
+    /// Clips a closed-loop polygon into cached core points.
+    fn clipped_ring(&self, points: &[(f64, f64)], mapper: &PointMapper) -> Vec<Point> {
+        if points.len() < 3 {
+            return Vec::new();
+        }
+        let clipped = mapper.clip_polygon(points);
+        if clipped.len() < 3 {
+            return Vec::new();
+        }
+        clipped.iter().map(|point| to_core_point(*point)).collect()
+    }
+
+    fn draw_baseline_fill(&self, fill: &[Point], ctx: &mut dyn ChartContext) {
+        if fill.len() >= 3 {
+            ctx.draw_polygon(fill, self.fill_color());
         }
     }
 
-    fn draw_lines(&self, points: &[(f64, f64)], mapper: &PointMapper, ctx: &mut dyn ChartContext) {
-        for segment in mapper.split_polyline(points) {
-            draw_pixel_polyline(ctx, &segment, self.line_width, self.color);
+    fn draw_line_runs(&self, runs: &[Vec<Point>], ctx: &mut dyn ChartContext) {
+        for run in runs {
+            if run.len() >= 2 {
+                ctx.draw_path(run, self.line_width, self.color);
+            }
         }
     }
 
@@ -342,17 +546,15 @@ impl CurveItem {
     fn draw_closed_loop(
         &self,
         points: &[(f64, f64)],
+        ring: &[Point],
+        runs: &[Vec<Point>],
         mapper: &PointMapper,
         ctx: &mut dyn ChartContext,
     ) {
-        if points.len() >= 3 {
-            let clipped = mapper.clip_polygon(points);
-            if clipped.len() >= 3 {
-                let ring: Vec<_> = clipped.iter().map(|point| to_core_point(*point)).collect();
-                ctx.draw_polygon(&ring, self.fill_color());
-            }
+        if ring.len() >= 3 {
+            ctx.draw_polygon(ring, self.fill_color());
         }
-        self.draw_lines(points, mapper, ctx);
+        self.draw_line_runs(runs, ctx);
         if points.len() >= 2 {
             let first = points[0];
             let last = points[points.len() - 1];
@@ -413,7 +615,7 @@ impl PlotItem for CurveItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
@@ -443,53 +645,51 @@ impl PlotItem for CurveItem {
         point_tooltip(&self.title, &self.points, x, y)
     }
 
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        let name = if self.title.is_empty() { "curve".to_string() } else { self.title.clone() };
+        vec![(name, self.points.clone())]
+    }
+
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
         if !self.visible {
             return;
         }
-        let segments = self.fitted_segments();
-        if segments.is_empty() {
+        self.refresh_cache(mapper);
+        let cache_ref = self.cache.borrow();
+        let cache = &*cache_ref;
+        if cache.segments.is_empty() {
             self.dirty.clear();
             return;
         }
         match self.style {
-            CurveStyle::Lines => {
-                for segment in &segments {
-                    self.draw_baseline_fill(segment, mapper, ctx);
-                    self.draw_lines(segment, mapper, ctx);
-                }
-            }
-            CurveStyle::Steps => {
-                for segment in &segments {
-                    let stepped = step_points_post(segment);
-                    self.draw_baseline_fill(&stepped, mapper, ctx);
-                    self.draw_lines(&stepped, mapper, ctx);
-                }
-            }
-            CurveStyle::StepsPre => {
-                for segment in &segments {
-                    let stepped = step_points_pre(segment);
-                    self.draw_baseline_fill(&stepped, mapper, ctx);
-                    self.draw_lines(&stepped, mapper, ctx);
+            CurveStyle::Lines | CurveStyle::Steps | CurveStyle::StepsPre => {
+                for index in 0..cache.segments.len() {
+                    let fill = cache.fills.get(index).map(Vec::as_slice).unwrap_or(&[]);
+                    self.draw_baseline_fill(fill, ctx);
+                    let runs = cache.line_runs.get(index).map(Vec::as_slice).unwrap_or(&[]);
+                    self.draw_line_runs(runs, ctx);
                 }
             }
             CurveStyle::Sticks => {
-                for segment in &segments {
+                for segment in &cache.segments {
                     self.draw_sticks(segment, mapper, ctx);
                 }
             }
             CurveStyle::HorizontalSticks => {
-                for segment in &segments {
+                for segment in &cache.segments {
                     self.draw_horizontal_sticks(segment, mapper, ctx);
                 }
             }
             CurveStyle::ClosedLoop => {
-                for segment in &segments {
-                    self.draw_closed_loop(segment, mapper, ctx);
+                for index in 0..cache.segments.len() {
+                    let segment = &cache.segments[index];
+                    let ring = cache.rings.get(index).map(Vec::as_slice).unwrap_or(&[]);
+                    let runs = cache.line_runs.get(index).map(Vec::as_slice).unwrap_or(&[]);
+                    self.draw_closed_loop(segment, ring, runs, mapper, ctx);
                 }
             }
             CurveStyle::Dots | CurveStyle::Symbols => {
-                for segment in &segments {
+                for segment in &cache.segments {
                     self.draw_points(segment, mapper, ctx);
                 }
             }
@@ -722,6 +922,52 @@ mod tests {
                 assert!(ctx.commands.is_empty(), "{style:?} must not draw degenerate input");
             }
         }
+    }
+
+    #[test]
+    fn repeated_draws_reuse_cached_segments_without_refitting() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct CountingFitter {
+            calls: Rc<Cell<usize>>,
+        }
+
+        impl CurveFitter for CountingFitter {
+            fn fit(&self, points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+                self.calls.set(self.calls.get() + 1);
+                points.to_vec()
+            }
+        }
+
+        let calls = Rc::new(Cell::new(0));
+        let mut item =
+            CurveItem::new("cached", vec![(1.0, 1.0), (2.0, 2.0), (3.0, 3.0), (4.0, 4.0)])
+                .with_baseline(0.0);
+        item.set_fitter(Some(Box::new(CountingFitter { calls: calls.clone() })));
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        assert_eq!(calls.get(), 1, "first draw fits the segment once");
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(calls.get(), 1, "unchanged redraw must not refit");
+        assert_eq!(first.commands, second.commands, "cached geometry matches the first frame");
+
+        let resized = PointMapper::new(
+            Rect::new(0, 0, 200, 100),
+            crate::base::Interval::new(0.0, 10.0),
+            crate::base::Interval::new(0.0, 10.0),
+        );
+        let mut third = MemoryChartContext::default();
+        item.draw(&resized, &mut third);
+        assert_eq!(calls.get(), 1, "mapper change reuses fitted data-space segments");
+        assert!(!third.commands.is_empty());
+
+        item.set_points(vec![(1.0, 1.0), (5.0, 5.0), (9.0, 2.0)]);
+        let mut fourth = MemoryChartContext::default();
+        item.draw(&map, &mut fourth);
+        assert_eq!(calls.get(), 2, "set_points invalidates the cached segments");
     }
 
     #[test]

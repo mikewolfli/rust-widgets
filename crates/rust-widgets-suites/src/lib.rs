@@ -87,6 +87,9 @@ pub mod media_playback;
 #[cfg(test)]
 mod wiring_tests;
 
+/// Verification-only sample-data fills for the controls this package registers.
+pub mod sample;
+
 /// Fades a disabled suite control toward its own surface.
 ///
 /// The finance panes, the map companions and the terminal all guard their **events** on

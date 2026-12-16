@@ -7,6 +7,8 @@
 //! horizontal drag across the value area, and keyboard/wheel stepping. Every write is clamped into
 //! the inclusive range.
 
+use core::cell::RefCell;
+
 use rust_widgets::compat::String;
 use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::key_codes;
@@ -38,6 +40,11 @@ pub struct Counter {
     dragging: bool,
     drag_origin_x: i32,
     drag_origin_value: i32,
+    /// The readout text, keyed by the bits of the value it was formatted from.
+    ///
+    /// The displayed text depends only on the value, so a still counter reuses the string
+    /// instead of formatting one per frame.
+    readout_cache: RefCell<Option<(u32, String)>>,
     /// Emitted with the new value whenever it changes.
     pub value_changed: Signal1<i32>,
 }
@@ -55,6 +62,7 @@ impl Counter {
             dragging: false,
             drag_origin_x: 0,
             drag_origin_value: 0,
+            readout_cache: RefCell::new(None),
             value_changed: Signal1::new(),
         }
     }
@@ -129,6 +137,7 @@ impl Counter {
         }
         self.value = clamped;
         self.value_changed.emit(clamped);
+        super::slider_protocol::notify_value_changed(&self.base);
         self.base.request_redraw();
     }
 
@@ -365,6 +374,10 @@ impl Draw for Counter {
         let accent = themed.as_ref().and_then(|resolved| resolved.border_color).unwrap_or(accent);
         let ink = self.base.disabled_ink_on(ink, surface);
         let accent = self.base.disabled_ink_on(accent, surface);
+        let accent = super::slider_protocol::lift_color(
+            accent,
+            super::slider_protocol::hover_strength(&self.base),
+        );
 
         context.fill_rect(rect, surface);
         context.draw_rect(rect, muted);
@@ -396,11 +409,16 @@ impl Draw for Counter {
             ink,
         );
 
-        let text = self.value.to_string();
+        let mut cache = self.readout_cache.borrow_mut();
+        let key = self.value as u32;
+        if cache.as_ref().is_none_or(|(bits, _)| *bits != key) {
+            *cache = Some((key, self.value.to_string()));
+        }
+        let text = cache.as_ref().map(|(_, text)| text.as_str()).unwrap_or("");
         let font = style.font.clone().unwrap_or_else(|| Font::simple("Arial", 12.0));
         let value_rect = self.value_rect();
         let text_rect = Rect::new(value_rect.x, value_rect.y, value_rect.width, value_rect.height);
-        context.draw_text_line_ellipsis(text_rect, &text, &font, ink, HorizontalAlignment::Center);
+        context.draw_text_line_ellipsis(text_rect, text, &font, ink, HorizontalAlignment::Center);
         if !self.label.is_empty() {
             let label_rect = Rect::new(
                 value_rect.x,
@@ -416,6 +434,7 @@ impl Draw for Counter {
                 HorizontalAlignment::Center,
             );
         }
+        super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 3);
         self.base.draw_focus_ring(context, rect, 3u32);
     }
 }

@@ -43,6 +43,47 @@ pub(crate) const DIAL_PROPERTIES: &[PropertySchema] = &[
     PropertySchema::new("geometry", PropertyValueKind::String, false, false),
 ];
 
+#[cfg(feature = "meter")]
+pub(crate) const RANGE_GAUGE_PROPERTIES: &[PropertySchema] = GAUGE_PROPERTIES;
+
+#[cfg(feature = "meter")]
+pub(crate) const EV_RANGE_GAUGE: &[EventSchema] = EV_GAUGE;
+
+#[cfg(feature = "meter")]
+pub(crate) const COMPASS_ROSE_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("heading", PropertyValueKind::Float, true, true),
+    PropertySchema::enumerated("style", true, true, &["circle", "fan"]),
+    PropertySchema::new("rays", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("size_ratio", PropertyValueKind::Float, true, true),
+    PropertySchema::new("step", PropertyValueKind::Float, true, true),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
+
+#[cfg(feature = "meter")]
+pub(crate) const EV_COMPASS_ROSE: &[EventSchema] =
+    &[EventSchema { name: "heading_changed", payload: Some(K::Float), shape: Some(S::Scalar) }];
+
+#[cfg(feature = "meter")]
+pub(crate) const DIAL_NEEDLE_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::enumerated("style", true, true, &["simple", "rotating", "metallic"]),
+    PropertySchema::new("fraction", PropertyValueKind::Float, true, true),
+    PropertySchema::new("step", PropertyValueKind::Float, true, true),
+    PropertySchema::new("length", PropertyValueKind::Float, true, true),
+    PropertySchema::new("width", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("hub_radius", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
+
+#[cfg(feature = "meter")]
+pub(crate) const EV_DIAL_NEEDLE: &[EventSchema] =
+    &[EventSchema { name: "fraction_changed", payload: Some(K::Float), shape: Some(S::Scalar) }];
+
 pub(crate) const EV_GAUGE: &[EventSchema] = &[
     EventSchema { name: "band_clicked", payload: Some(K::String), shape: Some(S::Scalar) },
     EventSchema { name: "value_changed", payload: Some(K::Float), shape: Some(S::Scalar) },

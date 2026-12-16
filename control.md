@@ -3,9 +3,11 @@
 # 控件图像总览 / Control gallery
 
 本页共 **230** 个控件（深/浅各一张，共 **460** 张 SVG）。
-另有 **18** 组伴随合影（**36** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，磁盘合计 **518** 张 SVG。
+另有 **18** 组伴随合影（**36** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，核心目录磁盘合计 **518** 张 SVG。
 这些名字来自控件注册表（`factory.widget_names()`），每行是一个**规范名**（不含别名）。
 快照名数多于 `WidgetKind` 的枚举数（**241**），是因为多个控件可以共用一个 kind（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。
+
+本页末尾另列出 **40** 个 suites 注册控件（深/浅各一张，共 **80** 张，`snapshots/suite-svg/`）与 **29** 个 plots 注册控件（深/浅各一张，共 **58** 张，`snapshots/plots-svg/`），均由各自的导出器在应用样本数据后生成；三个快照目录合计 **656** 张 SVG。
 
 此外还有 **10** 种**状态快照**（下表，各深浅两张），它们不是额外的控件，而是某个控件在用户可切换到的状态下的样子。
 
@@ -32,6 +34,8 @@
 | 深色 | `snapshots/svg/<name>.svg` |
 | 浅色 | `snapshots/svg/<name>.light.svg` |
 | 重新生成 | `cargo run --no-default-features --features "desktop,code-editor,markdown-editor,builtin-languages" --example export_control_svgs` |
+| Suites 快照 | `snapshots/suite-svg/<name>.svg` / `.light.svg`；`cargo run --manifest-path crates/rust-widgets-suites/Cargo.toml --no-default-features --features "form,finance,maps,project,devtools,media-playback,webview" --example export_suite_svgs` |
+| Plots 快照 | `snapshots/plots-svg/<name>.svg` / `.light.svg`；`cargo run --manifest-path crates/rust-widgets-plots/Cargo.toml --features "polar,meter,figure,spatial3d" --example export_plots_svgs` |
 | 分组依据 | 控件实现所在的模块目录（`src/widget/<family>/`），由本脚本自动推导 |
 
 每个分组下面是一张**多列表格**，每行一个控件，深色与浅色并排，便于横向对比；控件名即快照文件名（去掉 `.svg` / `.light.svg`）。
@@ -433,9 +437,92 @@
 | `pair_tag` | `tag` | `TagGroup` | ![tag (dark)](snapshots/svg/pair_tag.svg) | ![tag (light)](snapshots/svg/pair_tag.light.svg) |
 | `pair_image_gallery` | `image_gallery` | `ColumnChooser` | ![image_gallery (dark)](snapshots/svg/pair_image_gallery.svg) | ![image_gallery (light)](snapshots/svg/pair_image_gallery.light.svg) |
 
-## 图表快照 / Plot snapshots (35)
+## Suites controls（crates/rust-widgets-suites） (40)
 
-以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` / `UPDATE_SNAPSHOT=1` 更新。
+以下为 `crates/rust-widgets-suites` 注册的控件，由 `examples/export_suite_svgs.rs` 应用样本数据后导出，并由 `tools/check_suite_snapshots.sh` 门禁校验字节一致。
+
+| 控件 | 深色 | 浅色 |
+|---|---|---|
+| `audio_visualizer` | ![audio_visualizer (dark)](snapshots/suite-svg/audio_visualizer.svg) | ![audio_visualizer (light)](snapshots/suite-svg/audio_visualizer.light.svg) |
+| `camera_preview` | ![camera_preview (dark)](snapshots/suite-svg/camera_preview.svg) | ![camera_preview (light)](snapshots/suite-svg/camera_preview.light.svg) |
+| `candlestick_chart` | ![candlestick_chart (dark)](snapshots/suite-svg/candlestick_chart.svg) | ![candlestick_chart (light)](snapshots/suite-svg/candlestick_chart.light.svg) |
+| `chapter_list_panel` | ![chapter_list_panel (dark)](snapshots/suite-svg/chapter_list_panel.svg) | ![chapter_list_panel (light)](snapshots/suite-svg/chapter_list_panel.light.svg) |
+| `compass` | ![compass (dark)](snapshots/suite-svg/compass.svg) | ![compass (light)](snapshots/suite-svg/compass.light.svg) |
+| `dependency_editor` | ![dependency_editor (dark)](snapshots/suite-svg/dependency_editor.svg) | ![dependency_editor (light)](snapshots/suite-svg/dependency_editor.light.svg) |
+| `depth_chart` | ![depth_chart (dark)](snapshots/suite-svg/depth_chart.svg) | ![depth_chart (light)](snapshots/suite-svg/depth_chart.light.svg) |
+| `diff_file_list` | ![diff_file_list (dark)](snapshots/suite-svg/diff_file_list.svg) | ![diff_file_list (light)](snapshots/suite-svg/diff_file_list.light.svg) |
+| `diff_viewer` | ![diff_viewer (dark)](snapshots/suite-svg/diff_viewer.svg) | ![diff_viewer (light)](snapshots/suite-svg/diff_viewer.light.svg) |
+| `form` | ![form (dark)](snapshots/suite-svg/form.svg) | ![form (light)](snapshots/suite-svg/form.light.svg) |
+| `form_set` | ![form_set (dark)](snapshots/suite-svg/form_set.svg) | ![form_set (light)](snapshots/suite-svg/form_set.light.svg) |
+| `gantt_task_grid` | ![gantt_task_grid (dark)](snapshots/suite-svg/gantt_task_grid.svg) | ![gantt_task_grid (light)](snapshots/suite-svg/gantt_task_grid.light.svg) |
+| `gantt_widget` | ![gantt_widget (dark)](snapshots/suite-svg/gantt_widget.svg) | ![gantt_widget (light)](snapshots/suite-svg/gantt_widget.light.svg) |
+| `indicator_chart` | ![indicator_chart (dark)](snapshots/suite-svg/indicator_chart.svg) | ![indicator_chart (light)](snapshots/suite-svg/indicator_chart.light.svg) |
+| `kanban_board` | ![kanban_board (dark)](snapshots/suite-svg/kanban_board.svg) | ![kanban_board (light)](snapshots/suite-svg/kanban_board.light.svg) |
+| `kanban_card_view` | ![kanban_card_view (dark)](snapshots/suite-svg/kanban_card_view.svg) | ![kanban_card_view (light)](snapshots/suite-svg/kanban_card_view.light.svg) |
+| `kanban_column_header` | ![kanban_column_header (dark)](snapshots/suite-svg/kanban_column_header.svg) | ![kanban_column_header (light)](snapshots/suite-svg/kanban_column_header.light.svg) |
+| `lottie_widget` | ![lottie_widget (dark)](snapshots/suite-svg/lottie_widget.svg) | ![lottie_widget (light)](snapshots/suite-svg/lottie_widget.light.svg) |
+| `map_attribution` | ![map_attribution (dark)](snapshots/suite-svg/map_attribution.svg) | ![map_attribution (light)](snapshots/suite-svg/map_attribution.light.svg) |
+| `map_marker_detail` | ![map_marker_detail (dark)](snapshots/suite-svg/map_marker_detail.svg) | ![map_marker_detail (light)](snapshots/suite-svg/map_marker_detail.light.svg) |
+| `map_overview` | ![map_overview (dark)](snapshots/suite-svg/map_overview.svg) | ![map_overview (light)](snapshots/suite-svg/map_overview.light.svg) |
+| `map_view` | ![map_view (dark)](snapshots/suite-svg/map_view.svg) | ![map_view (light)](snapshots/suite-svg/map_view.light.svg) |
+| `media_player` | ![media_player (dark)](snapshots/suite-svg/media_player.svg) | ![media_player (light)](snapshots/suite-svg/media_player.light.svg) |
+| `media_scrubber` | ![media_scrubber (dark)](snapshots/suite-svg/media_scrubber.svg) | ![media_scrubber (light)](snapshots/suite-svg/media_scrubber.light.svg) |
+| `media_transport_bar` | ![media_transport_bar (dark)](snapshots/suite-svg/media_transport_bar.svg) | ![media_transport_bar (light)](snapshots/suite-svg/media_transport_bar.light.svg) |
+| `order_book` | ![order_book (dark)](snapshots/suite-svg/order_book.svg) | ![order_book (light)](snapshots/suite-svg/order_book.light.svg) |
+| `quote_board` | ![quote_board (dark)](snapshots/suite-svg/quote_board.svg) | ![quote_board (light)](snapshots/suite-svg/quote_board.light.svg) |
+| `rive_widget` | ![rive_widget (dark)](snapshots/suite-svg/rive_widget.svg) | ![rive_widget (light)](snapshots/suite-svg/rive_widget.light.svg) |
+| `scale_bar` | ![scale_bar (dark)](snapshots/suite-svg/scale_bar.svg) | ![scale_bar (light)](snapshots/suite-svg/scale_bar.light.svg) |
+| `subtitle_bar` | ![subtitle_bar (dark)](snapshots/suite-svg/subtitle_bar.svg) | ![subtitle_bar (light)](snapshots/suite-svg/subtitle_bar.light.svg) |
+| `terminal_find_bar` | ![terminal_find_bar (dark)](snapshots/suite-svg/terminal_find_bar.svg) | ![terminal_find_bar (light)](snapshots/suite-svg/terminal_find_bar.light.svg) |
+| `terminal_view` | ![terminal_view (dark)](snapshots/suite-svg/terminal_view.svg) | ![terminal_view (light)](snapshots/suite-svg/terminal_view.light.svg) |
+| `tile_loader` | ![tile_loader (dark)](snapshots/suite-svg/tile_loader.svg) | ![tile_loader (light)](snapshots/suite-svg/tile_loader.light.svg) |
+| `timeline_axis` | ![timeline_axis (dark)](snapshots/suite-svg/timeline_axis.svg) | ![timeline_axis (light)](snapshots/suite-svg/timeline_axis.light.svg) |
+| `video_player` | ![video_player (dark)](snapshots/suite-svg/video_player.svg) | ![video_player (light)](snapshots/suite-svg/video_player.light.svg) |
+| `volume_chart` | ![volume_chart (dark)](snapshots/suite-svg/volume_chart.svg) | ![volume_chart (light)](snapshots/suite-svg/volume_chart.light.svg) |
+| `web_engine_view` | ![web_engine_view (dark)](snapshots/suite-svg/web_engine_view.svg) | ![web_engine_view (light)](snapshots/suite-svg/web_engine_view.light.svg) |
+| `web_find_bar` | ![web_find_bar (dark)](snapshots/suite-svg/web_find_bar.svg) | ![web_find_bar (light)](snapshots/suite-svg/web_find_bar.light.svg) |
+| `web_history_panel` | ![web_history_panel (dark)](snapshots/suite-svg/web_history_panel.svg) | ![web_history_panel (light)](snapshots/suite-svg/web_history_panel.light.svg) |
+| `zoom_control` | ![zoom_control (dark)](snapshots/suite-svg/zoom_control.svg) | ![zoom_control (light)](snapshots/suite-svg/zoom_control.light.svg) |
+
+## Plots controls（crates/rust-widgets-plots） (29)
+
+以下为 `crates/rust-widgets-plots` 注册的控件，由 `examples/export_plots_svgs.rs` 应用 `sample::apply` 的数据后导出，并由 `tools/check_plots_snapshots.sh` 门禁校验字节一致。
+
+| 控件 | 深色 | 浅色 |
+|---|---|---|
+| `axis_picker` | ![axis_picker (dark)](snapshots/plots-svg/axis_picker.svg) | ![axis_picker (light)](snapshots/plots-svg/axis_picker.light.svg) |
+| `bar_chart` | ![bar_chart (dark)](snapshots/plots-svg/bar_chart.svg) | ![bar_chart (light)](snapshots/plots-svg/bar_chart.light.svg) |
+| `chart` | ![chart (dark)](snapshots/plots-svg/chart.svg) | ![chart (light)](snapshots/plots-svg/chart.light.svg) |
+| `chart3d` | ![chart3d (dark)](snapshots/plots-svg/chart3d.svg) | ![chart3d (light)](snapshots/plots-svg/chart3d.light.svg) |
+| `chart_crosshair` | ![chart_crosshair (dark)](snapshots/plots-svg/chart_crosshair.svg) | ![chart_crosshair (light)](snapshots/plots-svg/chart_crosshair.light.svg) |
+| `chart_reference_line` | ![chart_reference_line (dark)](snapshots/plots-svg/chart_reference_line.svg) | ![chart_reference_line (light)](snapshots/plots-svg/chart_reference_line.light.svg) |
+| `compass_rose` | ![compass_rose (dark)](snapshots/plots-svg/compass_rose.svg) | ![compass_rose (light)](snapshots/plots-svg/compass_rose.light.svg) |
+| `counter` | ![counter (dark)](snapshots/plots-svg/counter.svg) | ![counter (light)](snapshots/plots-svg/counter.light.svg) |
+| `dial` | ![dial (dark)](snapshots/plots-svg/dial.svg) | ![dial (light)](snapshots/plots-svg/dial.light.svg) |
+| `dial_needle` | ![dial_needle (dark)](snapshots/plots-svg/dial_needle.svg) | ![dial_needle (light)](snapshots/plots-svg/dial_needle.light.svg) |
+| `gauge` | ![gauge (dark)](snapshots/plots-svg/gauge.svg) | ![gauge (light)](snapshots/plots-svg/gauge.light.svg) |
+| `heatmap` | ![heatmap (dark)](snapshots/plots-svg/heatmap.svg) | ![heatmap (light)](snapshots/plots-svg/heatmap.light.svg) |
+| `knob` | ![knob (dark)](snapshots/plots-svg/knob.svg) | ![knob (light)](snapshots/plots-svg/knob.light.svg) |
+| `line_chart` | ![line_chart (dark)](snapshots/plots-svg/line_chart.svg) | ![line_chart (light)](snapshots/plots-svg/line_chart.light.svg) |
+| `mini_chart` | ![mini_chart (dark)](snapshots/plots-svg/mini_chart.svg) | ![mini_chart (light)](snapshots/plots-svg/mini_chart.light.svg) |
+| `parasite_plot` | ![parasite_plot (dark)](snapshots/plots-svg/parasite_plot.svg) | ![parasite_plot (light)](snapshots/plots-svg/parasite_plot.light.svg) |
+| `pie_chart` | ![pie_chart (dark)](snapshots/plots-svg/pie_chart.svg) | ![pie_chart (light)](snapshots/plots-svg/pie_chart.light.svg) |
+| `plot2d` | ![plot2d (dark)](snapshots/plots-svg/plot2d.svg) | ![plot2d (light)](snapshots/plots-svg/plot2d.light.svg) |
+| `plot_figure` | ![plot_figure (dark)](snapshots/plots-svg/plot_figure.svg) | ![plot_figure (light)](snapshots/plots-svg/plot_figure.light.svg) |
+| `plot_legend` | ![plot_legend (dark)](snapshots/plots-svg/plot_legend.svg) | ![plot_legend (light)](snapshots/plots-svg/plot_legend.light.svg) |
+| `polar_chart` | ![polar_chart (dark)](snapshots/plots-svg/polar_chart.svg) | ![polar_chart (light)](snapshots/plots-svg/polar_chart.light.svg) |
+| `radar_chart` | ![radar_chart (dark)](snapshots/plots-svg/radar_chart.svg) | ![radar_chart (light)](snapshots/plots-svg/radar_chart.light.svg) |
+| `range_gauge` | ![range_gauge (dark)](snapshots/plots-svg/range_gauge.svg) | ![range_gauge (light)](snapshots/plots-svg/range_gauge.light.svg) |
+| `rotary_wheel` | ![rotary_wheel (dark)](snapshots/plots-svg/rotary_wheel.svg) | ![rotary_wheel (light)](snapshots/plots-svg/rotary_wheel.light.svg) |
+| `scale_display` | ![scale_display (dark)](snapshots/plots-svg/scale_display.svg) | ![scale_display (light)](snapshots/plots-svg/scale_display.light.svg) |
+| `scale_slider` | ![scale_slider (dark)](snapshots/plots-svg/scale_slider.svg) | ![scale_slider (light)](snapshots/plots-svg/scale_slider.light.svg) |
+| `scale_widget` | ![scale_widget (dark)](snapshots/plots-svg/scale_widget.svg) | ![scale_widget (light)](snapshots/plots-svg/scale_widget.light.svg) |
+| `sparkline` | ![sparkline (dark)](snapshots/plots-svg/sparkline.svg) | ![sparkline (light)](snapshots/plots-svg/sparkline.light.svg) |
+| `thermometer` | ![thermometer (dark)](snapshots/plots-svg/thermometer.svg) | ![thermometer (light)](snapshots/plots-svg/thermometer.light.svg) |
+
+## 图表快照 / Plot snapshots (36)
+
+以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` 更新。
 
 | 图表快照 | 预览 |
 |---|---|
@@ -445,6 +532,7 @@
 | `box_plot` | ![plot box_plot](crates/rust-widgets-plots/tests/snapshots/plots/box_plot.svg) |
 | `bullet` | ![plot bullet](crates/rust-widgets-plots/tests/snapshots/plots/bullet.svg) |
 | `color_bar` | ![plot color_bar](crates/rust-widgets-plots/tests/snapshots/plots/color_bar.svg) |
+| `contour` | ![plot contour](crates/rust-widgets-plots/tests/snapshots/plots/contour.svg) |
 | `curve` | ![plot curve](crates/rust-widgets-plots/tests/snapshots/plots/curve.svg) |
 | `digital_curve` | ![plot digital_curve](crates/rust-widgets-plots/tests/snapshots/plots/digital_curve.svg) |
 | `figure_export` | ![plot figure_export](crates/rust-widgets-plots/tests/snapshots/plots/figure_export.svg) |

@@ -212,6 +212,12 @@ impl PlotItem for TradingItem {
         &self.title
     }
 
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        let name = if self.title.is_empty() { "trading".to_string() } else { self.title.clone() };
+        let points = self.samples.iter().map(|sample| (sample.time, sample.close)).collect();
+        vec![(name, points)]
+    }
+
     fn is_visible(&self) -> bool {
         self.visible
     }

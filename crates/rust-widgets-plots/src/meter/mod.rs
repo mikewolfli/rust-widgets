@@ -28,7 +28,8 @@ pub mod range_gauge;
 pub mod rotary_wheel;
 #[cfg(feature = "meter")]
 pub mod scale_slider;
-#[cfg(feature = "meter")]
+// Shared by the always-present migrated Dial/Gauge as well as the optional
+// meter controls, so the module itself is not gated on `meter`.
 pub mod slider_protocol;
 #[cfg(feature = "meter")]
 pub mod thermometer;

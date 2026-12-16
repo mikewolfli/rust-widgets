@@ -9,8 +9,10 @@
 mod chart_schemas;
 mod container_schemas;
 mod meter_schemas;
+mod part_controls;
 
 use rust_widgets::core::{Color, Rect};
+use rust_widgets::widget::capability::coercion::widget_as_mut;
 use rust_widgets::widget::capability::types::{
     CapabilityValue, EventSchema, PropertySchema, RegistrationError, WidgetCapability, WidgetCtor,
 };
@@ -22,12 +24,50 @@ use crate::engine::chart_surface::{
     chart_reference_line::ChartReferenceLine, ChartCrosshair, ChartWidget,
 };
 use crate::items::{BarChart, BarEntry, Heatmap, HeatmapCell, LineChart, MiniChart, Sparkline};
+#[cfg(feature = "meter")]
+use crate::meter::{CompassRose, DialNeedle, RangeGauge};
 use crate::meter::{Dial, Gauge};
 use crate::polar::{PieChart, PieSlice, RadarChart};
+use part_controls::PlotLegendControl;
+#[cfg(feature = "figure")]
+use part_controls::{ScaleDisplayControl, ScaleWidgetControl};
 
 use chart_schemas::*;
 use container_schemas::*;
 use meter_schemas::*;
+
+/// Fills the composition-part controls that have no public concrete type with
+/// representative verification state. Returns `None` for any other control.
+pub(crate) fn apply_part_sample(name: &str, widget: &mut dyn Widget) -> Option<bool> {
+    match name {
+        "plot_legend" => Some(match widget_as_mut::<part_controls::PlotLegendControl>(widget) {
+            Some(control) => {
+                control.fill_sample();
+                true
+            }
+            None => false,
+        }),
+        #[cfg(feature = "figure")]
+        "scale_widget" => Some(match widget_as_mut::<part_controls::ScaleWidgetControl>(widget) {
+            Some(control) => {
+                control.fill_sample();
+                true
+            }
+            None => false,
+        }),
+        #[cfg(feature = "figure")]
+        "scale_display" => {
+            Some(match widget_as_mut::<part_controls::ScaleDisplayControl>(widget) {
+                Some(control) => {
+                    control.fill_sample();
+                    true
+                }
+                None => false,
+            })
+        }
+        _ => None,
+    }
+}
 
 /// A control registered in the plots extension table.
 #[derive(Clone, Copy)]
@@ -179,6 +219,77 @@ fn axis_picker_capability() -> WidgetCapability {
     }
 }
 
+#[cfg(feature = "meter")]
+fn range_gauge_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Gauge,
+        canonical_name: "range_gauge",
+        aliases: &["range_gauge_widget"],
+        properties: RANGE_GAUGE_PROPERTIES,
+        events: EV_RANGE_GAUGE,
+        commands: &[],
+    }
+}
+
+#[cfg(feature = "meter")]
+fn compass_rose_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Compass,
+        canonical_name: "compass_rose",
+        aliases: &["compass"],
+        properties: COMPASS_ROSE_PROPERTIES,
+        events: EV_COMPASS_ROSE,
+        commands: &["set_heading", "set_rose_style"],
+    }
+}
+
+#[cfg(feature = "meter")]
+fn dial_needle_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Dial,
+        canonical_name: "dial_needle",
+        aliases: &["needle"],
+        properties: DIAL_NEEDLE_PROPERTIES,
+        events: EV_DIAL_NEEDLE,
+        commands: &["set_fraction", "set_needle_style"],
+    }
+}
+
+fn plot_legend_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Legend,
+        canonical_name: "plot_legend",
+        aliases: &["plot_legend_item"],
+        properties: PLOT_LEGEND_PROPERTIES,
+        events: EV_PLOT_LEGEND,
+        commands: &["set_interactive", "set_draggable"],
+    }
+}
+
+#[cfg(feature = "figure")]
+fn scale_widget_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Panel,
+        canonical_name: "scale_widget",
+        aliases: &["plot_scale_widget"],
+        properties: SCALE_WIDGET_PROPERTIES,
+        events: EV_SCALE_WIDGET,
+        commands: &["set_title", "set_side"],
+    }
+}
+
+#[cfg(feature = "figure")]
+fn scale_display_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Panel,
+        canonical_name: "scale_display",
+        aliases: &["plot_scale_display"],
+        properties: SCALE_DISPLAY_PROPERTIES,
+        events: EV_SCALE_DISPLAY,
+        commands: &[],
+    }
+}
+
 fn gauge_capability() -> WidgetCapability {
     WidgetCapability {
         kind: WidgetKind::Gauge,
@@ -288,7 +399,7 @@ fn plot2d_capability() -> WidgetCapability {
         canonical_name: "plot2d",
         aliases: &["plot_2d"],
         properties: PLOT2D_PROPERTIES,
-        events: &[],
+        events: EV_PLOT2D,
         commands: &["set_title"],
     }
 }
@@ -312,7 +423,7 @@ fn plot_figure_capability() -> WidgetCapability {
         canonical_name: "plot_figure",
         aliases: &["figure"],
         properties: PLOT_FIGURE_PROPERTIES,
-        events: &[],
+        events: EV_PLOT_FIGURE,
         commands: &["set_title"],
     }
 }
@@ -324,7 +435,7 @@ fn parasite_plot_capability() -> WidgetCapability {
         canonical_name: "parasite_plot",
         aliases: &["parasite"],
         properties: PARASITE_PLOT_PROPERTIES,
-        events: &[],
+        events: EV_PARASITE_PLOT,
         commands: &[],
     }
 }
@@ -336,7 +447,7 @@ fn chart3d_capability() -> WidgetCapability {
         canonical_name: "chart3d",
         aliases: &["chart_3d"],
         properties: CHART3D_PROPERTIES,
-        events: &[],
+        events: EV_CHART3D,
         commands: &[],
     }
 }
@@ -439,6 +550,35 @@ fn create_gauge(geometry: Rect, _text: &str) -> Box<dyn Widget> {
 
 fn create_dial(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(Dial::new(geometry))
+}
+
+#[cfg(feature = "meter")]
+fn create_range_gauge(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(RangeGauge::new(geometry))
+}
+
+#[cfg(feature = "meter")]
+fn create_compass_rose(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(CompassRose::new(geometry))
+}
+
+#[cfg(feature = "meter")]
+fn create_dial_needle(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(DialNeedle::new(geometry))
+}
+
+fn create_plot_legend(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(PlotLegendControl::new(geometry))
+}
+
+#[cfg(feature = "figure")]
+fn create_scale_widget(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(ScaleWidgetControl::new(geometry))
+}
+
+#[cfg(feature = "figure")]
+fn create_scale_display(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(ScaleDisplayControl::new(geometry))
 }
 
 #[cfg(feature = "meter")]
@@ -564,6 +704,17 @@ define_defaults!(chart_reference_line_defaults, "chart_reference_line");
 define_defaults!(axis_picker_defaults, "axis_picker");
 define_defaults!(gauge_defaults, "gauge");
 define_defaults!(dial_defaults, "dial");
+#[cfg(feature = "meter")]
+define_defaults!(range_gauge_defaults, "range_gauge");
+#[cfg(feature = "meter")]
+define_defaults!(compass_rose_defaults, "compass_rose");
+#[cfg(feature = "meter")]
+define_defaults!(dial_needle_defaults, "dial_needle");
+define_defaults!(plot_legend_defaults, "plot_legend");
+#[cfg(feature = "figure")]
+define_defaults!(scale_widget_defaults, "scale_widget");
+#[cfg(feature = "figure")]
+define_defaults!(scale_display_defaults, "scale_display");
 define_defaults!(plot2d_defaults, "plot2d");
 #[cfg(feature = "meter")]
 define_defaults!(scale_slider_defaults, "scale_slider");
@@ -600,6 +751,17 @@ fn defaults_for(canonical_name: &str) -> Option<fn(&str) -> Option<CapabilityVal
         "gauge" => Some(gauge_defaults),
         "dial" => Some(dial_defaults),
         "plot2d" => Some(plot2d_defaults),
+        "plot_legend" => Some(plot_legend_defaults),
+        #[cfg(feature = "meter")]
+        "range_gauge" => Some(range_gauge_defaults),
+        #[cfg(feature = "meter")]
+        "compass_rose" => Some(compass_rose_defaults),
+        #[cfg(feature = "meter")]
+        "dial_needle" => Some(dial_needle_defaults),
+        #[cfg(feature = "figure")]
+        "scale_widget" => Some(scale_widget_defaults),
+        #[cfg(feature = "figure")]
+        "scale_display" => Some(scale_display_defaults),
         #[cfg(feature = "meter")]
         "scale_slider" => Some(scale_slider_defaults),
         #[cfg(feature = "meter")]
@@ -641,10 +803,14 @@ pub fn install(factory: &mut WidgetFactory) -> Result<(), RegistrationError> {
         PlotRow { capability: axis_picker_capability, ctor: create_axis_picker },
         PlotRow { capability: gauge_capability, ctor: create_gauge },
         PlotRow { capability: dial_capability, ctor: create_dial },
+        PlotRow { capability: plot_legend_capability, ctor: create_plot_legend },
         PlotRow { capability: plot2d_capability, ctor: create_plot2d },
     ];
     #[cfg(feature = "meter")]
     rows.extend([
+        PlotRow { capability: range_gauge_capability, ctor: create_range_gauge },
+        PlotRow { capability: compass_rose_capability, ctor: create_compass_rose },
+        PlotRow { capability: dial_needle_capability, ctor: create_dial_needle },
         PlotRow { capability: scale_slider_capability, ctor: create_scale_slider },
         PlotRow { capability: rotary_wheel_capability, ctor: create_rotary_wheel },
         PlotRow { capability: knob_capability, ctor: create_knob },
@@ -657,6 +823,8 @@ pub fn install(factory: &mut WidgetFactory) -> Result<(), RegistrationError> {
     rows.extend([
         PlotRow { capability: plot_figure_capability, ctor: create_plot_figure },
         PlotRow { capability: parasite_plot_capability, ctor: create_parasite_plot },
+        PlotRow { capability: scale_widget_capability, ctor: create_scale_widget },
+        PlotRow { capability: scale_display_capability, ctor: create_scale_display },
     ]);
     #[cfg(feature = "spatial3d")]
     rows.push(PlotRow { capability: chart3d_capability, ctor: create_chart3d });
@@ -706,6 +874,26 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
         ("plot2d", "title") | ("polar_chart", "title") | ("plot_figure", "title") => {
             Some(CapabilityValue::String("Plot".to_string()))
         }
+        ("range_gauge", "maximum") => Some(CapabilityValue::Float(100.0)),
+        ("range_gauge", "value") | ("range_gauge", "minimum") => Some(CapabilityValue::Float(0.0)),
+        ("compass_rose", "style") => Some(CapabilityValue::String("circle".to_string())),
+        ("compass_rose", "rays") => Some(CapabilityValue::UInt(8)),
+        ("compass_rose", "size_ratio") => Some(CapabilityValue::Float(0.85)),
+        ("compass_rose", "step") => Some(CapabilityValue::Float(5.0)),
+        ("compass_rose", "heading") => Some(CapabilityValue::Float(0.0)),
+        ("dial_needle", "style") => Some(CapabilityValue::String("simple".to_string())),
+        ("dial_needle", "width") => Some(CapabilityValue::UInt(2)),
+        ("dial_needle", "hub_radius") => Some(CapabilityValue::UInt(4)),
+        ("dial_needle", "length") => Some(CapabilityValue::Float(0.72)),
+        ("dial_needle", "step") => Some(CapabilityValue::Float(0.05)),
+        ("dial_needle", "fraction") => Some(CapabilityValue::Float(0.0)),
+        ("plot_legend", "position") => Some(CapabilityValue::String("top_right".to_string())),
+        ("scale_widget", "title") => Some(CapabilityValue::String("Scale".to_string())),
+        ("scale_widget", "side") => Some(CapabilityValue::String("left".to_string())),
+        ("scale_widget", "minimum") | ("scale_widget", "maximum") => {
+            Some(CapabilityValue::Float(0.0))
+        }
+        ("scale_widget", "tick_count") => Some(CapabilityValue::UInt(5)),
         ("chart3d", "item_count") => Some(CapabilityValue::UInt(0)),
         (_, "enabled") => Some(CapabilityValue::Bool(true)),
         (_, "visible") => Some(CapabilityValue::Bool(true)),
@@ -729,7 +917,18 @@ pub fn capability_names() -> Vec<&'static str> {
         "axis_picker",
         "gauge",
         "dial",
+        "plot_legend",
         "plot2d",
+        #[cfg(feature = "meter")]
+        "range_gauge",
+        #[cfg(feature = "meter")]
+        "compass_rose",
+        #[cfg(feature = "meter")]
+        "dial_needle",
+        #[cfg(feature = "figure")]
+        "scale_widget",
+        #[cfg(feature = "figure")]
+        "scale_display",
     ]
 }
 
@@ -750,6 +949,17 @@ pub fn property_schemas(canonical_name: &str) -> Option<&'static [PropertySchema
         "gauge" => Some(GAUGE_PROPERTIES),
         "dial" => Some(DIAL_PROPERTIES),
         "plot2d" => Some(PLOT2D_PROPERTIES),
+        "plot_legend" => Some(PLOT_LEGEND_PROPERTIES),
+        #[cfg(feature = "meter")]
+        "range_gauge" => Some(RANGE_GAUGE_PROPERTIES),
+        #[cfg(feature = "meter")]
+        "compass_rose" => Some(COMPASS_ROSE_PROPERTIES),
+        #[cfg(feature = "meter")]
+        "dial_needle" => Some(DIAL_NEEDLE_PROPERTIES),
+        #[cfg(feature = "figure")]
+        "scale_widget" => Some(SCALE_WIDGET_PROPERTIES),
+        #[cfg(feature = "figure")]
+        "scale_display" => Some(SCALE_DISPLAY_PROPERTIES),
         #[cfg(feature = "meter")]
         "scale_slider" => Some(SCALE_SLIDER_PROPERTIES),
         #[cfg(feature = "meter")]
@@ -788,6 +998,17 @@ pub fn event_schemas(canonical_name: &str) -> Option<&'static [EventSchema]> {
         "axis_picker" => Some(EV_AXIS_PICKER),
         "gauge" => Some(EV_GAUGE),
         "dial" => Some(EV_DIAL),
+        "plot_legend" => Some(EV_PLOT_LEGEND),
+        #[cfg(feature = "meter")]
+        "range_gauge" => Some(EV_RANGE_GAUGE),
+        #[cfg(feature = "meter")]
+        "compass_rose" => Some(EV_COMPASS_ROSE),
+        #[cfg(feature = "meter")]
+        "dial_needle" => Some(EV_DIAL_NEEDLE),
+        #[cfg(feature = "figure")]
+        "scale_widget" => Some(EV_SCALE_WIDGET),
+        #[cfg(feature = "figure")]
+        "scale_display" => Some(EV_SCALE_DISPLAY),
         #[cfg(feature = "meter")]
         "scale_slider" => Some(EV_SCALE_SLIDER),
         #[cfg(feature = "meter")]

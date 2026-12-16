@@ -357,6 +357,13 @@ impl ChartContext for RasterChartContext {
         self.fill_polygon_pixels(&converted, color);
     }
 
+    fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
+        self.fill_polygon_pixels(
+            &[(a.x as f32, a.y as f32), (b.x as f32, b.y as f32), (c.x as f32, c.y as f32)],
+            color,
+        );
+    }
+
     fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, color: Color) {
         self.draw_line(start, end, width, color);
     }

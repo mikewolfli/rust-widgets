@@ -7,9 +7,18 @@
 //! stack outward in attachment order. The host-parasite relationship is explicit: every attached
 //! axis has an id, can be inspected, and can be removed independently.
 
-use rust_widgets::core::{Color, Point, Rect};
+use core::cell::RefCell;
+use core::fmt::Write as _;
 
+use rust_widgets::core::{Point, Rect};
+
+use crate::engine::charts::axis_chrome_color;
 use crate::engine::types::ChartContext;
+
+thread_local! {
+    /// Reused tick label buffer for the per-axis numeric labels.
+    static PARASITE_TICK_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
+}
 
 /// Which edge of the shared canvas a parasite axis sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -255,11 +264,17 @@ impl ParasitePlot {
         ParasiteLayout { canvas, axes }
     }
 
-    /// Draws the shared canvas outline and every parasite axis line and label.
+    /// Draws the shared canvas outline, every parasite axis line and label, and
+    /// five evenly spaced tick marks with numeric labels over each axis range.
     pub fn draw(&self, context: &mut dyn ChartContext) {
         let layout = self.layout();
-        let chrome = Color::rgb(120, 120, 120);
+        let chrome = axis_chrome_color(0.45);
+        let label_color = axis_chrome_color(0.70);
         context.draw_rect(layout.canvas, chrome);
+        let canvas_left = layout.canvas.x as f32;
+        let canvas_top = layout.canvas.y as f32;
+        let canvas_right = canvas_left + layout.canvas.width as f32;
+        let canvas_bottom = canvas_top + layout.canvas.height as f32;
         for (axis, placed) in self.axes.iter().zip(layout.axes.iter()) {
             let rect = placed.rect;
             context.draw_rect(rect, chrome.with_alpha(120));
@@ -299,12 +314,111 @@ impl ParasitePlot {
                     );
                 }
             }
-            context.draw_text(
-                &axis.label,
-                Point::new(rect.x + 4, rect.y + 12),
-                10.0,
-                Color::rgb(60, 60, 60),
-            );
+            let span = axis.maximum - axis.minimum;
+            if axis.has_finite_range() && span > 0.0 {
+                let steps = 4u32;
+                for step in 0..=steps {
+                    let fraction = step as f32 / steps as f32;
+                    let value = axis.minimum + span * (step as f64 / steps as f64);
+                    match axis.edge {
+                        ParasiteEdge::Left => {
+                            let y = canvas_top + (1.0 - fraction) * layout.canvas.height as f32;
+                            context.draw_line(
+                                Point::from_f32(canvas_left - 4.0, y),
+                                Point::from_f32(canvas_left, y),
+                                1.0,
+                                chrome,
+                            );
+                            PARASITE_TICK_LABEL.with(|label| {
+                                let mut label = label.borrow_mut();
+                                label.clear();
+                                let _ = write!(&mut *label, "{value:.1}");
+                                let width = context.measure_text(&label, 9.0);
+                                let x = (canvas_left - 6.0 - width).max(rect.x as f32 + 2.0);
+                                let text_y = (y - 5.0).clamp(
+                                    rect.y as f32,
+                                    (rect.y + rect.height as i32).saturating_sub(10) as f32,
+                                );
+                                context.draw_text(
+                                    &label,
+                                    Point::from_f32(x, text_y),
+                                    9.0,
+                                    label_color,
+                                );
+                            });
+                        }
+                        ParasiteEdge::Right => {
+                            let y = canvas_top + (1.0 - fraction) * layout.canvas.height as f32;
+                            context.draw_line(
+                                Point::from_f32(canvas_right, y),
+                                Point::from_f32(canvas_right + 4.0, y),
+                                1.0,
+                                chrome,
+                            );
+                            PARASITE_TICK_LABEL.with(|label| {
+                                let mut label = label.borrow_mut();
+                                label.clear();
+                                let _ = write!(&mut *label, "{value:.1}");
+                                let text_y = (y - 5.0).clamp(
+                                    rect.y as f32,
+                                    (rect.y + rect.height as i32).saturating_sub(10) as f32,
+                                );
+                                context.draw_text(
+                                    &label,
+                                    Point::from_f32(rect.x as f32 + 4.0, text_y),
+                                    9.0,
+                                    label_color,
+                                );
+                            });
+                        }
+                        ParasiteEdge::Top => {
+                            let x = canvas_left + fraction * layout.canvas.width as f32;
+                            context.draw_line(
+                                Point::from_f32(x, canvas_top - 4.0),
+                                Point::from_f32(x, canvas_top),
+                                1.0,
+                                chrome,
+                            );
+                            PARASITE_TICK_LABEL.with(|label| {
+                                let mut label = label.borrow_mut();
+                                label.clear();
+                                let _ = write!(&mut *label, "{value:.1}");
+                                let width = context.measure_text(&label, 9.0);
+                                let text_y = (rect.y + rect.height as i32 - 10) as f32;
+                                context.draw_text(
+                                    &label,
+                                    Point::from_f32(x - width * 0.5, text_y),
+                                    9.0,
+                                    label_color,
+                                );
+                            });
+                        }
+                        ParasiteEdge::Bottom => {
+                            let x = canvas_left + fraction * layout.canvas.width as f32;
+                            context.draw_line(
+                                Point::from_f32(x, canvas_bottom),
+                                Point::from_f32(x, canvas_bottom + 4.0),
+                                1.0,
+                                chrome,
+                            );
+                            PARASITE_TICK_LABEL.with(|label| {
+                                let mut label = label.borrow_mut();
+                                label.clear();
+                                let _ = write!(&mut *label, "{value:.1}");
+                                let width = context.measure_text(&label, 9.0);
+                                let text_y = rect.y as f32 + 2.0;
+                                context.draw_text(
+                                    &label,
+                                    Point::from_f32(x - width * 0.5, text_y),
+                                    9.0,
+                                    label_color,
+                                );
+                            });
+                        }
+                    }
+                }
+            }
+            context.draw_text(&axis.label, Point::new(rect.x + 4, rect.y + 12), 10.0, label_color);
         }
     }
 }
@@ -340,6 +454,28 @@ mod tests {
         plot.clear_axes();
         assert_eq!(plot.axis_count(), 0);
         assert!(plot.axes().is_empty());
+    }
+
+    #[test]
+    fn draw_paints_ticks_and_numeric_labels_for_attached_ranges() {
+        use crate::engine::svg::MemoryChartContext;
+
+        let mut plot = ParasitePlot::new(Rect::new(0, 0, 240, 160));
+        plot.attach_axis_with_range(ParasiteEdge::Left, "y2", 0.0, 100.0);
+        let mut ctx = MemoryChartContext::default();
+        plot.draw(&mut ctx);
+        let texts: Vec<&String> =
+            ctx.commands.iter().filter(|cmd| cmd.starts_with("text:")).collect();
+        assert!(
+            texts.iter().any(|cmd| cmd.starts_with("text:0.0@")),
+            "the lower range end is labelled: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|cmd| cmd.starts_with("text:100.0@")),
+            "the upper range end is labelled: {texts:?}"
+        );
+        let tick_lines = ctx.commands.iter().filter(|cmd| cmd.starts_with("line:")).count();
+        assert!(tick_lines >= 6, "axis line plus five tick marks expected: {tick_lines}");
     }
 
     #[test]

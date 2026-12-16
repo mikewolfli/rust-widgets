@@ -3,6 +3,7 @@
 
 //! Raster data abstraction for matrix and explicit-grid rasters.
 
+use super::bins::Bin2D;
 use super::interval::Interval;
 
 /// A two-dimensional scalar grid with data-space bounds.
@@ -173,6 +174,154 @@ impl RasterData for GridRaster {
     }
 }
 
+/// A two-dimensional scalar field shared by grid-consuming plot items.
+///
+/// This is the concrete common input for items that read a scalar grid
+/// (contour lines, spectrogram, and a 2D histogram's count grid). It carries either
+/// a uniform [`MatrixRaster`] or an explicit-coordinate [`GridRaster`], and
+/// implements [`RasterData`] for both so every consumer reads the same contract.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GridField {
+    /// A dense row-major matrix over uniform bounds.
+    Matrix(MatrixRaster),
+    /// A grid with explicit x/y sample coordinates.
+    Explicit(GridRaster),
+}
+
+impl GridField {
+    /// Creates a uniform matrix field. `values` must hold `rows * columns` entries;
+    /// row `0` is the lowest y row.
+    pub fn new(
+        rows: usize,
+        columns: usize,
+        values: Vec<f64>,
+        x_interval: Interval,
+        y_interval: Interval,
+    ) -> Option<Self> {
+        MatrixRaster::new(rows, columns, values, x_interval, y_interval).map(Self::Matrix)
+    }
+
+    /// Alias of [`Self::new`] for callers that spell the storage explicitly.
+    pub fn from_matrix(
+        rows: usize,
+        columns: usize,
+        values: Vec<f64>,
+        x_interval: Interval,
+        y_interval: Interval,
+    ) -> Option<Self> {
+        Self::new(rows, columns, values, x_interval, y_interval)
+    }
+
+    /// Creates an explicit-coordinate field from x/y coordinates and row-major values.
+    pub fn from_coords(x: Vec<f64>, y: Vec<f64>, values: Vec<f64>) -> Option<Self> {
+        GridRaster::new(x, y, values).map(Self::Explicit)
+    }
+
+    /// Wraps an existing matrix raster.
+    pub fn from_matrix_raster(raster: MatrixRaster) -> Self {
+        Self::Matrix(raster)
+    }
+
+    /// Wraps an existing explicit-coordinate raster.
+    pub fn from_grid_raster(raster: GridRaster) -> Self {
+        Self::Explicit(raster)
+    }
+
+    /// Converts a 2D histogram's bin grid into a field (raw counts or density).
+    pub fn from_bin2d(bins: &Bin2D, normalize: bool) -> Option<Self> {
+        bins.to_matrix_raster(normalize).map(Self::Matrix)
+    }
+
+    /// The underlying matrix when this field is uniform.
+    pub fn as_matrix(&self) -> Option<&MatrixRaster> {
+        match self {
+            Self::Matrix(raster) => Some(raster),
+            Self::Explicit(_) => None,
+        }
+    }
+
+    /// The underlying explicit-coordinate raster when this field uses mesh coordinates.
+    pub fn as_explicit(&self) -> Option<&GridRaster> {
+        match self {
+            Self::Explicit(raster) => Some(raster),
+            Self::Matrix(_) => None,
+        }
+    }
+
+    /// Converts the field into the boxed [`RasterData`] form accepted by older constructors.
+    pub fn into_raster(self) -> Box<dyn RasterData> {
+        Box::new(self)
+    }
+}
+
+impl From<MatrixRaster> for GridField {
+    fn from(raster: MatrixRaster) -> Self {
+        Self::Matrix(raster)
+    }
+}
+
+impl From<GridRaster> for GridField {
+    fn from(raster: GridRaster) -> Self {
+        Self::Explicit(raster)
+    }
+}
+
+impl From<Box<MatrixRaster>> for GridField {
+    fn from(raster: Box<MatrixRaster>) -> Self {
+        Self::Matrix(*raster)
+    }
+}
+
+impl From<Box<GridRaster>> for GridField {
+    fn from(raster: Box<GridRaster>) -> Self {
+        Self::Explicit(*raster)
+    }
+}
+
+impl RasterData for GridField {
+    fn width(&self) -> usize {
+        match self {
+            Self::Matrix(raster) => raster.width(),
+            Self::Explicit(raster) => raster.width(),
+        }
+    }
+
+    fn height(&self) -> usize {
+        match self {
+            Self::Matrix(raster) => raster.height(),
+            Self::Explicit(raster) => raster.height(),
+        }
+    }
+
+    fn x_interval(&self) -> Interval {
+        match self {
+            Self::Matrix(raster) => raster.x_interval(),
+            Self::Explicit(raster) => raster.x_interval(),
+        }
+    }
+
+    fn y_interval(&self) -> Interval {
+        match self {
+            Self::Matrix(raster) => raster.y_interval(),
+            Self::Explicit(raster) => raster.y_interval(),
+        }
+    }
+
+    fn value(&self, x: usize, y: usize) -> Option<f64> {
+        match self {
+            Self::Matrix(raster) => raster.value(x, y),
+            Self::Explicit(raster) => raster.value(x, y),
+        }
+    }
+
+    fn sample(&self, x: f64, y: f64) -> Option<f64> {
+        match self {
+            Self::Matrix(raster) => raster.sample(x, y),
+            Self::Explicit(raster) => raster.sample(x, y),
+        }
+    }
+}
+
 fn extent(values: &[f64]) -> Interval {
     let mut interval = Interval::empty();
     for value in values {
@@ -243,6 +392,56 @@ mod tests {
             Interval::new(0.0, 1.0)
         )
         .is_none());
+    }
+
+    #[test]
+    fn grid_field_is_the_shared_matrix_and_explicit_grid_contract() {
+        let source = matrix();
+        let field = GridField::new(
+            2,
+            3,
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            Interval::new(0.0, 2.0),
+            Interval::new(0.0, 1.0),
+        )
+        .expect("valid field");
+        assert_eq!(field.width(), source.width());
+        assert_eq!(field.height(), source.height());
+        assert_eq!(field.value(2, 1), Some(6.0));
+        assert_eq!(field.sample(1.0, 0.5), source.sample(1.0, 0.5));
+        assert!(field.as_matrix().is_some());
+        assert!(field.as_explicit().is_none());
+
+        let boxed = field.clone().into_raster();
+        assert_eq!(boxed.sample(1.0, 0.5), source.sample(1.0, 0.5));
+        assert_eq!(GridField::from(source.clone()), field);
+        assert_eq!(GridField::from(Box::new(source)), field);
+
+        let explicit =
+            GridField::from_coords(vec![0.0, 1.0], vec![0.0, 1.0], vec![0.0, 10.0, 20.0, 30.0])
+                .expect("valid explicit grid");
+        assert!(explicit.as_explicit().is_some());
+        assert!((explicit.sample(0.5, 0.5).unwrap() - 15.0).abs() < 1e-9);
+        assert_eq!(
+            GridField::from(Box::new(
+                GridRaster::new(vec![0.0, 1.0], vec![0.0, 1.0], vec![0.0, 10.0, 20.0, 30.0],)
+                    .unwrap()
+            )),
+            explicit
+        );
+
+        let bins = Bin2D::from_points(
+            2,
+            2,
+            Interval::new(0.0, 2.0),
+            Interval::new(0.0, 2.0),
+            &[(0.5, 0.5), (1.5, 1.5), (1.5, 1.5)],
+        )
+        .expect("valid bins");
+        let bin_field = GridField::from_bin2d(&bins, false).expect("bin grid converts");
+        assert_eq!(bin_field.value(0, 0), Some(1.0));
+        assert_eq!(bin_field.value(1, 1), Some(2.0));
+        assert_eq!(bin_field.x_interval(), bins.x_range());
     }
 
     #[test]

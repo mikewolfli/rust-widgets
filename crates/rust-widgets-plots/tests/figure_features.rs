@@ -90,6 +90,56 @@ fn scale_widget_and_display_layouts_snapshots() {
     assert_snapshot("scale_display", &svg.to_svg_string());
 }
 
+#[cfg(device_profile)]
+#[test]
+fn scale_widget_and_display_mount_through_the_capability_factory() {
+    use rust_widgets::widget::capability::types::CapabilityValue;
+    use rust_widgets::widget::capability::WidgetFactory;
+    use rust_widgets::widget::draw_bridge::draw_of;
+    use rust_widgets::widget::svg::render_widget_to_svg;
+
+    let factory = WidgetFactory::new_with_extensions(&[rust_widgets_plots::install])
+        .expect("plots install must succeed");
+    let rect = Rect::new(0, 0, 160, 140);
+
+    let mut scale = factory.create("scale_widget", rect, "").expect("scale_widget mounts");
+    assert_eq!(scale.kind(), rust_widgets::widget::WidgetKind::Panel);
+    assert_eq!(scale.geometry(), rect);
+    assert_eq!(
+        factory.read_property(scale.as_ref(), "title"),
+        Ok(CapabilityValue::String("Scale".to_string()))
+    );
+    assert_eq!(factory.read_property(scale.as_ref(), "tick_count"), Ok(CapabilityValue::UInt(5)));
+    factory
+        .write_property(scale.as_mut(), "title", CapabilityValue::String("Temperature".into()))
+        .expect("title writable");
+    factory
+        .write_property(scale.as_mut(), "maximum", CapabilityValue::Float(100.0))
+        .expect("maximum writable");
+    assert_eq!(
+        factory.read_property(scale.as_ref(), "title"),
+        Ok(CapabilityValue::String("Temperature".to_string()))
+    );
+    let drawable = draw_of(scale.as_mut()).expect("scale widget exposes the draw bridge");
+    let svg = render_widget_to_svg(drawable, rect);
+    assert!(svg.starts_with("<svg"), "scale widget renders an SVG document");
+    assert!(svg.contains("</svg>"), "scale widget closes its SVG document");
+    assert!(svg.len() > 200, "scale widget paints ticks and labels, not a blank frame");
+
+    let mut display = factory.create("scale_display", rect, "").expect("scale_display mounts");
+    assert_eq!(display.kind(), rust_widgets::widget::WidgetKind::Panel);
+    assert_eq!(display.geometry(), rect);
+    assert_eq!(
+        factory.read_property(display.as_ref(), "read_only"),
+        Ok(CapabilityValue::Bool(true))
+    );
+    let drawable = draw_of(display.as_mut()).expect("scale display exposes the draw bridge");
+    let svg = render_widget_to_svg(drawable, rect);
+    assert!(svg.starts_with("<svg"));
+    assert!(svg.contains("</svg>"));
+    assert!(svg.len() > 200);
+}
+
 #[test]
 fn axis_alignment_matches_expected_ranges() {
     let mut axes = vec![

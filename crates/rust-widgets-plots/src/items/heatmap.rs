@@ -29,6 +29,14 @@
 //! around it (background, border, labels) *is* chrome and does read the style, which is what
 //! makes the control respond to a theme switch without lying about its data.
 //!
+//! # Legend scope (W11-03)
+//!
+//! The legend this control paints is a **colour-scale legend** (the low/high values beside the
+//! ramp), not a list of named series entries. The companion `Legend` widget models checkable
+//! `(label, colour)` rows for series visibility, which has no meaning for cells, so the heatmap
+//! keeps its scale legend and does not attach a companion `Legend`; series charts
+//! (`LineChart`/`BarChart`/`PieChart`/`RadarChart`) are the ones that wire it.
+//!
 //! # Reachability
 //!
 //! Registered in the widget factory as `heatmap` (aliases `heat_map`, `heatmap_chart`), so
@@ -170,6 +178,7 @@ pub struct Heatmap {
     ///
     /// `None` is the default: the inline read-out and its historical pixels are unchanged.
     chart_tooltip: Option<ChartTooltip>,
+    crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
     /// A caller-supplied colour ramp.
     ramp: Option<Box<dyn ColorRamp>>,
     /// Cached legend samples for the width they were built at.
@@ -241,6 +250,7 @@ impl Heatmap {
             readout_text: RefCell::new(None),
             hover_readout_external: false,
             chart_tooltip: None,
+            crosshair: None,
             ramp: None,
             legend_cache: None,
             data_range_cache: Cell::new(None),
@@ -516,6 +526,46 @@ impl Heatmap {
     /// The attached standard tooltip mutably, when one is mounted.
     pub fn chart_tooltip_mut(&mut self) -> Option<&mut ChartTooltip> {
         self.chart_tooltip.as_mut()
+    }
+
+    /// Attaches a crosshair companion; the heat map drives it from the hovered cell.
+    pub fn set_crosshair(
+        &mut self,
+        crosshair: Option<crate::engine::chart_surface::ChartCrosshair>,
+    ) {
+        self.crosshair = crosshair;
+        self.sync_crosshair();
+        self.base.request_redraw();
+    }
+
+    /// The attached crosshair, when one is mounted.
+    pub fn crosshair(&self) -> Option<&crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_ref()
+    }
+
+    /// The attached crosshair mutably, when one is mounted.
+    pub fn crosshair_mut(&mut self) -> Option<&mut crate::engine::chart_surface::ChartCrosshair> {
+        self.crosshair.as_mut()
+    }
+
+    fn sync_crosshair(&mut self) {
+        let mut anchor = None;
+        if let Some((row, column)) = self.hovered_cell {
+            let display_row = self.display_row_of(row);
+            let display_column = self.display_column_of(column);
+            if let Some(cell) = self.cell_rect(display_row, display_column) {
+                let point =
+                    Point::new(cell.x + cell.width as i32 / 2, cell.y + cell.height as i32 / 2);
+                anchor = Some((point, (column as f64, row as f64)));
+            }
+        }
+        let Some(crosshair) = self.crosshair.as_mut() else {
+            return;
+        };
+        match anchor {
+            Some((point, data)) => crosshair.show_at_data(point, data),
+            None => crosshair.hide(),
+        }
     }
 
     /// Paints or withdraws the attached tooltip to match the hovered cell.
@@ -1523,6 +1573,10 @@ impl Draw for Heatmap {
                 tooltip.draw(context);
             }
         }
+        if let Some(crosshair) = self.crosshair.as_mut() {
+            crosshair.base_mut().set_geometry(grid);
+            crosshair.draw(context);
+        }
         // A disabled heat map still shows its matrix, so the veil is the only cue that the grid
         // no longer answers a click, a drag or a wheel (W5-03).
         self.base.paint_disabled_veil(context, rect);
@@ -1760,6 +1814,7 @@ impl EventHandler for Heatmap {
                         self.cell_hovered.emit((row, column));
                     }
                     self.sync_chart_tooltip();
+                    self.sync_crosshair();
                     self.base.request_redraw();
                 }
             }
@@ -1827,6 +1882,7 @@ impl EventHandler for Heatmap {
                 }
                 if left_cell.is_some() || had_region {
                     self.sync_chart_tooltip();
+                    self.sync_crosshair();
                     self.base.request_redraw();
                 }
             }

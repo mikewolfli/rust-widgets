@@ -4,6 +4,8 @@
 //! Bar item supporting single series, grouped multi-series, stacked bars and
 //! selectable bar symbols.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::engine::item::PlotItem;
@@ -40,6 +42,18 @@ impl BarSeries {
     }
 }
 
+/// Cached point and category geometry for the current data revision.
+struct BarsCache {
+    /// Data revision the cache was built for.
+    revision: u64,
+    /// Finite points across all series, in series order.
+    points: Vec<(f64, f64)>,
+    /// X coordinate of every entry in `points`, used for bounds spacing.
+    point_xs: Vec<f64>,
+    /// Sorted unique finite category positions.
+    categories: Vec<f64>,
+}
+
 /// A bar item that renders one or more [`BarSeries`] at shared category positions.
 ///
 /// With a single series the bars stand alone. Multiple series are either grouped
@@ -53,6 +67,10 @@ pub struct BarsItem {
     bar_width: f64,
     symbol: BarSymbol,
     dirty: DirtyFlag,
+    /// Bumped whenever the item's data changes so cached geometry can be reused.
+    data_revision: u64,
+    /// Cached point and category geometry, rebuilt only when `data_revision` changes.
+    cache: RefCell<Option<BarsCache>>,
 }
 
 impl BarsItem {
@@ -67,6 +85,8 @@ impl BarsItem {
             bar_width: 0.8,
             symbol: BarSymbol::Rect,
             dirty: DirtyFlag::new(),
+            data_revision: 0,
+            cache: RefCell::new(None),
         }
     }
 
@@ -87,6 +107,7 @@ impl BarsItem {
     /// Appends a series.
     pub fn add_series(&mut self, series: BarSeries) {
         self.series.push(series);
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
@@ -100,12 +121,14 @@ impl BarsItem {
         for series in &mut self.series {
             series.color = color;
         }
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
     /// Enables or disables stacking of multiple series.
     pub fn set_stacked(&mut self, stacked: bool) {
         self.stacked = stacked;
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
@@ -117,6 +140,7 @@ impl BarsItem {
     /// Sets the baseline value bars grow from.
     pub fn set_baseline(&mut self, baseline: f64) {
         self.baseline = if baseline.is_finite() { baseline } else { 0.0 };
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
@@ -128,12 +152,14 @@ impl BarsItem {
     /// Sets the bar width as a fraction (`0.05..=1.0`) of the category spacing.
     pub fn set_bar_width(&mut self, fraction: f64) {
         self.bar_width = if fraction.is_finite() { fraction.clamp(0.05, 1.0) } else { 0.8 };
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
     /// Sets the bar symbol.
     pub fn set_symbol(&mut self, symbol: BarSymbol) {
         self.symbol = symbol;
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
@@ -148,24 +174,41 @@ impl BarsItem {
         self
     }
 
-    fn all_points(&self) -> Vec<(f64, f64)> {
-        self.series
+    /// Advances the data revision so cached geometry is rebuilt on the next read.
+    fn invalidate_cache(&mut self) {
+        self.data_revision = self.data_revision.wrapping_add(1);
+    }
+
+    /// Runs `f` with the cached point/category geometry for the current revision,
+    /// rebuilding the cache only when the data revision changed.
+    fn with_cache<R>(&self, f: impl FnOnce(&BarsCache) -> R) -> R {
+        {
+            let cache = self.cache.borrow();
+            if let Some(cached) = cache.as_ref() {
+                if cached.revision == self.data_revision {
+                    return f(cached);
+                }
+            }
+        }
+        let points: Vec<(f64, f64)> = self
+            .series
             .iter()
             .flat_map(|series| series.points.iter().copied())
             .filter(|p| is_finite_point(*p))
-            .collect()
-    }
-
-    fn category_positions(&self) -> Vec<f64> {
-        let mut xs: Vec<f64> = self
+            .collect();
+        let point_xs: Vec<f64> = points.iter().map(|p| p.0).collect();
+        let mut categories: Vec<f64> = self
             .series
             .iter()
             .flat_map(|series| series.points.iter().map(|p| p.0))
             .filter(|x| x.is_finite())
             .collect();
-        xs.sort_by(|a, b| a.total_cmp(b));
-        xs.dedup();
-        xs
+        categories.sort_by(|a, b| a.total_cmp(b));
+        categories.dedup();
+        let built = BarsCache { revision: self.data_revision, points, point_xs, categories };
+        let result = f(&built);
+        *self.cache.borrow_mut() = Some(built);
+        result
     }
 
     fn value_at(series: &BarSeries, x: f64) -> Option<f64> {
@@ -205,19 +248,20 @@ impl PlotItem for BarsItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+        self.invalidate_cache();
         self.dirty.mark();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let points = self.all_points();
-        let base = bounds_from_points(&points)?;
-        let xs: Vec<f64> = points.iter().map(|p| p.0).collect();
-        let half = category_half_width(&xs, self.bar_width);
-        let mut bounds = BoundsAccumulator::new();
-        bounds.add_rect(base.0, base.1, base.2, base.3);
-        bounds.add_point(base.0 - half, self.baseline);
-        bounds.add_point(base.0 + base.2 + half, self.baseline);
-        bounds.finish()
+        self.with_cache(|cache| {
+            let base = bounds_from_points(&cache.points)?;
+            let half = category_half_width(&cache.point_xs, self.bar_width);
+            let mut bounds = BoundsAccumulator::new();
+            bounds.add_rect(base.0, base.1, base.2, base.3);
+            bounds.add_point(base.0 - half, self.baseline);
+            bounds.add_point(base.0 + base.2 + half, self.baseline);
+            bounds.finish()
+        })
     }
 
     fn legend_label(&self) -> Option<&str> {
@@ -229,70 +273,83 @@ impl PlotItem for BarsItem {
     }
 
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
-        let points = self.all_points();
-        let name = if self.title.is_empty() { "bars" } else { self.title.as_str() };
-        point_tooltip(name, &points, x, y)
+        self.with_cache(|cache| {
+            let name = if self.title.is_empty() { "bars" } else { self.title.as_str() };
+            point_tooltip(name, &cache.points, x, y)
+        })
+    }
+
+    fn series_data(&self) -> Vec<(String, Vec<(f64, f64)>)> {
+        self.series
+            .iter()
+            .map(|series| {
+                let name =
+                    if series.name.is_empty() { self.title.clone() } else { series.name.clone() };
+                (name, series.points.clone())
+            })
+            .collect()
     }
 
     fn draw(&self, mapper: &PointMapper, ctx: &mut dyn ChartContext) {
         if !self.visible || self.series.is_empty() {
             return;
         }
-        if self.all_points().is_empty() {
-            return;
-        }
-        let categories = self.category_positions();
-        if categories.is_empty() {
-            return;
-        }
-        let half = category_half_width(&categories, self.bar_width);
-        if !half.is_finite() || half <= 0.0 {
-            return;
-        }
-        let series_count = self.series.len().max(1);
-        let slot = (half * 2.0) / series_count as f64;
+        let drew = self.with_cache(|cache| {
+            if cache.points.is_empty() || cache.categories.is_empty() {
+                return false;
+            }
+            let half = category_half_width(&cache.categories, self.bar_width);
+            if !half.is_finite() || half <= 0.0 {
+                return false;
+            }
+            let series_count = self.series.len().max(1);
+            let slot = (half * 2.0) / series_count as f64;
 
-        for category in categories {
-            if self.stacked {
-                let mut positive_base = self.baseline;
-                let mut negative_base = self.baseline;
-                for series in &self.series {
-                    let Some(value) = Self::value_at(series, category) else {
-                        continue;
-                    };
-                    let (start, end) = if value >= 0.0 {
-                        let start = positive_base;
-                        let end = positive_base + value;
-                        positive_base = end;
-                        (start, end)
-                    } else {
-                        let start = negative_base;
-                        let end = negative_base + value;
-                        negative_base = end;
-                        (start, end)
-                    };
-                    self.draw_bar(
-                        mapper,
-                        ctx,
-                        category - half,
-                        category + half,
-                        start,
-                        end,
-                        series.color,
-                    );
-                }
-            } else {
-                for (index, series) in self.series.iter().enumerate() {
-                    let Some(value) = Self::value_at(series, category) else {
-                        continue;
-                    };
-                    let left = category - half + slot * index as f64;
-                    let right = left + slot;
-                    self.draw_bar(mapper, ctx, left, right, self.baseline, value, series.color);
+            for &category in &cache.categories {
+                if self.stacked {
+                    let mut positive_base = self.baseline;
+                    let mut negative_base = self.baseline;
+                    for series in &self.series {
+                        let Some(value) = Self::value_at(series, category) else {
+                            continue;
+                        };
+                        let (start, end) = if value >= 0.0 {
+                            let start = positive_base;
+                            let end = positive_base + value;
+                            positive_base = end;
+                            (start, end)
+                        } else {
+                            let start = negative_base;
+                            let end = negative_base + value;
+                            negative_base = end;
+                            (start, end)
+                        };
+                        self.draw_bar(
+                            mapper,
+                            ctx,
+                            category - half,
+                            category + half,
+                            start,
+                            end,
+                            series.color,
+                        );
+                    }
+                } else {
+                    for (index, series) in self.series.iter().enumerate() {
+                        let Some(value) = Self::value_at(series, category) else {
+                            continue;
+                        };
+                        let left = category - half + slot * index as f64;
+                        let right = left + slot;
+                        self.draw_bar(mapper, ctx, left, right, self.baseline, value, series.color);
+                    }
                 }
             }
+            true
+        });
+        if drew {
+            self.dirty.clear();
         }
-        self.dirty.clear();
     }
 
     fn dirty_notify(&self) -> bool {

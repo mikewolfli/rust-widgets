@@ -12,6 +12,7 @@ pub mod drag_tools;
 pub mod event_pattern;
 pub mod pan;
 pub mod picker;
+pub mod plot_interactions;
 pub mod rescale;
 pub mod selection;
 pub mod zoom;
@@ -29,6 +30,7 @@ pub use event_pattern::{
 };
 pub use pan::{CachedPanner, DragPanner, PanCache};
 pub use picker::{PickerStyle, PlotPicker};
+pub use plot_interactions::PlotInteractions;
 pub use rescale::{AxisRescaler, RescaleOutcome};
 pub use selection::{
     ClickPattern, ClickPatternEvent, ClickPatternResult, ClickPatternState, PointSelect,
