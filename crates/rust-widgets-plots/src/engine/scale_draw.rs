@@ -539,6 +539,33 @@ mod tests {
     }
 
     #[test]
+    fn date_axis_ticks_format_through_the_scale_draw_formatter() {
+        use crate::base::{format_date_tick, DateAxis};
+
+        // 2023-12-01 .. 2024-02-01 Unix seconds (cross-month and cross-year).
+        let ticks = DateAxis::new().divide(&Interval::new(1_701_388_800.0, 1_706_745_600.0), 4);
+        assert!(!ticks.is_empty());
+        let draw = AxisScaleDraw::new().with_formatter(format_date_tick);
+        let labels: Vec<String> = ticks.iter().map(|tick| draw.format_label(*tick)).collect();
+        assert_eq!(labels, vec!["2023-12", "2024", "2024-02"]);
+
+        // 2020-01-01 .. 2025-01-01: every year boundary prints as a four-digit year.
+        let ticks = DateAxis::new().divide(&Interval::new(1_577_836_800.0, 1_735_689_600.0), 6);
+        let labels: Vec<String> = ticks.iter().map(|tick| draw.format_label(*tick)).collect();
+        assert!(labels.contains(&"2021".to_string()), "{labels:?}");
+        assert!(labels.contains(&"2024".to_string()), "{labels:?}");
+        assert!(labels.contains(&"2025".to_string()), "{labels:?}");
+
+        // Mid-month day ticks keep the day component.
+        let day = 1_706_745_600.0; // 2024-02-01
+        let ticks = DateAxis::new().divide(&Interval::new(day, day + 5.0 * 86400.0), 5);
+        let labels: Vec<String> = ticks.iter().map(|tick| draw.format_label(*tick)).collect();
+        assert!(labels.contains(&"2024-02-02".to_string()), "{labels:?}");
+        assert!(labels.contains(&"2024-02-05".to_string()), "{labels:?}");
+        assert!(!draw.tick_values(Interval::new(0.0, 10.0)).is_empty());
+    }
+
+    #[test]
     fn round_scale_degenerate_inputs_are_empty() {
         let scale = RoundScaleDraw::new((0.0, 0.0), 0.0, 0.0, 1.0);
         assert!(scale.ticks(Interval::new(0.0, 1.0)).is_empty());

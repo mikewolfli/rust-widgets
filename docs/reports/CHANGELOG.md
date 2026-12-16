@@ -23,6 +23,15 @@ BLUE33 moves the chart stack out of the core crate into the nested package
 - Chart capabilities, constructors and property defaults moved with the controls; the parent
   C ABI trait keeps its chart defaults and the C ABI migration is explicitly deferred
   (B33-M9-06) until an FFI extension path is verified end to end.
+- **Plot control module paths regrouped (B33-M17)** — the `rust_widgets_plots::widget` module is
+  removed; type names are unchanged. Controls now live in their chart families:
+  `items::{LineChart, BarChart, Heatmap, Sparkline, MiniChart}`,
+  `polar::{PieChart, RadarChart, PolarChart}`, `figure::{PlotFigure, ParasitePlot}`,
+  `spatial3d::Chart3D`, and `engine::{Plot2D, ChartWidget, ChartCrosshair, ChartReferenceLine}`
+  (the chart surface is also reachable under `engine::chart_surface`). Same-named models stay
+  reachable through their submodules: `engine::plot2d::Plot2D`, `polar::chart::PolarChart`,
+  `figure::plot_figure::PlotFigure`, `figure::parasite_plot::ParasitePlot` and
+  `spatial3d::chart3d::Chart3D`.
 
 ### Added
 
@@ -47,6 +56,27 @@ BLUE33 moves the chart stack out of the core crate into the nested package
   inference, accessibility roles and routing names in the parent crate.
 - **Capability exports** — the plots example installs the extension and writes the combined
   manifest; the core schema exporter continues to describe the 230 core controls.
+- **Follow-up batches (M11–M18)** — paint-record replay (`PaintRecord`/`PaintRecordItem`), SVG
+  and bitmap image items, `TextLabelItem`, NaN line breaks, date tick formatting, curve smoothing
+  and heuristic splines, `CurveSmoothingFitter`, LTTB/MinMax-LTTB/adaptive downsampling, `Bin2D` +
+  2D histogram + 1D normalisation options, digital levels, axis tags, curve style variants,
+  `ItemDataAccess`, `StylePalette`, `ItemPresetFactory`, `PlotTheme`, axis wheel/router, canvas
+  event tap, drag annotation tools, `CyclicPointSeries`, `SamplingThread`, realtime/session demos,
+  fractional layouts, `ScaleWidget`/`ScaleDisplay`, axis alignment, 3D navigation/codec/scatter/
+  mesh/picker, and the `StyleSpec`/`PlotSession` high-level state API.
+
+### Added (continued)
+
+- **M19 extension batch (2026-12-16)** — positive-value capabilities beyond the reference
+  libraries: `RangeGauge` (Gauge normal-range band + target marker), `BulletChartItem`,
+  `WaterfallItem`, `PolarBarItem` (rose), `ColorBarItem`, `HexbinItem`, `ViolinItem`,
+  `StackedAreaItem`, `AnnotationItem`, `WaveformGenerator`, `arg_min_max`/`arg_min_max_y`,
+  `Plot2D` coordinate-transform helpers (`data_to_screen`, `screen_to_data`,
+  `visible_data_range`, `one_pixel_offset`, `total_data_range`), 3D `ImageItem3D`/`Image3D`,
+  3D line/label items in `Chart3DFrame` and widget drawing, and GPU 3D rasterization through the
+  parent `WgpuRenderer::render_mesh_3d_gpu` (`spatial3d` forwards `rust_widgets/3d`; no CPU 3D
+  rasterizer). All plot SVG snapshots regenerated and appended to `control.md` by
+  `tools/generate_control_index.py`.
 
 ### Changed
 

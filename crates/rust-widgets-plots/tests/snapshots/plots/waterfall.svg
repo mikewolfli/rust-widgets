@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+<polygon points="10,167 37,167 37,107 10,107" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<line x1="37" y1="107" x2="49" y2="107" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="49,107 76,107 76,75 49,75" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<line x1="76" y1="75" x2="88" y2="75" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="88,95 115,95 115,75 88,75" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<line x1="115" y1="95" x2="127" y2="95" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="127,95 154,95 154,53 127,53" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<line x1="154" y1="53" x2="166" y2="53" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="166,68 193,68 193,53 166,53" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<line x1="193" y1="68" x2="205" y2="68" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="205,68 232,68 232,18 205,18" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+<line x1="232" y1="18" x2="244" y2="18" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="244,45 271,45 271,18 244,18" fill="#D62728" fill-opacity="1.000" stroke="none" />
+<line x1="271" y1="45" x2="283" y2="45" stroke="#5A5A5A" stroke-opacity="0.706" stroke-width="1.00" />
+<polygon points="283,45 310,45 310,23 283,23" fill="#2CA02C" fill-opacity="1.000" stroke="none" />
+</svg>

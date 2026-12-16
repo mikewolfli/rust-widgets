@@ -12,19 +12,22 @@
 //!
 //! # Rendering and the GPU tier (decision D3)
 //!
-//! `spatial3d` enables the parent crate's `gpu` feature, and this module reads
-//! the parent GPU selection through
+//! `spatial3d` enables the parent crate's `gpu` and `3d` features, and this
+//! module reads the parent GPU selection through
 //! [`rust_widgets::gpu::shared_selection`] / [`rust_widgets::gpu::ladder_for_target`].
 //! [`Chart3D::render_frame`] performs geometry projection and frame-loop
-//! bookkeeping only. It never pretends to have rasterized pixels.
-//! [`Chart3D::rasterize_frame`] honestly returns
-//! [`Chart3DRenderError::RasterizerUnavailable`]: `force_fallback_adapter` and
-//! a software GPU tier are **not** a CPU 3D rasterizer, and no GPU upload/pixel
-//! path is wired into this crate yet. That deferral is explicit rather than a
-//! silent blank image.
+//! bookkeeping only. [`Chart3D::rasterize_frame`] draws the combined scene mesh
+//! through the parent `wgpu_backend::WgpuRenderer` depth-tested mesh pass and
+//! overlays projected scatter points and line segments in 2D. There is still
+//! no CPU 3D rasterizer: when the GPU renderer cannot be initialized it returns
+//! [`Chart3DRenderError::RasterizerUnavailable`] honestly instead of a blank
+//! image.
 
 use super::geom::{project_mesh, shade, Camera, Mat4, Mesh3D, ProjectedTriangle, Vec3};
+use super::image_item::{ImageItem3D, ImageItem3DError};
 use super::io::BitmapWriter;
+use super::lines::{Label3D, Line3D, ProjectedLabel3D, ProjectedLineSegment3D};
+use super::scatter::{ProjectedScatterPoint, Scatter3D};
 use core::fmt;
 use rust_widgets::core::{Color, Rect, Size};
 use rust_widgets::gpu::GpuBackendTier;
@@ -159,6 +162,102 @@ impl Chart3DItem {
     }
 }
 
+/// One scatter item submitted to a [`Chart3D`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chart3DScatterItem {
+    /// Identifying name (also used for removal).
+    pub name: String,
+    /// Point cloud geometry.
+    pub scatter: Scatter3D,
+    /// Per-item model transform applied before the chart's model transform.
+    pub model: Mat4,
+    /// Whether the item participates in frames.
+    pub visible: bool,
+}
+
+impl Chart3DScatterItem {
+    /// Creates a visible scatter item with an identity model transform.
+    pub fn new(name: impl Into<String>, scatter: Scatter3D) -> Self {
+        Self { name: name.into(), scatter, model: Mat4::IDENTITY, visible: true }
+    }
+
+    /// Sets the item's model transform.
+    pub fn with_model(mut self, model: Mat4) -> Self {
+        self.model = model;
+        self
+    }
+
+    /// Sets visibility.
+    pub fn with_visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
+    }
+}
+
+/// One 3D polyline item submitted to a [`Chart3D`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chart3DLineItem {
+    /// Identifying name (also used for removal).
+    pub name: String,
+    /// Polyline geometry.
+    pub line: Line3D,
+    /// Per-item model transform applied before the chart's model transform.
+    pub model: Mat4,
+    /// Whether the item participates in frames.
+    pub visible: bool,
+}
+
+impl Chart3DLineItem {
+    /// Creates a visible line item with an identity model transform.
+    pub fn new(name: impl Into<String>, line: Line3D) -> Self {
+        Self { name: name.into(), line, model: Mat4::IDENTITY, visible: true }
+    }
+
+    /// Sets the item's model transform.
+    pub fn with_model(mut self, model: Mat4) -> Self {
+        self.model = model;
+        self
+    }
+
+    /// Sets visibility.
+    pub fn with_visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
+    }
+}
+
+/// One screen-anchored text label item submitted to a [`Chart3D`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chart3DLabelItem {
+    /// Identifying name (also used for removal).
+    pub name: String,
+    /// Label text and anchoring.
+    pub label: Label3D,
+    /// Per-item model transform applied before the chart's model transform.
+    pub model: Mat4,
+    /// Whether the item participates in frames.
+    pub visible: bool,
+}
+
+impl Chart3DLabelItem {
+    /// Creates a visible label item with an identity model transform.
+    pub fn new(name: impl Into<String>, label: Label3D) -> Self {
+        Self { name: name.into(), label, model: Mat4::IDENTITY, visible: true }
+    }
+
+    /// Sets the item's model transform.
+    pub fn with_model(mut self, model: Mat4) -> Self {
+        self.model = model;
+        self
+    }
+
+    /// Sets visibility.
+    pub fn with_visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
+    }
+}
+
 /// Snapshot of one projected frame produced by [`Chart3D::render_frame`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chart3DFrame {
@@ -178,6 +277,12 @@ pub struct Chart3DFrame {
     pub background: Color,
     /// Projected triangles of all visible items.
     pub triangles: Vec<ProjectedTriangle>,
+    /// Projected scatter points of all visible scatter items.
+    pub scatter_points: Vec<ProjectedScatterPoint>,
+    /// Projected line segments of all visible line items.
+    pub line_segments: Vec<ProjectedLineSegment3D>,
+    /// Projected labels of all visible label items.
+    pub labels: Vec<ProjectedLabel3D>,
     /// Parent GPU tier observed through `rust_widgets::gpu::shared_selection`.
     pub gpu_tier: Option<GpuBackendTier>,
     /// Always `false`: this crate performs projection, not pixel rasterization.
@@ -216,11 +321,17 @@ pub enum Chart3DRenderError {
         /// Viewport height.
         height: u32,
     },
-    /// Pixels cannot be produced: no GPU upload/raster path is wired in this
-    /// crate and no CPU 3D rasterizer exists (decision D3).
+    /// Pixels cannot be produced through the GPU path and no CPU 3D rasterizer
+    /// exists (decision D3). The parent `gpu` feature is enabled, but the GPU
+    /// renderer could not be initialized on this host.
     RasterizerUnavailable {
         /// The parent GPU tier if one was selected, otherwise `None`.
         tier: Option<GpuBackendTier>,
+    },
+    /// The GPU mesh pass was initialized but failed to render or read back.
+    GpuRenderFailed {
+        /// Underlying renderer error text.
+        message: String,
     },
 }
 
@@ -236,14 +347,17 @@ impl fmt::Display for Chart3DRenderError {
             Self::RasterizerUnavailable { tier } => match tier {
                 Some(tier) => write!(
                     f,
-                    "a GPU tier is selected ({}) but this crate has no wired GPU pixel path and no CPU 3D rasterizer",
+                    "a GPU tier is selected ({}) but the GPU rasterizer could not be initialized and this crate has no CPU 3D rasterizer",
                     tier.label()
                 ),
                 None => write!(
                     f,
-                    "no GPU adapter has been selected and this crate has no CPU 3D rasterizer"
+                    "no usable GPU adapter could be initialized and this crate has no CPU 3D rasterizer"
                 ),
             },
+            Self::GpuRenderFailed { message } => {
+                write!(f, "the GPU 3D rasterizer failed: {message}")
+            }
         }
     }
 }
@@ -266,6 +380,9 @@ pub struct Chart3D {
     lighting: Lighting3D,
     background: Color,
     items: Vec<Chart3DItem>,
+    scatters: Vec<Chart3DScatterItem>,
+    lines: Vec<Chart3DLineItem>,
+    labels: Vec<Chart3DLabelItem>,
     frame_count: u64,
 }
 
@@ -278,6 +395,9 @@ impl Default for Chart3D {
             lighting: Lighting3D::default(),
             background: Color::rgb(16, 18, 24),
             items: Vec::new(),
+            scatters: Vec::new(),
+            lines: Vec::new(),
+            labels: Vec::new(),
             frame_count: 0,
         }
     }
@@ -432,6 +552,113 @@ impl Chart3D {
         self.items.len()
     }
 
+    /// Appends a scatter item, returning its index in the scatter list.
+    pub fn add_scatter(&mut self, name: impl Into<String>, scatter: Scatter3D) -> usize {
+        let index = self.scatters.len();
+        self.scatters.push(Chart3DScatterItem::new(name, scatter));
+        index
+    }
+
+    /// Appends a prepared scatter item, returning its index.
+    pub fn add_scatter_item(&mut self, item: Chart3DScatterItem) -> usize {
+        let index = self.scatters.len();
+        self.scatters.push(item);
+        index
+    }
+
+    /// Removes the first scatter item with `name`.
+    pub fn remove_scatter(&mut self, name: &str) -> Option<Chart3DScatterItem> {
+        let index = self.scatters.iter().position(|item| item.name == name)?;
+        Some(self.scatters.remove(index))
+    }
+
+    /// All scatter items in draw order.
+    pub fn scatter_items(&self) -> &[Chart3DScatterItem] {
+        &self.scatters
+    }
+
+    /// Mutable access to all scatter items.
+    pub fn scatter_items_mut(&mut self) -> &mut [Chart3DScatterItem] {
+        &mut self.scatters
+    }
+
+    /// Number of registered scatter items.
+    pub fn scatter_count(&self) -> usize {
+        self.scatters.len()
+    }
+
+    /// Registers a tessellated [`ImageItem3D`], returning its item index.
+    pub fn add_image(&mut self, image: &ImageItem3D) -> Result<usize, ImageItem3DError> {
+        let item = image.to_chart_item()?;
+        Ok(self.add_item(item))
+    }
+
+    /// Appends a line item with an identity model transform, returning its index.
+    pub fn add_line(&mut self, name: impl Into<String>, line: Line3D) -> usize {
+        self.add_line_item(Chart3DLineItem::new(name, line))
+    }
+
+    /// Appends a prepared line item, returning its index.
+    pub fn add_line_item(&mut self, item: Chart3DLineItem) -> usize {
+        let index = self.lines.len();
+        self.lines.push(item);
+        index
+    }
+
+    /// Removes the first line item with `name`.
+    pub fn remove_line(&mut self, name: &str) -> Option<Chart3DLineItem> {
+        let index = self.lines.iter().position(|item| item.name == name)?;
+        Some(self.lines.remove(index))
+    }
+
+    /// All line items in draw order.
+    pub fn lines(&self) -> &[Chart3DLineItem] {
+        &self.lines
+    }
+
+    /// Mutable access to all line items.
+    pub fn lines_mut(&mut self) -> &mut [Chart3DLineItem] {
+        &mut self.lines
+    }
+
+    /// Number of registered line items.
+    pub fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Appends a label item with an identity model transform, returning its index.
+    pub fn add_label(&mut self, name: impl Into<String>, label: Label3D) -> usize {
+        self.add_label_item(Chart3DLabelItem::new(name, label))
+    }
+
+    /// Appends a prepared label item, returning its index.
+    pub fn add_label_item(&mut self, item: Chart3DLabelItem) -> usize {
+        let index = self.labels.len();
+        self.labels.push(item);
+        index
+    }
+
+    /// Removes the first label item with `name`.
+    pub fn remove_label(&mut self, name: &str) -> Option<Chart3DLabelItem> {
+        let index = self.labels.iter().position(|item| item.name == name)?;
+        Some(self.labels.remove(index))
+    }
+
+    /// All label items in draw order.
+    pub fn labels(&self) -> &[Chart3DLabelItem] {
+        &self.labels
+    }
+
+    /// Mutable access to all label items.
+    pub fn labels_mut(&mut self) -> &mut [Chart3DLabelItem] {
+        &mut self.labels
+    }
+
+    /// Number of registered label items.
+    pub fn label_count(&self) -> usize {
+        self.labels.len()
+    }
+
     /// Number of frames produced by [`Self::render_frame`].
     pub fn frame_count(&self) -> u64 {
         self.frame_count
@@ -471,11 +698,19 @@ impl Chart3D {
     /// Advances the frame loop and projects every visible item into a frame.
     ///
     /// This performs geometry projection and frame bookkeeping. It deliberately
-    /// reports `rasterized: false`; use [`Self::rasterize_frame`] for pixels,
-    /// which currently reports the honest deferral described in the module docs.
+    /// reports `rasterized: false`; use [`Self::rasterize_frame`] for pixels.
     pub fn render_frame(&mut self, target: Size) -> Result<Chart3DFrame, Chart3DRenderError> {
         self.validate_sizes(target)?;
         self.frame_count = self.frame_count.saturating_add(1);
+        self.build_frame(target, self.frame_count)
+    }
+
+    fn build_frame(
+        &self,
+        target: Size,
+        frame_index: u64,
+    ) -> Result<Chart3DFrame, Chart3DRenderError> {
+        self.validate_sizes(target)?;
 
         let mut triangles = Vec::new();
         for item in &self.items {
@@ -493,8 +728,47 @@ impl Chart3D {
             triangles.extend(projected);
         }
 
+        let mut scatter_points = Vec::new();
+        for item in &self.scatters {
+            if !item.visible {
+                continue;
+            }
+            let model = item.model.then(&self.model);
+            scatter_points.extend(item.scatter.project(
+                &model,
+                &self.camera,
+                self.viewport,
+                target,
+            ));
+        }
+
+        let mut line_segments = Vec::new();
+        for item in &self.lines {
+            if !item.visible {
+                continue;
+            }
+            let model = item.model.then(&self.model);
+            line_segments.extend(item.line.projected_segment_details(
+                &model,
+                &self.camera,
+                self.viewport,
+                target,
+            ));
+        }
+
+        let mut labels = Vec::new();
+        for item in &self.labels {
+            if !item.visible {
+                continue;
+            }
+            let model = item.model.then(&self.model);
+            if let Some(label) = item.label.project(&model, &self.camera, self.viewport, target) {
+                labels.push(label);
+            }
+        }
+
         Ok(Chart3DFrame {
-            frame_index: self.frame_count,
+            frame_index,
             target,
             viewport: self.viewport,
             camera: self.camera,
@@ -502,20 +776,27 @@ impl Chart3D {
             lighting: self.lighting,
             background: self.background,
             triangles,
+            scatter_points,
+            line_segments,
+            labels,
             gpu_tier: self.gpu_tier(),
             rasterized: false,
         })
     }
 
-    /// Attempts to rasterize a frame into a bitmap.
+    /// Rasterizes the current scene into a bitmap through the parent crate's
+    /// wgpu mesh pipeline.
     ///
-    /// Per decision D3 this crate has no CPU 3D rasterizer and no wired GPU
-    /// upload/pixel path, so a valid request always returns
-    /// [`Chart3DRenderError::RasterizerUnavailable`]. Geometry-only callers
-    /// should use [`Self::render_frame`].
+    /// The scene's projected frame is built without advancing the frame loop
+    /// counter, then the parent `wgpu_backend::WgpuRenderer` draws the combined
+    /// mesh with depth testing. Scatter points and line segments are overlaid
+    /// in 2D; labels stay in the projected frame for the caller's text renderer.
+    /// When no GPU adapter can be initialized this returns
+    /// [`Chart3DRenderError::RasterizerUnavailable`] honestly — there is still
+    /// no CPU 3D rasterizer.
     pub fn rasterize_frame(&mut self, target: Size) -> Result<BitmapWriter, Chart3DRenderError> {
-        self.validate_sizes(target)?;
-        Err(Chart3DRenderError::RasterizerUnavailable { tier: self.gpu_tier() })
+        let frame = self.build_frame(target, self.frame_count)?;
+        super::gpu_raster::rasterize(self, &frame)
     }
 }
 
@@ -572,15 +853,22 @@ mod tests {
         assert_eq!(second.frame_index, 2);
         assert_eq!(chart.frame_count(), 2);
 
-        let error = chart.rasterize_frame(target).unwrap_err();
-        match error {
-            Chart3DRenderError::RasterizerUnavailable { tier } => {
-                assert_eq!(tier, chart.gpu_tier());
+        let frames_before = chart.frame_count();
+        match chart.rasterize_frame(target) {
+            Ok(bitmap) => {
+                assert_eq!(bitmap.dimensions(), (200, 150));
+                assert_eq!(bitmap.pixels().len(), 200 * 150 * 4);
             }
-            other => panic!("expected RasterizerUnavailable, got {other:?}"),
+            Err(error @ Chart3DRenderError::RasterizerUnavailable { tier }) => {
+                assert_eq!(tier, chart.gpu_tier());
+                assert!(error.to_string().contains("rasterizer"));
+            }
+            Err(error @ Chart3DRenderError::GpuRenderFailed { .. }) => {
+                assert!(error.to_string().contains("rasterizer"));
+            }
+            Err(other) => panic!("unexpected rasterize error: {other:?}"),
         }
-        let message = chart.rasterize_frame(target).unwrap_err().to_string();
-        assert!(message.contains("rasterizer"));
+        assert_eq!(chart.frame_count(), frames_before, "rasterize does not advance frames");
 
         assert_eq!(
             chart.render_frame(Size::new(0, 10)),
@@ -595,6 +883,57 @@ mod tests {
             zero_viewport.render_frame(Size::new(10, 10)),
             Err(Chart3DRenderError::InvalidViewport { width: 0, height: 10 })
         );
+    }
+
+    #[test]
+    fn line_label_and_image_items_project_into_frames_and_rasterize() {
+        use super::super::image_item::Image3D;
+        use super::super::lines::{Label3D, Line3D};
+        use crate::base::Point3;
+
+        let mut chart = Chart3D::new().with_viewport(Rect::new(0, 0, 120, 90));
+        let line = Line3D::new(vec![Point3::new(-1.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)])
+            .with_color(Color::GREEN)
+            .with_width(2.0);
+        assert_eq!(chart.add_line("axis", line), 0);
+        assert_eq!(chart.line_count(), 1);
+        let label = Label3D::new("origin", Point3::zero());
+        assert_eq!(chart.add_label("origin-label", label), 0);
+        assert_eq!(chart.label_count(), 1);
+        let image =
+            Image3D::new(2, 2, vec![Color::RED, Color::GREEN, Color::BLUE, Color::WHITE]).unwrap();
+        let item = super::super::image_item::ImageItem3D::new(
+            "texture",
+            image,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.5, 0.0, 0.0),
+            Vec3::new(0.0, 0.5, 0.0),
+        )
+        .with_resolution(2, 2);
+        assert_eq!(chart.add_image(&item).unwrap(), 0);
+        assert_eq!(chart.item_count(), 1);
+
+        let frame = chart.render_frame(Size::new(120, 90)).unwrap();
+        assert!(!frame.line_segments.is_empty());
+        assert!(frame.line_segments.iter().all(|segment| segment.color == Color::GREEN));
+        assert!(frame.line_segments.iter().all(|segment| (segment.width - 2.0).abs() < 1e-6));
+        assert_eq!(frame.labels.len(), 1);
+        assert_eq!(frame.labels[0].text, "origin");
+        assert_eq!(frame.triangles.len(), 2 * 2 * 2);
+
+        let removed_line = chart.remove_line("axis").expect("line exists");
+        assert_eq!(removed_line.name, "axis");
+        assert!(chart.remove_line("missing").is_none());
+        let removed_label = chart.remove_label("origin-label").expect("label exists");
+        assert_eq!(removed_label.name, "origin-label");
+        assert!(chart.remove_label("missing").is_none());
+        assert_eq!(chart.lines().len(), 0);
+        assert_eq!(chart.labels().len(), 0);
+        chart.lines_mut();
+        chart.labels_mut();
+
+        let empty_image = super::super::image_item::ImageItem3D::empty("none");
+        assert!(chart.add_image(&empty_image).is_err());
     }
 
     #[test]

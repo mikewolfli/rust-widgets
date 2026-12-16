@@ -7,7 +7,7 @@ use rust_widgets::core::{Color, Rect};
 use rust_widgets::widget::svg::render_to_svg;
 use rust_widgets_plots::engine::charts::LineChart;
 use rust_widgets_plots::engine::types::{Chart, ChartSeries, DataPoint};
-use rust_widgets_plots::widget::PlotFigure;
+use rust_widgets_plots::figure::PlotFigure;
 
 pub fn run() {
     let dir = Path::new("target/plots_demo");

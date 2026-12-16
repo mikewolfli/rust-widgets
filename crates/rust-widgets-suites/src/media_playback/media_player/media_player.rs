@@ -229,6 +229,10 @@ pub struct MediaPlayer {
     readout_cache: String,
     /// `(position_ms / 1000, duration_ms)` behind `readout_cache`.
     readout_key: Option<(u64, u64)>,
+    /// The painted playback-rate label, rebuilt only when the rate changes.
+    rate_text_cache: String,
+    /// The `playback_rate` bits behind `rate_text_cache`.
+    rate_text_key: Option<u32>,
     /// Emitted when the host should change the window's fullscreen state.
     pub fullscreen_requested: Signal1<bool>,
     /// Emitted when playback toggles.
@@ -291,6 +295,8 @@ impl MediaPlayer {
             status_key: None,
             readout_cache: String::new(),
             readout_key: None,
+            rate_text_cache: String::new(),
+            rate_text_key: None,
             fullscreen_requested: Signal1::new(),
             playback_changed: Signal1::new(),
             position_changed: Signal1::new(),
@@ -1629,10 +1635,15 @@ impl Draw for MediaPlayer {
         // through `clock_mut()`.
         let rate = self.playback_rate();
         if (rate - 1.0).abs() > f32::EPSILON {
-            let rate_text = format!("{rate:.2}x");
+            let rate_key = rate.to_bits();
+            if self.rate_text_key != Some(rate_key) {
+                self.rate_text_key = Some(rate_key);
+                self.rate_text_cache.clear();
+                let _ = write!(self.rate_text_cache, "{rate:.2}x");
+            }
             context.draw_text(
                 Point::new(volume_rail.x + volume_rail.width as i32 + 6, volume_rail.y - 2),
-                &rate_text,
+                &self.rate_text_cache,
                 font,
                 muted,
                 HorizontalAlignment::Left,

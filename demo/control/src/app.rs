@@ -45,13 +45,14 @@ use rust_widgets::app::{App, AppConfig, LabelHandle, WidgetHandle, WindowHandle}
 use rust_widgets::core::{ObjectId, Orientation, Rect};
 use rust_widgets::layout::Layout as LayoutTrait;
 use rust_widgets::theme::global_theme_manager;
-use rust_widgets_plots::widget::bar_chart::{BarChart, BarEntry};
+use rust_widgets::widget::companions::{StepEntry, StepStrip};
 use rust_widgets::widget::container_widgets::mdiarea::MdiArea;
 use rust_widgets::widget::container_widgets::tabwidget::TabWidget;
 use rust_widgets::widget::nav_widgets::adaptive_scaffold::AdaptiveScaffold;
 use rust_widgets::widget::nav_widgets::pagination::Pagination;
 use rust_widgets::widget::runtime::{with_widget, with_widget_mut};
 use rust_widgets::{collect_save_state, restore_save_state, SavedState};
+use rust_widgets_plots::items::bar_chart::{BarChart, BarEntry};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 外观（暗色）
@@ -1656,6 +1657,41 @@ fn build_all_controls(
         }
     };
 
+    // ── Companion cell: StepStrip (registered as the `step_strip` capability) ──
+    //
+    // The companion family is normally assembled by a host; this cell shows the registered
+    // StepStrip beside the composition paradigms so its numbered rail can be seen and clicked.
+    let mut step_strip = StepStrip::new(Rect::new(710, 0, 320, 64));
+    step_strip.set_steps(vec![
+        StepEntry::new("Account").completed(true),
+        StepEntry::new("Details"),
+        StepEntry::new("Review"),
+    ]);
+    step_strip.set_current(1);
+    step_strip.set_clickable(true);
+    let steps_log = Arc::clone(log);
+    step_strip.step_activated.connect(move |index| {
+        steps_log.append(format!("[StepStrip] step_activated index={}", *index));
+    });
+    match win.mount_surface(Box::new(step_strip), Rect::new(710, 0, 320, 64)) {
+        Ok(surface) => {
+            let id = surface.raw_id();
+            slots.push(Slot {
+                id,
+                band: Band::Content,
+                row: 9,
+                weight: 1,
+                nominal: (710, 0, 320, 64),
+            });
+            log.append(format!("[StepStrip] mounted id={id:?} with 3 steps, current=1, clickable"));
+        }
+        Err(error) => {
+            log.append(format!(
+                "[StepStrip] mount failed ({error}); the companion cell is not shown"
+            ));
+        }
+    }
+
     // ── Log Panel (底部 4 行标签) ─────────────────────────────────────
     log.append("=== Log Panel ===");
 
@@ -1671,7 +1707,8 @@ fn build_all_controls(
     // Report the paradigm row's ids so the Shuffle wiring below can reach the MDI area. The
     // scaffold id is only logged: its form switches on the window width by itself.
     let _ = scaffold_id;
-    *mdi_target.lock().unwrap_or_else(|error| error.into_inner()) = MdiRowState { area: mdi_id, cascade: true };
+    *mdi_target.lock().unwrap_or_else(|error| error.into_inner()) =
+        MdiRowState { area: mdi_id, cascade: true };
 
     BuiltControls { slots, mdi: mdi_target }
 }

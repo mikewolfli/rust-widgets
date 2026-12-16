@@ -14,11 +14,12 @@ use rust_widgets::widget::capability::coercion::widget_as_mut;
 use rust_widgets::widget::Widget;
 
 use crate::companions::{AxisEdge, AxisPicker};
+use crate::engine::chart_surface::chart_reference_line::{ChartReferenceLine, ReferenceLineSpec};
+use crate::engine::chart_surface::ChartCrosshair;
+use crate::items::mini_chart::DataPoint;
+use crate::items::{LineChart, MiniChart};
 use crate::meter::{Dial, Gauge};
-use crate::widget::chart_surface::chart_reference_line::ReferenceLineSpec;
-use crate::widget::chart_surface::ChartCrosshair;
-use crate::widget::mini_chart::DataPoint;
-use crate::widget::{ChartReferenceLine, LineChart, MiniChart, PieChart, PieSlice};
+use crate::polar::{PieChart, PieSlice};
 
 /// Applies the chart sample state for `name` to `widget`.
 ///

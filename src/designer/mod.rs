@@ -33,8 +33,8 @@
 //!
 //! # Reachability
 //!
-//! **State:** Production callers: `tests/generator_output_compiles_test.rs:44`,
-//! `tests/mode_consistency_test.rs:128`. Those two are the *delivered* consumers of this round: the
+//! **State:** Production callers: `tests/generator_output_compiles_test.rs:40`,
+//! `tests/mode_consistency_test.rs:39`. Those two are the *delivered* consumers of this round: the
 //! first compiles a generated program for real on five profiles, the second asserts the two modes
 //! describe the same UI. Beyond them the generator's caller is the designer, which does not exist in
 //! this repository yet — so this module is **an enabling API rather than a used one**, and saying so

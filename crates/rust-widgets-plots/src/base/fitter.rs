@@ -45,6 +45,58 @@ impl CurveFitter for SplineCurveFitter {
     }
 }
 
+/// Tolerance-driven shape smoothing fitter.
+///
+/// Unlike [`WeedingFitter`], which removes points that are already close to the
+/// polyline, this fitter first smooths interior samples with a neighbour blend and
+/// then simplifies the smoothed shape within the tolerance. Endpoints are kept
+/// exactly. A larger tolerance never produces more output points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CurveSmoothingFitter {
+    /// Maximum allowed deviation of the smoothed shape from the smoothed polyline.
+    pub tolerance: f64,
+}
+
+impl CurveSmoothingFitter {
+    /// Creates a smoothing fitter. Negative or non-finite tolerances are treated as zero.
+    pub fn new(tolerance: f64) -> Self {
+        Self { tolerance: if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { 0.0 } }
+    }
+}
+
+impl CurveFitter for CurveSmoothingFitter {
+    fn fit(&self, points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        if points.len() <= 2 {
+            return points.to_vec();
+        }
+        if points.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            // Non-finite inputs cannot be blended meaningfully; hand them back untouched
+            // so the caller keeps its break semantics.
+            return points.to_vec();
+        }
+        if self.tolerance <= 0.0 {
+            return points.to_vec();
+        }
+        let smoothed = smooth_interior(points);
+        WeedingFitter::new(self.tolerance).fit(&smoothed)
+    }
+}
+
+/// Replaces each interior point with a `0.25/0.5/0.25` blend of itself and its neighbours.
+fn smooth_interior(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut result = points.to_vec();
+    for index in 1..points.len() - 1 {
+        let previous = points[index - 1];
+        let current = points[index];
+        let next = points[index + 1];
+        result[index] = (
+            previous.0 * 0.25 + current.0 * 0.5 + next.0 * 0.25,
+            previous.1 * 0.25 + current.1 * 0.5 + next.1 * 0.25,
+        );
+    }
+    result
+}
+
 /// Douglas–Peucker polyline simplification with a tolerance measured in data units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WeedingFitter {
@@ -161,6 +213,52 @@ mod tests {
         let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_sq).clamp(0.0, 1.0);
         let proj = (a.0 + t * dx, a.1 + t * dy);
         ((p.0 - proj.0).powi(2) + (p.1 - proj.1).powi(2)).sqrt()
+    }
+
+    #[test]
+    fn smoothing_fitter_keeps_endpoints_and_respects_monotonic_tolerance() {
+        let wave: Vec<(f64, f64)> = (0..=40)
+            .map(|index| {
+                let x = index as f64 * 0.1;
+                (x, (x * 3.0).sin() + (x * 7.0).cos() * 0.3)
+            })
+            .collect();
+        let smoothed = CurveSmoothingFitter::new(0.05).fit(&wave);
+        assert_eq!(smoothed.first(), wave.first());
+        assert_eq!(smoothed.last(), wave.last());
+        let mut previous_len = wave.len() + 1;
+        for tolerance in [0.0, 0.01, 0.05, 0.1, 0.25, 0.5] {
+            let fitted = CurveSmoothingFitter::new(tolerance).fit(&wave);
+            assert!(
+                fitted.len() <= previous_len,
+                "tolerance {tolerance} produced {} points after {previous_len}",
+                fitted.len()
+            );
+            assert_eq!(fitted.first(), wave.first());
+            assert_eq!(fitted.last(), wave.last());
+            previous_len = fitted.len();
+        }
+        // Interior samples actually move when smoothing is enabled.
+        let original = CurveSmoothingFitter::new(0.0).fit(&wave);
+        let changed = CurveSmoothingFitter::new(0.01).fit(&wave);
+        assert_eq!(original, wave);
+        assert_ne!(changed, wave, "positive tolerance must smooth the shape");
+    }
+
+    #[test]
+    fn smoothing_fitter_degenerate_inputs() {
+        let fitter = CurveSmoothingFitter::new(0.1);
+        assert_eq!(fitter.fit(&[]), Vec::<(f64, f64)>::new());
+        assert_eq!(fitter.fit(&[(1.0, 2.0)]), vec![(1.0, 2.0)]);
+        assert_eq!(fitter.fit(&[(0.0, 0.0), (2.0, 4.0)]), vec![(0.0, 0.0), (2.0, 4.0)]);
+        let nan = [(0.0, 0.0), (f64::NAN, 1.0), (2.0, 2.0)];
+        let passthrough = fitter.fit(&nan);
+        assert_eq!(passthrough.len(), nan.len());
+        assert_eq!(passthrough[0], nan[0]);
+        assert!(passthrough[1].0.is_nan() && passthrough[1].1 == 1.0);
+        assert_eq!(passthrough[2], nan[2]);
+        let negative = CurveSmoothingFitter::new(-5.0);
+        assert_eq!(negative.tolerance, 0.0);
     }
 
     #[test]

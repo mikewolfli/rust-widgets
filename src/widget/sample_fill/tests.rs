@@ -304,3 +304,32 @@ fn the_gallery_sample_photographs_decode() {
         assert!(image.width() > 0 && image.height() > 0, "{name} decoded to an empty image");
     }
 }
+
+/// The pixel-bearing sample arms install their embedded assets through the real paths.
+#[cfg(all(feature = "image", not(alloc_frugal)))]
+#[test]
+fn the_media_samples_use_real_assets_and_fill_the_image_view() {
+    use crate::widget::display_widgets::image_view::ImageAspect;
+    use crate::widget::media_widgets::animated_image::AnimatedImageFit;
+
+    let _theme_guard = crate::style::theme_test_guard();
+    let mut view =
+        ImageView::new(crate::image::Image::new(), crate::core::Rect::new(0, 0, 240, 120));
+    assert!(super::media::fill_image_view(&mut view));
+    assert_eq!(view.aspect(), ImageAspect::Fill);
+
+    let mut animation = AnimatedImage::new(crate::core::Rect::new(0, 0, 240, 120));
+    assert!(super::media::fill_animated_image(&mut animation));
+    assert_eq!(
+        animation.frame_count(),
+        3,
+        "the embedded GIF's three frames come from the animation decoder"
+    );
+    assert_eq!(animation.fit(), AnimatedImageFit::Contain);
+
+    let mut avatar = Avatar::new(crate::core::Rect::new(0, 0, 40, 40));
+    avatar.set_text("RW");
+    assert!(super::media::fill_avatar(&mut avatar));
+    let svg = crate::widget::svg::render_to_svg(&mut avatar);
+    assert!(svg.contains("<image"), "the avatar sample paints its decoded photograph");
+}

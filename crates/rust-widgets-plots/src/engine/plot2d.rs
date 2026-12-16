@@ -267,6 +267,69 @@ impl Plot2D {
         PlotLayout::compute(Rect::new(0, 0, width, height), config)
     }
 
+    /// Builds the point mapper for a `width x height` canvas at origin `(0, 0)`.
+    ///
+    /// The mapper matches the one used by [`Self::draw`] and [`Self::to_svg`].
+    pub fn mapper(&self, width: u32, height: u32) -> PointMapper {
+        let layout = self.layout(width, height);
+        PointMapper::new(layout.canvas, self.x_axis.range, self.y_axis.range)
+    }
+
+    /// Converts data coordinates into screen pixels on a `width x height` canvas.
+    pub fn data_to_screen(&self, width: u32, height: u32, x: f64, y: f64) -> Option<(f32, f32)> {
+        self.mapper(width, height).map(x, y)
+    }
+
+    /// Converts screen pixels on a `width x height` canvas back into data coordinates.
+    pub fn screen_to_data(&self, width: u32, height: u32, px: f32, py: f32) -> Option<(f64, f64)> {
+        self.mapper(width, height).inv_map(px, py)
+    }
+
+    /// The data intervals covered by the canvas on a `width x height` target.
+    pub fn visible_data_range(&self, width: u32, height: u32) -> (Interval, Interval) {
+        self.mapper(width, height).visible_range()
+    }
+
+    /// The average data-space span of one pixel on a `width x height` target.
+    pub fn one_pixel_offset(&self, width: u32, height: u32) -> Option<(f64, f64)> {
+        self.mapper(width, height).data_per_pixel()
+    }
+
+    /// The union of all item bounding rectangles `(x, y, width, height)`.
+    ///
+    /// Only visible items are considered when `only_visible` is true. Items that
+    /// report no bounding box are ignored; an empty union returns `None`.
+    pub fn total_data_range(&self, only_visible: bool) -> Option<(f64, f64, f64, f64)> {
+        let mut union: Option<(f64, f64, f64, f64)> = None;
+        for item in &self.items {
+            if only_visible && !item.is_visible() {
+                continue;
+            }
+            let Some((x, y, width, height)) = item.bounding_rect() else { continue };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !width.is_finite()
+                || !height.is_finite()
+                || width < 0.0
+                || height < 0.0
+            {
+                continue;
+            }
+            let (right, bottom) = (x + width, y + height);
+            union = Some(match union {
+                None => (x, y, width, height),
+                Some((ux, uy, uw, uh)) => {
+                    let min_x = ux.min(x);
+                    let min_y = uy.min(y);
+                    let max_x = (ux + uw).max(right);
+                    let max_y = (uy + uh).max(bottom);
+                    (min_x, min_y, max_x - min_x, max_y - min_y)
+                }
+            });
+        }
+        union
+    }
+
     /// Renders the plot into an SVG document string.
     pub fn to_svg(&self, width: u32, height: u32) -> String {
         let mut context = SvgChartContext::new(width, height);
@@ -369,7 +432,7 @@ impl Plot2D {
                 layout.legend.height.saturating_sub(inset.saturating_mul(2)),
             );
             if legend_area.width > 0 && legend_area.height > 0 {
-                ctx.draw_rect(legend_area, Color::rgba(255, 255, 255, 240));
+                ctx.draw_rect(legend_area, Color::rgba(255, 255, 255, 235));
                 let border = Color::rgb(220, 220, 220);
                 let left = legend_area.x as f32;
                 let top = legend_area.y as f32;
@@ -545,13 +608,80 @@ mod tests {
     }
 
     #[test]
+    fn coordinate_helpers_round_trip_and_report_ranges() {
+        struct BoundsItem {
+            title: String,
+            visible: bool,
+            bounds: Option<(f64, f64, f64, f64)>,
+        }
+        impl PlotItem for BoundsItem {
+            fn title(&self) -> &str {
+                &self.title
+            }
+            fn is_visible(&self) -> bool {
+                self.visible
+            }
+            fn set_visible(&mut self, visible: bool) {
+                self.visible = visible;
+            }
+            fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
+                self.bounds
+            }
+            fn draw(&self, _: &PointMapper, _: &mut dyn ChartContext) {}
+        }
+
+        let mut plot = Plot2D::new().with_title("transform");
+        plot.set_x_axis(PlotAxis::new("x", Interval::new(-10.0, 10.0)));
+        plot.set_y_axis(PlotAxis::new("y", Interval::new(0.0, 100.0)));
+        plot.add_item(Box::new(BoundsItem {
+            title: "a".into(),
+            visible: true,
+            bounds: Some((0.0, 10.0, 5.0, 20.0)),
+        }));
+        plot.add_item(Box::new(BoundsItem {
+            title: "b".into(),
+            visible: true,
+            bounds: Some((-2.0, 5.0, 4.0, 30.0)),
+        }));
+        plot.add_item(Box::new(BoundsItem {
+            title: "hidden".into(),
+            visible: false,
+            bounds: Some((100.0, 100.0, 1.0, 1.0)),
+        }));
+        plot.add_item(Box::new(BoundsItem { title: "none".into(), visible: true, bounds: None }));
+
+        let (px, py) = plot.data_to_screen(400, 300, 0.0, 50.0).expect("mapped");
+        let (x, y) = plot.screen_to_data(400, 300, px, py).expect("inverse");
+        assert!((x - 0.0).abs() < 1e-3);
+        assert!((y - 50.0).abs() < 1e-3);
+        assert!(plot.data_to_screen(400, 300, f64::NAN, 0.0).is_none());
+        assert!(plot.screen_to_data(0, 0, 0.0, 0.0).is_none());
+
+        let (x_range, y_range) = plot.visible_data_range(400, 300);
+        assert_eq!(x_range, Interval::new(-10.0, 10.0));
+        assert_eq!(y_range, Interval::new(0.0, 100.0));
+
+        let (dx, dy) = plot.one_pixel_offset(400, 300).expect("pixel offset");
+        assert!(dx > 0.0 && dy > 0.0);
+        assert!(plot.one_pixel_offset(0, 300).is_none());
+
+        let bounds = plot.total_data_range(true).expect("union");
+        assert_eq!(bounds, (-2.0, 5.0, 7.0, 30.0));
+        let all = plot.total_data_range(false).expect("union incl hidden");
+        assert_eq!(all, (-2.0, 5.0, 103.0, 96.0));
+    }
+
+    #[test]
     fn aggregate_plot_svg_matches_snapshot() {
         let plot = sample_plot();
         let svg = plot.to_svg(640, 400);
-        let snapshot = include_str!("../../tests/snapshots/plots/plot2d_aggregate.svg");
-        assert_eq!(
-            svg, snapshot,
-            "plot2d SVG drifted from tests/snapshots/plots/plot2d_aggregate.svg"
-        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/snapshots/plots/plot2d_aggregate.svg");
+        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&path, &svg).expect("write plot2d snapshot");
+        }
+        let snapshot = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read snapshot {}: {error}", path.display()));
+        assert_eq!(svg, snapshot, "plot2d SVG drifted from {}", path.display());
     }
 }

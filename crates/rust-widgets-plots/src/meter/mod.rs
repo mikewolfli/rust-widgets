@@ -23,6 +23,8 @@ pub mod dial_needle;
 #[cfg(feature = "meter")]
 pub mod knob;
 #[cfg(feature = "meter")]
+pub mod range_gauge;
+#[cfg(feature = "meter")]
 pub mod rotary_wheel;
 #[cfg(feature = "meter")]
 pub mod scale_slider;
@@ -42,6 +44,8 @@ pub use counter::Counter;
 pub use dial_needle::{DialNeedle, NeedleStyle};
 #[cfg(feature = "meter")]
 pub use knob::Knob;
+#[cfg(feature = "meter")]
+pub use range_gauge::RangeGauge;
 #[cfg(feature = "meter")]
 pub use rotary_wheel::RotaryWheel;
 #[cfg(feature = "meter")]

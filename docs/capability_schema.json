@@ -42293,6 +42293,11 @@
         "shape": "scalar"
       },
       {
+        "name": "toast_activated",
+        "payload": "uint",
+        "shape": "scalar"
+      },
+      {
         "name": "toast_dismissed",
         "payload": "uint",
         "shape": "scalar"
@@ -43894,6 +43899,11 @@
         "name": "match_changed",
         "payload": "uint",
         "shape": "scalar"
+      },
+      {
+        "name": "no_match",
+        "payload": null,
+        "shape": null
       }
     ],
     "children": [

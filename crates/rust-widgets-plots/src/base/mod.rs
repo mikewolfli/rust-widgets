@@ -4,33 +4,46 @@
 //! Base primitives for plotting: intervals, samples, geometry, clipping, colour maps,
 //! scales, series, rasters, splines and curve fitting.
 
+pub mod argminmax;
 pub mod bezier;
+pub mod bins;
 pub mod clipping;
 pub mod color_map;
+pub mod downsample;
 pub mod fitter;
 pub mod geometry;
 pub mod interval;
 pub mod raster;
+pub mod realtime;
 pub mod samples;
 pub mod scale;
 pub mod series;
 pub mod spline;
+pub mod waveform;
 
+pub use argminmax::{arg_min_max, arg_min_max_y, ArgMinMax};
 pub use bezier::bezier_eval;
+pub use bins::Bin2D;
 pub use clipping::{polygon_clip, segment_clip};
 pub use color_map::{
     ColorCycle, ColorMap, ColorMapPreset, HsvColorMap, LinearColorMap, RgbColorMap,
 };
-pub use fitter::{CurveFitter, SplineCurveFitter, WeedingFitter};
+pub use downsample::{AdaptiveDownsampler, LttbFitter, MinMaxLttbFitter};
+pub use fitter::{CurveFitter, CurveSmoothingFitter, SplineCurveFitter, WeedingFitter};
 pub use geometry::{Point3, PolarPoint};
 pub use interval::{Interval, IntervalBound};
 pub use raster::{GridRaster, MatrixRaster, RasterData};
+pub use realtime::{SamplingState, SamplingThread};
 pub use samples::{BoxSample, BoxStats, IntervalSample, SetSample, VectorSample};
 pub use scale::{
-    DateAxis, DateScaleEngine, LinearScaleEngine, LogScaleEngine, ScaleDivision, ScaleEngine,
-    ScaleMapping, ScaleTransform,
+    format_date_tick, DateAxis, DateScaleEngine, DateTickUnit, LinearScaleEngine, LogScaleEngine,
+    ScaleDivision, ScaleEngine, ScaleMapping, ScaleTransform,
 };
-pub use series::{IntervalSeries, PointSeries, SampleSeries, SeriesData, SetSeries};
+pub use series::{
+    CyclicPointSeries, IntervalSeries, PointSeries, SampleSeries, SeriesData, SetSeries,
+};
 pub use spline::{
-    Spline, SplineBasis, SplineCubic, SplineLocal, SplineParametrization, SplinePolynomial,
+    Spline, SplineBasis, SplineCubic, SplineHeuristic, SplineLocal, SplineParametrization,
+    SplinePolynomial,
 };
+pub use waveform::{WaveformGenerator, WaveformShape};

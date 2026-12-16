@@ -355,7 +355,7 @@ impl ArrowMarkerItem {
         self.dirty.mark();
     }
 
-    fn endpoints(&self) -> Option<((f64, f64), (f64, f64))> {
+    pub(crate) fn endpoints(&self) -> Option<((f64, f64), (f64, f64))> {
         let start = self.start?;
         let end = self.end?;
         if start.0.is_finite() && start.1.is_finite() && end.0.is_finite() && end.1.is_finite() {

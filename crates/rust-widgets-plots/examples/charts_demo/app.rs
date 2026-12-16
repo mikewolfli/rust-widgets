@@ -5,9 +5,8 @@ use std::path::Path;
 
 use rust_widgets::core::{Color, Rect};
 use rust_widgets::widget::svg::render_to_svg;
-use rust_widgets_plots::widget::{
-    BarChart, BarEntry, Heatmap, HeatmapCell, LineChart, PieChart, PieSlice, Sparkline,
-};
+use rust_widgets_plots::items::{BarChart, BarEntry, Heatmap, HeatmapCell, LineChart, Sparkline};
+use rust_widgets_plots::polar::{PieChart, PieSlice};
 
 pub fn run() {
     let dir = Path::new("target/plots_demo");

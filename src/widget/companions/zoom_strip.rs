@@ -23,7 +23,7 @@
 
 use crate::compat::{lock, Arc, Mutex, String, ToString};
 use crate::core::{HorizontalAlignment, Point, Rect, Size};
-use crate::event::{Event, EventHandler};
+use crate::event::{key_codes, Event, EventHandler};
 use crate::impl_draw_bridge;
 use crate::impl_widget_property_hooks;
 use crate::property_names_of;
@@ -73,6 +73,10 @@ pub struct ZoomStrip {
     fit_actions: bool,
     /// Writer end of a chart-side level queue, when a chart is attached (COMP-A8).
     pending_zoom: Option<Arc<Mutex<Option<f32>>>>,
+    /// The segment under the pointer, for the hover wash (W10-17).
+    hovered_segment: Option<usize>,
+    /// The segment currently held down, for the pressed state (W10-17).
+    pressed_segment: Option<usize>,
     /// Emitted with the new zoom after a zoom action changed it.
     pub zoom_requested: Signal1<f32>,
     /// Emitted with the requested fit mode when the optional Fit segment is activated.
@@ -91,6 +95,8 @@ impl ZoomStrip {
             show_percentage: true,
             fit_actions: true,
             pending_zoom: None,
+            hovered_segment: None,
+            pressed_segment: None,
             zoom_requested: Signal1::new(),
             fit_requested: Signal1::new(),
         }
@@ -292,6 +298,16 @@ impl ZoomStrip {
         Some(((offset / width) as usize).min(count - 1))
     }
 
+    /// Runs the action for a hit segment.
+    fn activate_segment(&mut self, index: usize) {
+        match index {
+            0 => self.zoom_out(),
+            2 => self.zoom_in(),
+            3 if self.fit_actions => self.fit_requested.emit(ZoomMode::FitWidth),
+            _ => {}
+        }
+    }
+
     /// Resolves a requested zoom according to the documented NaN and clamp rules.
     fn resolved_zoom(&self, zoom_level: f32) -> f32 {
         if zoom_level.is_nan() {
@@ -316,16 +332,69 @@ impl EventHandler for ZoomStrip {
         if !self.base.is_enabled() {
             return;
         }
-        let Event::MouseRelease { pos, button: 1, .. } = event else {
-            return;
-        };
-        let Some(index) = self.segment_at(*pos) else {
-            return;
-        };
-        match index {
-            0 => self.zoom_out(),
-            2 => self.zoom_in(),
-            3 if self.fit_actions => self.fit_requested.emit(ZoomMode::FitWidth),
+        match event {
+            Event::MouseEnter { pos }
+            | Event::MouseMove { pos }
+            | Event::PointerMove { pos, .. } => {
+                let segment = self.segment_at(*pos);
+                if self.hovered_segment != segment {
+                    self.hovered_segment = segment;
+                    self.base.set_hovered(segment.is_some());
+                    self.base.request_redraw();
+                }
+            }
+            Event::MouseLeave { .. } => {
+                if self.hovered_segment.is_some() {
+                    self.hovered_segment = None;
+                    self.base.request_redraw();
+                }
+            }
+            Event::MousePress { pos, button: 1, .. } => {
+                self.pressed_segment = self.segment_at(*pos);
+                self.base.set_pressed(self.pressed_segment.is_some());
+                self.base.request_redraw();
+            }
+            Event::MouseRelease { pos, button: 1, .. } => {
+                self.pressed_segment = None;
+                self.base.set_pressed(false);
+                if let Some(index) = self.segment_at(*pos) {
+                    self.activate_segment(index);
+                }
+                self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                self.pressed_segment = self.segment_at(*pos);
+                self.base.set_pressed(self.pressed_segment.is_some());
+                self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.pressed_segment = None;
+                self.base.set_pressed(false);
+                if let Some(index) = self.segment_at(*pos) {
+                    self.activate_segment(index);
+                }
+                self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => {
+                self.pressed_segment = None;
+                self.base.set_pressed(false);
+                self.base.request_redraw();
+            }
+            // Keyboard stepping is reachable only while the strip holds focus (W10-13).
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => match *key {
+                key_codes::LEFT => self.zoom_out(),
+                key_codes::RIGHT => self.zoom_in(),
+                key_codes::HOME => self.set_zoom(self.min),
+                key_codes::END => self.set_zoom(self.max),
+                other => match crate::shortcut::Key::from_key_code(other) {
+                    Some(crate::shortcut::Key::Minus) => self.zoom_out(),
+                    Some(crate::shortcut::Key::Equals) => self.zoom_in(),
+                    _ => {}
+                },
+            },
             _ => {}
         }
     }
@@ -346,8 +415,13 @@ impl Draw for ZoomStrip {
         let count = self.segment_count();
         for index in 0..count {
             let cell = self.segment_rect(index);
-            let fill =
-                if index == 1 { surface.blend(&ink, 0.02) } else { surface.blend(&ink, 0.06) };
+            let fill = if self.pressed_segment == Some(index) {
+                surface.blend(&ink, 0.14)
+            } else if index == 1 {
+                surface.blend(&ink, 0.02)
+            } else {
+                surface.blend(&ink, 0.06)
+            };
             context.fill_rect(cell, fill);
             context.draw_rect(cell, surface.blend(&ink, 0.16));
         }
@@ -386,6 +460,16 @@ impl Draw for ZoomStrip {
                 HorizontalAlignment::Center,
             );
         }
+        // The segment under the pointer answers hover like every other clickable segment (W10-17).
+        if self.base.is_hovered() {
+            if let Some(segment) = self.hovered_segment {
+                let cell = self.segment_rect(segment);
+                self.base.paint_hover_wash(context, cell);
+            }
+        }
+        // Tab and Shortcut focus must be visible here as on every other control (W10-13).
+        let ring_radius = self.style().resolved_corner_radii().to_array()[0];
+        self.base.draw_focus_ring(context, rect, ring_radius);
     }
 }
 
@@ -692,5 +776,60 @@ mod tests {
             Err(CapabilityAccessError::ConstraintViolation { .. })
         ));
         assert_eq!(strip.step(), 0.5);
+    }
+
+    #[test]
+    fn keyboard_zoom_steps_require_focus_and_paint_the_ring() {
+        use crate::event::FocusReason;
+
+        let _guard = crate::style::theme_test_guard();
+        let mut strip = ZoomStrip::new(Rect::new(0, 0, 240, 28));
+        strip.set_zoom_range(0.5, 4.0);
+        let requested = record(&strip.zoom_requested);
+        let resting = crate::widget::svg::render_to_svg(&mut strip);
+
+        strip.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(values(&requested).len(), 0, "an unfocused strip ignores arrows");
+
+        strip.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        let focused = crate::widget::svg::render_to_svg(&mut strip);
+        assert_ne!(resting, focused, "a Tab-focused strip paints a focus ring");
+
+        strip.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(strip.zoom_level(), 1.25);
+        strip.handle_event(&Event::KeyPress { key: key_codes::LEFT, modifiers: 0 });
+        assert_eq!(strip.zoom_level(), 1.0);
+        strip.handle_event(&Event::KeyPress { key: key_codes::END, modifiers: 0 });
+        assert_eq!(strip.zoom_level(), 4.0);
+        strip.handle_event(&Event::KeyPress { key: key_codes::HOME, modifiers: 0 });
+        assert_eq!(strip.zoom_level(), 0.5);
+        assert_eq!(values(&requested).last(), Some(&0.5), "Home emits the boundary zoom");
+    }
+
+    #[test]
+    fn hover_and_press_paint_distinct_frames_and_touch_releases_a_segment() {
+        let _guard = crate::style::theme_test_guard();
+        let mut strip = ZoomStrip::new(Rect::new(0, 0, 240, 28));
+        let resting = crate::widget::svg::render_to_svg(&mut strip);
+
+        strip.handle_event(&Event::MouseEnter { pos: Point::new(200, 10) });
+        let hovered = crate::widget::svg::render_to_svg(&mut strip);
+        assert_ne!(resting, hovered, "hovering a segment paints the hover wash");
+
+        strip.handle_event(&Event::MousePress {
+            pos: Point::new(200, 10),
+            button: 1,
+            modifiers: 0,
+        });
+        let pressed = crate::widget::svg::render_to_svg(&mut strip);
+        assert_ne!(hovered, pressed, "a pressed segment paints its pressed state");
+
+        #[cfg(feature = "touch")]
+        {
+            let fits = record(&strip.fit_requested);
+            strip.handle_event(&Event::TouchBegin { pos: Point::new(200, 10), touch_id: 0 });
+            strip.handle_event(&Event::TouchEnd { pos: Point::new(200, 10), touch_id: 0 });
+            assert_eq!(values(&fits), vec![ZoomMode::FitWidth], "touch release fits like a click");
+        }
     }
 }

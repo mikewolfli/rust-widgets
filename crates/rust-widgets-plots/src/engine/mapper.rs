@@ -65,6 +65,48 @@ impl PointMapper {
         self.canvas
     }
 
+    /// The source data interval mapped onto the canvas horizontally.
+    pub fn x_source(&self) -> Interval {
+        self.x_mapping.source
+    }
+
+    /// The source data interval mapped onto the canvas vertically.
+    pub fn y_source(&self) -> Interval {
+        self.y_mapping.source
+    }
+
+    /// The data intervals currently visible across the whole canvas.
+    ///
+    /// For the decreasing-interval case the returned interval is still the
+    /// mapper's normalised source interval, so callers can compare it directly
+    /// with the configured axis ranges.
+    pub fn visible_range(&self) -> (Interval, Interval) {
+        (self.x_source(), self.y_source())
+    }
+
+    /// The data-space span covered by one canvas pixel in each direction.
+    ///
+    /// Returns `None` for a degenerate canvas or a non-linear transform whose
+    /// local slope cannot be represented as a constant offset.
+    pub fn data_per_pixel(&self) -> Option<(f64, f64)> {
+        if self.canvas.width == 0 || self.canvas.height == 0 {
+            return None;
+        }
+        let left = self.inv_map(self.canvas.x as f32, self.canvas.y as f32)?;
+        let right =
+            self.inv_map(self.canvas.x as f32 + self.canvas.width as f32, self.canvas.y as f32)?;
+        let top = self.inv_map(self.canvas.x as f32, self.canvas.y as f32)?;
+        let bottom =
+            self.inv_map(self.canvas.x as f32, self.canvas.y as f32 + self.canvas.height as f32)?;
+        let dx = (right.0 - left.0) / self.canvas.width as f64;
+        let dy = (bottom.1 - top.1) / self.canvas.height as f64;
+        if dx.is_finite() && dy.is_finite() {
+            Some((dx.abs(), dy.abs()))
+        } else {
+            None
+        }
+    }
+
     /// Maps a data x coordinate to a pixel x coordinate, left to right.
     pub fn map_x(&self, x: f64) -> Option<f32> {
         let fraction = self.x_mapping.map(x)?;

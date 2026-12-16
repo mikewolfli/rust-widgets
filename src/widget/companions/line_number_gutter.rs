@@ -1,14 +1,21 @@
-//! `LineNumberGutter` — the shared line-number rail for code and log views (COMP-A22).
+//! `LineNumberGutter` — the shared line-number rail for code and diff views (COMP-A22).
 //!
 //! # Why a companion
 //!
-//! A code editor, a log viewer and a diff view all paint the same rail: a column of line
-//! numbers whose visible window is aligned with a sibling text viewport. Each control used to
-//! keep its own numbers, its own current-line rule and its own breakpoint markers, so the rail
-//! moved differently when the text viewport scrolled and a marker was drawn by only one of them.
-//! This type owns the rail once. A host supplies the document range and the visible window,
-//! then mirrors the two signals: [`LineNumberGutter::line_clicked`] for a row hit and
+//! A code editor and a diff view both paint a rail: a column of line numbers whose visible
+//! window is aligned with a sibling text viewport. Each control used to keep its own numbers, its
+//! own current-line rule and its own breakpoint markers, so the rail moved differently when the
+//! text viewport scrolled and a marker was drawn by only one of them. This type owns the rail
+//! once. A host supplies the document range and the visible window, then mirrors the two signals:
+//! [`LineNumberGutter::line_clicked`] for a row hit and
 //! [`LineNumberGutter::current_line_changed`] for the caret line.
+//!
+//! # Who binds it
+//!
+//! `CodeEditor` (`src/widget/special_widgets/code_editor/editor.rs`) and the suites'
+//! `DiffViewer` (`crates/rust-widgets-suites/src/devtools/diff_viewer/viewer.rs`) attach a gutter
+//! through their own `attach_line_number_gutter` methods. A terminal or log view is not wired:
+//! its row model is an append-only scrollback rather than a document line window.
 //!
 //! The gutter never asks the text viewport for its geometry. `visible_lines` is the shared
 //! contract: the host is the only party that knows the row height and the scroll offset, so it

@@ -638,11 +638,13 @@ impl CandlestickChart {
 
     /// The overlay list as legend entries: `(label, colour, visible)`.
     ///
-    /// This is the data a [`Legend`](rust_widgets::widget::companions::Legend) binds to: the
-    /// label is the overlay's factory spelling, the colour is the one the pane draws it in,
-    /// and the flag is [`Self::overlay_visible`]. Wiring `series_toggled` to
-    /// `set_overlay_visible` makes the legend's checkbox and the drawn band one state
-    /// (COMP-J03).
+    /// This is the same data the pane's own overlay legend paints through
+    /// [`Self::draw_overlay_legend`] and `OverlayLegendCache`: the label is the overlay's factory
+    /// spelling, the colour is the one the pane draws it in, and the flag is
+    /// [`Self::overlay_visible`]. A host that wants a separate
+    /// [`Legend`](rust_widgets::widget::companions::Legend) can build its entries from this list
+    /// and route the legend's `series_toggled` to [`Self::set_overlay_visible`]; the pane does not
+    /// own or attach a `Legend` itself.
     pub fn overlay_legend_entries(&self) -> Vec<(String, Color, bool)> {
         self.overlays
             .iter()

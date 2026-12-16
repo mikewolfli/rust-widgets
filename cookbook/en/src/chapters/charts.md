@@ -174,7 +174,7 @@ pub trait ChartContext {
 ### LineChart
 
 ```rust
-use rust_widgets_plots::widget::LineChart;
+use rust_widgets_plots::items::LineChart;
 use rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
 use rust_widgets_plots::engine::svg::MemoryChartContext;
@@ -209,7 +209,7 @@ println!("Commands: {:?}", ctx.commands);
 ### BarChart
 
 ```rust
-use rust_widgets_plots::widget::BarChart;
+use rust_widgets_plots::items::BarChart;
 
 let mut chart = BarChart::new();
 chart.set_title("Monthly Sales".into());
@@ -246,7 +246,7 @@ chart.add_series(ChartSeries {
 ### PieChart
 
 ```rust
-use rust_widgets_plots::widget::PieChart;
+use rust_widgets_plots::polar::PieChart;
 
 let mut chart = PieChart::new();
 chart.set_title("Market Share".into());
@@ -293,6 +293,16 @@ area.set_x_axis_label("Month".into());
 area.set_y_axis_label("Downloads".into());
 area.add_series(download_data);
 ```
+
+---
+
+### Extension families: meter / polar / figure / 3D
+
+The five `ChartType` charts above are the core set. The plots crate also ships extension families
+for meters, polar plots, multi-plot figures and 3D, each behind its own feature flag (`meter`,
+`polar`, `figure`, `spatial3d`). See `crates/rust-widgets-plots/README.md` for the module layout
+and feature groups, and the runnable examples `charts_demo`, `meter_demo`, `polar_demo`,
+`figure_demo` and `spatial3d_demo` under `crates/rust-widgets-plots/examples/`.
 
 ---
 

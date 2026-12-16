@@ -6,19 +6,20 @@
 //!
 //! # Why a companion
 //!
-//! The six selector controls (combo box, drop-down, editable combo box, multi-select combo
-//! box, cascader and the recent-values popup) each painted their own overlay. The rows looked
-//! similar but the clamping, the flip direction, the grab and the "which row is under the
-//! pointer" arithmetic were six independent copies, so the same widget family behaved
-//! differently depending on which selector a screen happened to use. This host owns that
-//! surface once.
+//! The five selector controls (combo box, drop-down, editable combo box, multi-select combo
+//! box and cascader) each painted their own overlay. The rows looked similar but the clamping,
+//! the flip direction, the grab and the "which row is under the pointer" arithmetic were five
+//! independent copies, so the same widget family behaved differently depending on which selector
+//! a screen happened to use. This host owns that surface once. (`RecentValuesPopup` is itself a
+//! pop-up surface with its own anchor and viewport, not a selector overlay, so it does not go
+//! through this host.)
 //!
 //! # What it owns and what it does not
 //!
 //! The host owns the pop-up state: the row list, the anchor, the placement, the highlight and
 //! the scroll window. It owns no trigger and no selected value — a selector calls
 //! [`DropDownPopupHost::open_at`], receives [`DropDownPopupHost::item_clicked`] and applies the
-//! chosen row to its own model. That split is what lets one host serve six selectors without
+//! chosen row to its own model. That split is what lets one host serve the five selectors without
 //! knowing any of them.
 //!
 //! # Placement

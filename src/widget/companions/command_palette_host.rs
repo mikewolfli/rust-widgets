@@ -1,15 +1,22 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
 // SPDX-License-Identifier: MIT
 
-//! `CommandPaletteHost` — one command palette shared by the editor, the terminal and the
-//! application shell (COMP-A30).
+//! `CommandPaletteHost` — the reusable command-palette surface a host assembles (COMP-A30).
 //!
 //! # Why a companion
 //!
-//! The editor's palette knew about editor commands, the terminal had its own list, and a host
-//! that wanted both had no way to present one query over the union. Each copy grew its own
-//! filter loop, its own selection arithmetic and its own activation path, so "run the highlighted
-//! command" was implemented three times. This host owns that surface once.
+//! A host that wants an editor, a terminal and an application shell to share one query had no
+//! common surface: each surface grew its own filter loop, selection arithmetic and activation
+//! path, so "run the highlighted command" was implemented separately. This host owns that
+//! surface once, keyed by the [`PaletteSource`] tags the host assigns.
+//!
+//! # Who consumes it
+//!
+//! This is a **host-side composition component**: the crate registers it and the sample filler
+//! fills it, but no in-crate editor, terminal view or shell attaches to it by default. A host
+//! contributes entries through [`CommandPaletteHost::set_entries`] and maps the chosen `id` back
+//! to its own action. The code editor carries its own model in `code_editor::palette` and is not
+//! wired to this host.
 //!
 //! # What it owns
 //!
@@ -59,11 +66,11 @@ const PALETTE_DEFAULT_ROWS: usize = 10;
 /// Which surface contributed an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaletteSource {
-    /// The code or markdown editor.
+    /// Tag for an entry a code or markdown editor contributed.
     Editor,
-    /// The terminal view.
+    /// Tag for an entry a terminal view contributed.
     Terminal,
-    /// The application shell itself.
+    /// Tag for an entry the application shell itself contributed.
     #[default]
     Host,
 }

@@ -18,14 +18,12 @@ use rust_widgets::widget::capability::WidgetFactory;
 use rust_widgets::widget::{Widget, WidgetKind};
 
 use crate::companions::AxisPicker;
-use crate::meter::{Dial, Gauge};
-use crate::widget::chart_surface::{
+use crate::engine::chart_surface::{
     chart_reference_line::ChartReferenceLine, ChartCrosshair, ChartWidget,
 };
-use crate::widget::{
-    BarChart, BarEntry, Heatmap, HeatmapCell, LineChart, MiniChart, PieChart, PieSlice, RadarChart,
-    Sparkline,
-};
+use crate::items::{BarChart, BarEntry, Heatmap, HeatmapCell, LineChart, MiniChart, Sparkline};
+use crate::meter::{Dial, Gauge};
+use crate::polar::{PieChart, PieSlice, RadarChart};
 
 use chart_schemas::*;
 use container_schemas::*;
@@ -469,7 +467,7 @@ fn create_thermometer(geometry: Rect, _text: &str) -> Box<dyn Widget> {
 }
 
 fn create_plot2d(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut widget = crate::widget::Plot2D::new(geometry);
+    let mut widget = crate::engine::Plot2D::new(geometry);
     if !text.is_empty() {
         widget.set_title(text);
     }
@@ -478,7 +476,7 @@ fn create_plot2d(geometry: Rect, text: &str) -> Box<dyn Widget> {
 
 #[cfg(feature = "polar")]
 fn create_polar_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut widget = crate::widget::PolarChart::new(geometry);
+    let mut widget = crate::polar::PolarChart::new(geometry);
     if !text.is_empty() {
         widget.set_title(text);
     }
@@ -487,7 +485,7 @@ fn create_polar_chart(geometry: Rect, text: &str) -> Box<dyn Widget> {
 
 #[cfg(feature = "figure")]
 fn create_plot_figure(geometry: Rect, text: &str) -> Box<dyn Widget> {
-    let mut widget = crate::widget::PlotFigure::new(geometry);
+    let mut widget = crate::figure::PlotFigure::new(geometry);
     if !text.is_empty() {
         widget.set_title(text);
     }
@@ -496,12 +494,12 @@ fn create_plot_figure(geometry: Rect, text: &str) -> Box<dyn Widget> {
 
 #[cfg(feature = "figure")]
 fn create_parasite_plot(geometry: Rect, _text: &str) -> Box<dyn Widget> {
-    Box::new(crate::widget::ParasitePlot::new(geometry))
+    Box::new(crate::figure::ParasitePlot::new(geometry))
 }
 
 #[cfg(feature = "spatial3d")]
 fn create_chart3d(geometry: Rect, _text: &str) -> Box<dyn Widget> {
-    Box::new(crate::widget::Chart3D::new(geometry))
+    Box::new(crate::spatial3d::Chart3D::new(geometry))
 }
 
 fn generic_property_default(
@@ -694,7 +692,7 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
         }
         ("mini_chart", "data") => {
             Some(CapabilityValue::Records(rust_widgets::widget::capability::RecordList::new(
-                &crate::widget::mini_chart::MINI_CHART_DATA_SCHEMA,
+                &crate::items::mini_chart::MINI_CHART_DATA_SCHEMA,
             )))
         }
         ("mini_chart", "min_value") => Some(CapabilityValue::UInt(0)),

@@ -29,6 +29,19 @@ pub struct Line3D {
     pub closed: bool,
 }
 
+/// One visible polyline segment projected into surface pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProjectedLineSegment3D {
+    /// Start position `[x, y, depth]` in surface pixels.
+    pub start: [f32; 3],
+    /// End position `[x, y, depth]` in surface pixels.
+    pub end: [f32; 3],
+    /// Stroke colour.
+    pub color: Color,
+    /// Sanitised stroke width in logical pixels.
+    pub width: f32,
+}
+
 impl Line3D {
     /// Creates an open polyline with a neutral colour and width `1.5`.
     pub fn new(points: Vec<Point3>) -> Self {
@@ -91,19 +104,41 @@ impl Line3D {
         viewport: Rect,
         target: Size,
     ) -> Vec<([f32; 3], [f32; 3])> {
+        self.projected_segment_details(model, camera, viewport, target)
+            .into_iter()
+            .map(|segment| (segment.start, segment.end))
+            .collect()
+    }
+
+    /// Projects the visible segments with the line's colour and width attached.
+    ///
+    /// The width is sanitised to a finite positive value (falling back to `1.0`).
+    pub fn projected_segment_details(
+        &self,
+        model: &Mat4,
+        camera: &Camera,
+        viewport: Rect,
+        target: Size,
+    ) -> Vec<ProjectedLineSegment3D> {
         let projected = self.project(model, camera, viewport, target);
         if projected.len() < 2 {
             return Vec::new();
         }
+        let width = if self.width.is_finite() && self.width > 0.0 { self.width } else { 1.0 };
         let mut segments = Vec::new();
         for pair in projected.windows(2) {
-            if let (Some(a), Some(b)) = (pair[0], pair[1]) {
-                segments.push((a, b));
+            if let (Some(start), Some(end)) = (pair[0], pair[1]) {
+                segments.push(ProjectedLineSegment3D { start, end, color: self.color, width });
             }
         }
         if self.closed {
             if let (Some(last), Some(first)) = (projected[projected.len() - 1], projected[0]) {
-                segments.push((last, first));
+                segments.push(ProjectedLineSegment3D {
+                    start: last,
+                    end: first,
+                    color: self.color,
+                    width,
+                });
             }
         }
         segments

@@ -30,7 +30,7 @@
 //! host-driven (`note_hover` / `note_leave` / `show_now` are its API), and the signal reports what
 //! the *bubble* did, not an action taken on this control.
 
-use crate::compat::{String, Vec};
+use crate::compat::{RefCell, String, Vec};
 use crate::core::{ObjectId, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler};
@@ -65,6 +65,14 @@ use super::helpers::{clamp_axis, surface_ink};
 #[allow(dead_code)]
 fn entry_hover_id(owner: ObjectId, index: usize) -> ObjectId {
     owner.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (index as u64 + 1)
+}
+
+/// The cached bubble measurement, keyed by tooltip text, max width and theme revision (W10-07).
+struct PreferredSizeCache {
+    text: String,
+    max_width: u32,
+    theme_revision: u64,
+    size: Size,
 }
 
 /// The hover registration the runtime bridge currently owns.
@@ -110,6 +118,8 @@ pub struct TooltipManager {
     /// the host staged survives the pointer leaving. Without it, the first hover would destroy a
     /// host's registration and a later `show_now` would silently stop working.
     bridge_hover: Option<BridgeHover>,
+    /// The cached preferred bubble size, so a still tooltip does not re-walk its text layout.
+    preferred_cache: RefCell<Option<PreferredSizeCache>>,
     /// The bubble itself: text, runs, wrap, padding, colours and fade (gap 9).
     ///
     /// See the module docs for why this is gated: the renderer lives in `dialog`, which is a
@@ -141,6 +151,7 @@ impl TooltipManager {
             follow_pointer: true,
             max_width: 260,
             bridge_hover: None,
+            preferred_cache: RefCell::new(None),
             #[cfg(full_widgets)]
             bubble: crate::widget::dialog::tooltip::Tooltip::new("", geometry),
             tooltip_shown: Signal1::new(),
@@ -469,6 +480,40 @@ impl TooltipManager {
     pub fn max_width(&self) -> u32 {
         self.max_width
     }
+
+    /// The bubble's preferred size, cached against text, max width and theme revision (W10-07).
+    fn preferred_size_for_draw(&self, context: &RenderContext) -> Size {
+        let text = self.tooltip().unwrap_or_default();
+        let theme_revision = crate::style::theme_revision();
+        {
+            let cache = self.preferred_cache.borrow();
+            if let Some(entry) = cache.as_ref() {
+                if entry.max_width == self.max_width
+                    && entry.theme_revision == theme_revision
+                    && entry.text.as_str() == text
+                {
+                    return entry.size;
+                }
+            }
+        }
+        #[cfg(full_widgets)]
+        let size = {
+            let _ = context;
+            self.bubble.preferred_size()
+        };
+        #[cfg(not(full_widgets))]
+        let size = {
+            let font = effective_font(self.style());
+            context.measure_text(text, font)
+        };
+        *self.preferred_cache.borrow_mut() = Some(PreferredSizeCache {
+            text: text.to_string(),
+            max_width: self.max_width,
+            theme_revision,
+            size,
+        });
+        size
+    }
 }
 
 impl EventHandler for TooltipManager {
@@ -499,9 +544,9 @@ impl Draw for TooltipManager {
         // painted by the manager itself for a build without the `dialog` module.
         #[cfg(full_widgets)]
         {
-            // One measurement for both axes: `preferred_size` walks the text layout, and a
-            // per-frame draw has no reason to walk it twice.
-            let preferred = self.bubble.preferred_size();
+            // One cached measurement for both axes: `preferred_size` walks the text layout, and a
+            // per-frame draw has no reason to walk it twice (W10-07).
+            let preferred = self.preferred_size_for_draw(context);
             let width = preferred.width.min(self.max_width).max(24);
             let height = preferred.height.max(18);
             let origin = if self.follow_pointer {
@@ -525,7 +570,8 @@ impl Draw for TooltipManager {
             let style = self.style();
             let (surface, ink) = surface_ink(style);
             let font = effective_font(style);
-            let measured = context.measure_text(text, font);
+            let measured = self.preferred_size_for_draw(context);
+            let _ = font;
             let width = measured.width.min(self.max_width).max(24);
             let height = measured.height.max(16) + 8;
             let origin = if self.follow_pointer {
@@ -655,18 +701,15 @@ impl WidgetProperties for TooltipManager {
         }
     }
     fn property_names(&self) -> &'static [&'static str] {
-        // `enabled` here means "the pipeline is on", which is the property the issue names.
-        // It is listed once; the shared base names keep `visible`, `tooltip` and `geometry`,
-        // while the widget-level enable flag remains reachable through `Widget::set_enabled`.
+        // `enabled` here means "the pipeline is on", which is the property the issue names;
+        // the shared base names carry `enabled`/`visible`/`tooltip`/`geometry`/`a11y_role`, so
+        // the four duplicated literals are gone and the designer-facing role is present (W10-06).
         property_names_of![
             "delay_ms",
             "duration_ms",
-            "enabled",
             "follow_pointer",
             "max_width",
-            "visible",
-            "tooltip",
-            "geometry"
+            BASE_PROPERTY_NAMES
         ]
     }
 }
@@ -781,6 +824,39 @@ mod tests {
         assert_ne!(
             plain, rich,
             "a run set on the renderer must change the bubble the manager paints"
+        );
+    }
+
+    #[test]
+    fn property_names_include_a11y_role_without_duplicating_base_names() {
+        let manager = TooltipManager::new(Rect::new(0, 0, 320, 200));
+        let names = manager.property_names();
+        assert!(names.contains(&"a11y_role"), "the shared a11y role row is listed (W10-06)");
+        assert_eq!(names.iter().filter(|name| **name == "enabled").count(), 1);
+        assert_eq!(names.iter().filter(|name| **name == "visible").count(), 1);
+        assert_eq!(names.iter().filter(|name| **name == "tooltip").count(), 1);
+        assert_eq!(names.iter().filter(|name| **name == "geometry").count(), 1);
+    }
+
+    #[test]
+    fn the_preferred_size_cache_tracks_the_shown_text() {
+        use crate::widget::svg::render_to_svg;
+
+        let mut manager = TooltipManager::new(Rect::new(0, 0, 320, 200));
+        manager.register(7, "Alpha");
+        assert!(manager.show_now(7));
+        render_to_svg(&mut manager);
+        assert_eq!(
+            manager.preferred_cache.borrow().as_ref().map(|cache| cache.text.as_str()),
+            Some("Alpha")
+        );
+
+        // Rewriting the visible tooltip invalidates the key, so the bubble remeasures (W10-07).
+        manager.register(7, "A much longer tooltip");
+        render_to_svg(&mut manager);
+        assert_eq!(
+            manager.preferred_cache.borrow().as_ref().map(|cache| cache.text.as_str()),
+            Some("A much longer tooltip")
         );
     }
 }

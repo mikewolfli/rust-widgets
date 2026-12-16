@@ -17,10 +17,14 @@
 
 use core::fmt::Write as _;
 
+#[cfg(full_widgets)]
+use crate::compat::{lock, Arc, Mutex};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler, WheelScroll};
 use crate::render::RenderContext;
+#[cfg(full_widgets)]
+use crate::signal::ConnectionScope;
 use crate::signal::Signal1;
 use crate::style::EdgeOffsets;
 use crate::widget::capability::coercion::{
@@ -29,6 +33,8 @@ use crate::widget::capability::coercion::{
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+#[cfg(full_widgets)]
+use crate::widget::companions::{DropDownPopupHost, PopupItem as HostPopupItem};
 use crate::widget::metrics::{dimensions, effective_font, estimate_text_width, ControlMetrics};
 use crate::widget::{BaseWidget, Draw, IconName, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
@@ -144,6 +150,24 @@ pub struct MultiSelectComboBox {
     summary_cache: RefCell<Option<(u64, String)>>,
     /// How many labels the summary spells out before switching to `N selected` (I-134).
     summary_limit: usize,
+    /// The shared pop-up host this combo box keeps in step, when one is attached.
+    #[cfg(full_widgets)]
+    popup_host: Option<PopupHostBinding>,
+}
+
+/// The live link between a [`MultiSelectComboBox`] and a [`DropDownPopupHost`].
+///
+/// The combo box owns the host and pushes its open state, anchor, rows and highlight into it; the
+/// host's `item_clicked` stream is parked in the shared cell and applied by
+/// [`MultiSelectComboBox::poll_drop_down_popup_host`] through [`MultiSelectComboBox::toggle`].
+#[cfg(full_widgets)]
+struct PopupHostBinding {
+    /// The pop-up surface kept in step with this control.
+    host: DropDownPopupHost,
+    /// The row the host activated since the last poll.
+    clicked: Arc<Mutex<Option<usize>>>,
+    /// The subscription, dropped with the binding so a detach leaves no slot behind.
+    _scope: ConnectionScope,
 }
 
 impl MultiSelectComboBox {
@@ -157,6 +181,163 @@ impl MultiSelectComboBox {
     /// was itself not the field's.
     fn field_band(&self) -> Rect {
         ControlMetrics::full_width_band(self.geometry(), dimensions::TEXT_FIELD_MIN_HEIGHT)
+    }
+
+    /// The rectangle the open list hangs from: the field band's bottom edge.
+    #[cfg(full_widgets)]
+    fn popup_anchor(&self) -> Rect {
+        let band = self.field_band();
+        Rect::new(band.x, band.y + band.height as i32, band.width, 0)
+    }
+
+    /// Follows a [`DropDownPopupHost`] with this control's open state, anchor, rows and highlight.
+    ///
+    /// This is the companion binding for COMP-A8. The host mirrors the control's rows (ids are
+    /// item indices, so an activation maps back to [`Self::toggle`]); the host's open state follows
+    /// [`Self::is_expanded`] and its anchor is the field band's bottom edge.
+    /// [`Self::poll_drop_down_popup_host`] repeats the comparison on every paint and event, so
+    /// opening, closing and replacing the rows reach the host without host bookkeeping. Attaching
+    /// replaces any previous host.
+    #[cfg(full_widgets)]
+    pub fn attach_drop_down_popup_host(&mut self, mut host: DropDownPopupHost) {
+        let clicked = Arc::new(Mutex::new(None));
+        let sink = Arc::clone(&clicked);
+        let scope = ConnectionScope::new();
+        let redraw = self.base.redraw_requested_signal().clone();
+        host.item_clicked.connect_scoped(&scope, move |item| {
+            if let Ok(index) = item.id.parse::<usize>() {
+                *lock(&sink) = Some(index);
+                // A host activation is a command, so the poll that applies it runs next frame.
+                redraw.emit();
+            }
+        });
+        let items = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        let open = self.is_expanded();
+        let selected = self.popup_host_highlight();
+        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached pop-up host and returns it.
+    #[cfg(full_widgets)]
+    pub fn detach_drop_down_popup_host(&mut self) -> Option<DropDownPopupHost> {
+        let binding = self.popup_host.take()?;
+        self.base.request_redraw();
+        Some(binding.host)
+    }
+
+    /// Whether a [`DropDownPopupHost`] is attached.
+    #[cfg(full_widgets)]
+    pub fn is_drop_down_popup_host_attached(&self) -> bool {
+        self.popup_host.is_some()
+    }
+
+    /// The attached pop-up host, if any.
+    #[cfg(full_widgets)]
+    pub fn drop_down_popup_host(&self) -> Option<&DropDownPopupHost> {
+        self.popup_host.as_ref().map(|binding| &binding.host)
+    }
+
+    /// The attached pop-up host for editing, if any.
+    #[cfg(full_widgets)]
+    pub fn drop_down_popup_host_mut(&mut self) -> Option<&mut DropDownPopupHost> {
+        self.popup_host.as_mut().map(|binding| &mut binding.host)
+    }
+
+    /// Applies the control's pop-up state to the attached host and drains an activation.
+    ///
+    /// Returns whether the host's open state, anchor, rows or highlight changed, or an activation
+    /// was applied. A second call with nothing pending returns `false`.
+    #[cfg(full_widgets)]
+    pub fn poll_drop_down_popup_host(&mut self) -> bool {
+        if self.popup_host.is_none() {
+            return false;
+        }
+        let items = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        let open = self.is_expanded();
+        let selected = self.popup_host_highlight();
+        let Some(binding) = self.popup_host.as_mut() else {
+            return false;
+        };
+        let mut changed =
+            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let pending = lock(&binding.clicked).take();
+        if let Some(index) = pending {
+            self.active_index = index.min(self.items.len().saturating_sub(1));
+            self.toggle(index);
+            changed = true;
+            let items = self.popup_host_items();
+            let anchor = self.popup_anchor();
+            let open = self.is_expanded();
+            let selected = self.popup_host_highlight();
+            if let Some(binding) = self.popup_host.as_mut() {
+                changed |=
+                    Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+            }
+        }
+        changed
+    }
+
+    /// Writes `open = false` into the attached pop-up host without waiting for the next poll.
+    #[cfg(full_widgets)]
+    fn close_attached_popup_host(&mut self) {
+        let items = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        let selected = self.popup_host_highlight();
+        if let Some(binding) = self.popup_host.as_mut() {
+            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+        }
+    }
+
+    /// Writes `open`, `anchor`, `items` and `selected` into `host`, returning whether anything
+    /// moved. Kept free of `&self` so a poll can hold a mutable borrow of the binding.
+    #[cfg(full_widgets)]
+    fn push_popup_host_state(
+        host: &mut DropDownPopupHost,
+        items: Vec<HostPopupItem>,
+        anchor: Rect,
+        open: bool,
+        selected: Option<usize>,
+    ) -> bool {
+        let mut changed = false;
+        if host.items() != items.as_slice() {
+            host.set_items(items);
+            changed = true;
+        }
+        if open {
+            if !host.is_open() || host.anchor_rect() != anchor {
+                host.open_at(anchor);
+                changed = true;
+            }
+            if host.highlighted_index() != selected {
+                changed |= host.set_highlighted_index(selected);
+            }
+        } else if host.is_open() {
+            host.close();
+            changed = true;
+        }
+        changed
+    }
+
+    /// The rows this control offers, as host rows keyed by their item index.
+    #[cfg(full_widgets)]
+    fn popup_host_items(&self) -> Vec<HostPopupItem> {
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                HostPopupItem::new(index.to_string(), item.text.clone()).with_enabled(item.enabled)
+            })
+            .collect()
+    }
+
+    /// The highlight row the host mirrors: the control's active row when one exists.
+    #[cfg(full_widgets)]
+    fn popup_host_highlight(&self) -> Option<usize> {
+        (!self.items.is_empty()).then(|| self.active_index.min(self.items.len().saturating_sub(1)))
     }
 
     /// The indicator's box and the summary's box, derived from the band and one line height.
@@ -181,6 +362,8 @@ impl MultiSelectComboBox {
             summary_revision: 0,
             summary_cache: RefCell::new(None),
             summary_limit: 2,
+            #[cfg(full_widgets)]
+            popup_host: None,
         }
     }
 
@@ -655,6 +838,8 @@ impl Widget for MultiSelectComboBox {
     /// on the popup. Closing first is what makes hiding the field mean hiding its choice.
     fn hide(&mut self) {
         self.set_expanded(false);
+        #[cfg(full_widgets)]
+        self.close_attached_popup_host();
         self.base_mut().hide();
     }
 
@@ -797,6 +982,10 @@ impl WidgetProperties for MultiSelectComboBox {
 
 impl Draw for MultiSelectComboBox {
     fn draw(&mut self, context: &mut RenderContext) {
+        // Keep the attached pop-up host on this control's open state, rows and highlight before
+        // the frame is painted.
+        #[cfg(full_widgets)]
+        let _ = self.poll_drop_down_popup_host();
         // ── The band actually painted ──
         //
         // `geometry()` is the area the control was *given*; a multi-select combo box is a text
@@ -1073,6 +1262,10 @@ impl MultiSelectComboBox {
 
 impl EventHandler for MultiSelectComboBox {
     fn handle_event(&mut self, event: &Event) {
+        // A host activation is a shared write, drained before routing so this event and the next
+        // frame see the chosen row.
+        #[cfg(full_widgets)]
+        let _ = self.poll_drop_down_popup_host();
         if !self.base.is_enabled() {
             return;
         }
@@ -1531,5 +1724,37 @@ mod tests {
         assert!(!combo.is_expanded(), "hiding closes the list first");
         assert!(!Widget::is_visible(&combo), "the control itself is hidden");
         assert_eq!(combo.selected_count(), 0, "hiding applies no choice");
+    }
+
+    /// The attached pop-up host mirrors the open rows and toggles the activated item.
+    #[test]
+    #[cfg(full_widgets)]
+    fn the_popup_host_follows_the_multi_select_and_applies_its_choice() {
+        let mut combo = MultiSelectComboBox::new(Rect::new(0, 0, 200, 40));
+        combo.add_item(MultiSelectItem::new(1, "A".to_string()));
+        combo.add_item(MultiSelectItem::new(2, "B".to_string()));
+        combo.attach_drop_down_popup_host(DropDownPopupHost::new(Rect::new(0, 0, 200, 200)));
+        assert!(combo.is_drop_down_popup_host_attached());
+        {
+            let host = combo.drop_down_popup_host().expect("attached");
+            assert_eq!(host.items().len(), 2, "attach pushes the rows");
+            assert!(!host.is_open());
+        }
+        assert!(!combo.poll_drop_down_popup_host());
+
+        combo.set_expanded(true);
+        assert!(combo.poll_drop_down_popup_host(), "opening reaches the host");
+        assert!(combo.drop_down_popup_host().expect("attached").is_open());
+        assert!(!combo.poll_drop_down_popup_host());
+
+        assert!(combo.drop_down_popup_host_mut().expect("attached").activate(1));
+        assert!(combo.poll_drop_down_popup_host(), "the host activation toggles the row");
+        assert!(combo.is_selected(1), "row 1 is selected");
+        assert!(combo.is_expanded(), "multi-select keeps the list open");
+        assert!(combo.drop_down_popup_host().expect("attached").is_open());
+
+        let _ = combo.detach_drop_down_popup_host().expect("detached");
+        assert!(!combo.is_drop_down_popup_host_attached());
+        assert!(!combo.poll_drop_down_popup_host());
     }
 }

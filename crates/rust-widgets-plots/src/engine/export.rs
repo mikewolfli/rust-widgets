@@ -13,7 +13,7 @@
 #[cfg(any(feature = "export-png", feature = "export-pdf", test))]
 use rust_widgets::core::{Color, Point, Rect};
 
-#[cfg(any(feature = "export-png", test))]
+#[cfg(feature = "export-png")]
 use crate::base::segment_clip;
 use crate::engine::svg::SvgChartContext;
 use crate::engine::types::ChartContext;

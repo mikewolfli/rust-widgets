@@ -219,7 +219,7 @@ time_edit: popup_visibility_changed, time_changed, editing_finished, undo_availa
 time_picker: popup_visibility_changed, time_changed, editing_finished  [alias_of=time_edit]
 timeline_widget: item_selected, viewport_changed, item_hovered, item_moved, item_resized
 toast: dismissed, action_triggered
-toast_host: toast_expired, toast_dismissed, queue_overflow
+toast_host: toast_expired, toast_dismissed, queue_overflow, toast_activated
 toast_stack: toast_activated, toast_dismissed, toast_action, toast_expired
 toggle_button: toggled, checked_changed, pressed, released, state_changed, item_triggered
 tool_bar: action_triggered, orientation_changed, top_level_changed, visibility_changed, float_changed, customize_requested
@@ -228,7 +228,7 @@ tool_button: clicked, toggled, triggered, action_triggered
 tooltip: 
 tooltip_manager: tooltip_shown, tooltip_hidden
 tree_table: projection_changed, selection_changed, context_menu_requested, expansion_changed, sort_changed, fetch_started, fetch_finished
-tree_find_bar: match_changed, closed
+tree_find_bar: match_changed, closed, no_match
 tree_view: activated, collapsed, context_menu_requested, drag_finished, expanded, fetch_finished, fetch_started, focused_node_changed, node_double_clicked, header_clicked, row_move_requested, selection_changed, selection_set_changed, fetch_failure
 virtual_list: selection_changed, visible_window_changed, drag_finished, selected_rows_changed, context_menu_requested
 virtual_table: visible_window_changed, selection_changed, selection_set_changed, context_menu_requested, sort_changed

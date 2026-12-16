@@ -7,7 +7,9 @@
 //! *widgets* used to live in two disconnected trees: a top-level `chart/` module
 //! and `widget/chart_widgets/`. That split invited the widgets to hand-roll the
 //! engine's math (they did, three times) and made the engine read as an orphan
-//! dependency. They now live together under `widget::chart_widgets`.
+//! dependency. After B33-M17 the engine lives in `engine/`, the 2D chart controls
+//! in `items/`, the angular controls in `polar/` and the chart surface in
+//! `engine::chart_surface`.
 //!
 //! This test pins the merged shape so a future refactor cannot silently
 //! re-introduce the split — the failure mode being an empty/absent engine rather
@@ -24,7 +26,8 @@ use rust_widgets_plots::engine::charts::{
 use rust_widgets_plots::engine::layout::ChartLayout;
 use rust_widgets_plots::engine::svg::SvgChartContext;
 use rust_widgets_plots::engine::types::ChartSeries;
-use rust_widgets_plots::widget::{BarChart, BarEntry, LineChart, PieChart, Sparkline};
+use rust_widgets_plots::items::{BarChart, BarEntry, LineChart, Sparkline};
+use rust_widgets_plots::polar::PieChart;
 
 /// The engine's cartesian layout must be reachable from the same module tree as
 /// the widgets — this is the whole point of the merge.
@@ -82,7 +85,7 @@ fn chart_widgets_remain_the_control_layer() {
     line.add_point(3.0, 4.0);
 
     let mut pie = PieChart::new(Rect::new(0, 0, 200, 120));
-    pie.add_slice(rust_widgets_plots::widget::pie_chart::PieSlice::new("x", 1.0, Color::BLUE));
+    pie.add_slice(rust_widgets_plots::polar::pie_chart::PieSlice::new("x", 1.0, Color::BLUE));
 
     let mut spark = Sparkline::new(Rect::new(0, 0, 200, 40));
     spark.set_data(vec![1.0, 3.0, 2.0]);

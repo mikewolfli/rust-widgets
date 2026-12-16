@@ -73,6 +73,13 @@ pub struct Avatar {
     /// The source string [`Self::decoded_source`] was produced for, so a change to the source
     /// invalidates the pixels without the caller having to clear them.
     decoded_source_key: Option<String>,
+    /// RGBA8 pixels installed through [`Self::set_image_rgba8`] or
+    /// [`Self::set_image_from_bytes`], kept alongside the path loader rather than replacing it.
+    ///
+    /// The path model stores a source string and resolves it through the process-wide image
+    /// cache; this slot lets a caller hand the avatar decoded pixels directly, which is what an
+    /// embedded sample asset needs because `include_bytes!` produces no filesystem path.
+    inline_image: Option<(alloc::sync::Arc<Vec<u8>>, u32, u32)>,
     /// Background fill color of the avatar.
     bg_color: Color,
     /// Whether the fill was chosen by the caller through [`Avatar::set_bg_color`].
@@ -117,6 +124,7 @@ impl Avatar {
             image_source: String::new(),
             decoded_source: None,
             decoded_source_key: None,
+            inline_image: None,
             bg_color: Color::PRIMARY,
             bg_color_is_explicit: false,
             square: false,
@@ -156,10 +164,58 @@ impl Avatar {
     /// the key they were produced for are dropped together: leaving the key would make the next
     /// paint believe the cache belonged to the new source.
     pub fn set_image_source(&mut self, source: &str) {
-        if self.image_source == source {
+        if self.image_source == source && self.inline_image.is_none() {
             return;
         }
         self.image_source = source.to_string();
+        self.decoded_source = None;
+        self.decoded_source_key = None;
+        self.inline_image = None;
+        self.base.request_redraw();
+    }
+
+    /// Decodes `data` and installs the pixels as the avatar's picture.
+    ///
+    /// This is the in-memory counterpart of [`Self::set_image_source`], named after
+    /// `ImageView::set_image_from_bytes`. It clears any configured source path so the picture
+    /// shown is the one these bytes decode to. Malformed input returns the decoder's error and
+    /// leaves the current picture untouched.
+    #[cfg(all(feature = "image", not(alloc_frugal)))]
+    pub fn set_image_from_bytes(&mut self, data: &[u8]) -> Result<(), String> {
+        let image = crate::image::Image::from_bytes_rgba8(data)?;
+        self.set_image_rgba8(image);
+        Ok(())
+    }
+
+    /// Installs a decoded RGBA image as the avatar's picture, replacing any source path.
+    ///
+    /// The pixels are stored beside the path loader, not in place of it: [`Self::set_image_source`]
+    /// clears them in turn, so the two entry points name the same one-picture slot.
+    #[cfg(all(feature = "image", not(alloc_frugal)))]
+    pub fn set_image_rgba8(&mut self, image: crate::image::Image) {
+        let width = image.width();
+        let height = image.height();
+        let pixels = match image.inner.data {
+            crate::image::ImageData::Rgba8(pixels) => pixels,
+            other => match other.to_rgba8(width, height) {
+                crate::image::ImageData::Rgba8(pixels) => pixels,
+                _ => {
+                    log::warn!("avatar image refused: decoded pixels are not RGBA8");
+                    return;
+                }
+            },
+        };
+        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        if width == 0 || height == 0 || pixels.len() != expected {
+            log::warn!(
+                "avatar image refused: {width}x{height} needs {expected} RGBA bytes, got {}",
+                pixels.len()
+            );
+            self.inline_image = None;
+        } else {
+            self.inline_image = Some((alloc::sync::Arc::new(pixels), width, height));
+        }
+        self.image_source.clear();
         self.decoded_source = None;
         self.decoded_source_key = None;
         self.base.request_redraw();
@@ -627,7 +683,7 @@ impl Avatar {
         size: u32,
         disc_color: Color,
     ) -> bool {
-        if self.image_source.is_empty() || size == 0 {
+        if size == 0 || (self.inline_image.is_none() && self.image_source.is_empty()) {
             return false;
         }
         let Some((pixels, source_width, source_height)) = self.resolved_image_source() else {
@@ -684,6 +740,9 @@ impl Avatar {
     /// control owns, so the pixels are the cache's allocation and a hit here hands back the same one
     /// an `image_view` of the same file would get.
     fn resolved_image_source(&mut self) -> Option<(alloc::sync::Arc<Vec<u8>>, u32, u32)> {
+        if let Some(inline) = self.inline_image.as_ref() {
+            return Some(inline.clone());
+        }
         #[cfg(all(feature = "image", not(alloc_frugal)))]
         {
             if self.decoded_source_key.as_deref() != Some(self.image_source.as_str()) {
@@ -1437,6 +1496,54 @@ mod tests {
         assert!(avatar.decoded_source_key.is_none(), "and so is the key they belong to");
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The in-memory entries paint without a source path and stay mutually exclusive with it.
+    #[cfg(all(feature = "image", not(alloc_frugal)))]
+    #[test]
+    fn the_in_memory_image_entry_paints_without_a_source_path() {
+        use crate::widget::svg::{render_to_svg, text_ink_boxes};
+
+        let _theme_guard = crate::style::theme_test_guard();
+        let mut avatar = Avatar::new(Rect::new(0, 0, 40, 40));
+        avatar.set_text("MW");
+        avatar.set_image_source("/some/previous/path.png");
+        avatar.set_image_from_bytes(MINIMAL_PNG).expect("the fixture decodes");
+        assert_eq!(avatar.image_source(), "", "the bytes picture replaces the path");
+        assert!(avatar.inline_image.is_some(), "the decoded pixels are installed");
+
+        let with_picture = render_to_svg(&mut avatar);
+        assert!(
+            with_picture.contains("<image"),
+            "the in-memory pixels must reach the document as an embedded image"
+        );
+        assert_eq!(
+            text_ink_boxes(&with_picture).len(),
+            0,
+            "a painted picture must suppress the initials fallback"
+        );
+
+        // A later path replaces the embedded picture, and a bad byte blob leaves the current
+        // picture untouched rather than clearing it.
+        let kept = avatar.inline_image.clone();
+        assert!(avatar.set_image_from_bytes(b"not an image").is_err());
+        assert_eq!(avatar.inline_image, kept, "a failed decode keeps the current picture");
+        avatar.set_image_source("/some/new/path.png");
+        assert!(avatar.inline_image.is_none(), "a path replaces the embedded picture");
+        let fallback = render_to_svg(&mut avatar);
+        assert!(!fallback.contains("<image"), "the unloadable path falls back to initials");
+        assert!(!text_ink_boxes(&fallback).is_empty(), "the initials are still drawn");
+
+        // The RGBA entry accepts an already-decoded image as well.
+        let image = crate::image::Image::from_raw(
+            crate::image::ImageData::Rgba8(vec![255, 0, 0, 255].repeat(4)),
+            2,
+            2,
+        );
+        avatar.set_image_rgba8(image);
+        let rgba_svg = render_to_svg(&mut avatar);
+        assert!(rgba_svg.contains("<image"), "set_image_rgba8 paints its pixels");
+        assert_eq!(avatar.image_source(), "");
     }
 
     #[test]

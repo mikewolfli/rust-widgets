@@ -57,6 +57,16 @@ impl GridItem {
         item
     }
 
+    /// The explicit x interval, if configured.
+    pub fn x_interval(&self) -> Option<Interval> {
+        self.x_interval
+    }
+
+    /// The explicit y interval, if configured.
+    pub fn y_interval(&self) -> Option<Interval> {
+        self.y_interval
+    }
+
     /// Sets or clears the x interval (`None` derives it from the mapper).
     pub fn set_x_interval(&mut self, interval: Option<Interval>) {
         self.x_interval = interval;
@@ -286,6 +296,11 @@ impl AxisScaleItem {
             show_labels: true,
             dirty: DirtyFlag::new(),
         }
+    }
+
+    /// The explicit interval, if configured.
+    pub fn interval(&self) -> Option<Interval> {
+        self.interval
     }
 
     /// Sets or clears the explicit interval.

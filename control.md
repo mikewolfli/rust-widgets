@@ -433,3 +433,45 @@
 | `pair_tag` | `tag` | `TagGroup` | ![tag (dark)](snapshots/svg/pair_tag.svg) | ![tag (light)](snapshots/svg/pair_tag.light.svg) |
 | `pair_image_gallery` | `image_gallery` | `ColumnChooser` | ![image_gallery (dark)](snapshots/svg/pair_image_gallery.svg) | ![image_gallery (light)](snapshots/svg/pair_image_gallery.light.svg) |
 
+## 图表快照 / Plot snapshots (35)
+
+以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` / `UPDATE_SNAPSHOT=1` 更新。
+
+| 图表快照 | 预览 |
+|---|---|
+| `annotation` | ![plot annotation](crates/rust-widgets-plots/tests/snapshots/plots/annotation.svg) |
+| `axis_tag` | ![plot axis_tag](crates/rust-widgets-plots/tests/snapshots/plots/axis_tag.svg) |
+| `bars` | ![plot bars](crates/rust-widgets-plots/tests/snapshots/plots/bars.svg) |
+| `box_plot` | ![plot box_plot](crates/rust-widgets-plots/tests/snapshots/plots/box_plot.svg) |
+| `bullet` | ![plot bullet](crates/rust-widgets-plots/tests/snapshots/plots/bullet.svg) |
+| `color_bar` | ![plot color_bar](crates/rust-widgets-plots/tests/snapshots/plots/color_bar.svg) |
+| `curve` | ![plot curve](crates/rust-widgets-plots/tests/snapshots/plots/curve.svg) |
+| `digital_curve` | ![plot digital_curve](crates/rust-widgets-plots/tests/snapshots/plots/digital_curve.svg) |
+| `figure_export` | ![plot figure_export](crates/rust-widgets-plots/tests/snapshots/plots/figure_export.svg) |
+| `grid` | ![plot grid](crates/rust-widgets-plots/tests/snapshots/plots/grid.svg) |
+| `hexbin` | ![plot hexbin](crates/rust-widgets-plots/tests/snapshots/plots/hexbin.svg) |
+| `histogram` | ![plot histogram](crates/rust-widgets-plots/tests/snapshots/plots/histogram.svg) |
+| `histogram2d` | ![plot histogram2d](crates/rust-widgets-plots/tests/snapshots/plots/histogram2d.svg) |
+| `image` | ![plot image](crates/rust-widgets-plots/tests/snapshots/plots/image.svg) |
+| `interval_curve` | ![plot interval_curve](crates/rust-widgets-plots/tests/snapshots/plots/interval_curve.svg) |
+| `marker` | ![plot marker](crates/rust-widgets-plots/tests/snapshots/plots/marker.svg) |
+| `paint_record` | ![plot paint_record](crates/rust-widgets-plots/tests/snapshots/plots/paint_record.svg) |
+| `plot2d_aggregate` | ![plot plot2d_aggregate](crates/rust-widgets-plots/tests/snapshots/plots/plot2d_aggregate.svg) |
+| `polar_bar` | ![plot polar_bar](crates/rust-widgets-plots/tests/snapshots/plots/polar_bar.svg) |
+| `polar_smoke` | ![plot polar_smoke](crates/rust-widgets-plots/tests/snapshots/plots/polar_smoke.svg) |
+| `range_gauge` | ![plot range_gauge](crates/rust-widgets-plots/tests/snapshots/plots/range_gauge.svg) |
+| `scale_display` | ![plot scale_display](crates/rust-widgets-plots/tests/snapshots/plots/scale_display.svg) |
+| `scale_widget` | ![plot scale_widget](crates/rust-widgets-plots/tests/snapshots/plots/scale_widget.svg) |
+| `shape` | ![plot shape](crates/rust-widgets-plots/tests/snapshots/plots/shape.svg) |
+| `spatial3d_image` | ![plot spatial3d_image](crates/rust-widgets-plots/tests/snapshots/plots/spatial3d_image.svg) |
+| `spectro_curve` | ![plot spectro_curve](crates/rust-widgets-plots/tests/snapshots/plots/spectro_curve.svg) |
+| `spectrogram` | ![plot spectrogram](crates/rust-widgets-plots/tests/snapshots/plots/spectrogram.svg) |
+| `stacked_area` | ![plot stacked_area](crates/rust-widgets-plots/tests/snapshots/plots/stacked_area.svg) |
+| `symbols` | ![plot symbols](crates/rust-widgets-plots/tests/snapshots/plots/symbols.svg) |
+| `text_label` | ![plot text_label](crates/rust-widgets-plots/tests/snapshots/plots/text_label.svg) |
+| `trading` | ![plot trading](crates/rust-widgets-plots/tests/snapshots/plots/trading.svg) |
+| `vector_field` | ![plot vector_field](crates/rust-widgets-plots/tests/snapshots/plots/vector_field.svg) |
+| `violin` | ![plot violin](crates/rust-widgets-plots/tests/snapshots/plots/violin.svg) |
+| `waterfall` | ![plot waterfall](crates/rust-widgets-plots/tests/snapshots/plots/waterfall.svg) |
+| `zone` | ![plot zone](crates/rust-widgets-plots/tests/snapshots/plots/zone.svg) |
+

@@ -24,7 +24,7 @@
 //! "contains" means. Navigation wraps at both ends, which is the default the grid bar shipped
 //! with.
 
-use crate::compat::{Arc, String};
+use crate::compat::{lock, Arc, Mutex, String};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes::{BACKSPACE, ENTER, ESCAPE};
 use crate::event::{Event, EventHandler};
@@ -46,7 +46,7 @@ use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 /// The host projects its tree onto the rows it is currently willing to search (for a lazily
 /// loaded tree, the rows it has loaded). The bar never walks the tree itself: doing so would
 /// duplicate the host's loading policy and could ask for children it has not fetched.
-pub trait TreeSearchSource: Send + Sync {
+pub trait TreeSearchSource {
     /// How many rows are currently searchable.
     fn row_count(&self) -> usize;
     /// The label searched for `row`, or `""` when the row has no text.
@@ -56,12 +56,19 @@ pub trait TreeSearchSource: Send + Sync {
 /// An incremental find bar bound to a tree's flattened row source.
 pub struct TreeFindBar {
     base: BaseWidget,
-    source: Option<Arc<dyn TreeSearchSource>>,
+    /// The shared row source cell, so an attached tree can bind itself through `&TreeFindBar`.
+    source: Arc<Mutex<Option<Arc<dyn TreeSearchSource>>>>,
     query: String,
     case_sensitive: bool,
     match_mode: FilterOperator,
     /// The row the last `find_next` / `find_previous` landed on.
-    current_match: Option<usize>,
+    current_match: crate::compat::Cell<Option<usize>>,
+    /// The cached number of rows matching the current query (W10-10).
+    match_count: crate::compat::Cell<usize>,
+    /// Bumped whenever the query or the source changes, invalidating the count cache.
+    search_revision: crate::compat::Cell<u64>,
+    /// The cached "n / m" match counter, keyed by `(revision, current_match, match_count)`.
+    count_cache: crate::compat::RefCell<Option<(u64, Option<usize>, usize, String)>>,
     /// Whether the host should scroll the matched row into view.
     ///
     /// The bar cannot scroll a tree it does not own; the flag travels as a published property so
@@ -80,6 +87,8 @@ pub struct TreeFindBar {
     /// The sister find bars (`GridFindBar`, `FindReplaceBar`) publish the same `closed` signal;
     /// `match_changed` cannot answer "the bar went away" (W7-22).
     pub closed: Signal1<()>,
+    /// Emitted when a search reaches the end without a match.
+    pub no_match: Signal1<()>,
 }
 
 impl TreeFindBar {
@@ -89,11 +98,14 @@ impl TreeFindBar {
         // closed bar from taking a press, and `close` also clears the base flag.
         Self {
             base: BaseWidget::new(WidgetKind::Panel, geometry, "TreeFindBar"),
-            source: None,
+            source: Arc::new(Mutex::new(None)),
             query: String::new(),
             case_sensitive: false,
             match_mode: FilterOperator::Contains,
-            current_match: None,
+            current_match: crate::compat::Cell::new(None),
+            match_count: crate::compat::Cell::new(0),
+            search_revision: crate::compat::Cell::new(0),
+            count_cache: crate::compat::RefCell::new(None),
             auto_scroll: true,
             visible: false,
             placeholder: "Find…".to_string(),
@@ -101,13 +113,55 @@ impl TreeFindBar {
             display_cache: crate::compat::RefCell::new(None),
             match_changed: Signal1::new(),
             closed: Signal1::new(),
+            no_match: Signal1::new(),
         }
     }
 
     /// Binds the flattened rows the bar searches.
     pub fn set_data_source(&mut self, source: Arc<dyn TreeSearchSource>) {
-        self.source = Some(source);
-        self.current_match = None;
+        self.set_source(source);
+    }
+
+    /// Binds a source through a shared reference, for an attached tree (W10-02).
+    pub(crate) fn set_source(&self, source: Arc<dyn TreeSearchSource>) {
+        *lock(&self.source) = Some(source);
+        self.invalidate_search();
+    }
+
+    /// The shared source cell an attached tree refreshes when its visible rows change.
+    pub(crate) fn source_handle(&self) -> Arc<Mutex<Option<Arc<dyn TreeSearchSource>>>> {
+        Arc::clone(&self.source)
+    }
+
+    /// The bound source, cloned out of the shared cell.
+    fn source(&self) -> Option<Arc<dyn TreeSearchSource>> {
+        lock(&self.source).clone()
+    }
+
+    /// Clears the cursor and recomputes the cached match count.
+    fn invalidate_search(&self) {
+        let revision = self.search_revision.get().wrapping_add(1);
+        self.search_revision.set(revision);
+        self.current_match.set(None);
+        self.recount_matches();
+    }
+
+    /// Scans the bound source once and caches how many rows match the current query.
+    fn recount_matches(&self) {
+        let count = match self.source() {
+            Some(source) => {
+                let rows = source.row_count();
+                let mut count = 0usize;
+                for row in 0..rows {
+                    if self.matches_in(&source, row) {
+                        count += 1;
+                    }
+                }
+                count
+            }
+            None => 0,
+        };
+        self.match_count.set(count);
     }
 
     /// Opens the bar and focuses its query.
@@ -130,7 +184,7 @@ impl TreeFindBar {
         self.visible = false;
         self.query.clear();
         self.preedit.clear();
-        self.current_match = None;
+        self.invalidate_search();
         self.base.hide();
         self.base.request_redraw();
         self.closed.emit(());
@@ -149,7 +203,7 @@ impl TreeFindBar {
     /// Replaces the query and restarts the search from the first row.
     pub fn set_query(&mut self, query: impl Into<String>) {
         self.query = query.into();
-        self.current_match = None;
+        self.invalidate_search();
         self.base.request_redraw();
     }
 
@@ -161,7 +215,7 @@ impl TreeFindBar {
     /// Sets case sensitivity.
     pub fn set_case_sensitive(&mut self, case_sensitive: bool) {
         self.case_sensitive = case_sensitive;
-        self.current_match = None;
+        self.invalidate_search();
         self.base.request_redraw();
     }
 
@@ -173,7 +227,7 @@ impl TreeFindBar {
     /// Sets the match mode.
     pub fn set_match_mode(&mut self, mode: FilterOperator) {
         self.match_mode = mode;
-        self.current_match = None;
+        self.invalidate_search();
         self.base.request_redraw();
     }
 
@@ -192,14 +246,24 @@ impl TreeFindBar {
 
     /// The row the last search landed on, if any.
     pub fn current_match(&self) -> Option<usize> {
-        self.current_match
+        self.current_match.get()
+    }
+
+    /// The cached number of rows matching the current query (W10-10).
+    pub fn match_count(&self) -> usize {
+        self.match_count.get()
     }
 
     /// Whether `row` matches the current query.
     pub fn row_matches(&self, row: usize) -> bool {
-        let Some(source) = self.source.as_ref() else {
+        let Some(source) = self.source() else {
             return false;
         };
+        self.matches_in(&source, row)
+    }
+
+    /// Whether `row` matches, using an already-cloned source.
+    fn matches_in(&self, source: &Arc<dyn TreeSearchSource>, row: usize) -> bool {
         if self.query.is_empty() || row >= source.row_count() {
             return false;
         }
@@ -213,39 +277,51 @@ impl TreeFindBar {
 
     /// Finds the next matching row after the current one, wrapping at the end.
     pub fn find_next(&mut self) -> Option<usize> {
-        let rows = self.source.as_ref().map(|source| source.row_count()).unwrap_or(0);
+        let Some(source) = self.source() else {
+            self.no_match.emit(());
+            return None;
+        };
+        let rows = source.row_count();
         if rows == 0 || self.query.is_empty() {
+            self.no_match.emit(());
             return None;
         }
-        let start = self.current_match.map_or(0, |row| row.saturating_add(1));
+        let start = self.current_match.get().map_or(0, |row| row.saturating_add(1));
         for step in 0..rows {
             let row = (start + step) % rows;
-            if self.row_matches(row) {
-                self.current_match = Some(row);
+            if self.matches_in(&source, row) {
+                self.current_match.set(Some(row));
                 self.match_changed.emit(row);
                 self.base.request_redraw();
                 return Some(row);
             }
         }
+        self.no_match.emit(());
         None
     }
 
     /// Finds the previous matching row before the current one, wrapping at the start.
     pub fn find_previous(&mut self) -> Option<usize> {
-        let rows = self.source.as_ref().map(|source| source.row_count()).unwrap_or(0);
+        let Some(source) = self.source() else {
+            self.no_match.emit(());
+            return None;
+        };
+        let rows = source.row_count();
         if rows == 0 || self.query.is_empty() {
+            self.no_match.emit(());
             return None;
         }
-        let start = self.current_match.unwrap_or(rows);
+        let start = self.current_match.get().unwrap_or(rows);
         for step in 0..rows {
             let row = (start + rows - step - 1) % rows;
-            if self.row_matches(row) {
-                self.current_match = Some(row);
+            if self.matches_in(&source, row) {
+                self.current_match.set(Some(row));
                 self.match_changed.emit(row);
                 self.base.request_redraw();
                 return Some(row);
             }
         }
+        self.no_match.emit(());
         None
     }
 }
@@ -308,6 +384,9 @@ impl Widget for TreeFindBar {
             "closed" => {
                 Some(EventSignalRef::mapped("closed", &self.closed, |_| CapabilityValue::Null))
             }
+            "no_match" => {
+                Some(EventSignalRef::mapped("no_match", &self.no_match, |_| CapabilityValue::Null))
+            }
             _ => None,
         }
     }
@@ -345,7 +424,53 @@ impl Draw for TreeFindBar {
             *cache = Some((self.query.clone(), text));
         }
         let label = cache.as_ref().map(|(_, text)| text.as_str()).unwrap_or_default();
-        let text_box = Rect::new(rect.x + 6, rect.y, rect.width.saturating_sub(12), rect.height);
+        let mut count_cache = self.count_cache.borrow_mut();
+        let current = self.current_match.get();
+        let total = self.match_count.get();
+        let revision = self.search_revision.get();
+        if count_cache
+            .as_ref()
+            .is_none_or(|(rev, cur, sum, _)| (*rev, *cur, *sum) != (revision, current, total))
+        {
+            let ordinal = if query_empty {
+                0
+            } else {
+                current.map_or(0, |row| {
+                    let Some(source) = self.source() else {
+                        return 0;
+                    };
+                    let mut seen = 0usize;
+                    let last = row.min(source.row_count().saturating_sub(1));
+                    for candidate in 0..=last {
+                        if self.matches_in(&source, candidate) {
+                            seen += 1;
+                        }
+                    }
+                    seen
+                })
+            };
+            let text = crate::compat::format!("{ordinal} / {total}");
+            *count_cache = Some((revision, current, total, text));
+        }
+        let count_label = if query_empty {
+            None
+        } else {
+            count_cache.as_ref().map(|(_, _, _, text)| text.as_str())
+        };
+        let count_width =
+            count_label.map(|text| context.measure_text(text, font).width as u32 + 10).unwrap_or(0);
+        let count_box = Rect::new(
+            rect.right().saturating_sub(6 + count_width as i32),
+            rect.y,
+            count_width,
+            rect.height,
+        );
+        let text_width = rect
+            .width
+            .saturating_sub(12)
+            .saturating_sub(count_width)
+            .saturating_sub(if count_width == 0 { 0 } else { 4 });
+        let text_box = Rect::new(rect.x + 6, rect.y, text_width, rect.height);
         context.draw_text_fitted_ellipsis(
             text_box,
             label,
@@ -353,6 +478,16 @@ impl Draw for TreeFindBar {
             if query_empty { ink.with_alpha(140) } else { ink },
             HorizontalAlignment::Left,
         );
+        if let Some(count_label) = count_label {
+            context.draw_text_fitted_ellipsis(
+                count_box,
+                count_label,
+                font,
+                ink.with_alpha(160),
+                HorizontalAlignment::Right,
+            );
+        }
+        drop(count_cache);
         // The uncommitted IME composition is painted after the query with an underline, so a
         // CJK composition is visible before it is confirmed. The anchor and the run are both
         // bounded by the query's own text box: `rect.x + 6 + query_width` ran past the bar for a
@@ -408,20 +543,20 @@ impl EventHandler for TreeFindBar {
             }
             Event::KeyPress { key: BACKSPACE, .. } => {
                 if self.query.pop().is_some() {
-                    self.current_match = None;
+                    self.invalidate_search();
                     self.base.request_redraw();
                 }
             }
             Event::TextInput { text } => {
                 self.preedit.clear();
                 self.query.push_str(text);
-                self.current_match = None;
+                self.invalidate_search();
                 self.base.request_redraw();
             }
             Event::ImeCommit { text } => {
                 self.preedit.clear();
                 self.query.push_str(text);
-                self.current_match = None;
+                self.invalidate_search();
                 self.base.request_redraw();
             }
             Event::ImePreedit { text, .. } => {
@@ -440,7 +575,7 @@ impl WidgetProperties for TreeFindBar {
             "case_sensitive" => Ok(CapabilityValue::Bool(self.case_sensitive)),
             "match_mode" => Ok(CapabilityValue::String(self.match_mode.as_str().to_string())),
             "current_match" => {
-                Ok(CapabilityValue::UInt(self.current_match.map_or(0, |row| row as u64)))
+                Ok(CapabilityValue::UInt(self.current_match.get().map_or(0, |row| row as u64)))
             }
             "auto_scroll" => Ok(CapabilityValue::Bool(self.auto_scroll)),
             _ => base_property_get(self, name),
@@ -589,4 +724,44 @@ mod tests {
         assert_eq!(closes.load(Ordering::SeqCst), 1);
     }
 
+    #[test]
+    fn no_match_emits_and_match_count_tracks_the_query() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut bar = bar();
+        bar.set_query("alpha");
+        assert_eq!(bar.match_count(), 2, "two rows match the initial query");
+        assert_eq!(bar.find_next(), Some(0));
+        assert_eq!(bar.find_next(), Some(2));
+
+        let misses = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&misses);
+        bar.no_match.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        bar.set_query("missing");
+        assert_eq!(bar.match_count(), 0);
+        assert_eq!(bar.find_next(), None);
+        assert_eq!(bar.find_previous(), None);
+        assert_eq!(misses.load(Ordering::SeqCst), 2, "both directions report no match");
+
+        bar.set_query("beta");
+        assert_eq!(bar.match_count(), 1);
+        bar.set_case_sensitive(true);
+        bar.set_query("BETA");
+        assert_eq!(bar.match_count(), 0, "case sensitivity invalidates the cached count");
+
+        let mut empty = TreeFindBar::new(Rect::new(0, 0, 240, 28));
+        let empty_misses = Arc::new(AtomicUsize::new(0));
+        let empty_sink = Arc::clone(&empty_misses);
+        empty.no_match.connect(move |_| {
+            empty_sink.fetch_add(1, Ordering::SeqCst);
+        });
+        empty.set_query("x");
+        assert_eq!(empty.find_next(), None);
+        assert_eq!(empty.find_previous(), None);
+        assert_eq!(empty_misses.load(Ordering::SeqCst), 2);
+    }
 }

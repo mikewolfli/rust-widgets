@@ -26,7 +26,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rust_widgets::compat::{lock, Arc, Mutex, VecDeque};
+use rust_widgets::compat::{lock, Arc, Mutex, RefCell, VecDeque};
 use rust_widgets::core::{Color, Font, HorizontalAlignment, ObjectId, Point, Rect};
 use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
@@ -282,6 +282,18 @@ struct PageLayoutCache {
     lines: Vec<Vec<(usize, usize)>>,
 }
 
+/// The page and heading faces for one style font and zoom factor.
+///
+/// `role_font` re-derives a font from the style on every call, so the paint path resolved both
+/// faces on every frame even when neither its font nor its zoom had moved. Caching the pair by
+/// those two inputs keeps a steady-state frame free of font construction.
+struct PageFontCache {
+    style_font: Option<Font>,
+    zoom_bits: u32,
+    page: Font,
+    heading: Font,
+}
+
 /// Splits an HTML document into paintable text blocks.
 ///
 /// This is deliberately a *reader*, not a browser engine: it strips tags, keeps the text of
@@ -481,6 +493,13 @@ pub struct WebEngineView {
     /// recomputed only when the document revision, the content width, the zoom or the line height
     /// changes.
     page_layout: Option<PageLayoutCache>,
+    /// The zoomed page and heading faces, keyed by the style font and zoom factor.
+    page_fonts: RefCell<Option<PageFontCache>>,
+    /// The default UI face shared by the address bar, load hint and find highlight.
+    ///
+    /// Built once with the view rather than cloned from the shared descriptor at three paint
+    /// sites on every frame.
+    ui_font: Font,
     /// The in-progress address-bar edit, when the bar is being edited (MW-012).
     url_edit: Option<String>,
     /// Byte offset of the edit caret inside [`Self::url_edit`].
@@ -949,6 +968,8 @@ impl WebEngineView {
             html_blocks: Vec::new(),
             html_revision: 0,
             page_layout: None,
+            page_fonts: RefCell::new(None),
+            ui_font: Font::default_ui(),
             url_edit: None,
             url_edit_caret: 0,
             url_bar_rect: None,
@@ -1301,6 +1322,29 @@ impl WebEngineView {
     /// The page's vertical scroll offset in logical pixels.
     pub fn scroll_offset(&self) -> i32 {
         self.scroll_offset
+    }
+
+    /// The page and heading faces for the current style font and zoom factor.
+    ///
+    /// Keyed on the two inputs `role_font` reads (the style's font and the zoom factor), so a
+    /// repaint that changes neither reuses the cached descriptors instead of re-deriving them.
+    fn resolved_page_fonts(&self) -> (Font, Font) {
+        let zoom_bits = self.zoom_factor.to_bits();
+        let style = self.base.style();
+        if let Some(cache) = self.page_fonts.borrow().as_ref() {
+            if cache.style_font.as_ref() == style.font.as_ref() && cache.zoom_bits == zoom_bits {
+                return (cache.page.clone(), cache.heading.clone());
+            }
+        }
+        let page = role_font(style, 14.0 * self.zoom_factor);
+        let heading = role_font(style, 18.0 * self.zoom_factor).with_bold(true);
+        *self.page_fonts.borrow_mut() = Some(PageFontCache {
+            style_font: style.font.clone(),
+            zoom_bits,
+            page: page.clone(),
+            heading: heading.clone(),
+        });
+        (page, heading)
     }
 
     /// The address bar's rectangle from the last paint, when the view has painted once.
@@ -2695,8 +2739,8 @@ impl Draw for WebEngineView {
         let bar = ControlMetrics::top_band(g, dimensions::WEB_URL_BAR_HEIGHT);
         self.url_bar_rect = Some(bar);
         ctx.fill_rect(bar, page.blend(&ink, 0.10));
-        let url_font = Font::default_ui();
-        let url_h = ctx.measure_text("M", &url_font).height;
+        let ui_font = &self.ui_font;
+        let url_h = ctx.measure_text("M", ui_font).height;
         // An editing bar shows its buffer and a caret; otherwise it is the read-only label it has
         // always been (MW-012).
         let editing = self.url_edit.is_some();
@@ -2718,7 +2762,7 @@ impl Draw for WebEngineView {
             ctx.draw_text_fitted_ellipsis(
                 line,
                 url_text,
-                &url_font,
+                ui_font,
                 ink.blend(&page, 0.35),
                 HorizontalAlignment::Left,
             );
@@ -2728,7 +2772,7 @@ impl Draw for WebEngineView {
                     caret -= 1;
                 }
                 let prefix = url_text.get(..caret).unwrap_or("");
-                let caret_x = (bar.x + 4 + ctx.measure_text(prefix, &url_font).width as i32)
+                let caret_x = (bar.x + 4 + ctx.measure_text(prefix, ui_font).width as i32)
                     .min(bar.right() - 4);
                 ctx.draw_line(
                     Point::new(caret_x, bar.y + 5),
@@ -2740,8 +2784,7 @@ impl Draw for WebEngineView {
         // A load in progress paints a quiet hint at the top of the page area; it never hides the
         // content already parsed.
         if self.is_loading() {
-            let hint_font = Font::default_ui();
-            let hint_h = ctx.measure_text("M", &hint_font).height;
+            let hint_h = ctx.measure_text("M", ui_font).height;
             let content = ControlMetrics::content_below_top_band(g, dimensions::WEB_URL_BAR_HEIGHT);
             if content.height > 0 {
                 ctx.draw_text_fitted_ellipsis(
@@ -2752,7 +2795,7 @@ impl Draw for WebEngineView {
                         hint_h,
                     ),
                     "Loading...",
-                    &hint_font,
+                    ui_font,
                     secondary,
                     HorizontalAlignment::Left,
                 );
@@ -2766,9 +2809,7 @@ impl Draw for WebEngineView {
         // it makes the loaded document visible, which is what a web view is for (MW-10).
         let content = ControlMetrics::content_below_top_band(g, dimensions::WEB_URL_BAR_HEIGHT);
         if content.height > 0 && !self.html_blocks.is_empty() {
-            let page_font = role_font(self.base.style(), 14.0 * self.zoom_factor);
-            let heading_font =
-                role_font(self.base.style(), 18.0 * self.zoom_factor).with_bold(true);
+            let (page_font, heading_font) = self.resolved_page_fonts();
             let line_h = ctx.measure_text("M", &page_font).height.max(1) as i32 + 2;
             let text_width = content.width.saturating_sub(24);
             // Wrapping the whole page every frame re-measured every block (MW-011). The layout is
@@ -2954,7 +2995,7 @@ impl Draw for WebEngineView {
         if let Some((start, _)) = self.current_match_range() {
             let content = ControlMetrics::content_below_top_band(g, dimensions::WEB_URL_BAR_HEIGHT);
             if content.height > 0 && !self.html_content.is_empty() {
-                let line_h = ctx.measure_text("M", &Font::default_ui()).height.max(1);
+                let line_h = ctx.measure_text("M", ui_font).height.max(1);
                 let fraction = (start as f32 / self.html_content.len() as f32).clamp(0.0, 1.0);
                 let travel = content.height.saturating_sub(line_h);
                 let top = content.y + (travel as f32 * fraction) as i32;

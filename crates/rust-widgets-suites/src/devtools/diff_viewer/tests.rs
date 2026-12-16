@@ -1029,4 +1029,28 @@ mod issue_2_8_tests {
         assert!(list.row_rect(1).is_some());
         assert_eq!(list.row_rect(2), None, "a two-row viewport does not paint row 2");
     }
+
+    /// The attached gutter follows the viewer's rows and window, and its click selects a row.
+    #[test]
+    fn the_gutter_follows_the_diff_viewer_and_applies_its_click() {
+        use rust_widgets::widget::companions::LineNumberGutter;
+
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 200));
+        viewer.set_texts("a\nb\nc\nd\ne", "a\nB\nc\nd\ne\nf");
+        let rows = viewer.display_row_count() as u64;
+        viewer.attach_line_number_gutter(LineNumberGutter::new(Rect::new(0, 0, 40, 200)));
+        assert!(viewer.is_line_number_gutter_attached());
+        assert_eq!(viewer.line_number_gutter().expect("attached").line_count(), rows);
+        assert_eq!(viewer.line_number_gutter().expect("attached").visible_lines().0, 1);
+        assert!(!viewer.poll_line_number_gutter(), "an unchanged viewer is not re-applied");
+
+        viewer.line_number_gutter_mut().expect("attached").line_clicked.emit(2);
+        assert!(viewer.poll_line_number_gutter(), "the click is applied");
+        assert!(viewer.selected_index().is_some(), "a row click selects its painted line");
+        assert!(!viewer.poll_line_number_gutter(), "the click is drained once");
+
+        let _ = viewer.detach_line_number_gutter().expect("detached");
+        assert!(!viewer.is_line_number_gutter_attached());
+        assert!(!viewer.poll_line_number_gutter(), "a detached gutter is not polled");
+    }
 }

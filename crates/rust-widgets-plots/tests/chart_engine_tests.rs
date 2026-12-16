@@ -238,7 +238,11 @@ fn svg_snapshot_line_chart_stable() {
     // Re-pinned again for the y-label fix: `draw_y_ticks` now right-anchors each value at
     // `plot_x - 4` (using its measured width) instead of starting every label at `plot_x - 44`,
     // so a wide value no longer paints over the plot. Only the y-tick labels moved.
-    let expected = 1150252596199243596u64;
+    // Re-pinned by B33-M17-01: `SvgChartContext::draw_text` now converts the glyph-box
+    // top-left passed by `ChartContext::draw_text` into the SVG text baseline
+    // (`y + 0.8 * font_size`), so every text element moved down by its ascent. The
+    // geometry is unchanged; the generated snapshot is the corrected rendering.
+    let expected = 9179081930127696077u64;
     assert_eq!(got, expected, "line snapshot hash changed: {got}");
 }
 #[test]
@@ -268,7 +272,8 @@ fn svg_snapshot_bar_chart_stable() {
     // theme-derived rather than a light-mode literal. See that pin for the full note.
     // Same re-pin as the line chart's snapshot, for the same clamped rightmost axis label.
     // And the same y-label right-anchor re-pin: only the y-tick labels moved.
-    let expected = 2381268331606270419u64;
+    // Re-pinned by B33-M17-01 for the same SVG text baseline conversion as the line chart.
+    let expected = 3037390058896247412u64;
     assert_eq!(got, expected, "bar snapshot hash changed: {got}");
 }
 

@@ -48,8 +48,11 @@ use rust_widgets::widget::runtime::{
     dispatch_event, dispatch_wheel_event, with_widget, with_widget_mut,
 };
 use rust_widgets::widget::Legend;
-use rust_widgets_plots::widget::bar_chart::BarSeries;
-use rust_widgets_plots::widget::{BarChart, ChartCrosshair, ChartReferenceLine, ReferenceLineSpec};
+use rust_widgets_plots::engine::chart_surface::{
+    ChartCrosshair, ChartReferenceLine, ReferenceLineSpec,
+};
+use rust_widgets_plots::items::bar_chart::BarSeries;
+use rust_widgets_plots::items::BarChart;
 
 use uat_headless::HeadlessScene;
 

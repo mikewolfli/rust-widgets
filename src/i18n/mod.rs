@@ -22,8 +22,9 @@
 //! # Reachability
 //!
 //! **State:** Production callers: `src/widget/base.rs:1378` (`crate::translate_key`, the
-//! capability-correct entry point behind built-in tooltips), `src/widget/dialog/file_dialog.rs:79`
-//! (`tr!()` for built-in strings), `src/platform/profile.rs:586` (`crate::i18n::init`).
+//! capability-correct entry point behind built-in tooltips), `src/widget/dialog/file_dialog.rs:28`
+//! (`crate::i18n::RetranslatorHandle`, and `tr!()` at line 79 for built-in strings),
+//! `src/platform/profile.rs:586` (`crate::i18n::init`).
 mod global;
 mod macros;
 mod manager;

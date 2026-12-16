@@ -6,7 +6,18 @@
 use rust_widgets::core::{Color, Point, Rect};
 
 use crate::engine::types::{Chart, ChartContext};
+use crate::figure::fractional::FractionalLayout;
 use crate::figure::grid::{FigureError, FigureGrid};
+
+/// How a [`PlotFigure`] places its subfigures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FigureLayoutMode {
+    /// Proportioned [`FigureGrid`] cells (default).
+    #[default]
+    Grid,
+    /// Normalized [`FractionalLayout`] rectangles.
+    Fractional,
+}
 
 /// Default height of the title band when a title is present.
 const DEFAULT_TITLE_HEIGHT: u32 = 28;
@@ -26,6 +37,8 @@ pub struct PlotFigure {
     title_height: u32,
     footer_height: u32,
     charts: Vec<Option<Box<dyn Chart>>>,
+    layout_mode: FigureLayoutMode,
+    fractional: Option<FractionalLayout>,
 }
 
 impl PlotFigure {
@@ -40,6 +53,58 @@ impl PlotFigure {
             title_height: DEFAULT_TITLE_HEIGHT,
             footer_height: DEFAULT_FOOTER_HEIGHT,
             charts: (0..capacity).map(|_| None).collect(),
+            layout_mode: FigureLayoutMode::Grid,
+            fractional: None,
+        }
+    }
+
+    /// The active layout mode.
+    pub fn layout_mode(&self) -> FigureLayoutMode {
+        self.layout_mode
+    }
+
+    /// Switches between grid and fractional placement.
+    pub fn set_layout_mode(&mut self, mode: FigureLayoutMode) {
+        self.layout_mode = mode;
+    }
+
+    /// The optional fractional layout used in [`FigureLayoutMode::Fractional`].
+    pub fn fractional_layout(&self) -> Option<&FractionalLayout> {
+        self.fractional.as_ref()
+    }
+
+    /// Replaces or clears the fractional layout.
+    pub fn set_fractional_layout(&mut self, layout: Option<FractionalLayout>) {
+        self.fractional = layout;
+    }
+
+    /// Builder helper setting the fractional layout.
+    pub fn with_fractional_layout(mut self, layout: FractionalLayout) -> Self {
+        self.fractional = Some(layout);
+        self
+    }
+
+    /// Allocated `(cell_index, rect)` placements for the active layout mode.
+    ///
+    /// Grid mode enumerates the grid row-major; fractional mode returns the
+    /// fractional entries (empty when no fractional layout is configured).
+    pub fn placed_rects(&self) -> Vec<(usize, Rect)> {
+        let content = self.content_rect();
+        match self.layout_mode {
+            FigureLayoutMode::Grid => {
+                let columns = self.grid.columns();
+                let mut placed = Vec::new();
+                for (row_index, row) in self.grid.allocate(content).into_iter().enumerate() {
+                    for (column_index, rect) in row.into_iter().enumerate() {
+                        placed.push((row_index * columns + column_index, rect));
+                    }
+                }
+                placed
+            }
+            FigureLayoutMode::Fractional => match &self.fractional {
+                Some(layout) => layout.allocate(content),
+                None => Vec::new(),
+            },
         }
     }
 
@@ -278,15 +343,29 @@ impl PlotFigure {
             );
         }
 
-        let columns = self.grid.columns();
-        let cells = self.grid.allocate(content);
-        for (row_index, row) in cells.iter().enumerate() {
-            for (column_index, cell) in row.iter().enumerate() {
-                let index = row_index * columns + column_index;
-                match self.charts.get(index).and_then(|slot| slot.as_deref()) {
-                    Some(chart) => chart.draw(*cell, context),
-                    None => context.draw_rect(*cell, Color::rgb(220, 220, 220)),
+        let placed = match self.layout_mode {
+            FigureLayoutMode::Grid => {
+                let columns = self.grid.columns();
+                let mut placed = Vec::new();
+                for (row_index, row) in self.grid.allocate(content).into_iter().enumerate() {
+                    for (column_index, rect) in row.into_iter().enumerate() {
+                        placed.push((row_index * columns + column_index, rect));
+                    }
                 }
+                placed
+            }
+            FigureLayoutMode::Fractional => match &self.fractional {
+                Some(layout) => layout.allocate(content),
+                None => Vec::new(),
+            },
+        };
+        for (index, cell) in placed {
+            if index >= self.charts.len() {
+                continue;
+            }
+            match self.charts.get(index).and_then(|slot| slot.as_deref()) {
+                Some(chart) => chart.draw(cell, context),
+                None => context.draw_rect(cell, Color::rgb(220, 220, 220)),
             }
         }
     }

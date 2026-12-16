@@ -8,8 +8,9 @@
 use rust_widgets::core::{Color, Rect, Size};
 use rust_widgets::gpu::GpuBackendTier;
 use rust_widgets_plots::base::{Interval, Point3};
+use rust_widgets_plots::spatial3d::chart3d::Chart3D;
 use rust_widgets_plots::spatial3d::{
-    backend_ladder_tiers, partition, AutoScaler3D, Axis3D, Axis3DKind, Chart3D, Chart3DRenderError,
+    backend_ladder_tiers, partition, AutoScaler3D, Axis3D, Axis3DKind, Chart3DRenderError,
     ColorMap3DAdapter, CoordSystem3D, Function3D, GridMapping3D, LinearScale3D, LogScale3D, MeshIO,
     ParametricSurface3D, Surface3D, Theme3D, Viewport3D,
 };
@@ -36,10 +37,12 @@ fn public_spatial3d_surface_end_to_end_geometry_pipeline() {
     assert_eq!(frame.frame_index, 1);
     assert!(!frame.rasterized);
     assert_eq!(frame.triangles.len(), 12);
-    assert!(matches!(
-        chart.rasterize_frame(Size::new(80, 60)),
+    match chart.rasterize_frame(Size::new(80, 60)) {
+        Ok(bitmap) => assert_eq!(bitmap.dimensions(), (80, 60)),
         Err(Chart3DRenderError::RasterizerUnavailable { .. })
-    ));
+        | Err(Chart3DRenderError::GpuRenderFailed { .. }) => {}
+        Err(other) => panic!("unexpected rasterize error: {other:?}"),
+    }
 
     let param =
         ParametricSurface3D::new(Interval::new(0.0, 1.0), Interval::new(0.0, 1.0), 2, 2).unwrap();

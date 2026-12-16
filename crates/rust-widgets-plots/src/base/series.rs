@@ -3,6 +3,8 @@
 
 //! Series data abstraction and point/interval/set/sample adapters.
 
+use std::collections::VecDeque;
+
 use super::interval::Interval;
 use super::samples::{IntervalSample, SetSample};
 
@@ -226,6 +228,94 @@ impl SeriesData for SampleSeries {
     }
 }
 
+/// A fixed-capacity ring buffer of `(x, y)` samples.
+///
+/// Writes wrap around once the buffer is full and the oldest sample is dropped, so
+/// enumeration always walks the buffered samples in write order (oldest first).
+/// Resizing keeps the newest samples that fit the new capacity.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CyclicPointSeries {
+    capacity: usize,
+    points: VecDeque<(f64, f64)>,
+}
+
+impl CyclicPointSeries {
+    /// Creates an empty ring buffer holding at most `capacity` samples.
+    pub fn new(capacity: usize) -> Self {
+        Self { capacity, points: VecDeque::new() }
+    }
+
+    /// The configured capacity.
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Resizes the buffer, dropping the oldest samples when shrinking.
+    pub fn set_capacity(&mut self, capacity: usize) {
+        self.capacity = capacity;
+        while self.points.len() > self.capacity {
+            self.points.pop_front();
+        }
+    }
+
+    /// Appends a sample, evicting the oldest one when the buffer is full.
+    ///
+    /// Returns `false` when the capacity is zero and the sample was not stored.
+    pub fn push(&mut self, x: f64, y: f64) -> bool {
+        if self.capacity == 0 {
+            return false;
+        }
+        while self.points.len() >= self.capacity {
+            self.points.pop_front();
+        }
+        self.points.push_back((x, y));
+        true
+    }
+
+    /// Number of buffered samples.
+    pub fn len(&self) -> usize {
+        self.points.len()
+    }
+
+    /// Whether the buffer is empty.
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    /// Removes all buffered samples while keeping the capacity.
+    pub fn clear(&mut self) {
+        self.points.clear();
+    }
+
+    /// Iterates buffered samples in write order (oldest first).
+    pub fn iter(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.points.iter().copied()
+    }
+
+    /// Buffered samples in write order.
+    pub fn samples(&self) -> Vec<(f64, f64)> {
+        self.points.iter().copied().collect()
+    }
+}
+
+impl SeriesData for CyclicPointSeries {
+    fn len(&self) -> usize {
+        self.points.len()
+    }
+
+    fn point(&self, index: usize) -> Option<(f64, f64)> {
+        self.points.get(index).copied()
+    }
+
+    fn x_interval(&self) -> Interval {
+        extent(self.points.iter().map(|p| p.0))
+    }
+
+    fn y_interval(&self) -> Interval {
+        extent(self.points.iter().map(|p| p.1))
+    }
+}
+
 fn extent<I: Iterator<Item = f64>>(values: I) -> Interval {
     let mut interval = Interval::empty();
     for value in values {
@@ -272,5 +362,52 @@ mod tests {
         let series = PointSeries::new(vec![(f64::NAN, f64::NAN)]);
         assert!(series.x_interval().is_empty());
         assert!(series.y_interval().is_empty());
+    }
+
+    #[test]
+    fn cyclic_series_wraps_and_enumerates_in_write_order() {
+        let mut series = CyclicPointSeries::new(3);
+        assert!(series.is_empty());
+        assert_eq!(series.point(0), None);
+        assert!(series.push(1.0, 10.0));
+        assert!(series.push(2.0, 20.0));
+        assert!(series.push(3.0, 30.0));
+        assert_eq!(series.samples(), vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]);
+        assert!(series.push(4.0, 40.0));
+        assert!(series.push(5.0, 50.0));
+        assert_eq!(series.len(), 3);
+        assert_eq!(series.samples(), vec![(3.0, 30.0), (4.0, 40.0), (5.0, 50.0)]);
+        assert_eq!(series.point(0), Some((3.0, 30.0)));
+        assert_eq!(series.point(3), None);
+        assert_eq!(series.x_interval(), Interval::new(3.0, 5.0));
+        assert_eq!(series.y_interval(), Interval::new(30.0, 50.0));
+        assert_eq!(series.iter().count(), 3);
+    }
+
+    #[test]
+    fn cyclic_series_capacity_changes_and_zero_capacity() {
+        let mut zero = CyclicPointSeries::new(0);
+        assert!(!zero.push(1.0, 2.0));
+        assert!(zero.is_empty());
+
+        let mut series = CyclicPointSeries::new(4);
+        for index in 0..4u32 {
+            series.push(index as f64, index as f64);
+        }
+        series.set_capacity(2);
+        assert_eq!(series.capacity(), 2);
+        assert_eq!(series.samples(), vec![(2.0, 2.0), (3.0, 3.0)]);
+        series.set_capacity(5);
+        series.push(4.0, 4.0);
+        series.push(5.0, 5.0);
+        series.push(6.0, 6.0);
+        series.push(7.0, 7.0);
+        assert_eq!(series.len(), 5);
+        assert_eq!(series.samples().last(), Some(&(7.0, 7.0)));
+        // Pushing past capacity evicts the oldest sample (2.0); the buffer holds 3..=7.
+        assert_eq!(series.samples().first(), Some(&(3.0, 3.0)));
+        series.clear();
+        assert!(series.is_empty());
+        assert_eq!(series.x_interval(), Interval::empty());
     }
 }

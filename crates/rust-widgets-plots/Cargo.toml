@@ -45,7 +45,7 @@ meter = ["charts"]
 # Multi-plot figure containers.
 figure = ["charts"]
 # 3D data and rendering on top of the parent GPU facilities.
-spatial3d = ["rust_widgets/gpu"]
+spatial3d = ["rust_widgets/gpu", "rust_widgets/3d"]
 # Bitmap export from rendered plot content.
 export-png = []
 # PDF export reuses the parent `pdf` module.
@@ -65,6 +65,14 @@ path = "examples/export_capability_schema.rs"
 [[example]]
 name = "charts_demo"
 path = "examples/charts_demo/main.rs"
+
+[[example]]
+name = "realtime_demo"
+path = "examples/realtime_demo/main.rs"
+
+[[example]]
+name = "session_demo"
+path = "examples/session_demo/main.rs"
 
 [[example]]
 name = "polar_demo"

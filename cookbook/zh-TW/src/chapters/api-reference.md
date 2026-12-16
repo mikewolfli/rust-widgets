@@ -694,6 +694,7 @@ pub trait Draw {
 | `ValidationBubble` | `input_widgets::validation_bubble` | 錨定在欄位旁的驗證訊息，攜帶嚴重層級 |
 | `RecentValuesPopup` | `input_widgets::recent_values_popup` | 去重、容量受限的已提交值歷史 |
 | `ChartCrosshair` | `companions` | 圖表指標下的參考線與坐標軸標籤 |
+| `StepStrip` | `companions` | 多步驟流程的數字步驟指示器；同時也作為能力控制項 `step_strip` 暴露 |
 | `GridFindBar` | `view_widgets::grid_find_bar` | 跨表格欄的增量尋找 |
 | `ColumnChooser` | `view_widgets::column_chooser` | 顯示/隱藏並重排表格欄 |
 | `ThumbnailCache` | `view_widgets::thumbnail_cache` | 有界 LRU 的降取樣點陣圖快取；本身不繪製任何內容 |

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
 // SPDX-License-Identifier: MIT
 
-//! The sample payloads that are **pixels**: a gallery of photographs, one photograph, and a
-//! two-frame animation.
+//! The sample payloads that are **pixels**: a gallery of photographs, one photograph, an avatar
+//! photograph, and an animation.
 //!
-//! These three arms are the only ones in `apply` that build a pixel buffer, and they are the only
+//! These arms are the only ones in `apply` that build a pixel buffer, and they are the only
 //! ones with a `feature = "image"` split (with the decoder the picture is decoded from real bytes;
 //! without it the arm has to say something honest without an asset). Keeping them together means
 //! the "what does an empty control of this family look like" decision is written once, beside the
@@ -15,6 +15,7 @@ use crate::widget::display_widgets::image_view::{ImageAlignment, ImageAspect, Im
 use crate::widget::media_widgets::animated_image::{
     AnimatedFrame, AnimatedImage, AnimatedImageFit,
 };
+use crate::widget::misc_widgets::avatar::Avatar;
 use crate::widget::view_widgets::image_gallery::ImageGallery;
 
 /// Fills an empty gallery from `sample_photos/` (or with captioned placeholders, without the
@@ -57,15 +58,16 @@ pub(super) fn fill_gallery(gallery: &mut ImageGallery) {
 
 /// Loads the photograph into an empty `ImageView`.
 ///
-/// `Fit` plus centre alignment states how the picture should be seen: the default
-/// `Stretch`/unscaled pair paints only the source's own pixel count. Returns whether a picture was
-/// actually loaded, so a `false` tells the caller the arm did nothing.
+/// `Fill` (cover) plus centre alignment paints the photograph across the whole cell instead of
+/// letterboxing it: the default `Stretch`/unscaled pair paints only the source's own pixel count.
+/// Returns whether a picture was actually loaded, so a `false` tells the caller the arm did
+/// nothing.
 pub(super) fn fill_image_view(view: &mut ImageView) -> bool {
     #[cfg(feature = "image")]
     {
         let loaded =
             view.set_image_from_bytes(include_bytes!("../sample_photos/coast.jpg")).is_ok();
-        view.set_aspect(ImageAspect::Fit);
+        view.set_aspect(ImageAspect::Fill);
         view.set_image_alignment(ImageAlignment::Center);
         loaded
     }
@@ -87,19 +89,62 @@ pub(super) fn fill_image_view(view: &mut ImageView) -> bool {
             SIDE,
             SIDE,
         ));
-        view.set_aspect(ImageAspect::Fit);
+        view.set_aspect(ImageAspect::Fill);
         view.set_image_alignment(ImageAlignment::Center);
         true
     }
 }
 
-/// Loads two frames into an empty `AnimatedImage`.
+/// Loads the embedded photograph into an empty `Avatar` through its bytes entry.
 ///
-/// The default `Original` fit draws at the frame's own pixels, so 24×24 frames were a speck in the
-/// middle of the box. A 120×80 two-colour gradient plus `Contain` makes the picture read as a
-/// picture, and the two phases differ so the frame pair is visibly an animation rather than one
-/// still.
+/// The avatar's path model cannot reach `include_bytes!` data, so the snapshot needs the
+/// in-memory entry; without the image decoder the avatar keeps its initials and this reports
+/// that nothing was loaded.
+pub(super) fn fill_avatar(avatar: &mut Avatar) -> bool {
+    #[cfg(all(feature = "image", not(alloc_frugal)))]
+    {
+        avatar.set_image_from_bytes(include_bytes!("../sample_photos/coast.jpg")).is_ok()
+    }
+    #[cfg(not(all(feature = "image", not(alloc_frugal))))]
+    {
+        let _ = avatar;
+        false
+    }
+}
+
+/// Loads an animation into an empty `AnimatedImage`.
+///
+/// With the image decoder the frames come from the embedded GIF through the crate's animation
+/// decoder, so the snapshot exercises the real GIF path rather than a generated gradient. The
+/// default `Original` fit draws at the frame's own pixels, so `Contain` scales the 120×80 frames
+/// into the cell; a build without the decoder (or a decode failure) falls back to a generated
+/// two-colour gradient with the same extent and two visibly different phases.
 pub(super) fn fill_animated_image(image: &mut AnimatedImage) -> bool {
+    #[cfg(feature = "image")]
+    {
+        if let Ok(animation) =
+            crate::image::decode_animation(include_bytes!("../sample_photos/animation.gif"))
+        {
+            let mut frames = Vec::with_capacity(animation.frames.len());
+            for (frame, delay) in animation.frames.into_iter().zip(animation.delays) {
+                let crate::image::ImageData::Rgba8(data) =
+                    frame.data.to_rgba8(frame.width, frame.height)
+                else {
+                    continue;
+                };
+                frames.push(AnimatedFrame {
+                    data,
+                    width: frame.width,
+                    height: frame.height,
+                    delay_ms: delay.as_millis().min(u128::from(u64::MAX)) as u64,
+                });
+            }
+            if !frames.is_empty() && image.load_frames(frames).is_ok() {
+                image.set_fit(AnimatedImageFit::Contain);
+                return true;
+            }
+        }
+    }
     const WIDTH: u32 = 120;
     const HEIGHT: u32 = 80;
     let mut frames = Vec::new();

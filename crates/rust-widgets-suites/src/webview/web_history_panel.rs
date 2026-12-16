@@ -22,7 +22,7 @@
 
 use crate::webview::web_engine::{HistoryEntry, WebEngineView};
 use rust_widgets::compat::{format, String, ToString, Vec};
-use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
+use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::{Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::impl_widget_property_hooks;
@@ -193,6 +193,8 @@ pub struct WebHistoryPanel {
     revision: u64,
     /// The laid-out rows and the inputs they were built from.
     row_cache: RefCell<RowCache>,
+    /// The title and secondary faces, keyed by the style font they were derived from.
+    font_cache: RefCell<Option<HistoryFontCache>>,
     /// Emitted with the entry's URL when a row is activated.
     ///
     /// Published as `entry_activated`: `on_` is a listener-method prefix in other toolkits, not
@@ -228,6 +230,17 @@ struct RowCache {
     rows: Vec<HistoryRow>,
 }
 
+/// The panel's two role faces and the style font they were derived from.
+///
+/// `role_font` re-derives a font from the style on every call, so the paint path rebuilt both
+/// faces for every frame. Keying them on the style font lets a repaint reuse them until the
+/// theme or text scale changes.
+struct HistoryFontCache {
+    style_font: Option<Font>,
+    title: Font,
+    secondary: Font,
+}
+
 /// A row the panel paints, with the rectangle it occupies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RowKind {
@@ -260,6 +273,7 @@ impl WebHistoryPanel {
             row_height: DEFAULT_ROW_HEIGHT,
             revision: 0,
             row_cache: RefCell::new(RowCache::default()),
+            font_cache: RefCell::new(None),
             entry_activated: Signal1::new(),
         }
     }
@@ -448,6 +462,27 @@ impl WebHistoryPanel {
         self.base.request_redraw();
     }
 
+    /// The panel's title and secondary faces for the current style font.
+    ///
+    /// Keyed on `style.font`, the one input `role_font` reads besides its fixed role size, so a
+    /// repaint whose theme and text scale did not move reuses the cached descriptors.
+    fn resolved_fonts(&self) -> (Font, Font) {
+        let style = self.base.style();
+        if let Some(cache) = self.font_cache.borrow().as_ref() {
+            if cache.style_font.as_ref() == style.font.as_ref() {
+                return (cache.title.clone(), cache.secondary.clone());
+            }
+        }
+        let title = role_font(style, 12.5);
+        let secondary = role_font(style, 11.0);
+        *self.font_cache.borrow_mut() = Some(HistoryFontCache {
+            style_font: style.font.clone(),
+            title: title.clone(),
+            secondary: secondary.clone(),
+        });
+        (title, secondary)
+    }
+
     /// The width the widest visible row needs, clamped to the panel's width band.
     ///
     /// The hint used to be a fixed `320`, so a long title or URL was ellipsised even when the
@@ -455,9 +490,7 @@ impl WebHistoryPanel {
     /// uses the crate's shared text metric (the same font the paint path draws with) and is
     /// recomputed only when `size_hint` is asked, never per frame.
     fn content_width_hint(&self) -> u32 {
-        let style = self.base.style();
-        let title_font = role_font(style, 12.5);
-        let secondary_font = role_font(style, 11.0);
+        let (title_font, secondary_font) = self.resolved_fonts();
         let mut text_width = 0u32;
         for record in self.visible_records() {
             let title = if record.entry.title.is_empty() {
@@ -726,13 +759,12 @@ impl Draw for WebHistoryPanel {
         let style = self.base.style();
         let ink = style.text_color.unwrap_or(Color::rgba(40, 40, 40, 255));
         let surface = style.background_color.unwrap_or(Color::rgba(250, 250, 250, 255));
+        let (title_font, secondary_font) = self.resolved_fonts();
 
         context.fill_rect(rect, surface);
         context.draw_rect(rect, ink.with_alpha(60));
         context.push_clip(rect.x, rect.y, rect.width, rect.height);
 
-        let title_font = role_font(style, 12.5);
-        let secondary_font = role_font(style, 11.0);
         for row in self.layout_rows().iter() {
             match &row.kind {
                 RowKind::Header(label) => {

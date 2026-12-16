@@ -36,14 +36,14 @@ A build that only needs core controls does not add the package. Features are ind
 
 | 4.5.0 path (removed) | 4.6.0 path |
 |---|---|
-| `rust_widgets::widget::chart_widgets::LineChart` (and `BarChart`, `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`) | `rust_widgets_plots::widget::{LineChart, BarChart, PieChart, RadarChart, Sparkline, Heatmap}` |
+| `rust_widgets::widget::chart_widgets::LineChart` (and `BarChart`, `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`) | `rust_widgets_plots::items::{LineChart, BarChart, Sparkline, Heatmap}` / `rust_widgets_plots::polar::{PieChart, RadarChart}` |
 | `rust_widgets::widget::chart_widgets::{Chart, ChartSeries, DataPoint, ChartType, ChartContext, Axis}` | `rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint, ChartType, ChartContext, Axis}` |
 | `rust_widgets::widget::chart_widgets::layout::ChartLayout` | `rust_widgets_plots::engine::layout::ChartLayout` |
 | `rust_widgets::widget::chart_widgets::svg::{SvgChartContext, MemoryChartContext, render_chart_to_svg_file}` | `rust_widgets_plots::engine::svg::{...}` |
 | `rust_widgets::widget::chart_widgets::charts::*` | `rust_widgets_plots::engine::charts::*` |
 | `rust_widgets::widget::chart_widgets::adapter::ChartContextAdapter` | `rust_widgets_plots::engine::adapter::ChartContextAdapter` |
-| `rust_widgets::widget::chart_widgets::ChartWidget`, `ChartCrosshair`, `ChartReferenceLine` | `rust_widgets_plots::widget::{ChartWidget, ChartCrosshair, ChartReferenceLine}` (under `widget::chart_surface`) |
-| `rust_widgets::widget::MiniChart` | `rust_widgets_plots::widget::MiniChart` |
+| `rust_widgets::widget::chart_widgets::ChartWidget`, `ChartCrosshair`, `ChartReferenceLine` | `rust_widgets_plots::engine::chart_surface::{ChartWidget, ChartCrosshair, ChartReferenceLine}` (also re-exported at `engine::`) |
+| `rust_widgets::widget::MiniChart` | `rust_widgets_plots::items::MiniChart` |
 | `rust_widgets::widget::Dial`, `rust_widgets::widget::Gauge` | `rust_widgets_plots::meter::{Dial, Gauge}` |
 | `rust_widgets::widget::AxisPicker` / `AxisEdge` | `rust_widgets_plots::companions::{AxisPicker, AxisEdge}` |
 | `rust_widgets::data_binding::chart::*` | `rust_widgets_plots::binding::*` |

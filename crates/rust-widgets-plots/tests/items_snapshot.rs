@@ -355,6 +355,118 @@ fn snapshot_symbols() {
 }
 
 #[test]
+fn snapshot_paint_record() {
+    use rust_widgets_plots::engine::paint_record::{PaintCommand, PaintRecord};
+    let mut record = PaintRecord::new();
+    record.push(PaintCommand::Rect {
+        rect: Rect::new(10, 10, 120, 80),
+        color: Color::rgba(31, 119, 180, 80),
+    });
+    record.push(PaintCommand::Line {
+        from: (10.0, 90.0),
+        to: (130.0, 10.0),
+        width: 2.0,
+        color: Color::rgb(214, 39, 40),
+    });
+    record.push(PaintCommand::Circle {
+        center: (160.0, 50.0),
+        radius: 24.0,
+        color: Color::rgba(44, 160, 44, 160),
+    });
+    record.push(PaintCommand::Polygon {
+        points: vec![(200.0, 20.0), (280.0, 40.0), (240.0, 90.0)],
+        color: Color::rgba(255, 127, 14, 120),
+    });
+    record.push(PaintCommand::Text {
+        text: "record".to_string(),
+        pos: (16.0, 16.0),
+        font_size: 10.0,
+        color: Color::rgb(30, 30, 30),
+    });
+    let item = PaintRecordItem::new("record", record).with_preserve_aspect(true);
+    let svg = render(&item, &mapper());
+    assert_snapshot("paint_record", &svg);
+}
+
+#[test]
+fn snapshot_text_label() {
+    let item = TextLabelItem::new("label", "Canvas label")
+        .with_alignment(TextAlignment::BottomRight)
+        .with_margin(8.0)
+        .with_padding(2.0)
+        .with_font_size(11.0)
+        .with_background(Some(Color::rgba(240, 240, 240, 200)));
+    let svg = render(&item, &mapper());
+    assert_snapshot("text_label", &svg);
+}
+
+#[test]
+fn snapshot_annotation() {
+    let item = AnnotationItem::new("note", "Peak (5.0, 7.0)", 5.0, 7.0)
+        .with_pixel_offset(8.0, -18.0)
+        .with_padding(3.0)
+        .with_font_size(11.0)
+        .with_background(Some(Color::rgba(255, 255, 255, 235)))
+        .with_text_color(Color::rgb(30, 30, 30));
+    let svg = render(&item, &mapper());
+    assert_snapshot("annotation", &svg);
+}
+
+#[test]
+fn snapshot_image() {
+    let pixels = vec![
+        Color::rgb(255, 0, 0),
+        Color::rgb(0, 255, 0),
+        Color::rgb(0, 0, 255),
+        Color::rgb(255, 255, 0),
+    ];
+    let image = ImageData::new(2, 2, pixels).expect("valid image");
+    let item = ImageItem::new("image", image)
+        .with_data_rect(1.0, 2.0, 4.0, 4.0)
+        .with_tint(Some(Color::rgb(255, 220, 200)));
+    let svg = render(&item, &mapper());
+    assert_snapshot("image", &svg);
+}
+
+#[test]
+fn snapshot_digital_curve() {
+    let item = DigitalCurveItem::new(
+        "clock",
+        vec![(0.5, 0.0), (2.0, 1.0), (4.0, 1.0), (5.0, 0.0), (8.0, 1.0)],
+    )
+    .with_color(Color::rgb(40, 120, 220));
+    let svg = render(&item, &mapper());
+    assert_snapshot("digital_curve", &svg);
+}
+
+#[test]
+fn snapshot_histogram2d() {
+    let points = [(1.0, 1.0), (1.5, 1.5), (8.0, 8.0), (2.0, 8.0), (6.0, 3.0), (7.0, 4.0)];
+    let item = Histogram2DItem::from_points(
+        "hist2d",
+        4,
+        4,
+        Interval::new(0.0, 10.0),
+        Interval::new(0.0, 10.0),
+        &points,
+    )
+    .expect("bin grid");
+    let svg = render(&item, &mapper());
+    assert_snapshot("histogram2d", &svg);
+}
+
+#[test]
+fn snapshot_axis_tag() {
+    let mut svg = SvgChartContext::new(WIDTH, HEIGHT);
+    let map = mapper();
+    AxisTagItem::new("x", AxisTagAnchor::X, 3.0, "3.0").draw(&map, &mut svg);
+    AxisTagItem::new("y", AxisTagAnchor::Y, 7.0, "7.0")
+        .with_color(Color::rgb(214, 39, 40))
+        .draw(&map, &mut svg);
+    assert_snapshot("axis_tag", &svg.to_svg_string());
+}
+
+#[test]
 fn snapshot_items_are_non_empty() {
     let map = mapper();
     assert!(!render(&CurveItem::new("c", wave_points()), &map).trim().is_empty());

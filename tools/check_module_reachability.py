@@ -48,7 +48,17 @@ REACHABILITY_HEADING_RE = re.compile(
 # `//! **State:** ...` in a module file, or `/// **State:** ...` on an inline
 # `pub mod` declared in `lib.rs`. Both are module documentation; which prefix is
 # legal depends only on whether the module has its own file.
-STATE_RE = re.compile(r"^\s*(?:///|//!)\s*\*\*State:\*\*\s*(?P<body>.+)$", re.MULTILINE)
+#
+# The declaration body continues across the following `///`/`//!` lines until a
+# blank documentation line or a new heading. A multi-line declaration is still one
+# state: stopping at the first newline let every citation on a continuation line
+# escape verification (W11-01).
+STATE_RE = re.compile(
+    r"^[ \t]*(?:///|//!)[ \t]*\*\*State:\*\*[^\n]*"
+    r"(?:\n[ \t]*(?:///|//!)[ \t]*(?!#(?:[ \t]|$)|\*\*State:\*\*)\S[^\n]*)*",
+    re.MULTILINE,
+)
+DOC_PREFIX_RE = re.compile(r"^[ \t]*(?:///|//!)")
 
 PRODUCTION_RE = re.compile(r"Production callers?\b", re.IGNORECASE)
 ABI_RE = re.compile(r"Exposed over the C ABI", re.IGNORECASE)
@@ -90,9 +100,16 @@ def state_bodies(docs: str) -> list[str]:
     """Returns the `**State:**` bodies declared for one module.
 
     A module may have more than one declaration when different configurations
-    reach it differently; all of them are checked.
+    reach it differently; all of them are checked. Continuation documentation lines
+    are joined into the declaration body so their citations are verified too.
     """
-    return [match.group("body").strip() for match in STATE_RE.finditer(docs)]
+    bodies: list[str] = []
+    for match in STATE_RE.finditer(docs):
+        lines = [
+            DOC_PREFIX_RE.sub("", line).strip() for line in match.group(0).splitlines()
+        ]
+        bodies.append(" ".join(part for part in lines if part))
+    return bodies
 
 
 def _citation_problem(

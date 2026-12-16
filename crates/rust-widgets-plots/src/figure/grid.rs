@@ -6,7 +6,7 @@
 use rust_widgets::core::Rect;
 
 /// Errors reported by figure containers and layouts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FigureError {
     /// A grid was requested with zero rows or zero columns.
     ZeroDimensions {
@@ -40,6 +40,17 @@ pub enum FigureError {
         /// Number of cells available.
         capacity: usize,
     },
+    /// A normalized fraction rectangle was outside `0..=1` or had zero size.
+    InvalidFraction {
+        /// Requested x fraction.
+        x: f64,
+        /// Requested y fraction.
+        y: f64,
+        /// Requested width fraction.
+        width: f64,
+        /// Requested height fraction.
+        height: f64,
+    },
 }
 
 impl core::fmt::Display for FigureError {
@@ -59,6 +70,12 @@ impl core::fmt::Display for FigureError {
             }
             Self::GridFull { capacity } => {
                 write!(f, "figure grid is full ({capacity} cells)")
+            }
+            Self::InvalidFraction { x, y, width, height } => {
+                write!(
+                    f,
+                    "fraction rectangle ({x}, {y}, {width}, {height}) must be finite, positive and inside 0..=1"
+                )
             }
         }
     }

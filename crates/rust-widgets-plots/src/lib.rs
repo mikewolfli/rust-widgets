@@ -9,9 +9,20 @@
 //!
 //! * [`base`] — pure data and geometry primitives (intervals, samples, clipping,
 //!   colour maps, scales, series, rasters, splines and fitters).
-//! * [`engine`] — the drawing engine and the composable plot item protocol.
-//! * [`items`] — 2D plot items built on the engine.
-//! * [`widget`] — the control layer: migrated chart controls and plot containers.
+//! * [`engine`] — the drawing engine, the composable plot item protocol, the chart
+//!   surface and the `Plot2D` control.
+//! * [`items`] — 2D plot items built on the engine, plus the migrated chart
+//!   controls (`LineChart`, `BarChart`, `Heatmap`, `Sparkline`, `MiniChart`).
+//! * [`polar`] — polar family and its chart controls.
+//! * [`meter`] — meter controls (gauge, dial, knob, thermometer, scale slider, rotary wheel,
+//!   counter and range gauge).
+//! * [`figure`] — multi-plot containers and their controls.
+//! * [`spatial3d`] — 3D data, rendering and the `Chart3D` control.
+//! * [`companions`] — plot companion controls (`AxisPicker` and the shared `AxisEdge`).
+//! * [`binding`] — chart-series data binding between a model snapshot and chart controls.
+//! * [`capability`] — registered capability metadata and factory constructors for the plot and
+//!   meter controls.
+//! * [`sample`] — sample-data fills for verification paths (snapshot export, census).
 //!
 //! Optional families are gated by their features: [`interact`], [`polar`], [`meter`],
 //! [`figure`] and [`spatial3d`].
@@ -31,9 +42,6 @@ pub mod base;
 pub mod engine;
 
 #[cfg(all(feature = "charts", device_profile))]
-pub mod widget;
-
-#[cfg(all(feature = "charts", device_profile))]
 pub mod binding;
 
 #[cfg(all(feature = "charts", device_profile))]
@@ -48,7 +56,7 @@ pub mod items;
 #[cfg(feature = "interact")]
 pub mod interact;
 
-#[cfg(feature = "polar")]
+#[cfg(any(feature = "polar", all(feature = "charts", device_profile)))]
 pub mod polar;
 
 #[cfg(feature = "figure")]

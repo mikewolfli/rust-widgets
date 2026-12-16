@@ -4,14 +4,17 @@
 //! Figure-family integration tests: grid rejection, splitter clamping, parasite axis
 //! management, and a two-subfigure SVG export snapshot.
 
+#![cfg(feature = "figure")]
+
 use std::path::PathBuf;
 
 use rust_widgets::core::{Color, Point, Rect};
 use rust_widgets_plots::engine::charts::{BarChart, LineChart};
 use rust_widgets_plots::engine::types::{Chart, ChartSeries, DataPoint};
+use rust_widgets_plots::figure::parasite_plot::ParasitePlot;
+use rust_widgets_plots::figure::plot_figure::PlotFigure;
 use rust_widgets_plots::figure::{
-    FigureError, FigureExport, FigureGrid, FigureSplitter, ParasiteEdge, ParasitePlot, PlotFigure,
-    SplitOrientation,
+    FigureError, FigureExport, FigureGrid, FigureSplitter, ParasiteEdge, SplitOrientation,
 };
 
 fn sample_series(name: &str, values: &[(f64, f64)], color: Color) -> ChartSeries {

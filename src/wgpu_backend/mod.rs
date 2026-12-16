@@ -7,10 +7,10 @@
 //!
 //! # Reachability
 //!
-//! **State:** Production callers: `src/render/present/presenter.rs:44` imports the renderer and
-//! `src/render/present/presenter.rs:478` calls `FramePresenter::ensure_command_renderer`, which
-//! constructs it with `WgpuRenderer::from_device` (`:745`/`:750`); the macOS smooth present path
-//! draws through it. The auto scene path is **Reserved**: it was deliberately moved off this
+//! **State:** Production callers: `src/render/present/presenter.rs:44` imports the renderer, and
+//! `FramePresenter::ensure_command_renderer` (line 766 in that file, called at line 484 on each
+//! presented frame) constructs it with `WgpuRenderer::from_device` (lines 771-777); the macOS
+//! smooth present path draws through it. The auto scene path is **Reserved**: it was deliberately moved off this
 //! renderer in D09-GPU-01 (it drew the whole scene on the CPU, then round-tripped the frame
 //! through the GPU, so it added work without accelerating anything — see
 //! `src/render/backend/scene.rs`). The earlier wording ("currently has no production caller")

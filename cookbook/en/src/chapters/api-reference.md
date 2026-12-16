@@ -711,6 +711,7 @@ through `WidgetFactory`.
 | `ValidationBubble` | `input_widgets::validation_bubble` | Field-anchored validation message carrying a severity |
 | `RecentValuesPopup` | `input_widgets::recent_values_popup` | De-duplicated, capacity-bounded history of committed values |
 | `ChartCrosshair` | `companions` | Reference lines and axis chips under a chart pointer |
+| `StepStrip` | `companions` | Numbered step indicator for a multi-step flow; also exposed as the capability widget `step_strip` |
 | `GridFindBar` | `view_widgets::grid_find_bar` | Incremental find across a table's columns |
 | `ColumnChooser` | `view_widgets::column_chooser` | Show/hide and reorder a table's columns |
 | `ThumbnailCache` | `view_widgets::thumbnail_cache` | Bounded LRU cache of down-sampled bitmaps; owns no ink |

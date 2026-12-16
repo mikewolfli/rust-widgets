@@ -694,6 +694,7 @@ pub trait Draw {
 | `ValidationBubble` | `input_widgets::validation_bubble` | 锚定在字段旁的校验消息，携带严重级别 |
 | `RecentValuesPopup` | `input_widgets::recent_values_popup` | 去重、容量受限的已提交值历史 |
 | `ChartCrosshair` | `companions` | 图表指针下的参考线与坐标轴标签 |
+| `StepStrip` | `companions` | 多步骤流程的数字步骤指示器；同时也作为能力控件 `step_strip` 暴露 |
 | `GridFindBar` | `view_widgets::grid_find_bar` | 跨表格列的增量查找 |
 | `ColumnChooser` | `view_widgets::column_chooser` | 显示/隐藏并重排表格列 |
 | `ThumbnailCache` | `view_widgets::thumbnail_cache` | 有界 LRU 的降采样位图缓存；本身不绘制任何内容 |

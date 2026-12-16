@@ -277,6 +277,13 @@ pub enum BitmapError {
     },
     /// Filesystem write failed.
     Io(String),
+    /// The supplied RGBA buffer did not match the declared dimensions.
+    InvalidPixelLength {
+        /// Expected byte count (`width * height * 4`).
+        expected: usize,
+        /// Actual byte count supplied.
+        found: usize,
+    },
 }
 
 impl fmt::Display for BitmapError {
@@ -289,6 +296,9 @@ impl fmt::Display for BitmapError {
                 write!(f, "bitmap dimensions {width}x{height} exceed representable sizes")
             }
             Self::Io(message) => write!(f, "bitmap write error: {message}"),
+            Self::InvalidPixelLength { expected, found } => {
+                write!(f, "bitmap RGBA buffer must contain {expected} bytes, found {found}")
+            }
         }
     }
 }
@@ -324,6 +334,27 @@ impl BitmapWriter {
         let px = [background.r, background.g, background.b, background.a];
         for _ in 0..pixel_count {
             pixels.extend_from_slice(&px);
+        }
+        Ok(Self { width, height, pixels })
+    }
+
+    /// Wraps an existing tightly packed RGBA8888 buffer.
+    ///
+    /// The dimensions are validated exactly like [`Self::new`] and the pixel
+    /// buffer length must equal `width * height * 4`.
+    pub fn from_rgba8(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, BitmapError> {
+        if width == 0 || height == 0 {
+            return Err(BitmapError::ZeroDimension { width, height });
+        }
+        if width > i32::MAX as u32 || height > i32::MAX as u32 {
+            return Err(BitmapError::TooLarge { width, height });
+        }
+        let pixel_count = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or(BitmapError::TooLarge { width, height })?;
+        let expected = pixel_count.checked_mul(4).ok_or(BitmapError::TooLarge { width, height })?;
+        if pixels.len() != expected {
+            return Err(BitmapError::InvalidPixelLength { expected, found: pixels.len() });
         }
         Ok(Self { width, height, pixels })
     }

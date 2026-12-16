@@ -18,8 +18,8 @@
 //! control but not the model; mirroring those back would require the chart to publish its
 //! series on every mutation and is intentionally not claimed here.
 
-use crate::widget::bar_chart::{BarChart, BarSeries};
-use crate::widget::line_chart::LineChart;
+use crate::items::bar_chart::{BarChart, BarSeries};
+use crate::items::line_chart::LineChart;
 use rust_widgets::compat::{format, String, Vec};
 use rust_widgets::core::ObjectId;
 use rust_widgets::data_binding::Binding;

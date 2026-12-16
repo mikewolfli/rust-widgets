@@ -58,12 +58,11 @@ use crate::widget::advanced_widgets::ribbon_bar::RibbonBar;
 use crate::widget::advanced_widgets::tab_bar::TabBar;
 use crate::widget::advanced_widgets::time_edit::{Time, TimeEdit};
 use crate::widget::companions::{
-    ChartDataTable, ChartTooltip, ColumnAggregate, ColumnAggregateKind,
-    CommandPaletteHost, DragGhostLayer, DrawerSectionHeader, DropDownPopupHost, FilterRow,
-    FindReplaceBar, HeaderMenu, LayerEntry, LayerPanel, Legend, LegendEntry, LineNumberGutter,
-    ListState, ListStateHost, MenuPanel, MenuPanelItem, PaletteEntryRef, PlaylistPanel, PopupItem,
-    SpeedDial, SpeedDialAction, SummaryRow, SwipeAction, SwipeActions, ToastHost, TooltipLine,
-    TreeFindBar,
+    ChartDataTable, ChartTooltip, ColumnAggregate, ColumnAggregateKind, CommandPaletteHost,
+    DragGhostLayer, DrawerSectionHeader, DropDownPopupHost, FilterRow, FindReplaceBar, HeaderMenu,
+    LayerEntry, LayerPanel, Legend, LegendEntry, LineNumberGutter, ListState, ListStateHost,
+    MenuPanel, MenuPanelItem, PaletteEntryRef, PlaylistPanel, PopupItem, SpeedDial,
+    SpeedDialAction, SummaryRow, SwipeAction, SwipeActions, ToastHost, TooltipLine, TreeFindBar,
 };
 use crate::widget::container_widgets::carousel::Carousel;
 use crate::widget::container_widgets::groupbox::GroupBox;
@@ -680,7 +679,12 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
                     builtin_icon(crate::widget::IconName::ContentPaste),
                 );
                 let font = ribbon.add_group(home, "Font");
-                ribbon.add_item_with_icon(home, font, "Bold", builtin_icon(crate::widget::IconName::FormatBold));
+                ribbon.add_item_with_icon(
+                    home,
+                    font,
+                    "Bold",
+                    builtin_icon(crate::widget::IconName::FormatBold),
+                );
                 ribbon.add_item_with_icon(
                     home,
                     font,
@@ -1287,11 +1291,12 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         },
         "avatar" => match widget_as_mut::<Avatar>(widget) {
             Some(avatar) => {
-                // Empty initials painted only the disc. The picture source is a runtime path, so
-                // initials are the honest sample. The disc colour is deliberately not set:
-                // `Avatar::disc_fill` derives it from the theme, and an explicit colour would make
-                // the sample theme-blind (which the census correctly fails).
+                // The embedded photograph exercises the bytes entry; the initials remain the
+                // fallback for a build without the image decoder. The disc colour is deliberately
+                // not set: `Avatar::disc_fill` derives it from the theme, and an explicit colour
+                // would make the sample theme-blind (which the census correctly fails).
                 avatar.set_text("RW");
+                let _ = media::fill_avatar(avatar);
                 true
             }
             None => false,
@@ -1301,12 +1306,15 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
                 let mut first = Avatar::new(Rect::new(0, 0, 40, 40));
                 first.set_text("AL");
                 first.set_bg_color(Color::rgb(63, 81, 181));
+                let _ = media::fill_avatar(&mut first);
                 let mut second = Avatar::new(Rect::new(0, 0, 40, 40));
                 second.set_text("MK");
                 second.set_bg_color(Color::rgb(0, 150, 136));
+                let _ = media::fill_avatar(&mut second);
                 let mut third = Avatar::new(Rect::new(0, 0, 40, 40));
                 third.set_text("RJ");
                 third.set_bg_color(Color::rgb(255, 152, 0));
+                let _ = media::fill_avatar(&mut third);
                 group.set_avatars(vec![first, second, third]);
                 // Two visible of three, so the overflow badge is in the picture as well.
                 group.set_max_visible(2);

@@ -368,6 +368,33 @@ impl SwipeToDismiss {
     /// else aims the residual offset at zero and lets [`Self::tick`] spring it back. A release
     /// that never moved more than two pixels is a tap, so the child receives it — which is what
     /// makes a button inside the row clickable again.
+    /// If a release at `pos` lands on an exposed companion action, trigger it and spring back.
+    ///
+    /// Shared by the mouse and touch release arms so a finger lifting over an action button gets
+    /// the same result as a mouse button (W10-14).
+    #[allow(unused_variables)]
+    fn release_over_action(&mut self, offset: f32, pos: Point) -> bool {
+        #[cfg(full_widgets)]
+        if let Some((side, index)) = self
+            .actions_background
+            .as_deref()
+            .and_then(|background| background.action_at(offset, pos))
+        {
+            if let Some(background) = self.actions_background.as_deref_mut() {
+                background.action_triggered.emit((side, index));
+            }
+            // The action owns the release, so the wrapper springs its residual back through the
+            // shared settle.
+            self.settle.release(offset, SwipeCommit::Rebound);
+            self.swipe_offset = 0.0;
+            self.velocity = 0.0;
+            self.threshold_armed = false;
+            self.base.request_redraw();
+            return true;
+        }
+        false
+    }
+
     fn commit_swipe_offset(&mut self, offset: f32, tap: Option<&Event>) {
         // Distance **or** a flick commits; the kernel is the one place that says so, so this
         // control and `SwipeActions` cannot drift apart on what the same release means.
@@ -768,32 +795,20 @@ impl EventHandler for SwipeToDismiss {
                     self.last_x = None;
                     // A release over an exposed companion action belongs to that action, and the
                     // wrapper springs back rather than committing its own dismissal (OV-009).
-                    #[cfg(full_widgets)]
-                    if let Some((side, index)) = self
-                        .actions_background
-                        .as_deref()
-                        .and_then(|background| background.action_at(offset, *pos))
-                    {
-                        if let Some(background) = self.actions_background.as_deref_mut() {
-                            background.action_triggered.emit((side, index));
-                        }
-                        // The action owns the release, so the wrapper springs its residual back
-                        // through the shared settle.
-                        self.settle.release(offset, SwipeCommit::Rebound);
-                        self.swipe_offset = 0.0;
-                        self.velocity = 0.0;
-                        self.threshold_armed = false;
-                        self.base.request_redraw();
+                    if self.release_over_action(offset, *pos) {
                         return;
                     }
                     self.commit_swipe_offset(offset, Some(event));
                 }
             }
             #[cfg(feature = "touch")]
-            Event::TouchEnd { .. } => {
+            Event::TouchEnd { pos, .. } => {
                 let offset = self.swipe_offset;
                 self.drag_origin_x = None;
                 self.last_x = None;
+                if self.release_over_action(offset, *pos) {
+                    return;
+                }
                 self.commit_swipe_offset(offset, None);
             }
             // A pointer that leaves during a drag ends the gesture where it last was: past the
@@ -1240,5 +1255,40 @@ mod tests {
         );
         sw.handle_event(&Event::TouchEnd { pos: Point::new(60, 25), touch_id: 0 });
         assert!(sw.is_dismissed(), "the touch path records velocity, so a flick commits");
+    }
+
+    #[cfg(all(full_widgets, feature = "touch"))]
+    #[test]
+    fn a_touch_release_over_an_action_triggers_it_instead_of_dismissing() {
+        use crate::widget::companions::{SwipeAction, SwipeActions, SwipeSide};
+
+        let mut background = SwipeActions::new();
+        background.set_geometry(Rect::new(0, 0, 200, 50));
+        background.set_max_reveal_width(120);
+        background.set_trailing_actions(vec![SwipeAction::new("Archive")]);
+        let mut sw = SwipeToDismiss::new(Rect::new(0, 0, 200, 50));
+        sw.set_dismiss_threshold(100.0);
+        sw.set_actions_background(Some(background));
+
+        let fired = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&fired);
+        if let Some(background) = sw.actions_background_mut() {
+            background.action_triggered.connect(move |value| {
+                sink.lock().expect("signal sink").push(*value);
+            });
+        }
+
+        sw.handle_event(&Event::TouchBegin { pos: Point::new(180, 25), touch_id: 0 });
+        sw.handle_event(&Event::TouchMove { pos: Point::new(60, 25), touch_id: 0 });
+        let offset = sw.swipe_offset();
+        let rect = sw
+            .actions_background()
+            .and_then(|background| background.action_rect(SwipeSide::Trailing, 0))
+            .expect("the trailing action is revealed by a negative offset");
+        let release = Point::new(rect.x + rect.width as i32 / 2, rect.y + rect.height as i32 / 2);
+        sw.handle_event(&Event::TouchEnd { pos: release, touch_id: 0 });
+        assert_eq!(fired.lock().expect("lock").len(), 1, "touch release triggers the action");
+        assert!(!sw.is_dismissed(), "the action owns the release, not the wrapper");
+        let _ = offset;
     }
 }

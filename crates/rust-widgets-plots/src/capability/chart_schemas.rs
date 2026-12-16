@@ -93,7 +93,7 @@ pub(crate) const MINI_CHART_PROPERTIES: &[PropertySchema] = &[
     // The series as records (BLUE26 B26.09) and the two axis bounds as scalars: `set_data`
     // and `set_range` take arguments the property API cannot carry, so the values
     // themselves are the properties.
-    PropertySchema::records("data", true, true, &crate::widget::mini_chart::MINI_CHART_DATA_SCHEMA),
+    PropertySchema::records("data", true, true, &crate::items::mini_chart::MINI_CHART_DATA_SCHEMA),
     PropertySchema::new("min_value", PropertyValueKind::UInt, true, true),
     PropertySchema::new("max_value", PropertyValueKind::UInt, true, true),
     // `MiniChart` supports a strict subset of `Chart`'s types: its own `set`

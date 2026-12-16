@@ -8,6 +8,11 @@ They are **generated scenes, not camera photographs**: this repository ships no 
 assets and the build environment has no network access. `tools/make_sample_photos.py` is the
 generator; it uses fixed seeds, so re-running it writes byte-identical files.
 
+`animation.gif` is a three-frame 120×80 GIF for the `animated_image` sample. Its frames are the
+`coast.jpg`, `forest.jpg` and `desert.jpg` scenes above, centre-cropped and quantised to 256
+colours, so it contains no external source material; the sample decodes it through the crate's
+real GIF decoder.
+
 ## Replacing them with real photographs
 
 Drop four files with the same names into this directory:

@@ -17,8 +17,6 @@ const LABEL_COLOR: Color = Color::rgb(55, 55, 55);
 const TITLE_COLOR: Color = Color::rgb(30, 30, 30);
 /// Height of the title band reserved above the polar canvas.
 const TITLE_BAND_HEIGHT: u32 = 20;
-/// Extra margin reserved for the angular/radial labels around the polar circle.
-const LABEL_MARGIN: f32 = 20.0;
 
 /// Polar chart container holding radial/angular scales and a z-ordered item registry.
 pub struct PolarChart {
@@ -157,27 +155,12 @@ impl PolarChart {
         self
     }
 
-    /// The drawing rectangle after the title band is removed.
-    fn content_rect_for(&self, rect: Rect) -> Rect {
-        if self.title.is_empty() {
-            return rect;
-        }
-        let band = TITLE_BAND_HEIGHT.min(rect.height);
-        Rect::new(
-            rect.x,
-            rect.y.saturating_add(band as i32),
-            rect.width,
-            rect.height.saturating_sub(band),
-        )
-    }
-
     /// Computes the current polar layout.
     ///
-    /// The title band and the label margin are reserved inside the chart rectangle so
-    /// angular tick labels are never clipped by the control's edges.
+    /// The plot area is the largest square centred in the chart rectangle after
+    /// subtracting `margin` on every side; the title is painted over the top band.
     pub fn layout(&self) -> PolarLayout {
-        let content = self.content_rect_for(self.canvas);
-        PolarLayout::new(content, self.margin + LABEL_MARGIN, self.radial_scale, self.angular_scale)
+        PolarLayout::new(self.canvas, self.margin, self.radial_scale, self.angular_scale)
     }
 
     /// Registers an item on top of the existing z order and returns its index.
@@ -244,13 +227,7 @@ impl PolarChart {
         let width = self.canvas.width.max(1);
         let height = self.canvas.height.max(1);
         let rect = Rect::new(0, 0, width, height);
-        let content = self.content_rect_for(rect);
-        let layout = PolarLayout::new(
-            content,
-            self.margin + LABEL_MARGIN,
-            self.radial_scale,
-            self.angular_scale,
-        );
+        let layout = PolarLayout::new(rect, self.margin, self.radial_scale, self.angular_scale);
         let mut ctx = SvgChartContext::new(width, height);
         if self.visible {
             self.draw_with_layout(&layout, rect, &mut ctx);
@@ -291,13 +268,15 @@ impl PolarChart {
                 continue;
             };
             let label = format_tick_value(value);
-            ctx.draw_text(&label, Point::from_f32(px + 3.0, py + 3.0), 9.0, AXIS_COLOR);
+            let x = (px + 3.0).clamp(min_x, max_x);
+            let y = (py + 3.0).clamp(min_y, max_y);
+            ctx.draw_text(&label, Point::from_f32(x, y), 9.0, AXIS_COLOR);
         }
         for angle in layout.angular_tick_values(self.angular_ticks) {
             let dir_x = angle.cos() as f32;
             let dir_y = -angle.sin() as f32;
-            let x = cx + dir_x * (radius + 9.0);
-            let y = cy + dir_y * (radius + 9.0);
+            let x = (cx + dir_x * (radius + 9.0)).clamp(min_x, max_x);
+            let y = (cy + dir_y * (radius + 9.0)).clamp(min_y, max_y);
             let label = format!("{:.0} deg", angle.to_degrees());
             ctx.draw_text(&label, Point::from_f32(x, y), 9.0, LABEL_COLOR);
         }

@@ -195,6 +195,8 @@ impl IconTint {
                 converted.as_slice()
             }
         };
+        // Resample through the shared implementation (`image::transform` re-exports
+        // `crate::resample::resize_rgba8`).
         let resized = crate::image::transform::resize_rgba8(
             source_bytes,
             src_width,

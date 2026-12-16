@@ -132,6 +132,14 @@ pub struct Gauge {
     thickness: u32,
     /// Threshold colour bands drawn on the track, in value units.
     zones: Vec<GaugeZone>,
+    /// Optional normal-range band `(low, high)` drawn on the track.
+    range: Option<(f32, f32)>,
+    /// Colour of the normal-range band.
+    range_color: Color,
+    /// Optional target marker value.
+    target: Option<f32>,
+    /// Colour of the target marker.
+    target_color: Color,
     /// Number of major tick marks plus one, i.e. the number of segments the sweep is divided into.
     tick_count: u32,
     /// Sweep start, in radians clockwise from 3 o'clock.
@@ -171,6 +179,10 @@ impl Gauge {
             unit: String::new(),
             thickness: 10,
             zones: Vec::new(),
+            range: None,
+            range_color: Color::rgb(44, 160, 44),
+            target: None,
+            target_color: Color::rgb(214, 39, 40),
             tick_count: TICK_COUNT,
             start_angle: SWEEP_START,
             end_angle: SWEEP_START + SWEEP,
@@ -250,6 +262,82 @@ impl Gauge {
         }
         self.base.request_redraw();
         Ok(())
+    }
+
+    /// The normal-range band, when set.
+    pub fn range(&self) -> Option<(f32, f32)> {
+        self.range
+    }
+
+    /// Sets the normal-range band `(low, high)`.
+    ///
+    /// Both bounds must be finite, ordered (`low <= high`) and inside
+    /// `[minimum, maximum]`; otherwise `OutOfRange` is returned and the previous
+    /// range stays in place.
+    pub fn set_range(&mut self, low: f32, high: f32) -> Result<(), CapabilityAccessError> {
+        if !low.is_finite()
+            || !high.is_finite()
+            || low > high
+            || low < self.minimum
+            || high > self.maximum
+        {
+            return Err(CapabilityAccessError::OutOfRange);
+        }
+        self.range = Some((low, high));
+        self.base.request_redraw();
+        Ok(())
+    }
+
+    /// Clears the normal-range band.
+    pub fn clear_range(&mut self) {
+        self.range = None;
+        self.base.request_redraw();
+    }
+
+    /// The normal-range band colour.
+    pub fn range_color(&self) -> Color {
+        self.range_color
+    }
+
+    /// Sets the normal-range band colour.
+    pub fn set_range_color(&mut self, color: Color) {
+        self.range_color = color;
+        self.base.request_redraw();
+    }
+
+    /// The target marker value, when set.
+    pub fn target(&self) -> Option<f32> {
+        self.target
+    }
+
+    /// Sets or clears the target marker.
+    pub fn set_target(&mut self, target: Option<f32>) -> Result<(), CapabilityAccessError> {
+        match target {
+            Some(value) if !value.is_finite() || value < self.minimum || value > self.maximum => {
+                Err(CapabilityAccessError::OutOfRange)
+            }
+            Some(value) => {
+                self.target = Some(value);
+                self.base.request_redraw();
+                Ok(())
+            }
+            None => {
+                self.target = None;
+                self.base.request_redraw();
+                Ok(())
+            }
+        }
+    }
+
+    /// The target marker colour.
+    pub fn target_color(&self) -> Color {
+        self.target_color
+    }
+
+    /// Sets the target marker colour.
+    pub fn set_target_color(&mut self, color: Color) {
+        self.target_color = color;
+        self.base.request_redraw();
     }
 
     /// Replaces the threshold colour bands on the track.
@@ -620,6 +708,21 @@ impl WidgetProperties for Gauge {
             "end_angle" => Ok(CapabilityValue::Float(f64::from(self.end_angle))),
             "needle_style" => Ok(CapabilityValue::String(self.needle_style.as_str().to_string())),
             "unit_label" => Ok(CapabilityValue::String(self.unit_label.clone())),
+            "range_low" => Ok(CapabilityValue::Float(f64::from(
+                self.range.map(|(low, _)| low).unwrap_or(f32::NAN),
+            ))),
+            "range_high" => Ok(CapabilityValue::Float(f64::from(
+                self.range.map(|(_, high)| high).unwrap_or(f32::NAN),
+            ))),
+            "target" => Ok(CapabilityValue::Float(f64::from(self.target.unwrap_or(f32::NAN)))),
+            "range_color" => Ok(CapabilityValue::String(format!(
+                "{},{},{},{}",
+                self.range_color.r, self.range_color.g, self.range_color.b, self.range_color.a
+            ))),
+            "target_color" => Ok(CapabilityValue::String(format!(
+                "{},{},{},{}",
+                self.target_color.r, self.target_color.g, self.target_color.b, self.target_color.a
+            ))),
             "animated" => Ok(CapabilityValue::Bool(self.animate)),
             _ => base_property_get(self, name),
         }
@@ -668,6 +771,7 @@ impl WidgetProperties for Gauge {
                 self.set_unit_label(expect_string(value)?);
                 Ok(())
             }
+            "target" => self.set_target(Some(expect_f32(value)?)),
             "zone_count" => Err(CapabilityAccessError::ReadOnlyProperty),
             "bands" => {
                 let mut bands = Vec::new();
@@ -724,6 +828,11 @@ impl WidgetProperties for Gauge {
             "end_angle",
             "needle_style",
             "unit_label",
+            "range_low",
+            "range_high",
+            "target",
+            "range_color",
+            "target_color",
             "animated",
             BASE_PROPERTY_NAMES
         ]
@@ -795,6 +904,29 @@ impl Draw for Gauge {
             }
         }
 
+        // The normal-range band sits between the threshold zones and the value arc.
+        if let Some((low, high)) = self.range {
+            if span > 0.0 {
+                let start = ((low - self.minimum) / span).clamp(0.0, 1.0);
+                let end = ((high - self.minimum) / span).clamp(0.0, 1.0);
+                if end > start {
+                    draw_arc_segments(
+                        ctx,
+                        center,
+                        radius,
+                        sweep_start + sweep * start,
+                        sweep_start + sweep * end,
+                        if is_enabled {
+                            self.range_color
+                        } else {
+                            self.range_color.with_alpha(110)
+                        },
+                        self.thickness,
+                    );
+                }
+            }
+        }
+
         let fraction = self.fraction();
         let zone_color = self
             .zones
@@ -811,6 +943,22 @@ impl Draw for Gauge {
                 zone_color.unwrap_or(accent),
                 self.thickness,
             );
+        }
+
+        // The target marker sits on the outer edge of the track.
+        if let Some(target) = self.target {
+            if span > 0.0 {
+                let target_fraction = ((target - self.minimum) / span).clamp(0.0, 1.0);
+                let angle = sweep_start + sweep * target_fraction;
+                let outer = radius + 2.0;
+                let inner = (radius - self.thickness as f32 - 2.0).max(1.0);
+                ctx.draw_line_stroke(
+                    point_on_circle(center, outer, angle),
+                    point_on_circle(center, inner, angle),
+                    self.target_color,
+                    2,
+                );
+            }
         }
 
         // The needle, when the caller asked for one. It is drawn over the track so it marks the

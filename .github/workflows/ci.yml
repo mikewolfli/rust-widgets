@@ -342,6 +342,32 @@ jobs:
           cargo clippy --manifest-path crates/rust-widgets-suites/Cargo.toml
           --all-features --all-targets -- -D warnings
 
+      # The plotting suite is also a nested package outside the root workspace, so it needs the
+      # same explicit three-part guard as the suites crate. `charts` without a device profile is
+      # the engine-only configuration, and `desktop` is the minimal widget-bearing profile.
+      - name: Cargo test (rust-widgets-plots, all features)
+        run: cargo test --manifest-path crates/rust-widgets-plots/Cargo.toml --all-features -q
+
+      - name: Cargo check (rust-widgets-plots, no features)
+        run: >-
+          cargo check --manifest-path crates/rust-widgets-plots/Cargo.toml
+          --no-default-features --lib
+
+      - name: Cargo check (rust-widgets-plots, charts only)
+        run: >-
+          cargo check --manifest-path crates/rust-widgets-plots/Cargo.toml
+          --no-default-features --features charts --lib
+
+      - name: Cargo check (rust-widgets-plots, desktop profile)
+        run: >-
+          cargo check --manifest-path crates/rust-widgets-plots/Cargo.toml
+          --no-default-features --features desktop --lib
+
+      - name: Cargo clippy (rust-widgets-plots, deny warnings)
+        run: >-
+          cargo clippy --manifest-path crates/rust-widgets-plots/Cargo.toml
+          --all-features --all-targets -- -D warnings
+
       - name: Profile build matrix
         run: |
           for profile in desktop tablet mobile mini embedded; do

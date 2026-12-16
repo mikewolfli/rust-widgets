@@ -5,8 +5,8 @@ use std::path::Path;
 
 use rust_widgets::core::Rect;
 use rust_widgets::widget::svg::render_to_svg;
+use rust_widgets_plots::spatial3d::Chart3D;
 use rust_widgets_plots::spatial3d::Surface3D;
-use rust_widgets_plots::widget::Chart3D;
 
 pub fn run() {
     let dir = Path::new("target/plots_demo");

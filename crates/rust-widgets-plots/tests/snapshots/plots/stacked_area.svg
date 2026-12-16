@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+<polygon points="0,200 53,200 107,200 160,200 213,200 267,200 320,200 320,153 267,162 213,159 160,148 107,139 53,139 0,150" fill="#1F77B4" fill-opacity="0.627" stroke="none" />
+<path d="M 0.00 150.00 L 53.00 139.00 L 107.00 139.00 L 160.00 148.00 L 213.00 159.00 L 267.00 162.00 L 320.00 153.00" fill="none" stroke="#1F77B4" stroke-opacity="1.000" stroke-width="1.50" />
+<polygon points="0,150 53,139 107,139 160,148 213,159 267,162 320,153 320,112 267,126 213,132 160,123 107,109 53,102 0,108" fill="#FF7F0E" fill-opacity="0.627" stroke="none" />
+<path d="M 0.00 108.00 L 53.00 102.00 L 107.00 109.00 L 160.00 123.00 L 213.00 132.00 L 267.00 126.00 L 320.00 112.00" fill="none" stroke="#FF7F0E" stroke-opacity="1.000" stroke-width="1.50" />
+<polygon points="0,108 53,102 107,109 160,123 213,132 267,126 320,112 320,96 267,109 213,111 160,99 107,83 53,77 0,88" fill="#2CA02C" fill-opacity="0.627" stroke="none" />
+<path d="M 0.00 88.00 L 53.00 77.00 L 107.00 83.00 L 160.00 99.00 L 213.00 111.00 L 267.00 109.00 L 320.00 96.00" fill="none" stroke="#2CA02C" stroke-opacity="1.000" stroke-width="1.50" />
+</svg>

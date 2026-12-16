@@ -100,6 +100,11 @@ impl SpectrogramItem {
         self.raster.is_some()
     }
 
+    /// Borrowed raster data, if present.
+    pub(crate) fn raster_ref(&self) -> Option<&dyn RasterData> {
+        self.raster.as_deref()
+    }
+
     /// Sets the colour map.
     pub fn set_color_map(&mut self, color_map: Box<dyn ColorMap>) {
         self.color_map = color_map;

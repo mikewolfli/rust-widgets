@@ -43,6 +43,7 @@ WIDGET_SRC = ROOT / "src" / "widget"
 KIND_SRC = ROOT / "src" / "widget" / "kind.rs"
 CAPABILITY_DIR = ROOT / "src" / "widget" / "capability" / "properties"
 DEFAULT_OUTPUT = ROOT / "control.md"
+PLOT_SNAPSHOTS = ROOT / "crates" / "rust-widgets-plots" / "tests" / "snapshots" / "plots"
 
 
 def read_capability_properties() -> str:
@@ -563,6 +564,28 @@ def main() -> int:
                 f"| `pair_{stem}` | `{primary}` | `{companion}` "
                 f"| ![{stem} (dark)](snapshots/svg/pair_{stem}.svg) "
                 f"| ![{stem} (light)](snapshots/svg/pair_{stem}.light.svg) |"
+            )
+        out.append("")
+
+    plot_snapshots = (
+        sorted(path.name for path in PLOT_SNAPSHOTS.glob("*.svg"))
+        if PLOT_SNAPSHOTS.is_dir()
+        else []
+    )
+    if plot_snapshots:
+        out.append(f"## 图表快照 / Plot snapshots ({len(plot_snapshots)})")
+        out.append("")
+        out.append(
+            "以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），"
+            "由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` / `UPDATE_SNAPSHOT=1` 更新。"
+        )
+        out.append("")
+        out.append("| 图表快照 | 预览 |")
+        out.append("|---|---|")
+        for name in plot_snapshots:
+            stem = name[:-4]
+            out.append(
+                f"| `{stem}` | ![plot {stem}](crates/rust-widgets-plots/tests/snapshots/plots/{name}) |"
             )
         out.append("")
 

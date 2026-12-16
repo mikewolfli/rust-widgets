@@ -168,7 +168,7 @@ pub trait ChartContext {
 ### LineChart（折线图）
 
 ```rust
-use rust_widgets_plots::widget::LineChart;
+use rust_widgets_plots::items::LineChart;
 use rust_widgets_plots::engine::{Chart, ChartSeries, DataPoint};
 use rust_widgets::core::{Color, Rect};
 use rust_widgets_plots::engine::svg::MemoryChartContext;
@@ -203,7 +203,7 @@ println!("命令数: {:?}", ctx.commands);
 ### BarChart（柱状图）
 
 ```rust
-use rust_widgets_plots::widget::BarChart;
+use rust_widgets_plots::items::BarChart;
 
 let mut chart = BarChart::new();
 chart.set_title("月度销售额".into());
@@ -240,7 +240,7 @@ chart.add_series(ChartSeries {
 ### PieChart（饼图）
 
 ```rust
-use rust_widgets_plots::widget::PieChart;
+use rust_widgets_plots::polar::PieChart;
 
 let mut chart = PieChart::new();
 chart.set_title("市场份额".into());
@@ -287,6 +287,16 @@ area.set_x_axis_label("月份".into());
 area.set_y_axis_label("下载量".into());
 area.add_series(download_data);
 ```
+
+---
+
+### 扩展图族：meter / polar / figure / 3D
+
+上面的五种 `ChartType` 图表是核心集合。plots crate 还提供仪表（meter）、极坐标（polar）、
+多图组合（figure）与 3D 等扩展图族，各自位于独立 feature 之后（`meter`、`polar`、`figure`、
+`spatial3d`）。模块布局与 feature 分组见 `crates/rust-widgets-plots/README.md`，可运行示例见
+`crates/rust-widgets-plots/examples/` 下的 `charts_demo`、`meter_demo`、`polar_demo`、
+`figure_demo` 与 `spatial3d_demo`。
 
 ---
 

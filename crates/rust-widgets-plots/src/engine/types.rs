@@ -14,6 +14,7 @@ use rust_widgets::core::{Color, Point, Rect};
 /// so every genuine point collapsed onto one pixel. There is no correct pixel for a non-finite
 /// datum, so the controls drop such samples rather than draw a lie; this predicate is the one place
 /// that decision is stated, shared by all three (principle #51: one rule, not three drifting copies).
+#[cfg(device_profile)]
 pub(crate) fn is_finite_sample(sample: (f64, f64)) -> bool {
     sample.0.is_finite() && sample.1.is_finite()
 }
@@ -21,6 +22,7 @@ pub(crate) fn is_finite_sample(sample: (f64, f64)) -> bool {
 /// Drops every non-finite sample from a `(x, y)` series, preserving order.
 ///
 /// See [`is_finite_sample`] for why a non-finite sample cannot be drawn.
+#[cfg(device_profile)]
 pub(crate) fn finite_samples(points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     points.into_iter().filter(|p| is_finite_sample(*p)).collect()
 }
@@ -58,7 +60,7 @@ pub struct ChartSeries {
 /// Two same-named enums exist in the control layer and are deliberately kept
 /// separate (principle #49):
 ///
-/// * `crate::widget::chart_surface::chart::ChartType` — `ChartWidget`'s four
+/// * `crate::engine::chart_surface::chart::ChartType` — `ChartWidget`'s four
 ///   runtime-switchable styles;
 /// * [`rust_widgets::widget::display_widgets::mini_chart::ChartType`] — `MiniChart`'s two
 ///   styles.
@@ -106,9 +108,69 @@ impl std::fmt::Display for ChartType {
 
 /// Which edge of a plot an attached axis sits on.
 ///
-/// The axis-picker companion owns the single definition (principle #54); this path is the chart
-/// model's historical spelling of the same type.
-pub use crate::companions::AxisEdge;
+/// This is the single definition (principle #54). The chart engine owns it so builds without a
+/// device profile (the `charts`-only configuration) still compile; the axis-picker companion and
+/// the chart model both re-export this type, so an assignment needs no conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AxisEdge {
+    /// The left edge — the usual primary Y axis.
+    #[default]
+    Left,
+    /// The right edge — the usual secondary Y axis.
+    Right,
+    /// The top edge.
+    Top,
+    /// The bottom edge — the usual X axis.
+    Bottom,
+}
+
+impl AxisEdge {
+    /// Every edge, in the order the picker cycles through them.
+    pub const ALL: [AxisEdge; 4] =
+        [AxisEdge::Left, AxisEdge::Right, AxisEdge::Top, AxisEdge::Bottom];
+
+    /// The published token used by the property contract.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AxisEdge::Left => "left",
+            AxisEdge::Right => "right",
+            AxisEdge::Top => "top",
+            AxisEdge::Bottom => "bottom",
+        }
+    }
+
+    /// Parses the published token.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "left" => Some(AxisEdge::Left),
+            "right" => Some(AxisEdge::Right),
+            "top" => Some(AxisEdge::Top),
+            "bottom" => Some(AxisEdge::Bottom),
+            _ => None,
+        }
+    }
+
+    /// The one-letter token painted in the compact series list.
+    pub fn token(self) -> &'static str {
+        match self {
+            AxisEdge::Left => "L",
+            AxisEdge::Right => "R",
+            AxisEdge::Top => "T",
+            AxisEdge::Bottom => "B",
+        }
+    }
+
+    /// The next edge in the click cycle.
+    #[cfg(device_profile)]
+    pub(crate) fn next(self) -> Self {
+        match self {
+            AxisEdge::Left => AxisEdge::Right,
+            AxisEdge::Right => AxisEdge::Top,
+            AxisEdge::Top => AxisEdge::Bottom,
+            AxisEdge::Bottom => AxisEdge::Left,
+        }
+    }
+}
 
 /// A secondary axis attached to a chart's plot.
 ///

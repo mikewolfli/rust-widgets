@@ -403,6 +403,30 @@ impl DateAxis {
     }
 }
 
+/// Formats Unix seconds as a calendar tick label.
+///
+/// The shortest form that still distinguishes the timestamp is used: a year
+/// boundary prints `YYYY`, a month boundary prints `YYYY-MM`, a midnight time prints
+/// `YYYY-MM-DD`, and other times include `HH:MM` (plus seconds when non-zero).
+/// Non-finite input returns `"NaN"`.
+pub fn format_date_tick(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return "NaN".to_string();
+    }
+    let (year, month, day, hour, minute, second) = civil_from_seconds(seconds);
+    if is_start_of_year(seconds) {
+        format!("{year:04}")
+    } else if is_start_of_month(seconds) {
+        format!("{year:04}-{month:02}")
+    } else if hour == 0 && minute == 0 && second.abs() < 1e-6 {
+        format!("{year:04}-{month:02}-{day:02}")
+    } else if second.abs() < 1e-6 {
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+    } else {
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{:02}", second.round() as i64)
+    }
+}
+
 /// Automatic date scale engine delegating to [`DateAxis`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct DateScaleEngine;
@@ -593,5 +617,21 @@ mod tests {
         assert_eq!(nice_step(10.0, 5), 2.0);
         assert_eq!(nice_step(1.0, 10), 0.1);
         assert_eq!(nice_step(0.0, 5), 1.0);
+    }
+
+    #[test]
+    fn date_tick_labels_use_shortest_calendar_form() {
+        assert_eq!(format_date_tick(seconds_from_civil(2024, 1, 1, 0, 0, 0.0)), "2024");
+        assert_eq!(format_date_tick(seconds_from_civil(2024, 3, 1, 0, 0, 0.0)), "2024-03");
+        assert_eq!(format_date_tick(seconds_from_civil(2024, 3, 15, 0, 0, 0.0)), "2024-03-15");
+        assert_eq!(
+            format_date_tick(seconds_from_civil(2024, 3, 15, 13, 45, 0.0)),
+            "2024-03-15 13:45"
+        );
+        assert_eq!(
+            format_date_tick(seconds_from_civil(2024, 3, 15, 13, 45, 9.0)),
+            "2024-03-15 13:45:09"
+        );
+        assert_eq!(format_date_tick(f64::NAN), "NaN");
     }
 }

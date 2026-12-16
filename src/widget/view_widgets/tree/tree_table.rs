@@ -260,6 +260,8 @@ pub struct TreeTable {
     model_connection_scope: ConnectionScope,
     expanded_paths: HashSet<Vec<usize>>,
     visible_rows: Vec<VisibleRow>,
+    /// The first-column labels of the visible rows, kept in step with the projection.
+    search_rows: Vec<String>,
     row_height: u32,
     column_width: u32,
     /// Per-column width overrides (V-13). `column_width` stays the fallback/default.
@@ -387,7 +389,33 @@ pub struct TreeTable {
 /// The shared slot and subscription an attached tree find bar reports through.
 struct TreeFindBarBinding {
     matches: Arc<std::sync::Mutex<Option<usize>>>,
+    /// The shared source cell the bar reads, refreshed when the projection changes.
+    source:
+        Option<Arc<std::sync::Mutex<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>>>,
     _scope: ConnectionScope,
+}
+
+/// A snapshot of a tree table's visible first-column labels.
+struct VisibleTreeTableRows {
+    rows: Arc<Vec<String>>,
+}
+
+impl crate::widget::companions::TreeSearchSource for VisibleTreeTableRows {
+    fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+    fn row_label(&self, row: usize) -> &str {
+        self.rows.get(row).map(String::as_str).unwrap_or("")
+    }
+}
+
+impl crate::widget::companions::TreeSearchSource for TreeTable {
+    fn row_count(&self) -> usize {
+        self.search_rows.len()
+    }
+    fn row_label(&self, row: usize) -> &str {
+        self.search_rows.get(row).map(String::as_str).unwrap_or("")
+    }
 }
 
 /// The live link between a [`TreeTable`] and a
@@ -516,7 +544,19 @@ impl TreeTable {
             *sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(*row);
             redraw.emit();
         });
-        self.tree_find_bar = Some(TreeFindBarBinding { matches, _scope: scope });
+        // A queued match must not survive the bar's close (W10-09).
+        let closed_sink = Arc::clone(&matches);
+        let closed_redraw = self.base.redraw_requested_signal().clone();
+        bar.closed.connect_scoped(&scope, move |_| {
+            *closed_sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            closed_redraw.emit();
+        });
+        // Bind the bar to this table's visible row labels (W10-02).
+        self.rebuild_search_rows();
+        let source = Arc::new(VisibleTreeTableRows { rows: Arc::new(self.search_rows.clone()) });
+        bar.set_source(source);
+        let source = Some(bar.source_handle());
+        self.tree_find_bar = Some(TreeFindBarBinding { matches, source, _scope: scope });
     }
 
     /// Stops following the attached find bar; the selection stays where it is.
@@ -1138,6 +1178,7 @@ impl TreeTable {
             model_connection_scope: ConnectionScope::new(),
             expanded_paths: HashSet::new(),
             visible_rows: Vec::new(),
+            search_rows: Vec::new(),
             row_height: 20,
             column_width: 140,
             column_widths: Vec::new(),
@@ -1241,6 +1282,8 @@ impl TreeTable {
         self.model = None;
         self.expanded_paths.clear();
         self.visible_rows.clear();
+        self.search_rows.clear();
+        self.publish_tree_search_source();
         self.selected_row = None;
         self.editing = None;
         self.projection_changed.emit(0);
@@ -1847,6 +1890,7 @@ impl TreeTable {
         self.visible_rows.splice(row.saturating_add(1)..row.saturating_add(1), added);
         self.projection_truncated = false;
         self.restore_selection_by_path(previous_path);
+        self.rebuild_search_rows();
         self.projection_changed.emit(self.visible_rows.len());
         true
     }
@@ -1857,6 +1901,9 @@ impl TreeTable {
         let before = self.visible_rows.len();
         self.visible_rows.retain(|row| !Self::is_descendant_of(&row.path, path));
         let removed = before.saturating_sub(self.visible_rows.len());
+        if removed > 0 {
+            self.rebuild_search_rows();
+        }
         if self.windowed_projection && self.projection_truncated {
             // The rows below the removed section were never materialized; refill the window.
             return false;
@@ -1938,6 +1985,36 @@ impl TreeTable {
         self.model.as_ref().map(|model| model.child_count(path) > 0).unwrap_or(false)
     }
 
+    /// Rebuilds the visible first-column labels and publishes them to an attached find bar (W10-02).
+    fn rebuild_search_rows(&mut self) {
+        let mut rows = Vec::with_capacity(self.visible_rows.len());
+        if let Some(model) = self.model.clone() {
+            for visible in &self.visible_rows {
+                let mut text = String::new();
+                if !model.fill_data(&visible.path, 0, &mut text) {
+                    if let Some(value) = model.data(&visible.path, 0) {
+                        text.push_str(&value);
+                    }
+                }
+                rows.push(text);
+            }
+        }
+        self.search_rows = rows;
+        self.publish_tree_search_source();
+    }
+
+    /// Writes the current visible-row labels into an attached bar's shared source cell.
+    fn publish_tree_search_source(&self) {
+        let Some(binding) = self.tree_find_bar.as_ref() else {
+            return;
+        };
+        let Some(handle) = binding.source.as_ref() else {
+            return;
+        };
+        let source = Arc::new(VisibleTreeTableRows { rows: Arc::new(self.search_rows.clone()) });
+        *handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(source);
+    }
+
     fn rebuild_projection(&mut self) {
         let previous_selection = self.selected_row;
         // A row index names the *previous* projection. A rebuild can renumber the same rows
@@ -1953,6 +2030,7 @@ impl TreeTable {
         let mut next = Vec::new();
         let Some(model) = self.model.clone() else {
             self.visible_rows = next;
+            self.rebuild_search_rows();
             self.projection_truncated = false;
             self.selected_row = None;
             self.hovered_row = None;
@@ -1974,6 +2052,7 @@ impl TreeTable {
         }
 
         self.visible_rows = next;
+        self.rebuild_search_rows();
         self.projection_truncated = truncated;
         self.selected_row = selected_path
             .and_then(|path| self.visible_rows.iter().position(|row| row.path == path));
@@ -4386,5 +4465,31 @@ mod tests {
         bar.match_changed.emit(1);
         assert!(!table.poll_tree_find_bar(), "a detached bar moves nothing");
         assert_eq!(table.selected_row(), Some(0));
+    }
+
+    /// The table itself is a `TreeSearchSource` over its visible rows, attach binds it (W10-02),
+    /// and `closed` drops any queued match (W10-09).
+    #[test]
+    fn an_attached_tree_find_bar_binds_the_visible_rows_and_clears_on_close() {
+        use crate::widget::companions::TreeSearchSource;
+
+        let mut table = TreeTable::new(Rect::new(0, 0, 240, 200));
+        table.set_model(Arc::new(SampleTreeTableModel));
+        assert_eq!(TreeSearchSource::row_count(&table), 2);
+        assert_eq!(TreeSearchSource::row_label(&table, 1), "1:0");
+
+        let mut bar = crate::widget::companions::TreeFindBar::new(Rect::new(0, 0, 200, 28));
+        table.attach_tree_find_bar(&bar);
+        bar.open();
+        bar.set_query("1:0");
+        assert_eq!(bar.match_count(), 1);
+        assert_eq!(bar.find_next(), Some(1), "attach bound the table's visible rows");
+        assert!(table.poll_tree_find_bar());
+        assert_eq!(table.selected_row(), Some(1));
+
+        bar.match_changed.emit(0);
+        bar.close();
+        assert!(!table.poll_tree_find_bar(), "closing the bar clears the queued match");
+        assert_eq!(table.selected_row(), Some(1), "the earlier selection stays");
     }
 }

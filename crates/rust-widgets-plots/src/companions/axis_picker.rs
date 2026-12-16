@@ -71,69 +71,9 @@ const PICKER_PADDING_H: u32 = 6;
 
 /// One edge of a chart's plot area.
 ///
-/// # Canonical definition
-///
-/// This is the single definition (principle #54). `chart_widgets::AxisEdge` re-exports it, so an
-/// assignment made here is accepted by the chart model without a conversion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AxisEdge {
-    /// The left edge — the usual primary Y axis.
-    #[default]
-    Left,
-    /// The right edge — the usual secondary Y axis.
-    Right,
-    /// The top edge.
-    Top,
-    /// The bottom edge — the usual X axis.
-    Bottom,
-}
-
-impl AxisEdge {
-    /// Every edge, in the order the picker cycles through them.
-    pub const ALL: [AxisEdge; 4] =
-        [AxisEdge::Left, AxisEdge::Right, AxisEdge::Top, AxisEdge::Bottom];
-
-    /// The published token used by the property contract.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AxisEdge::Left => "left",
-            AxisEdge::Right => "right",
-            AxisEdge::Top => "top",
-            AxisEdge::Bottom => "bottom",
-        }
-    }
-
-    /// Parses the published token.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "left" => Some(AxisEdge::Left),
-            "right" => Some(AxisEdge::Right),
-            "top" => Some(AxisEdge::Top),
-            "bottom" => Some(AxisEdge::Bottom),
-            _ => None,
-        }
-    }
-
-    /// The one-letter token painted in the compact series list.
-    pub fn token(self) -> &'static str {
-        match self {
-            AxisEdge::Left => "L",
-            AxisEdge::Right => "R",
-            AxisEdge::Top => "T",
-            AxisEdge::Bottom => "B",
-        }
-    }
-
-    /// The next edge in the click cycle.
-    fn next(self) -> Self {
-        match self {
-            AxisEdge::Left => AxisEdge::Right,
-            AxisEdge::Right => AxisEdge::Top,
-            AxisEdge::Top => AxisEdge::Bottom,
-            AxisEdge::Bottom => AxisEdge::Left,
-        }
-    }
-}
+/// The chart engine owns the single definition (principle #54); this companion re-exports it so
+/// an assignment made here is accepted by the chart model without a conversion.
+pub use crate::engine::types::AxisEdge;
 
 /// The descriptor the chart keeps for one edge.
 #[derive(Debug, Clone, PartialEq)]

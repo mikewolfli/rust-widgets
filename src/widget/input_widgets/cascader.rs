@@ -35,16 +35,22 @@
 //! (`"cascader"`), from a CSS selector (`Cascader`), and through the typed
 //! `create_cascader` on `ControlBackend`.
 
+#[cfg(full_widgets)]
+use crate::compat::{format, lock, Arc, Mutex};
 use crate::compat::{Instant, RefCell, String, ToString, Vec};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler, WheelScroll};
 use crate::render::RenderContext;
+#[cfg(full_widgets)]
+use crate::signal::ConnectionScope;
 use crate::signal::Signal1;
 use crate::widget::capability::coercion::{expect_bool, expect_string, expect_usize};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+#[cfg(full_widgets)]
+use crate::widget::companions::{DropDownPopupHost, PopupItem as HostPopupItem};
 use crate::widget::metrics::{dimensions, focus_ring_color, FocusRing, FOCUS_RING_WIDTH};
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
@@ -305,6 +311,23 @@ pub struct Cascader {
     levels_revision: u64,
     /// Per-level row indices of the open overlay, rebuilt once per revision (I-P12).
     level_rows: RefCell<LevelRows>,
+    /// The shared pop-up host this cascader keeps in step, when one is attached.
+    #[cfg(full_widgets)]
+    popup_host: Option<PopupHostBinding>,
+}
+
+/// The live link between a [`Cascader`] and a [`DropDownPopupHost`].
+///
+/// The host mirrors the rows of the deepest browsed level, anchored to that column, and an
+/// activation maps back through [`Cascader::choose_at`].
+#[cfg(full_widgets)]
+struct PopupHostBinding {
+    /// The pop-up surface kept in step with this control.
+    host: DropDownPopupHost,
+    /// The level and sibling index the host activated since the last poll.
+    clicked: Arc<Mutex<Option<(usize, usize)>>>,
+    /// The subscription, dropped with the binding so a detach leaves no slot behind.
+    _scope: ConnectionScope,
 }
 
 /// The open overlay's row indices, per level (I-P12).
@@ -354,7 +377,188 @@ impl Cascader {
             type_ahead_started: None,
             levels_revision: 0,
             level_rows: RefCell::new(LevelRows::default()),
+            #[cfg(full_widgets)]
+            popup_host: None,
         }
+    }
+
+    /// The rectangle the host panel hangs from: the top of the deepest open column.
+    #[cfg(full_widgets)]
+    fn popup_anchor(&self) -> Rect {
+        let level = self.expanded_path.len();
+        let rows = self.level_visible_row_count(level).max(1);
+        let column = self.level_rect_for(level, rows);
+        Rect::new(column.x, column.y, column.width, 0)
+    }
+
+    /// The rows of the deepest browsed level, plus the highlighted row position.
+    #[cfg(full_widgets)]
+    fn popup_host_items(&self) -> (Vec<HostPopupItem>, Option<usize>) {
+        let level = self.expanded_path.len();
+        let Some(siblings) = self.siblings_at(level) else {
+            return (Vec::new(), None);
+        };
+        let browsed = self.expanded_path.get(level).copied();
+        let mut items: Vec<HostPopupItem> = Vec::new();
+        let mut selected: Option<usize> = None;
+        self.with_level_filtered(level, |rows, count| {
+            if rows.is_empty() {
+                for index in 0..count.min(siblings.len()) {
+                    if let Some(option) = siblings.get(index) {
+                        if browsed == Some(index) {
+                            selected = Some(items.len());
+                        }
+                        items.push(
+                            HostPopupItem::new(format!("{level}:{index}"), option.label.clone())
+                                .with_enabled(option.enabled),
+                        );
+                    }
+                }
+            } else {
+                for &index in rows {
+                    if let Some(option) = siblings.get(index) {
+                        if browsed == Some(index) {
+                            selected = Some(items.len());
+                        }
+                        items.push(
+                            HostPopupItem::new(format!("{level}:{index}"), option.label.clone())
+                                .with_enabled(option.enabled),
+                        );
+                    }
+                }
+            }
+        });
+        (items, selected)
+    }
+
+    /// Follows a [`DropDownPopupHost`] with this control's open state, anchor, rows and highlight.
+    ///
+    /// This is the companion binding for COMP-A8. The host mirrors the rows of the deepest
+    /// browsed level (ids are `level:index`, so an activation maps back to [`Self::choose_at`]),
+    /// its open state follows [`Self::is_expanded`], and its anchor is that column's top edge.
+    /// [`Self::poll_drop_down_popup_host`] repeats the comparison on every paint and event, so
+    /// browsing, closing and replacing the options reach the host without host bookkeeping.
+    /// Attaching replaces any previous host.
+    #[cfg(full_widgets)]
+    pub fn attach_drop_down_popup_host(&mut self, mut host: DropDownPopupHost) {
+        let clicked = Arc::new(Mutex::new(None));
+        let sink = Arc::clone(&clicked);
+        let scope = ConnectionScope::new();
+        let redraw = self.base.redraw_requested_signal().clone();
+        host.item_clicked.connect_scoped(&scope, move |item| {
+            let mut parts = item.id.split(':');
+            let level = parts.next().and_then(|part| part.parse::<usize>().ok());
+            let index = parts.next().and_then(|part| part.parse::<usize>().ok());
+            if let (Some(level), Some(index)) = (level, index) {
+                *lock(&sink) = Some((level, index));
+                // A host activation is a command, so the poll that applies it runs next frame.
+                redraw.emit();
+            }
+        });
+        let (items, selected) = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        let open = self.is_expanded();
+        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached pop-up host and returns it.
+    #[cfg(full_widgets)]
+    pub fn detach_drop_down_popup_host(&mut self) -> Option<DropDownPopupHost> {
+        let binding = self.popup_host.take()?;
+        self.base.request_redraw();
+        Some(binding.host)
+    }
+
+    /// Whether a [`DropDownPopupHost`] is attached.
+    #[cfg(full_widgets)]
+    pub fn is_drop_down_popup_host_attached(&self) -> bool {
+        self.popup_host.is_some()
+    }
+
+    /// The attached pop-up host, if any.
+    #[cfg(full_widgets)]
+    pub fn drop_down_popup_host(&self) -> Option<&DropDownPopupHost> {
+        self.popup_host.as_ref().map(|binding| &binding.host)
+    }
+
+    /// The attached pop-up host for editing, if any.
+    #[cfg(full_widgets)]
+    pub fn drop_down_popup_host_mut(&mut self) -> Option<&mut DropDownPopupHost> {
+        self.popup_host.as_mut().map(|binding| &mut binding.host)
+    }
+
+    /// Applies the control's pop-up state to the attached host and drains an activation.
+    ///
+    /// Returns whether the host's open state, anchor, rows or highlight changed, or an activation
+    /// was applied. A second call with nothing pending returns `false`.
+    #[cfg(full_widgets)]
+    pub fn poll_drop_down_popup_host(&mut self) -> bool {
+        if self.popup_host.is_none() {
+            return false;
+        }
+        let (items, selected) = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        let open = self.is_expanded();
+        let Some(binding) = self.popup_host.as_mut() else {
+            return false;
+        };
+        let mut changed =
+            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let pending = lock(&binding.clicked).take();
+        if let Some((level, index)) = pending {
+            let _ = self.choose_at(level, index);
+            changed = true;
+            let (items, selected) = self.popup_host_items();
+            let anchor = self.popup_anchor();
+            let open = self.is_expanded();
+            if let Some(binding) = self.popup_host.as_mut() {
+                changed |=
+                    Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+            }
+        }
+        changed
+    }
+
+    /// Writes `open = false` into the attached pop-up host without waiting for the next poll.
+    #[cfg(full_widgets)]
+    fn close_attached_popup_host(&mut self) {
+        let (items, selected) = self.popup_host_items();
+        let anchor = self.popup_anchor();
+        if let Some(binding) = self.popup_host.as_mut() {
+            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+        }
+    }
+
+    /// Writes `open`, `anchor`, `items` and `selected` into `host`, returning whether anything
+    /// moved. Kept free of `&self` so a poll can hold a mutable borrow of the binding.
+    #[cfg(full_widgets)]
+    fn push_popup_host_state(
+        host: &mut DropDownPopupHost,
+        items: Vec<HostPopupItem>,
+        anchor: Rect,
+        open: bool,
+        selected: Option<usize>,
+    ) -> bool {
+        let mut changed = false;
+        if host.items() != items.as_slice() {
+            host.set_items(items);
+            changed = true;
+        }
+        if open {
+            if !host.is_open() || host.anchor_rect() != anchor {
+                host.open_at(anchor);
+                changed = true;
+            }
+            if host.highlighted_index() != selected {
+                changed |= host.set_highlighted_index(selected);
+            }
+        } else if host.is_open() {
+            host.close();
+            changed = true;
+        }
+        changed
     }
 
     /// The text painted while nothing is selected (I-11).
@@ -1246,6 +1450,13 @@ impl Widget for Cascader {
         &mut self.base
     }
 
+    /// Closes any attached pop-up host before the control stops receiving frames.
+    fn hide(&mut self) {
+        #[cfg(full_widgets)]
+        self.close_attached_popup_host();
+        self.base_mut().hide();
+    }
+
     fn size_hint(&self) -> Size {
         Size::new(dimensions::CASCADER_DEFAULT_WIDTH, dimensions::CASCADER_DEFAULT_HEIGHT)
     }
@@ -1529,6 +1740,10 @@ impl OverlayPalette {
 
 impl Draw for Cascader {
     fn draw(&mut self, context: &mut RenderContext) {
+        // Keep the attached pop-up host on this control's open state, rows and highlight before
+        // the frame is painted.
+        #[cfg(full_widgets)]
+        let _ = self.poll_drop_down_popup_host();
         let rect = self.geometry();
         if rect.width == 0 || rect.height == 0 {
             return;
@@ -1938,6 +2153,10 @@ impl Cascader {
 
 impl EventHandler for Cascader {
     fn handle_event(&mut self, event: &Event) {
+        // A host activation is a shared write, drained before routing so this event and the next
+        // frame see the chosen row.
+        #[cfg(full_widgets)]
+        let _ = self.poll_drop_down_popup_host();
         self.base.handle_event(event);
         if !self.base.is_enabled() {
             return;
@@ -3361,5 +3580,36 @@ mod tests {
             c.set("selected_paths", CapabilityValue::Tuple(vec![])),
             Err(CapabilityAccessError::ReadOnlyProperty)
         );
+    }
+
+    /// The attached pop-up host mirrors the browsed level and routes its choice back.
+    #[test]
+    #[cfg(full_widgets)]
+    fn the_popup_host_follows_the_cascader_and_applies_its_choice() {
+        let mut c = Cascader::new(Rect::new(0, 0, 200, 100));
+        c.set_options(vec![CascaderOption::new("a", "Alpha"), CascaderOption::new("b", "Beta")]);
+        c.attach_drop_down_popup_host(DropDownPopupHost::new(Rect::new(0, 0, 400, 200)));
+        assert!(c.is_drop_down_popup_host_attached());
+        {
+            let host = c.drop_down_popup_host().expect("attached");
+            assert_eq!(host.items().len(), 2, "the root level rows are pushed");
+            assert!(!host.is_open());
+        }
+        assert!(!c.poll_drop_down_popup_host());
+
+        c.expand();
+        assert!(c.poll_drop_down_popup_host(), "opening reaches the host");
+        assert!(c.drop_down_popup_host().expect("attached").is_open());
+        assert!(!c.poll_drop_down_popup_host());
+
+        assert!(c.drop_down_popup_host_mut().expect("attached").activate(1));
+        assert!(c.poll_drop_down_popup_host(), "the host choice is applied");
+        assert_eq!(c.selected_path(), &[1]);
+        assert!(!c.is_expanded(), "choosing a leaf closes the overlay");
+        assert!(!c.drop_down_popup_host().expect("attached").is_open());
+
+        let _ = c.detach_drop_down_popup_host().expect("detached");
+        assert!(!c.is_drop_down_popup_host_attached());
+        assert!(!c.poll_drop_down_popup_host());
     }
 }

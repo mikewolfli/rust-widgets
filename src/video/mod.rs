@@ -5,8 +5,10 @@
 //!
 //! # Reachability
 //!
-//! **State:** Production callers: `crates/rust-widgets-suites/src/media_playback/media_player/media_player.rs:42` (the master clock),
-//! `src/video/engine.rs:176` (`VideoEngine::tick_frame`). The decoder itself is behind `--features video`.
+//! **State:** Reserved: a standalone, host-driven video engine and decoder family behind
+//! `--features video`. No in-crate widget or suite constructs `VideoEngine` — `MediaPlayer`
+//! shares only the `core::MediaClock` type, not this module — so the host opens an engine and
+//! drives `tick_frame` directly, as `engine.rs` documents on `VideoEngine`.
 
 /// Codec-agnostic decoder interface plus the built-in MJPEG and
 /// frame-buffer decoders.

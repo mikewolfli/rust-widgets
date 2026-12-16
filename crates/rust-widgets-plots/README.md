@@ -20,15 +20,22 @@ reverse. A host adds the path dependency and picks exactly one device profile
 ## Layout
 
 - `base/` — interval, samples, clipping, color maps, scales, series, rasters, splines
-- `engine/` — migrated engine plus item traits, point mapping, layout, legend, export
-- `items/` — 2D plot item family
+- `engine/` — migrated engine plus item traits, point mapping, layout, legend, export, chart surface and `Plot2D` control
+- `items/` — 2D plot item family and chart controls (`LineChart`, `BarChart`, `Heatmap`, `Sparkline`, `MiniChart`), plus `AnnotationItem`, `BulletChartItem`, `WaterfallItem`, `ColorBarItem`, `HexbinItem`, `ViolinItem`, `StackedAreaItem`
 - `interact/` — selection, picker, zoom/pan/rescale and data point picking
-- `polar/` — polar plot family (`polar` feature)
-- `meter/` — gauge/dial/meter family (`meter` feature)
-- `figure/` — multi-plot containers (`figure` feature)
-- `spatial3d/` — 3D data and rendering (`spatial3d` feature)
-- `widget/` — migrated chart controls and new plot containers
+- `polar/` — polar plot family and controls (`polar` feature)
+- `meter/` — gauge/dial/meter family and `RangeGauge` (`meter` feature)
+- `figure/` — multi-plot containers and controls (`figure` feature)
+- `spatial3d/` — 3D data, rendering and the `Chart3D` control (`spatial3d` feature)
 - `companions/` — `AxisPicker` family
+
+## Session API versus direct `Plot2D`
+
+`engine::PlotSession` is the convenient stateful front end: it tracks the active axes and
+the colour cycle, and its `plot`/`bar`/`scatter` helpers lower to the same `items` primitives
+and delegate SVG/PNG/PDF export to the existing engine paths. `engine::plot2d::Plot2D` is
+the composable model underneath; hosts that need direct item composition keep using it.
+The session never renders on its own path.
 
 ## Capability schema export
 

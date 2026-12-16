@@ -6,8 +6,8 @@ use std::path::Path;
 use rust_widgets::core::Rect;
 use rust_widgets::widget::svg::render_to_svg;
 use rust_widgets_plots::base::PolarPoint;
+use rust_widgets_plots::polar::PolarChart;
 use rust_widgets_plots::polar::{PolarCurve, PolarGrid, PolarMarker};
-use rust_widgets_plots::widget::PolarChart;
 
 pub fn run() {
     let dir = Path::new("target/plots_demo");

@@ -13,6 +13,18 @@ use crate::engine::types::ChartContext;
 pub use super::symbols::BarSymbol;
 use super::util::{clamp_to_canvas, format_number, is_finite_point, BoundsAccumulator, DirtyFlag};
 
+/// Normalisation applied to histogram bin heights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistogramNormalization {
+    /// Raw counts (default).
+    #[default]
+    Counts,
+    /// Probability density: `count / (total * bin_width)` so the bars integrate to `1`.
+    Density,
+    /// Running cumulative counts.
+    Cumulative,
+}
+
 /// A histogram item: each [`IntervalSample`] is one bin whose horizontal span is
 /// the sample interval and whose height is the sample value above the baseline.
 pub struct HistogramItem {
@@ -23,6 +35,7 @@ pub struct HistogramItem {
     outline_color: Option<Color>,
     baseline: f64,
     symbol: BarSymbol,
+    normalization: HistogramNormalization,
     dirty: DirtyFlag,
 }
 
@@ -37,8 +50,94 @@ impl HistogramItem {
             outline_color: None,
             baseline: 0.0,
             symbol: BarSymbol::Rect,
+            normalization: HistogramNormalization::Counts,
             dirty: DirtyFlag::new(),
         }
+    }
+
+    /// Builds a histogram with explicit normalisation and optional range limit.
+    ///
+    /// `range` replaces the automatic value extent; values outside it are
+    /// dropped. `Cumulative` sums raw counts and `Density` normalises by total
+    /// count and bin width so the bar area sums to `1.0`.
+    pub fn from_values_with_options(
+        title: impl Into<String>,
+        values: &[f64],
+        bin_count: usize,
+        normalization: HistogramNormalization,
+        range: Option<Interval>,
+    ) -> Self {
+        let mut finite: Vec<f64> =
+            values.iter().copied().filter(|value| value.is_finite()).collect();
+        let (min, max) = match range.filter(Interval::is_valid) {
+            Some(limit) => {
+                finite.retain(|value| *value >= limit.min && *value <= limit.max);
+                (limit.min, limit.max)
+            }
+            None => {
+                if finite.is_empty() {
+                    let mut item = Self::new(title, Vec::new());
+                    item.normalization = normalization;
+                    return item;
+                }
+                let mut min = finite[0];
+                let mut max = finite[0];
+                for value in &finite[1..] {
+                    min = min.min(*value);
+                    max = max.max(*value);
+                }
+                (min, max)
+            }
+        };
+        if finite.is_empty() {
+            let mut item = Self::new(title, Vec::new());
+            item.normalization = normalization;
+            return item;
+        }
+        let bins = bin_count.max(1);
+        if (max - min).abs() <= f64::EPSILON {
+            let width = 1.0;
+            let interval = Interval::new(min - 0.5, max + 0.5);
+            let total = finite.len() as f64;
+            let value = match normalization {
+                HistogramNormalization::Counts => total,
+                HistogramNormalization::Density => total / (total * width),
+                HistogramNormalization::Cumulative => total,
+            };
+            let mut item = Self::new(title, vec![IntervalSample::new(interval, value)]);
+            item.normalization = normalization;
+            return item;
+        }
+        let width = (max - min) / bins as f64;
+        let mut counts = vec![0usize; bins];
+        for value in &finite {
+            let index = (((value - min) / width).floor() as isize).clamp(0, bins as isize - 1);
+            counts[index as usize] += 1;
+        }
+        let total = finite.len() as f64;
+        let mut running = 0usize;
+        let samples: Vec<IntervalSample> = counts
+            .into_iter()
+            .enumerate()
+            .map(|(index, count)| {
+                running += count;
+                let value = match normalization {
+                    HistogramNormalization::Counts => count as f64,
+                    HistogramNormalization::Density => count as f64 / (total * width),
+                    HistogramNormalization::Cumulative => running as f64,
+                };
+                let lo = min + width * index as f64;
+                IntervalSample::new(Interval::new(lo, lo + width), value)
+            })
+            .collect();
+        let mut item = Self::new(title, samples);
+        item.normalization = normalization;
+        item
+    }
+
+    /// The normalisation mode this histogram was built with.
+    pub fn normalization(&self) -> HistogramNormalization {
+        self.normalization
     }
 
     /// Builds a histogram by binning raw scalar values into `bin_count` equal bins.
@@ -345,6 +444,62 @@ mod tests {
         assert_eq!(constant.samples().len(), 1);
         assert_eq!(constant.samples()[0].value, 3.0);
         assert!(HistogramItem::from_values("nan", &[f64::NAN], 2).samples().is_empty());
+    }
+
+    #[test]
+    fn normalization_and_range_options() {
+        let values = [0.5, 1.5, 2.5, 3.5, 4.5, 8.0, 12.0];
+        let limit = Interval::new(0.0, 5.0);
+        let limited = HistogramItem::from_values_with_options(
+            "limited",
+            &values,
+            5,
+            HistogramNormalization::Counts,
+            Some(limit),
+        );
+        assert_eq!(limited.normalization(), HistogramNormalization::Counts);
+        let total: f64 = limited.samples().iter().map(|sample| sample.value).sum();
+        assert_eq!(total, 5.0, "values outside the range are dropped");
+        assert!(limited
+            .samples()
+            .iter()
+            .all(|sample| sample.interval.min >= 0.0 && sample.interval.max <= 5.0 + 1e-9));
+
+        let density = HistogramItem::from_values_with_options(
+            "density",
+            &values,
+            5,
+            HistogramNormalization::Density,
+            Some(limit),
+        );
+        assert_eq!(density.normalization(), HistogramNormalization::Density);
+        let area: f64 = density
+            .samples()
+            .iter()
+            .map(|sample| sample.value * (sample.interval.max - sample.interval.min))
+            .sum();
+        assert!((area - 1.0).abs() < 1e-9, "density integrates to one: {area}");
+
+        let cumulative = HistogramItem::from_values_with_options(
+            "cumulative",
+            &values,
+            5,
+            HistogramNormalization::Cumulative,
+            Some(limit),
+        );
+        let heights: Vec<f64> = cumulative.samples().iter().map(|sample| sample.value).collect();
+        assert!(heights.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert_eq!(heights.last().copied(), Some(5.0));
+
+        let empty = HistogramItem::from_values_with_options(
+            "empty",
+            &[],
+            4,
+            HistogramNormalization::Density,
+            None,
+        );
+        assert!(empty.samples().is_empty());
+        assert_eq!(empty.normalization(), HistogramNormalization::Density);
     }
 
     #[test]

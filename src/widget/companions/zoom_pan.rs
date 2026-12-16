@@ -68,6 +68,8 @@ impl ZoomMode {
 pub struct ZoomPanController {
     base: BaseWidget,
     zoom_level: f32,
+    /// The multiplicative step used by `zoom_in`, `zoom_out` and the wheel (W10-16).
+    zoom_step: f32,
     pan_offset: Point,
     zoom_mode: ZoomMode,
     min_zoom: f32,
@@ -89,6 +91,7 @@ impl ZoomPanController {
         Self {
             base: BaseWidget::new(WidgetKind::ZoomPanController, geometry, "ZoomPanController"),
             zoom_level: 1.0,
+            zoom_step: 1.25,
             pan_offset: Point::new(0, 0),
             zoom_mode: ZoomMode::Free,
             min_zoom: 0.05,
@@ -117,6 +120,7 @@ impl ZoomPanController {
             self.zoom_level = zoom_level;
             self.base.request_redraw();
             self.zoom_changed.emit(zoom_level);
+            self.reclamp_pan();
         }
     }
 
@@ -125,12 +129,42 @@ impl ZoomPanController {
         self.pan_offset
     }
 
-    /// Sets the pan offset.
+    /// Sets the pan offset, clamped to the pan range the content and viewport allow.
     pub fn set_pan_offset(&mut self, pan_offset: Point) {
+        let pan_offset = self.clamp_pan(pan_offset);
         if self.pan_offset != pan_offset {
             self.pan_offset = pan_offset;
             self.base.request_redraw();
             self.pan_changed.emit(pan_offset);
+        }
+    }
+
+    /// The pan allowed at the current zoom: half the overflow on each axis, or centre when the
+    /// scaled content is smaller than the viewport (W10-11).
+    fn clamp_pan(&self, pan: Point) -> Point {
+        let viewport = self.geometry();
+        let content_width = scaled_extent(self.content_size.width, self.zoom_level);
+        let content_height = scaled_extent(self.content_size.height, self.zoom_level);
+        let axis = |value: i32, content: u32, view: u32| -> i32 {
+            if content <= view {
+                return 0;
+            }
+            let max = i64::from(content - view) / 2;
+            (i64::from(value)).clamp(-max, max) as i32
+        };
+        Point::new(
+            axis(pan.x, content_width, viewport.width),
+            axis(pan.y, content_height, viewport.height),
+        )
+    }
+
+    /// Re-clamps the current pan after a zoom change.
+    fn reclamp_pan(&mut self) {
+        let clamped = self.clamp_pan(self.pan_offset);
+        if clamped != self.pan_offset {
+            self.pan_offset = clamped;
+            self.base.request_redraw();
+            self.pan_changed.emit(clamped);
         }
     }
 
@@ -245,16 +279,36 @@ impl ZoomPanController {
         self.content_size
     }
 
+    /// The multiplicative zoom step (W10-16).
+    pub fn step(&self) -> f32 {
+        self.zoom_step
+    }
+
+    /// The multiplicative zoom step, under the field's own published spelling (W10-16).
+    pub fn zoom_step(&self) -> f32 {
+        self.zoom_step
+    }
+
+    /// Sets the multiplicative zoom step; a non-finite or non-positive value is refused.
+    pub fn set_step(&mut self, step: f32) -> bool {
+        if !step.is_finite() || step <= 0.0 {
+            return false;
+        }
+        self.zoom_step = step;
+        self.base.request_redraw();
+        true
+    }
+
     /// Zooms in by one step.
     pub fn zoom_in(&mut self) {
         self.zoom_mode = ZoomMode::Free;
-        self.set_zoom_level(self.zoom_level * 1.25);
+        self.set_zoom_level(self.zoom_level * self.zoom_step);
     }
 
     /// Zooms out by one step.
     pub fn zoom_out(&mut self) {
         self.zoom_mode = ZoomMode::Free;
-        self.set_zoom_level(self.zoom_level / 1.25);
+        self.set_zoom_level(self.zoom_level / self.zoom_step);
     }
 
     /// Fits the content width to the viewport width.
@@ -325,10 +379,11 @@ impl EventHandler for ZoomPanController {
             | Event::MouseLeave { .. } => {
                 self.drag_last = None;
             }
+            Event::MouseDoubleClick { .. } => self.reset_view(),
             Event::Wheel { delta, .. } if delta.y != 0 => {
                 let before = self.zoom_level;
                 self.zoom_mode = ZoomMode::Free;
-                let factor = if delta.y < 0 { 1.25 } else { 0.8 };
+                let factor = if delta.y < 0 { self.zoom_step } else { 1.0 / self.zoom_step };
                 self.set_zoom_level(self.zoom_level * factor);
                 // C2-D0: a controller already clamped at its zoom limit has not consumed the
                 // notch, so an enclosing `ScrollArea` still gets to scroll.
@@ -343,6 +398,7 @@ impl EventHandler for ZoomPanController {
                     return;
                 }
                 let before = self.zoom_level;
+                let pan_before = self.pan_offset;
                 self.zoom_mode = ZoomMode::Free;
                 self.set_zoom_level(before * *scale);
                 let after = self.zoom_level;
@@ -353,8 +409,8 @@ impl EventHandler for ZoomPanController {
                     let geometry = self.base.geometry();
                     let ax = (center.x - geometry.x) as f32;
                     let ay = (center.y - geometry.y) as f32;
-                    let pan_x = (ax - (ax - self.pan_offset.x as f32) * ratio).round() as i32;
-                    let pan_y = (ay - (ay - self.pan_offset.y as f32) * ratio).round() as i32;
+                    let pan_x = (ax - (ax - pan_before.x as f32) * ratio).round() as i32;
+                    let pan_y = (ay - (ay - pan_before.y as f32) * ratio).round() as i32;
                     self.set_pan_offset(Point::new(pan_x, pan_y));
                 }
             }
@@ -662,5 +718,57 @@ mod tests {
         controller.handle_event(&Event::pinch_at(f32::NAN, 100, 100));
         assert_eq!(controller.zoom_level(), 1.0);
         assert_eq!(controller.pan_offset(), Point::new(5, 6));
+    }
+
+    #[test]
+    fn pan_is_clamped_and_centered_when_negative_space_fits() {
+        let mut controller = ZoomPanController::new(Rect::new(0, 0, 200, 100));
+        controller.set_content_size(Size::new(400, 200));
+        controller.set_pan_offset(Point::new(500, -500));
+        assert_eq!(controller.pan_offset(), Point::new(100, -50));
+
+        controller.set_zoom_level(0.25);
+        assert_eq!(controller.pan_offset(), Point::new(0, 0), "negative space centres pan");
+
+        controller.set_zoom_level(2.0);
+        controller.handle_event(&Event::MousePress {
+            pos: Point::new(10, 10),
+            button: 1,
+            modifiers: 0,
+        });
+        controller.handle_event(&Event::MouseMove { pos: Point::new(5_000, 5_000) });
+        assert_eq!(controller.pan_offset(), Point::new(300, 150), "the drag path reclamps too");
+    }
+
+    #[test]
+    fn double_click_resets_the_view() {
+        let mut controller = ZoomPanController::new(Rect::new(0, 0, 200, 100));
+        controller.set_content_size(Size::new(400, 200));
+        controller.set_zoom_level(2.0);
+        controller.set_pan_offset(Point::new(80, 40));
+        controller.handle_event(&Event::MouseDoubleClick {
+            pos: Point::new(20, 20),
+            button: 1,
+            modifiers: 0,
+        });
+        assert_eq!(controller.zoom_level(), 1.0);
+        assert_eq!(controller.pan_offset(), Point::new(0, 0));
+        assert_eq!(controller.zoom_mode(), ZoomMode::Original);
+    }
+
+    #[test]
+    fn the_zoom_step_is_configurable_and_shared_by_every_step_path() {
+        let mut controller = ZoomPanController::new(Rect::new(0, 0, 200, 100));
+        assert_eq!(controller.step(), 1.25);
+        assert!(!controller.set_step(0.0));
+        assert!(!controller.set_step(-2.0));
+        assert!(!controller.set_step(f32::NAN));
+        assert!(controller.set_step(2.0));
+        controller.zoom_in();
+        assert_eq!(controller.zoom_level(), 2.0);
+        controller.zoom_out();
+        assert_eq!(controller.zoom_level(), 1.0);
+        controller.handle_event(&Event::Wheel { delta: Point::new(0, -1), modifiers: 0 });
+        assert_eq!(controller.zoom_level(), 2.0);
     }
 }

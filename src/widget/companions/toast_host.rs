@@ -1,7 +1,7 @@
 //! `ToastHost` — a bounded toast queue with expiry and overflow policy.
 
 use crate::compat::{String, ToString, Vec};
-use crate::core::{Color, Rect, Size};
+use crate::core::{Color, Font, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::impl_draw_bridge;
 use crate::impl_widget_property_hooks;
@@ -12,7 +12,8 @@ use crate::widget::capability::coercion::{expect_u32, expect_usize};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
-use crate::widget::metrics::effective_font;
+use crate::widget::menu_toolbar::popup_reveal::PopupReveal;
+use crate::widget::metrics::{effective_font, estimate_text_width};
 use crate::widget::special_widgets::toast::{Toast, ToastItem, ToastLevel};
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 
@@ -123,6 +124,7 @@ pub struct HostedToast {
     level: ToastLevel,
     duration_ms: u32,
     deadline_ms: u64,
+    action_label: Option<String>,
 }
 
 impl HostedToast {
@@ -145,6 +147,10 @@ impl HostedToast {
     /// The monotonic time at which it expires.
     pub fn deadline_ms(&self) -> u64 {
         self.deadline_ms
+    }
+    /// The optional action label carried by the pushed toast.
+    pub fn action_label(&self) -> Option<&str> {
+        self.action_label.as_deref()
     }
 }
 
@@ -181,6 +187,10 @@ pub struct ToastHost {
     /// Zero is the unstacked picture, so a host that never joins an `OverlayStack` paints
     /// exactly the same rows as before.
     overlay_offset: i32,
+    /// The newest row's rise-in/fall-out reveal (W10-05).
+    reveal: PopupReveal,
+    /// The exit reveal started when a row is removed (W10-05).
+    exit: PopupReveal,
     /// Emitted with the id of a toast removed by its deadline.
     pub toast_expired: Signal1<u64>,
     /// Emitted with the id of a toast removed by [`Self::dismiss`], a policy drop or
@@ -188,6 +198,8 @@ pub struct ToastHost {
     pub toast_dismissed: Signal1<u64>,
     /// Emitted with the number of toasts already waiting when a push was rejected.
     pub queue_overflow: Signal1<usize>,
+    /// Emitted with the id of a toast whose action label was pressed.
+    pub toast_activated: Signal1<u64>,
 }
 
 impl ToastHost {
@@ -206,9 +218,12 @@ impl ToastHost {
             next_id: 1,
             now_ms: 0,
             overlay_offset: 0,
+            reveal: PopupReveal::new(true),
+            exit: PopupReveal::new(true),
             toast_expired: Signal1::new(),
             toast_dismissed: Signal1::new(),
             queue_overflow: Signal1::new(),
+            toast_activated: Signal1::new(),
         }
     }
 
@@ -247,7 +262,7 @@ impl ToastHost {
     /// the same entry they admitted.
     pub fn push_item(&mut self, item: ToastItem) -> Option<u64> {
         let duration = if item.ttl_ms == 0 { self.default_duration_ms } else { item.ttl_ms };
-        let hosted = self.hosted(item.message, item.level, duration);
+        let hosted = self.hosted(item.message, item.level, duration, item.action_label);
         self.admit(hosted)
     }
 
@@ -270,6 +285,9 @@ impl ToastHost {
         for id in &expired {
             self.toast_expired.emit(*id);
         }
+        if !expired.is_empty() {
+            self.begin_exit();
+        }
         self.promote();
         // `push` documents this as a once-per-frame call. Requesting a repaint unconditionally
         // made an empty queue re-rasterise the whole window on every frame; only an expiry or a
@@ -285,6 +303,7 @@ impl ToastHost {
         let removed = self.remove_id(id);
         if removed {
             self.toast_dismissed.emit(id);
+            self.begin_exit();
             self.promote();
             self.base.request_redraw();
         }
@@ -302,6 +321,10 @@ impl ToastHost {
         }
         for id in &ids {
             self.toast_dismissed.emit(*id);
+        }
+        if !ids.is_empty() {
+            self.reveal.jump_to(true);
+            self.begin_exit();
         }
         self.base.request_redraw();
         ids.len()
@@ -343,9 +366,19 @@ impl ToastHost {
         self.max_visible
     }
 
-    /// Sets the waiting-row cap; the new limit applies to future pushes.
+    /// Sets the waiting-row cap, clamped to `1..=64`; extras are dropped and reported.
+    ///
+    /// The visible cap's counterpart: a shrink removes the oldest waiting rows and reports each
+    /// through `toast_dismissed` and `queue_overflow`, so a host counting deliveries sees them.
     pub fn set_max_queued(&mut self, max_queued: usize) {
+        let max_queued = max_queued.clamp(1, 64);
         self.max_queued = max_queued;
+        while self.queued.len() > self.max_queued {
+            let extra = self.queued.remove(0);
+            self.toast_dismissed.emit(extra.id);
+            self.queue_overflow.emit(self.queued.len() + 1);
+        }
+        self.base.request_redraw();
     }
 
     /// Returns the waiting-row cap.
@@ -430,7 +463,13 @@ impl ToastHost {
     }
 
     /// Builds the host's copy of a toast with the next id and deadline.
-    fn hosted(&mut self, message: String, level: ToastLevel, duration_ms: u32) -> HostedToast {
+    fn hosted(
+        &mut self,
+        message: String,
+        level: ToastLevel,
+        duration_ms: u32,
+        action_label: Option<String>,
+    ) -> HostedToast {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let duration_ms = duration_ms.max(100);
@@ -440,6 +479,7 @@ impl ToastHost {
             level,
             duration_ms,
             deadline_ms: self.now_ms.saturating_add(u64::from(duration_ms)),
+            action_label,
         }
     }
 
@@ -448,6 +488,7 @@ impl ToastHost {
         let id = toast.id;
         if self.visible.len() < self.max_visible {
             self.visible.push(toast);
+            self.begin_enter();
             self.base.request_redraw();
             return Some(id);
         }
@@ -473,6 +514,7 @@ impl ToastHost {
                 let dropped = self.visible.remove(0);
                 self.toast_dismissed.emit(dropped.id);
                 self.visible.push(toast);
+                self.begin_enter();
                 self.base.request_redraw();
                 Some(id)
             }
@@ -494,11 +536,44 @@ impl ToastHost {
 
     /// Moves queued toasts into free visible slots, restarting their clock.
     fn promote(&mut self) {
+        let mut promoted = false;
         while self.visible.len() < self.max_visible && !self.queued.is_empty() {
             let mut toast = self.queued.remove(0);
             toast.deadline_ms = self.now_ms.saturating_add(u64::from(toast.duration_ms));
             self.visible.push(toast);
+            promoted = true;
         }
+        if promoted {
+            self.begin_enter();
+        }
+    }
+
+    /// Starts the newest row's rise-in reveal.
+    fn begin_enter(&mut self) {
+        self.reveal.jump_to(false);
+        self.reveal.set_open(true);
+    }
+
+    /// Starts the exit reveal for a row that just left.
+    fn begin_exit(&mut self) {
+        self.exit.jump_to(true);
+        self.exit.set_open(false);
+    }
+
+    /// The painted rectangle of visible row `index`, including the rise-in offset.
+    fn visual_row_rect(&self, index: usize) -> Option<Rect> {
+        let row = self.row_rect(index)?;
+        if index + 1 != self.visible.len() || !self.reveal.is_animating() {
+            return Some(row);
+        }
+        let progress = self.reveal.value().clamp(0.0, 1.0);
+        let slide = ((TOAST_ROW_HEIGHT as f32) * (1.0 - progress)).round() as i32;
+        let y = if self.anchor.is_top() {
+            row.y.saturating_sub(slide)
+        } else {
+            row.y.saturating_add(slide)
+        };
+        Some(Rect::new(row.x, y, row.width, row.height))
     }
 
     /// The rectangle of visible row `index`.
@@ -542,6 +617,13 @@ impl ToastHost {
     }
 }
 
+/// The trailing rectangle an action label occupies inside `row`.
+fn action_rect_for(row: Rect, label: &str, font: &Font) -> Rect {
+    let available = row.width.saturating_sub(16);
+    let width = estimate_text_width(label, font, 1.0).saturating_add(12).min(available).max(1);
+    Rect::new(row.x + row.width as i32 - 8 - width as i32, row.y, width, row.height)
+}
+
 /// The theme colour for a severity stripe.
 fn toast_level_color(level: ToastLevel) -> Color {
     match level {
@@ -559,10 +641,34 @@ impl EventHandler for ToastHost {
             return;
         }
         if let Event::MousePress { pos, button: 1, .. } = event {
-            let target = (0..self.visible.len())
-                .find(|&index| self.row_rect(index).is_some_and(|rect| rect.contains(*pos)))
-                .map(|index| self.visible[index].id);
-            if let Some(id) = target {
+            let hit = {
+                let font = effective_font(self.base.style());
+                (0..self.visible.len()).find_map(|index| {
+                    // Accept the painted row while it is still arriving and its settled seat, so a
+                    // press on a freshly pushed toast does not miss while the reveal is in flight.
+                    let painted = self.visual_row_rect(index)?;
+                    let row = if painted.contains(*pos) {
+                        painted
+                    } else {
+                        let seat = self.row_rect(index)?;
+                        if seat.contains(*pos) {
+                            seat
+                        } else {
+                            return None;
+                        }
+                    };
+                    let toast = &self.visible[index];
+                    let on_action = toast
+                        .action_label
+                        .as_deref()
+                        .is_some_and(|label| action_rect_for(row, label, font).contains(*pos));
+                    Some((toast.id, on_action))
+                })
+            };
+            if let Some((id, true)) = hit {
+                self.toast_activated.emit(id);
+                self.dismiss(id);
+            } else if let Some((id, false)) = hit {
                 self.dismiss(id);
             }
         }
@@ -584,28 +690,43 @@ impl Draw for ToastHost {
             self.base.paint_hover_wash(context, rect);
             return;
         }
-        for index in 0..self.visible.len() {
-            let Some(row) = self.row_rect(index) else {
+        let count = self.visible.len();
+        let entering = self.reveal.is_animating();
+        let reveal = self.reveal.value().clamp(0.0, 1.0);
+        for index in 0..count {
+            let Some(row) = self.visual_row_rect(index) else {
                 continue;
             };
             let toast = &self.visible[index];
-            context.fill_rect(row, surface.blend(&ink, 0.10));
-            context.draw_rect(row, surface.blend(&ink, 0.30));
+            let alpha =
+                if index + 1 == count && entering { (reveal * 255.0).round() as u8 } else { 255 };
+            context.fill_rect(row, surface.blend(&ink, 0.10).with_alpha(alpha));
+            context.draw_rect(row, surface.blend(&ink, 0.30).with_alpha(alpha));
             let stripe = Rect::new(row.x, row.y, 4.min(row.width), row.height);
-            context.fill_rect(stripe, toast_level_color(toast.level()));
-            let text = Rect::new(
-                stripe.x + stripe.width as i32 + 8,
-                row.y,
-                row.width.saturating_sub(stripe.width + 16),
-                row.height,
-            );
+            context.fill_rect(stripe, toast_level_color(toast.level()).with_alpha(alpha));
+            let action =
+                toast.action_label.as_deref().map(|label| action_rect_for(row, label, font));
+            let text_left = stripe.x + stripe.width as i32 + 8;
+            let text_right =
+                action.map(|rect| rect.x - 4).unwrap_or_else(|| row.x + row.width as i32 - 8);
+            let text =
+                Rect::new(text_left, row.y, (text_right - text_left).max(0) as u32, row.height);
             context.draw_text_fitted_ellipsis(
                 text,
                 &toast.message,
                 font,
-                ink,
+                ink.with_alpha(alpha),
                 crate::core::HorizontalAlignment::Left,
             );
+            if let (Some(label), Some(action)) = (toast.action_label.as_deref(), action) {
+                context.draw_text_line_ellipsis(
+                    action,
+                    label,
+                    font,
+                    ink.with_alpha(alpha),
+                    crate::core::HorizontalAlignment::Right,
+                );
+            }
         }
         // The host paints no interaction state of its own, so the shared hover layer is what
         // answers the pointer (W5-04).
@@ -626,6 +747,17 @@ impl Widget for ToastHost {
     fn size_hint(&self) -> Size {
         Size::new(320, 200)
     }
+    fn tick(&mut self, delta_ms: u32) -> bool {
+        let mut moving = self.reveal.tick(delta_ms);
+        moving |= self.exit.tick(delta_ms);
+        if moving {
+            self.base.request_redraw();
+        }
+        moving
+    }
+    fn is_animating(&self) -> bool {
+        self.reveal.is_animating() || self.exit.is_animating()
+    }
     impl_draw_bridge!();
     impl_widget_property_hooks!();
     fn event_signal_dyn(&self, name: &str) -> Option<EventSignalRef> {
@@ -643,6 +775,11 @@ impl Widget for ToastHost {
             "queue_overflow" => {
                 Some(EventSignalRef::mapped("queue_overflow", &self.queue_overflow, |value| {
                     CapabilityValue::UInt(*value as u64)
+                }))
+            }
+            "toast_activated" => {
+                Some(EventSignalRef::mapped("toast_activated", &self.toast_activated, |value| {
+                    CapabilityValue::UInt(*value)
                 }))
             }
             _ => None,
@@ -783,5 +920,86 @@ mod tests {
         assert!(host.visible_toasts().is_empty());
         // An expired toast cannot be dismissed a second time.
         assert!(!host.dismiss(id));
+    }
+
+    #[test]
+    fn an_action_label_is_kept_painted_and_activated() {
+        use std::sync::{Arc, Mutex};
+
+        let mut host = ToastHost::new(Rect::new(0, 0, 320, 200));
+        let mut toast = Toast::new(Rect::new(0, 0, 200, 48), "Saved");
+        toast.set_action_label(Some("Undo"));
+        let id = host.push_at(toast, 0).expect("the queue admits a toast");
+        assert_eq!(host.visible_toasts()[0].action_label(), Some("Undo"));
+        assert!(host.event_signal_dyn("toast_activated").is_some());
+
+        let fired = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&fired);
+        host.toast_activated.connect(move |id| sink.lock().unwrap().push(*id));
+        host.reveal.jump_to(true);
+        let row = host.row_rect(0).expect("one visible row");
+        let font = effective_font(host.base.style());
+        let action = action_rect_for(row, "Undo", font);
+        let pos = crate::core::Point::new(
+            action.x + action.width as i32 / 2,
+            action.y + action.height as i32 / 2,
+        );
+        host.handle_event(&Event::MousePress { pos, button: 1, modifiers: 0 });
+        assert_eq!(*fired.lock().unwrap(), vec![id]);
+        assert!(host.visible_toasts().is_empty(), "the action row is removed");
+    }
+
+    #[test]
+    fn max_queued_is_clamped_and_shrinks_the_existing_queue() {
+        use std::sync::{Arc, Mutex};
+
+        let mut host = ToastHost::new(Rect::new(0, 0, 320, 200));
+        host.set_max_visible(1);
+        host.set_overflow_policy(ToastOverflowPolicy::Queue);
+        for name in ["a", "b", "c", "d"] {
+            host.push_item(ToastItem::new(name, name, ToastLevel::Info, 3_000));
+        }
+        assert_eq!(host.queued_toasts().len(), 3);
+
+        let dismissed = Arc::new(Mutex::new(Vec::new()));
+        let dismissed_sink = Arc::clone(&dismissed);
+        host.toast_dismissed.connect(move |id| dismissed_sink.lock().unwrap().push(*id));
+        let overflow = Arc::new(Mutex::new(Vec::new()));
+        let overflow_sink = Arc::clone(&overflow);
+        host.queue_overflow.connect(move |count| overflow_sink.lock().unwrap().push(*count));
+
+        host.set_max_queued(0);
+        assert_eq!(host.max_queued(), 1, "zero is clamped to one waiting slot");
+        assert_eq!(host.queued_toasts().len(), 1);
+        assert_eq!(dismissed.lock().unwrap().len(), 2);
+        assert!(!overflow.lock().unwrap().is_empty());
+
+        host.set_max_queued(1_000);
+        assert_eq!(host.max_queued(), 64, "the queue cap is bounded at 64");
+    }
+
+    #[test]
+    fn toasts_animate_in_and_out() {
+        let mut host = ToastHost::new(Rect::new(0, 0, 320, 200));
+        let id =
+            host.push_item(ToastItem::new("a", "first", ToastLevel::Info, 3_000)).expect("visible");
+        assert!(host.is_animating(), "a pushed toast arrives through its reveal");
+        for _ in 0..1_000 {
+            if !host.is_animating() {
+                break;
+            }
+            host.tick(16);
+        }
+        assert!(!host.is_animating(), "the arrival reveal settles");
+
+        assert!(host.dismiss(id));
+        assert!(host.is_animating(), "removal starts the exit reveal");
+        for _ in 0..1_000 {
+            if !host.is_animating() {
+                break;
+            }
+            host.tick(16);
+        }
+        assert!(!host.is_animating(), "the exit reveal settles");
     }
 }

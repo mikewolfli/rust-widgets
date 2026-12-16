@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="0 0 160 80">
+<text x="12" y="20.80" fill="#1E1E1E" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Read only</text>
+<line x1="10" y1="69" x2="150" y2="69" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<line x1="10" y1="69" x2="10" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="7" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">0</text>
+<line x1="38" y1="69" x2="38" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="35" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">1</text>
+<line x1="66" y1="69" x2="66" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="63" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">2</text>
+<line x1="94" y1="69" x2="94" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="91" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">3</text>
+<line x1="122" y1="69" x2="122" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="119" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">4</text>
+<line x1="150" y1="69" x2="150" y2="64" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
+<text x="147" y="60.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">5</text>
+</svg>

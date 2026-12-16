@@ -364,7 +364,33 @@ impl TreeModel for VecTreeModel {
 struct TreeFindBarBinding {
     /// The visible row the bar most recently landed on, if it reported one since the last poll.
     matches: Arc<std::sync::Mutex<Option<usize>>>,
+    /// The shared source cell the bar reads, refreshed when the tree's visible rows change.
+    source:
+        Option<Arc<std::sync::Mutex<Option<Arc<dyn crate::widget::companions::TreeSearchSource>>>>>,
     _scope: ConnectionScope,
+}
+
+/// A snapshot of a tree's visible row labels, implementing [`TreeSearchSource`](crate::widget::companions::TreeSearchSource).
+struct VisibleTreeRows {
+    rows: Arc<Vec<String>>,
+}
+
+impl crate::widget::companions::TreeSearchSource for VisibleTreeRows {
+    fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+    fn row_label(&self, row: usize) -> &str {
+        self.rows.get(row).map(String::as_str).unwrap_or("")
+    }
+}
+
+impl crate::widget::companions::TreeSearchSource for TreeView {
+    fn row_count(&self) -> usize {
+        self.search_rows.len()
+    }
+    fn row_label(&self, row: usize) -> &str {
+        self.search_rows.get(row).map(String::as_str).unwrap_or("")
+    }
 }
 
 /// The live link between a [`TreeView`] and a
@@ -507,6 +533,8 @@ pub struct TreeView {
     /// Built alongside the projection (same O(nodes) pass) so keyboard navigation can locate the
     /// focused node in O(1) instead of materialising and scanning the whole projection per key.
     projection_positions: HashMap<usize, usize>,
+    /// The labels of the visible rows, kept in step with the projection for `TreeSearchSource`.
+    search_rows: Vec<String>,
     /// Advanced by the model's `data_changed` signal, which a `&self` projection reader cannot
     /// observe by rebuilding. A mismatch makes the reader fall back to a bounded walk.
     data_generation: Arc<AtomicU64>,
@@ -601,6 +629,7 @@ impl TreeView {
             projection_cache: Vec::new(),
             visible_rows_scratch: std::cell::RefCell::new(Vec::new()),
             projection_positions: HashMap::new(),
+            search_rows: Vec::new(),
             projection_valid: false,
             projection_generation: 0,
             data_generation: Arc::new(AtomicU64::new(0)),
@@ -748,6 +777,40 @@ impl TreeView {
         // A rebuild can shrink the projection (a collapse, a model swap); the row-unit offset has
         // to follow it or the paint starts past the last row and the control looks empty.
         self.clamp_scroll_row();
+        self.rebuild_search_rows();
+    }
+
+    /// Rebuilds the visible-row labels and publishes them to an attached find bar (W10-02).
+    fn rebuild_search_rows(&mut self) {
+        let mut rows = Vec::with_capacity(self.projection_cache.len());
+        if let Some(model) = self.model.clone() {
+            for &model_index in &self.projection_cache {
+                let label = if let Some(node) = model.node_ref(model_index) {
+                    node.label.clone()
+                } else {
+                    model
+                        .node(model_index)
+                        .map(|node| node.label)
+                        .or_else(|| model.node_path(model_index))
+                        .unwrap_or_default()
+                };
+                rows.push(label);
+            }
+        }
+        self.search_rows = rows;
+        self.publish_tree_search_source();
+    }
+
+    /// Writes the current visible-row labels into an attached bar's shared source cell.
+    fn publish_tree_search_source(&self) {
+        let Some(binding) = self.tree_find_bar.as_ref() else {
+            return;
+        };
+        let Some(handle) = binding.source.as_ref() else {
+            return;
+        };
+        let source = Arc::new(VisibleTreeRows { rows: Arc::new(self.search_rows.clone()) });
+        *handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(source);
     }
 
     /// Keeps `scroll_row` inside the current visible projection.
@@ -2138,7 +2201,19 @@ impl TreeView {
             *sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(*row);
             redraw.emit();
         });
-        self.tree_find_bar = Some(TreeFindBarBinding { matches, _scope: scope });
+        // A queued match must not survive the bar's close (W10-09).
+        let closed_sink = Arc::clone(&matches);
+        let closed_redraw = self.base.redraw_requested_signal().clone();
+        bar.closed.connect_scoped(&scope, move |_| {
+            *closed_sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            closed_redraw.emit();
+        });
+        // Bind the bar to this tree's visible rows (W10-02).
+        self.rebuild_search_rows();
+        let source = Arc::new(VisibleTreeRows { rows: Arc::new(self.search_rows.clone()) });
+        bar.set_source(source);
+        let source = Some(bar.source_handle());
+        self.tree_find_bar = Some(TreeFindBarBinding { matches, source, _scope: scope });
     }
 
     /// Stops following the attached find bar; the selection stays where it is.
@@ -4563,5 +4638,31 @@ mod tests {
         bar.match_changed.emit(1);
         assert!(!view.poll_tree_find_bar(), "a detached bar moves nothing");
         assert_eq!(view.selected_node(), Some(0));
+    }
+
+    /// The tree itself is a `TreeSearchSource` over its visible rows, and attach binds it (W10-02),
+    /// while `closed` drops any queued match (W10-09).
+    #[test]
+    fn an_attached_tree_find_bar_binds_the_visible_rows_and_clears_on_close() {
+        use crate::widget::companions::TreeSearchSource;
+
+        let mut view = TreeView::new(Rect::new(0, 0, 200, 200));
+        view.set_model(Arc::new(StaticTreeModel));
+        assert_eq!(TreeSearchSource::row_count(&view), 2);
+        assert_eq!(TreeSearchSource::row_label(&view, 1), "root/child");
+
+        let mut bar = crate::widget::companions::TreeFindBar::new(Rect::new(0, 0, 200, 28));
+        view.attach_tree_find_bar(&bar);
+        bar.open();
+        bar.set_query("child");
+        assert_eq!(bar.match_count(), 1);
+        assert_eq!(bar.find_next(), Some(1), "attach bound the tree's visible rows");
+        assert!(view.poll_tree_find_bar());
+        assert_eq!(view.selected_node(), Some(1));
+
+        bar.match_changed.emit(0);
+        bar.close();
+        assert!(!view.poll_tree_find_bar(), "closing the bar clears the queued match");
+        assert_eq!(view.selected_node(), Some(1), "the earlier selection stays");
     }
 }

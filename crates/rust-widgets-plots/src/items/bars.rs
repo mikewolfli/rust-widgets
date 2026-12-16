@@ -95,6 +95,14 @@ impl BarsItem {
         &self.series
     }
 
+    /// Sets the fill colour of every series.
+    pub fn set_color(&mut self, color: Color) {
+        for series in &mut self.series {
+            series.color = color;
+        }
+        self.dirty.mark();
+    }
+
     /// Enables or disables stacking of multiple series.
     pub fn set_stacked(&mut self, stacked: bool) {
         self.stacked = stacked;

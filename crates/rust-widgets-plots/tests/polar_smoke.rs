@@ -3,14 +3,17 @@
 
 //! Polar smoke test: layout, picking and an SVG snapshot of the polar family.
 
+#![cfg(feature = "polar")]
+
 use std::f64::consts::PI;
 use std::path::PathBuf;
 
 use rust_widgets::core::Rect;
 use rust_widgets_plots::base::{Interval, MatrixRaster, PolarPoint};
 use rust_widgets_plots::engine::svg::SvgChartContext;
+use rust_widgets_plots::polar::chart::PolarChart;
 use rust_widgets_plots::polar::{
-    PolarChart, PolarCurve, PolarGrid, PolarMarker, PolarMarkerShape, PolarSpectrogram,
+    PolarCurve, PolarGrid, PolarMarker, PolarMarkerShape, PolarSpectrogram,
 };
 
 fn degrees(value: f64) -> f64 {

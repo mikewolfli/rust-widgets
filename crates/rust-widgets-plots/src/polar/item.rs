@@ -8,7 +8,7 @@ use crate::engine::types::ChartContext;
 
 use super::layout::PolarLayout;
 
-/// A drawable item registered in a [`crate::polar::PolarChart`].
+/// A drawable item registered in a [`crate::polar::chart::PolarChart`].
 pub trait PolarItem {
     /// The item's identifying title.
     fn title(&self) -> &str;

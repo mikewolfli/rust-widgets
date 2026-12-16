@@ -301,12 +301,9 @@ impl SwipeActions {
         Some(Rect::new(x, rect.y, visible, rect.height))
     }
 
-    /// The fill an action is painted with.
-    fn fill_of(&self, action: &SwipeAction) -> Color {
-        action.fill.unwrap_or_else(|| {
-            crate::style::semantic_color(crate::style::SemanticColor::Error)
-                .unwrap_or(Color::rgba(255, 59, 48, 255))
-        })
+    /// The fill an action is painted with, given the side's resolved default.
+    fn fill_of(&self, action: &SwipeAction, default_fill: Color) -> Color {
+        action.fill.unwrap_or(default_fill)
     }
 
     /// Paints one side's revealed actions.
@@ -315,12 +312,16 @@ impl SwipeActions {
         if actions.is_empty() {
             return;
         }
+        // Resolve the destructive default once per side rather than per action field (W10-15).
+        let default_fill = crate::style::semantic_color(crate::style::SemanticColor::Error)
+            .unwrap_or(Color::rgba(255, 59, 48, 255));
         let font = role_font(self.base.style(), 14.0);
         for (index, action) in actions.iter().enumerate() {
             let Some(rect) = self.action_rect(side, index) else {
                 continue;
             };
-            context.fill_rect(rect, self.fill_of(action));
+            let fill = self.fill_of(action, default_fill);
+            context.fill_rect(rect, fill);
             if let Some(icon) = action.icon.as_deref() {
                 let side_px = self.icon_side.min(rect.width).min(rect.height).max(1);
                 let icon_rect = Rect::new(
@@ -329,17 +330,13 @@ impl SwipeActions {
                     side_px,
                     side_px,
                 );
-                if !crate::widget::draw_icon_named(
-                    context,
-                    icon_rect,
-                    self.fill_of(action).contrast_color(),
-                    icon,
-                ) {
+                if !crate::widget::draw_icon_named(context, icon_rect, fill.contrast_color(), icon)
+                {
                     context.draw_text(
                         Point::new(icon_rect.x, icon_rect.y),
                         icon,
                         &font,
-                        self.fill_of(action).contrast_color(),
+                        fill.contrast_color(),
                         HorizontalAlignment::Left,
                     );
                 }
@@ -349,7 +346,7 @@ impl SwipeActions {
                 Rect::new(rect.x + 4, line.y, rect.width.saturating_sub(8), line.height.max(1)),
                 &action.text,
                 &font,
-                self.fill_of(action).contrast_color(),
+                fill.contrast_color(),
                 HorizontalAlignment::Center,
             );
         }
@@ -387,6 +384,8 @@ impl Draw for SwipeActions {
         // layer answers the pointer (W5-04). It goes over the whole rect because an unswiped row
         // leaves that rect to the row's own content, which this layer sits behind.
         self.base.paint_hover_wash(context, rect);
+        // Last, so the veil covers the action bands and the hover wash alike (W10-03).
+        self.base.paint_disabled_veil(context, rect);
     }
 }
 
@@ -579,5 +578,16 @@ mod tests {
         actions.action_triggered.connect(move |value| sink.lock().unwrap().push(*value));
         actions.handle_event(&Event::MousePress { pos, button: 1, modifiers: 0 });
         assert_eq!(*fired.lock().unwrap(), vec![(SwipeSide::Trailing, 1)]);
+    }
+
+    #[test]
+    fn a_disabled_background_veils_the_action_band() {
+        let _guard = crate::style::theme_test_guard();
+        let mut actions = actions();
+        actions.set_offset(-200.0);
+        let enabled = crate::widget::svg::render_to_svg(&mut actions);
+        crate::widget::Widget::set_enabled(&mut actions, false);
+        let disabled = crate::widget::svg::render_to_svg(&mut actions);
+        assert_ne!(enabled, disabled, "a disabled action background recedes under the veil");
     }
 }

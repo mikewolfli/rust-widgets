@@ -18,7 +18,7 @@
 //! # Reachability
 //!
 //! **State:** Production callers: `src/image/transform.rs:39` (re-exported as
-//! `image::transform::resize_rgba8`) and `src/widget/icon_tint.rs:198` (the icon tint's resample).
+//! `image::transform::resize_rgba8`) and `src/widget/icon_tint.rs:200` (the icon tint's resample).
 
 use crate::compat::{format, String, Vec};
 

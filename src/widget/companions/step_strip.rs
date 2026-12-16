@@ -14,10 +14,10 @@
 //! `LayerPanel`/`PlaylistPanel` use. A wizard that wants to drive it binds its own
 //! `go_to_step` on that signal.
 
-use crate::compat::String;
-use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
+use crate::compat::{RefCell, String};
+use crate::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
 use crate::event::{Event, EventHandler};
-use crate::render::RenderContext;
+use crate::render::{RenderContext, TextMetrics};
 use crate::signal::{EventSignalRef, Signal1};
 use crate::style::EdgeOffsets;
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
@@ -31,6 +31,40 @@ use crate::{impl_draw_bridge, impl_widget_property_hooks, property_names_of};
 const NODE_RADIUS: u32 = 12;
 /// Vertical pitch of a sidebar step row, in logical pixels.
 const SIDEBAR_ROW_HEIGHT: u32 = 36;
+
+/// A font's identity for the per-number measurement cache.
+type FontKey = (u32, u16, u64, u32, u32, bool, bool, u32);
+
+/// `(size bits, weight, family hash, letter spacing, word spacing, bold, italic, line height)`.
+fn font_key(font: &Font) -> FontKey {
+    let mut family_hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in font.family().as_bytes() {
+        family_hash ^= u64::from(*byte);
+        family_hash = family_hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (
+        font.size().to_bits(),
+        font.weight(),
+        family_hash,
+        font.letter_spacing().to_bits(),
+        font.word_spacing().to_bits(),
+        font.is_bold(),
+        font.is_italic(),
+        font.line_height().to_bits(),
+    )
+}
+
+/// The measured circle-number metrics for one font.
+///
+/// The numbers are the fixed strings `1`..=`steps.len()`, so their measurements depend only on
+/// the number face and the number of steps. Measuring them once per font change keeps a
+/// repaint from walking every step through the text measurer again.
+#[derive(Default)]
+struct NumberMetricsCache {
+    font_key: Option<FontKey>,
+    dpi_bits: u32,
+    metrics: Vec<TextMetrics>,
+}
 
 /// One step's title and its state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +161,8 @@ pub struct StepStrip {
     /// Kept as a parallel list rather than formatted inside `draw`: a steady-state frame must
     /// not allocate, and formatting a number per step per frame did exactly that.
     number_texts: Vec<String>,
+    /// The measured metrics of each entry in [`Self::number_texts`], keyed by the number face.
+    number_metrics: RefCell<NumberMetricsCache>,
     /// The active step index. Always below `steps.len()` after a clamp.
     current: usize,
     style: StepStripStyle,
@@ -147,6 +183,7 @@ impl StepStrip {
             base: BaseWidget::new(WidgetKind::Stepper, geometry, "StepStrip"),
             steps: Vec::new(),
             number_texts: Vec::new(),
+            number_metrics: RefCell::new(NumberMetricsCache::default()),
             current: 0,
             style: StepStripStyle::TopStrip,
             clickable: false,
@@ -169,6 +206,10 @@ impl StepStrip {
         self.steps = steps;
         self.number_texts =
             (1..=self.steps.len()).map(|number| crate::compat::format!("{}", number)).collect();
+        let mut metrics = self.number_metrics.borrow_mut();
+        metrics.font_key = None;
+        metrics.metrics.clear();
+        drop(metrics);
         self.current = self.clamp_index(self.current);
         self.base.request_redraw();
     }
@@ -368,6 +409,24 @@ impl Draw for StepStrip {
         let connector = ink.with_alpha_f32(0.25);
         let number_font = role_font(widget_style, 11.0).with_bold(true);
         let title_font = role_font(widget_style, 9.0);
+        {
+            let key = font_key(&number_font);
+            let dpi_bits = context.dpi_scale().to_bits();
+            let mut cache = self.number_metrics.borrow_mut();
+            if cache.font_key != Some(key)
+                || cache.dpi_bits != dpi_bits
+                || cache.metrics.len() != self.number_texts.len()
+            {
+                cache.font_key = Some(key);
+                cache.dpi_bits = dpi_bits;
+                cache.metrics.clear();
+                cache.metrics.reserve(self.number_texts.len());
+                for text in &self.number_texts {
+                    cache.metrics.push(context.measure_text(text, &number_font));
+                }
+            }
+        }
+        let number_metrics = self.number_metrics.borrow();
 
         context.fill_rect(rect, band);
         if self.steps.is_empty() {
@@ -400,7 +459,11 @@ impl Draw for StepStrip {
             }
 
             let number = self.number_texts.get(index).map(String::as_str).unwrap_or("");
-            let metrics = context.measure_text(number, &number_font);
+            let metrics = number_metrics
+                .metrics
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| context.measure_text(number, &number_font));
             context.draw_text_fitted_ellipsis(
                 Rect::new(
                     center.x - NODE_RADIUS as i32,
