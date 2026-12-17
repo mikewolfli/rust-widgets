@@ -18,7 +18,8 @@
 //!
 //! The two share no state; the lower layer does not depend on the control layer.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
+use rust_widgets::compat::Rc;
 use rust_widgets::core::{Color, Point, Rect};
 use rust_widgets::event::Event;
 use rust_widgets::signal::Signal1;
@@ -51,6 +52,14 @@ impl LegendEntry {
     }
 }
 
+/// Cached grid cells for one revision and one bounds rectangle.
+#[derive(Debug, Clone)]
+struct LegendLayoutCache {
+    revision: u64,
+    bounds: Rect,
+    cells: Rc<[(Rect, usize)]>,
+}
+
 /// Legend entry collection and dynamic multi-column grid layout.
 #[derive(Debug, Clone)]
 pub struct LegendModel {
@@ -61,6 +70,9 @@ pub struct LegendModel {
     padding: u32,
     max_columns: usize,
     text_color: Color,
+    /// Bumped by every mutator, including `entries_mut`, so the layout cache invalidates.
+    layout_revision: u64,
+    layout_cache: RefCell<Option<LegendLayoutCache>>,
 }
 
 impl Default for LegendModel {
@@ -80,7 +92,13 @@ impl LegendModel {
             padding: 4,
             max_columns: 0,
             text_color: Color::BLACK,
+            layout_revision: 0,
+            layout_cache: RefCell::new(None),
         }
+    }
+
+    fn touch_layout(&mut self) {
+        self.layout_revision = self.layout_revision.wrapping_add(1);
     }
 
     /// Creates a legend model from an entry list.
@@ -93,12 +111,14 @@ impl LegendModel {
     /// Replaces all entries with a copy of `entries`.
     pub fn set_entries(&mut self, entries: &[LegendEntry]) {
         self.entries = entries.to_vec();
+        self.touch_layout();
     }
 
     /// Adds an entry and returns its index.
     pub fn add_entry(&mut self, label: impl Into<String>, color: Color) -> usize {
         let index = self.entries.len();
         self.entries.push(LegendEntry::new(label, color));
+        self.touch_layout();
         index
     }
 
@@ -106,13 +126,16 @@ impl LegendModel {
     pub fn push_entry(&mut self, entry: LegendEntry) -> usize {
         let index = self.entries.len();
         self.entries.push(entry);
+        self.touch_layout();
         index
     }
 
     /// Removes the entry at `index`, returning it when present.
     pub fn remove_entry(&mut self, index: usize) -> Option<LegendEntry> {
         if index < self.entries.len() {
-            Some(self.entries.remove(index))
+            let removed = self.entries.remove(index);
+            self.touch_layout();
+            Some(removed)
         } else {
             None
         }
@@ -125,6 +148,9 @@ impl LegendModel {
 
     /// Mutable access to all entries in order.
     pub fn entries_mut(&mut self) -> &mut [LegendEntry] {
+        // The caller can edit labels or visibility through the slice, so the layout cache
+        // must treat the borrow as a mutation before handing it out.
+        self.touch_layout();
         &mut self.entries
     }
 
@@ -141,11 +167,13 @@ impl LegendModel {
     /// Removes all entries.
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.touch_layout();
     }
 
     /// Sets the label font size.
     pub fn set_font_size(&mut self, font_size: f32) {
         self.font_size = if font_size.is_finite() && font_size > 0.0 { font_size } else { 11.0 };
+        self.touch_layout();
     }
 
     /// The label font size.
@@ -156,6 +184,7 @@ impl LegendModel {
     /// Sets the height of one legend row in pixels.
     pub fn set_row_height(&mut self, row_height: u32) {
         self.row_height = row_height.max(1);
+        self.touch_layout();
     }
 
     /// The height of one legend row in pixels.
@@ -166,6 +195,7 @@ impl LegendModel {
     /// Sets the marker swatch size in pixels.
     pub fn set_marker_size(&mut self, marker_size: u32) {
         self.marker_size = marker_size;
+        self.touch_layout();
     }
 
     /// The marker swatch size in pixels.
@@ -176,6 +206,7 @@ impl LegendModel {
     /// Sets the horizontal padding between marker and label.
     pub fn set_padding(&mut self, padding: u32) {
         self.padding = padding;
+        self.touch_layout();
     }
 
     /// The horizontal padding between marker and label.
@@ -186,6 +217,7 @@ impl LegendModel {
     /// Limits the number of columns (`0` means automatic column count).
     pub fn set_max_columns(&mut self, max_columns: usize) {
         self.max_columns = max_columns;
+        self.touch_layout();
     }
 
     /// The configured column limit (`0` means automatic).
@@ -196,6 +228,7 @@ impl LegendModel {
     /// Sets the label text colour.
     pub fn set_text_color(&mut self, color: Color) {
         self.text_color = color;
+        self.touch_layout();
     }
 
     /// The label text colour.
@@ -238,6 +271,27 @@ impl LegendModel {
     /// do not fit vertically are omitted. Empty entries or degenerate bounds
     /// produce an empty layout.
     pub fn layout(&self, bounds: Rect) -> Vec<(Rect, usize)> {
+        self.layout_cells(bounds).to_vec()
+    }
+
+    /// The shared grid cells for `bounds`, rebuilt only when a model mutator ran or the bounds
+    /// rectangle changed. The paint pass reads these without allocating per frame.
+    fn layout_cells(&self, bounds: Rect) -> Rc<[(Rect, usize)]> {
+        if let Some(cache) = self.layout_cache.borrow().as_ref() {
+            if cache.revision == self.layout_revision && cache.bounds == bounds {
+                return Rc::clone(&cache.cells);
+            }
+        }
+        let cells: Rc<[(Rect, usize)]> = Rc::from(self.compute_layout(bounds));
+        *self.layout_cache.borrow_mut() = Some(LegendLayoutCache {
+            revision: self.layout_revision,
+            bounds,
+            cells: Rc::clone(&cells),
+        });
+        cells
+    }
+
+    fn compute_layout(&self, bounds: Rect) -> Vec<(Rect, usize)> {
         if self.entries.is_empty()
             || bounds.width == 0
             || bounds.height == 0
@@ -283,7 +337,8 @@ pub fn draw_legend_entries(ctx: &mut dyn ChartContext, model: &LegendModel, boun
     let font_size = model.font_size();
     let marker_size = model.marker_size();
     let padding = model.padding();
-    for (cell, index) in model.layout(bounds) {
+    let cells = model.layout_cells(bounds);
+    for &(cell, index) in cells.iter() {
         let Some(entry) = model.entries().get(index) else {
             continue;
         };
@@ -390,11 +445,8 @@ impl PlotLegendItem {
         if bounds.width == 0 || bounds.height == 0 {
             return None;
         }
-        self.model
-            .layout(bounds)
-            .into_iter()
-            .find(|(cell, _)| cell.contains_point(point))
-            .map(|(_, index)| index)
+        let cells = self.model.layout_cells(bounds);
+        cells.iter().find(|(cell, _)| cell.contains_point(point)).map(|(_, index)| *index)
     }
 
     /// Toggles one entry's visibility and emits its index when it changed.
@@ -660,6 +712,36 @@ mod tests {
 
         assert!(model.layout(Rect::new(0, 0, 0, 0)).is_empty());
         assert!(LegendModel::new().layout(Rect::new(0, 0, 100, 100)).is_empty());
+    }
+
+    #[test]
+    fn layout_cache_reuses_cells_and_invalidates_on_bounds_or_model_changes() {
+        let mut model = LegendModel::with_entries(vec![
+            LegendEntry::new("alpha", Color::rgb(255, 0, 0)),
+            LegendEntry::new("beta", Color::rgb(0, 255, 0)),
+            LegendEntry::new("gamma", Color::rgb(0, 0, 255)),
+        ]);
+        let bounds = Rect::new(10, 20, 200, 120);
+        let first = model.layout_cells(bounds);
+        let second = model.layout_cells(bounds);
+        assert!(Rc::ptr_eq(&first, &second), "identical bounds and revision reuse the cells");
+        assert_eq!(model.layout(bounds), first.to_vec());
+
+        let moved = model.layout_cells(Rect::new(30, 20, 200, 120));
+        assert!(!Rc::ptr_eq(&first, &moved), "different bounds rebuild the cells");
+
+        model.set_row_height(24);
+        let resized = model.layout_cells(bounds);
+        assert!(!Rc::ptr_eq(&second, &resized), "a metric change rebuilds the cells");
+
+        model.entries_mut()[0].visible = false;
+        let edited = model.layout_cells(bounds);
+        assert!(!Rc::ptr_eq(&resized, &edited), "a mutable entry borrow invalidates the cells");
+
+        model.add_entry("delta", Color::BLACK);
+        let added = model.layout_cells(bounds);
+        assert_eq!(added.len(), 4);
+        assert!(!Rc::ptr_eq(&edited, &added));
     }
 
     #[test]

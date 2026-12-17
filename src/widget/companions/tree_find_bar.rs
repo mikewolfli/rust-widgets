@@ -53,6 +53,9 @@ pub trait TreeSearchSource {
     fn row_label(&self, row: usize) -> &str;
 }
 
+/// A cached match-counter label with its measured width (W14-09).
+type CountCacheEntry = (u64, Option<usize>, usize, u64, String, u32);
+
 /// An incremental find bar bound to a tree's flattened row source.
 pub struct TreeFindBar {
     base: BaseWidget,
@@ -66,12 +69,15 @@ pub struct TreeFindBar {
     match_mode: FilterOperator,
     /// The row the last `find_next` / `find_previous` landed on.
     current_match: crate::compat::Cell<Option<usize>>,
+    /// The one-based ordinal of `current_match` among the current matches (W14-09).
+    current_ordinal: crate::compat::Cell<usize>,
     /// The cached number of rows matching the current query (W10-10).
     match_count: crate::compat::Cell<usize>,
     /// Bumped whenever the query or the source changes, invalidating the count cache.
     search_revision: crate::compat::Cell<u64>,
-    /// The cached "n / m" match counter, keyed by `(revision, current_match, match_count)`.
-    count_cache: crate::compat::RefCell<Option<(u64, Option<usize>, usize, String)>>,
+    /// The cached "n / m" match counter and its measured label width, keyed by
+    /// `(revision, current_match, match_count, theme_revision)` (W14-09).
+    count_cache: crate::compat::RefCell<Option<CountCacheEntry>>,
     /// Whether the host should scroll the matched row into view.
     ///
     /// The bar cannot scroll a tree it does not own; the flag travels as a published property so
@@ -106,6 +112,7 @@ impl TreeFindBar {
             case_sensitive: false,
             match_mode: FilterOperator::Contains,
             current_match: crate::compat::Cell::new(None),
+            current_ordinal: crate::compat::Cell::new(0),
             match_count: crate::compat::Cell::new(0),
             search_revision: crate::compat::Cell::new(0),
             count_cache: crate::compat::RefCell::new(None),
@@ -146,6 +153,7 @@ impl TreeFindBar {
         let revision = self.search_revision.get().wrapping_add(1);
         self.search_revision.set(revision);
         self.current_match.set(None);
+        self.current_ordinal.set(0);
         self.recount_matches();
     }
 
@@ -290,17 +298,32 @@ impl TreeFindBar {
             return None;
         }
         let start = self.current_match.get().map_or(0, |row| row.saturating_add(1));
-        for step in 0..rows {
-            let row = (start + step) % rows;
+        // One ascending pass both finds the circular next match and accumulates its ordinal,
+        // so the draw path does not need a second O(rows) scan (W14-09).
+        let mut first_match = None;
+        let mut ordinal = 0usize;
+        let mut landed = None;
+        for row in 0..rows {
             if self.matches_in(&source, row) {
-                self.current_match.set(Some(row));
-                self.match_changed.emit(row);
-                self.base.request_redraw();
-                return Some(row);
+                ordinal += 1;
+                if first_match.is_none() {
+                    first_match = Some(row);
+                }
+                if row >= start {
+                    landed = Some((row, ordinal));
+                    break;
+                }
             }
         }
-        self.no_match.emit(());
-        None
+        let Some((row, ordinal)) = landed.or_else(|| first_match.map(|row| (row, 1))) else {
+            self.no_match.emit(());
+            return None;
+        };
+        self.current_match.set(Some(row));
+        self.current_ordinal.set(ordinal);
+        self.match_changed.emit(row);
+        self.base.request_redraw();
+        Some(row)
     }
 
     /// Finds the previous matching row before the current one, wrapping at the start.
@@ -315,17 +338,29 @@ impl TreeFindBar {
             return None;
         }
         let start = self.current_match.get().unwrap_or(rows);
-        for step in 0..rows {
-            let row = (start + rows - step - 1) % rows;
+        // One ascending pass records the ordinal of every match, so the previous match and its
+        // ordinal are picked together (W14-09).
+        let mut ordinal = 0usize;
+        let mut previous_before = None;
+        let mut last_match = None;
+        for row in 0..rows {
             if self.matches_in(&source, row) {
-                self.current_match.set(Some(row));
-                self.match_changed.emit(row);
-                self.base.request_redraw();
-                return Some(row);
+                ordinal += 1;
+                if row < start {
+                    previous_before = Some((row, ordinal));
+                }
+                last_match = Some((row, ordinal));
             }
         }
-        self.no_match.emit(());
-        None
+        let Some((row, ordinal)) = previous_before.or(last_match) else {
+            self.no_match.emit(());
+            return None;
+        };
+        self.current_match.set(Some(row));
+        self.current_ordinal.set(ordinal);
+        self.match_changed.emit(row);
+        self.base.request_redraw();
+        Some(row)
     }
 }
 
@@ -431,37 +466,31 @@ impl Draw for TreeFindBar {
         let current = self.current_match.get();
         let total = self.match_count.get();
         let revision = self.search_revision.get();
-        if count_cache
-            .as_ref()
-            .is_none_or(|(rev, cur, sum, _)| (*rev, *cur, *sum) != (revision, current, total))
-        {
+        let theme_revision = crate::style::theme_revision();
+        if count_cache.as_ref().is_none_or(|(rev, cur, sum, theme, _, _)| {
+            (*rev, *cur, *sum, *theme) != (revision, current, total, theme_revision)
+        }) {
             let ordinal = if query_empty {
                 0
+            } else if current.is_some() {
+                self.current_ordinal.get()
             } else {
-                current.map_or(0, |row| {
-                    let Some(source) = self.source() else {
-                        return 0;
-                    };
-                    let mut seen = 0usize;
-                    let last = row.min(source.row_count().saturating_sub(1));
-                    for candidate in 0..=last {
-                        if self.matches_in(&source, candidate) {
-                            seen += 1;
-                        }
-                    }
-                    seen
-                })
+                0
             };
             let text = crate::compat::format!("{ordinal} / {total}");
-            *count_cache = Some((revision, current, total, text));
+            let width = if query_empty { 0 } else { context.measure_text(&text, font).width };
+            *count_cache = Some((revision, current, total, theme_revision, text, width));
         }
         let count_label = if query_empty {
             None
         } else {
-            count_cache.as_ref().map(|(_, _, _, text)| text.as_str())
+            count_cache.as_ref().map(|(_, _, _, _, text, _)| text.as_str())
         };
-        let count_width =
-            count_label.map(|text| context.measure_text(text, font).width + 10).unwrap_or(0);
+        let count_width = if query_empty {
+            0
+        } else {
+            count_cache.as_ref().map(|(_, _, _, _, _, width)| width + 10).unwrap_or(0)
+        };
         let count_box = Rect::new(
             rect.right().saturating_sub(6 + count_width as i32),
             rect.y,
@@ -580,6 +609,7 @@ impl WidgetProperties for TreeFindBar {
             "current_match" => {
                 Ok(CapabilityValue::UInt(self.current_match.get().map_or(0, |row| row as u64)))
             }
+            "match_count" => Ok(CapabilityValue::UInt(self.match_count.get() as u64)),
             "auto_scroll" => Ok(CapabilityValue::Bool(self.auto_scroll)),
             _ => base_property_get(self, name),
         }
@@ -609,6 +639,11 @@ impl WidgetProperties for TreeFindBar {
                 let _ = value;
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "match_count" => {
+                // Read-only: the total is recomputed from the bound source, never assigned.
+                let _ = value;
+                Err(CapabilityAccessError::ReadOnlyProperty)
+            }
             "auto_scroll" => {
                 self.set_auto_scroll(expect_bool(value)?);
                 Ok(())
@@ -623,6 +658,7 @@ impl WidgetProperties for TreeFindBar {
             "case_sensitive",
             "match_mode",
             "current_match",
+            "match_count",
             "auto_scroll",
             BASE_PROPERTY_NAMES
         ]
@@ -667,6 +703,65 @@ mod tests {
         assert_eq!(bar.find_next(), Some(0), "navigation wraps at the end");
     }
 
+    /// Navigation maintains the one-based ordinal without a second scan (W14-09).
+    #[test]
+    fn navigation_tracks_the_match_ordinal() {
+        // Searching backwards from no cursor lands on the last match with the total ordinal.
+        let mut fresh = bar();
+        fresh.set_query("alpha");
+        assert_eq!(fresh.find_previous(), Some(2));
+        assert_eq!(fresh.current_ordinal.get(), 2);
+
+        let mut bar = bar();
+        bar.set_query("alpha");
+        assert_eq!(bar.find_next(), Some(0));
+        assert_eq!(bar.current_ordinal.get(), 1);
+        assert_eq!(bar.find_next(), Some(2));
+        assert_eq!(bar.current_ordinal.get(), 2);
+        assert_eq!(bar.find_previous(), Some(0));
+        assert_eq!(bar.current_ordinal.get(), 1);
+        assert_eq!(bar.find_previous(), Some(2), "backward navigation wraps too");
+        assert_eq!(bar.current_ordinal.get(), 2);
+
+        // A new query clears the cursor and its ordinal.
+        bar.set_query("beta");
+        assert_eq!(bar.current_ordinal.get(), 0);
+    }
+
+    /// The count cache keys the measured label width alongside the text (W14-09).
+    #[test]
+    fn the_count_label_width_is_cached_with_the_label() {
+        let _guard = crate::style::theme_test_guard();
+        let mut bar = bar();
+        bar.set_query("alpha");
+        assert_eq!(bar.find_next(), Some(0));
+        crate::widget::svg::render_to_svg(&mut bar);
+        let (text, width) = {
+            let cache = bar.count_cache.borrow();
+            let (_, _, _, _, text, width) = cache.as_ref().expect("count cache populated");
+            (text.clone(), *width)
+        };
+        assert_eq!(text, "1 / 2");
+        assert!(width > 0, "the cached width comes from the measured label");
+
+        // A second paint reuses the cached label and width unchanged.
+        crate::widget::svg::render_to_svg(&mut bar);
+        {
+            let cache = bar.count_cache.borrow();
+            let (_, _, _, _, text2, width2) = cache.as_ref().expect("count cache populated");
+            assert_eq!(text2, &text);
+            assert_eq!(*width2, width);
+        }
+
+        // Moving to the next match rewrites the cached label and keeps its width cached.
+        assert_eq!(bar.find_next(), Some(2));
+        crate::widget::svg::render_to_svg(&mut bar);
+        let cache = bar.count_cache.borrow();
+        let (_, _, _, _, text3, width3) = cache.as_ref().expect("count cache populated");
+        assert_eq!(text3, "2 / 2");
+        assert_eq!(*width3, width);
+    }
+
     #[test]
     fn find_previous_wraps_and_case_sensitivity_is_honoured() {
         let mut bar = bar();
@@ -686,6 +781,20 @@ mod tests {
         assert_eq!(bar.get("match_mode").unwrap(), CapabilityValue::String("starts_with".into()));
         assert_eq!(
             bar.set("current_match", CapabilityValue::UInt(1)),
+            Err(CapabilityAccessError::ReadOnlyProperty)
+        );
+    }
+
+    /// `match_count` is published read-only so a runtime or designer can read the painted
+    /// total (W14-08).
+    #[test]
+    fn match_count_is_a_published_read_only_property() {
+        let mut bar = bar();
+        bar.set_query("alpha");
+        assert!(bar.property_names().contains(&"match_count"));
+        assert_eq!(bar.get("match_count").unwrap(), CapabilityValue::UInt(2));
+        assert_eq!(
+            bar.set("match_count", CapabilityValue::UInt(9)),
             Err(CapabilityAccessError::ReadOnlyProperty)
         );
     }

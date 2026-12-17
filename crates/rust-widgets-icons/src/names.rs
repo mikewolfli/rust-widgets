@@ -21726,7 +21726,7 @@ impl IconName {
         let table = crate::icon_data();
         // Indexed by the enum's declaration order, which is also `icon_data()`'s order: both
         // come from the same token list. The `debug_assert!` catches a reorder in a debug
-        // build; `tests/icon_data_integrity_test.rs` checks the names in every build.
+        // build; `tests/integrity.rs` checks the names in every build.
         let index = self as usize;
         debug_assert_eq!(
             table[index].name,

@@ -8,8 +8,10 @@
 //! retry hint — so a product with three lists showed three visual languages for the same four
 //! facts. This host owns that surface once.
 //!
-//! The host does not own the list. It owns only the state and the four strings that describe
-//! it, and it reports the two intents a state surface can have: [`Self::refresh_requested`]
+//! The host does not own the list. `ListView`, `TreeView` and `TreeTable` each provide an
+//! `attach_list_state_host` / `poll_list_state_host` pair that mirrors their visible row count
+//! into this surface. It owns only the state and the four strings that describe it, and it
+//! reports the two intents a state surface can have: [`Self::refresh_requested`]
 //! when an error asks to try again, and [`Self::empty_action_activated`] when the empty state's
 //! call to action is triggered. The host applies them to its own loader.
 
@@ -110,6 +112,26 @@ pub struct ListStateHost {
 }
 
 impl ListStateHost {
+    /// Applies the state implied by a list-like control's `(rows, bound)` pair.
+    ///
+    /// A control with no bound model is [`ListState::Idle`] (nothing has been asked for yet);
+    /// a bound empty model is [`ListState::Empty`]; bound rows are [`ListState::Idle`].
+    /// `Loading` and `Error` belong to the loader and are never overwritten. Returns whether the
+    /// state actually changed.
+    pub(crate) fn sync_row_state(&mut self, rows: usize, bound: bool) -> bool {
+        let desired = match (bound, rows, self.state()) {
+            (false, _, ListState::Idle | ListState::Empty) => ListState::Idle,
+            (true, 0, ListState::Idle | ListState::Empty) => ListState::Empty,
+            (true, rows, ListState::Empty) if rows > 0 => ListState::Idle,
+            (_, _, current) => current,
+        };
+        if self.state() == desired {
+            return false;
+        }
+        self.set_state(desired);
+        true
+    }
+
     /// Creates an idle host with no empty or error content.
     pub fn new(geometry: Rect) -> Self {
         Self {

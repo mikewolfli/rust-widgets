@@ -7,14 +7,14 @@ use core::cell::RefCell;
 
 use super::slider_protocol::SliderRange;
 use rust_widgets::compat::String;
-use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::key_codes;
 use rust_widgets::event::{Event, EventHandler, WheelScroll};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::coercion::{
-    confirm_stored_float, expect_f64, expect_string, expect_u32,
+    confirm_stored_float, confirm_stored_uint, expect_f64, expect_string, expect_u32,
 };
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
@@ -28,6 +28,8 @@ const EDGE_PADDING: i32 = 8;
 const DEFAULT_WARNING: f64 = 80.0;
 /// Default number of tick intervals.
 const DEFAULT_TICKS: u32 = 5;
+/// Default outline stroke width in pixels.
+const DEFAULT_BORDER_WIDTH: u32 = 1;
 
 /// A vertical thermometer with a liquid column and warning threshold.
 pub struct Thermometer {
@@ -37,6 +39,12 @@ pub struct Thermometer {
     warning_level: f64,
     unit: String,
     tick_count: u32,
+    /// Explicit tube width in pixels; zero keeps the width derived from the bulb.
+    pipe_width: u32,
+    /// Outline stroke width in pixels; zero hides the outline.
+    border_width: u32,
+    /// Optional alarm colour replacing the default warning/error colours.
+    alarm_color: Option<Color>,
     dragging: bool,
     /// The readout text, keyed by the bits of the value it was formatted from.
     ///
@@ -57,6 +65,9 @@ impl Thermometer {
             warning_level: DEFAULT_WARNING,
             unit: String::new(),
             tick_count: DEFAULT_TICKS,
+            pipe_width: 0,
+            border_width: DEFAULT_BORDER_WIDTH,
+            alarm_color: None,
             dragging: false,
             readout_cache: RefCell::new(None),
             value_changed: Signal1::new(),
@@ -101,6 +112,48 @@ impl Thermometer {
     /// Whether a pointer drag is active.
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// The explicit tube width in pixels, or `0` when it is derived from the bulb.
+    pub fn pipe_width(&self) -> u32 {
+        self.pipe_width
+    }
+
+    /// Sets the tube width in pixels; `0` restores the bulb-derived width.
+    pub fn set_pipe_width(&mut self, width: u32) {
+        if self.pipe_width == width {
+            return;
+        }
+        self.pipe_width = width;
+        self.base.request_redraw();
+    }
+
+    /// The outline stroke width in pixels; `0` hides the outline.
+    pub fn border_width(&self) -> u32 {
+        self.border_width
+    }
+
+    /// Sets the outline stroke width in pixels.
+    pub fn set_border_width(&mut self, width: u32) {
+        if self.border_width == width {
+            return;
+        }
+        self.border_width = width;
+        self.base.request_redraw();
+    }
+
+    /// The optional alarm colour used when the reading reaches the warning level.
+    pub fn alarm_color(&self) -> Option<Color> {
+        self.alarm_color
+    }
+
+    /// Sets the alarm colour; `None` restores the default warning and error colours.
+    pub fn set_alarm_color(&mut self, color: Option<Color>) {
+        if self.alarm_color == color {
+            return;
+        }
+        self.alarm_color = color;
+        self.base.request_redraw();
     }
 
     /// Updates the lower bound and re-clamps value and warning level.
@@ -190,7 +243,11 @@ impl Thermometer {
         let rect = self.geometry();
         let bulb = self.bulb_radius();
         let center_x = rect.x + rect.width as i32 / 2;
-        let tube_width = (bulb as i32 * 2 / 3).max(4) as u32;
+        let tube_width = if self.pipe_width > 0 {
+            self.pipe_width.min(rect.width.max(1)).max(1)
+        } else {
+            (bulb as i32 * 2 / 3).max(4) as u32
+        };
         let top = rect.y + EDGE_PADDING;
         let bottom = rect.y + rect.height as i32 - EDGE_PADDING - bulb as i32;
         let height = (bottom - top).max(1) as u32;
@@ -300,6 +357,12 @@ impl WidgetProperties for Thermometer {
             "warning_level" => Ok(CapabilityValue::Float(self.warning_level())),
             "unit" => Ok(CapabilityValue::String(self.unit().into())),
             "tick_count" => Ok(CapabilityValue::UInt(u64::from(self.tick_count()))),
+            "pipe_width" => Ok(CapabilityValue::UInt(u64::from(self.pipe_width()))),
+            "border_width" => Ok(CapabilityValue::UInt(u64::from(self.border_width()))),
+            "alarm_color" => Ok(match self.alarm_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -347,6 +410,24 @@ impl WidgetProperties for Thermometer {
                 self.set_tick_count(requested);
                 Ok(())
             }
+            "pipe_width" => {
+                let requested = expect_u32(value)?;
+                self.set_pipe_width(requested);
+                confirm_stored_uint(self.get("pipe_width")?, requested)
+            }
+            "border_width" => {
+                let requested = expect_u32(value)?;
+                self.set_border_width(requested);
+                confirm_stored_uint(self.get("border_width")?, requested)
+            }
+            "alarm_color" => {
+                match value {
+                    CapabilityValue::Null => self.set_alarm_color(None),
+                    CapabilityValue::Color(color) => self.set_alarm_color(Some(color)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -359,6 +440,9 @@ impl WidgetProperties for Thermometer {
             "warning_level",
             "unit",
             "tick_count",
+            "pipe_width",
+            "border_width",
+            "alarm_color",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -454,7 +538,9 @@ impl Draw for Thermometer {
 
         // Tube background and outline.
         context.fill_rounded_rect(tube, (tube.width / 2).max(1), surface.blend(&muted, 0.2));
-        context.draw_rounded_rect_stroke(tube, (tube.width / 2).max(1), ink, 1);
+        if self.border_width > 0 {
+            context.draw_rounded_rect_stroke(tube, (tube.width / 2).max(1), ink, self.border_width);
+        }
 
         // Warning zone: the upper part of the tube from the warning level to the top.
         let warning_fraction = self.warning_fraction().clamp(0.0, 1.0);
@@ -469,12 +555,13 @@ impl Draw for Thermometer {
                     tube.width.saturating_sub(2),
                     (warning_bottom - warning_top - 1).max(0) as u32,
                 ),
-                Color::WARNING.with_alpha(70),
+                self.alarm_color.unwrap_or(Color::WARNING).with_alpha(70),
             );
         }
 
         // Liquid column and bulb.
-        let liquid_color = if self.is_warning() { Color::ERROR } else { accent };
+        let liquid_color =
+            if self.is_warning() { self.alarm_color.unwrap_or(Color::ERROR) } else { accent };
         let liquid_top = self.liquid_top_y();
         let liquid_height = (tube.y + tube.height as i32 - liquid_top).max(0) as u32;
         if liquid_height > 0 && tube.width > 2 {
@@ -486,7 +573,11 @@ impl Draw for Thermometer {
         }
         context.fill_circle(bulb_center, bulb_radius, surface.blend(&muted, 0.2));
         context.fill_circle(bulb_center, bulb_radius.saturating_sub(2), liquid_color);
-        context.draw_circle(bulb_center, bulb_radius, ink);
+        match self.border_width {
+            0 => {}
+            1 => context.draw_circle(bulb_center, bulb_radius, ink),
+            width => context.draw_circle_stroke(bulb_center, bulb_radius, ink, width),
+        }
         // Join the column to the bulb.
         let join_top = bulb_center.y - bulb_radius as i32;
         if liquid_top < join_top && tube.width > 2 {
@@ -512,7 +603,7 @@ impl Draw for Thermometer {
         }
 
         // Readout text beside the tube when there is room.
-        let font = style.font.clone().unwrap_or_else(|| Font::simple("Arial", 11.0));
+        let font = rust_widgets::widget::metrics::role_font(style, 11.0);
         let mut cache = self.readout_cache.borrow_mut();
         if cache.as_ref().is_none_or(|(bits, _)| *bits != self.value.to_bits()) {
             let readout = if self.unit.is_empty() {
@@ -620,6 +711,29 @@ mod tests {
     }
 
     #[test]
+    fn readout_font_uses_the_theme_chain_instead_of_a_platform_hardcode() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let banned_family = concat!("ar", "ial");
+        assert!(
+            !include_str!("thermometer.rs").to_ascii_lowercase().contains(banned_family),
+            "the thermometer must not hardcode a platform font fallback"
+        );
+        let mut thermometer = Thermometer::new(Rect::new(0, 0, 48, 200));
+        thermometer.set_value(40.0);
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        let default_boxes = rust_widgets::widget::svg::text_ink_boxes(&default_svg);
+        assert_eq!(default_boxes.len(), 1);
+        thermometer.set_font(Some(rust_widgets::core::Font::simple("ThemeProbe", 24.0)));
+        let themed_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        let themed_boxes = rust_widgets::widget::svg::text_ink_boxes(&themed_svg);
+        assert_eq!(themed_boxes.len(), 1);
+        assert!(
+            themed_boxes[0].3 - themed_boxes[0].1 > default_boxes[0].3 - default_boxes[0].1,
+            "the style font reaches the readout"
+        );
+    }
+
+    #[test]
     fn draw_paints_tube_liquid_and_warning_zone() {
         let _theme_guard = rust_widgets::style::theme_test_guard();
         for (w, h) in [(0u32, 0u32), (8, 40), (48, 200), (120, 240)] {
@@ -629,5 +743,63 @@ mod tests {
             let svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
             assert!(svg.starts_with("<svg"));
         }
+    }
+
+    #[test]
+    fn pipe_width_and_border_width_change_the_drawn_tube() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut thermometer = Thermometer::new(Rect::new(0, 0, 48, 200));
+        assert_eq!(thermometer.pipe_width(), 0, "zero derives the width from the bulb");
+        assert_eq!(thermometer.border_width(), 1);
+        let auto_width = thermometer.tube_rect().width;
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert!(default_svg.contains("stroke-width=\"1\""));
+
+        thermometer.set_pipe_width(14);
+        assert_eq!(thermometer.tube_rect().width, 14);
+        assert_ne!(auto_width, 14);
+        let wide_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert_ne!(default_svg, wide_svg, "the tube width reaches the drawing");
+
+        thermometer.set_border_width(4);
+        assert_eq!(thermometer.border_width(), 4);
+        let thick_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert!(thick_svg.contains("stroke-width=\"4\""), "the outline uses the new width");
+        assert_ne!(wide_svg, thick_svg);
+
+        thermometer.set_border_width(0);
+        let bare_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert!(!bare_svg.contains("stroke-width=\"4\""), "zero hides the outline");
+        assert_ne!(thick_svg, bare_svg);
+
+        thermometer.set_pipe_width(0);
+        assert_eq!(thermometer.tube_rect().width, auto_width, "zero restores the derived width");
+    }
+
+    #[test]
+    fn alarm_color_recolours_the_warning_zone_and_liquid() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut thermometer = Thermometer::new(Rect::new(0, 0, 48, 200));
+        thermometer.set_value(90.0);
+        assert_eq!(thermometer.alarm_color(), None);
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert!(!default_svg.contains("rgba(12,34,56,"));
+
+        thermometer.set_alarm_color(Some(Color::rgb(12, 34, 56)));
+        assert_eq!(thermometer.alarm_color(), Some(Color::rgb(12, 34, 56)));
+        let alarm_svg = rust_widgets::widget::svg::render_to_svg(&mut thermometer);
+        assert!(
+            alarm_svg.contains("rgba(12,34,56,1.00)"),
+            "the alarm liquid uses the configured colour: {alarm_svg}"
+        );
+        assert!(
+            alarm_svg.contains("rgba(12,34,56,0.27)"),
+            "the warning zone is tinted with the alarm colour"
+        );
+
+        thermometer.set_alarm_color(None);
+        assert!(
+            !rust_widgets::widget::svg::render_to_svg(&mut thermometer).contains("rgba(12,34,56,")
+        );
     }
 }

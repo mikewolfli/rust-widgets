@@ -9,7 +9,7 @@
 // Symbols publishes one picture under several names (`star`/`grade`/`star_outline`,
 // `close`/`clear`, `phone`/`call`), and this crate's curated spellings add a few more
 // (`user`/`person`, `cross`/`cancel`). The relation is listed rather than deduplicated,
-// so nothing about it is implicit; `tests/icon_data_integrity_test.rs` asserts this table
+// so nothing about it is implicit; `tests/integrity.rs` asserts this table
 // is exactly the set of duplicate outlines the data has.
 
 use crate::IconName;

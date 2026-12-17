@@ -4,7 +4,7 @@
 //! Widget-layer `Chart3D` container around the spatial3d chart model.
 
 use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
@@ -208,6 +208,7 @@ impl WidgetProperties for Chart3D {
             "title" => Ok(CapabilityValue::String(self.title.clone())),
             "item_count" => Ok(CapabilityValue::UInt(self.model.item_count() as u64)),
             "frame_count" => Ok(CapabilityValue::UInt(self.model.frame_count())),
+            "controller_attached" => Ok(CapabilityValue::Bool(self.camera_controller.is_some())),
             _ => base_property_get(self, name),
         }
     }
@@ -221,12 +222,31 @@ impl WidgetProperties for Chart3D {
                 self.set_title(title);
                 Ok(())
             }
+            "item_count" | "frame_count" | "controller_attached" => {
+                Err(CapabilityAccessError::ReadOnlyProperty)
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["title", "item_count", "frame_count"]
+        property_names_of![
+            "title",
+            "item_count",
+            "frame_count",
+            "controller_attached",
+            BASE_PROPERTY_NAMES
+        ]
+    }
+
+    fn command(&mut self, name: &str) -> Result<(), CapabilityAccessError> {
+        match name {
+            "clear_camera_controller" => {
+                self.clear_camera_controller();
+                Ok(())
+            }
+            _ => self.default_command(name),
+        }
     }
 }
 
@@ -288,6 +308,20 @@ impl EventHandler for Chart3D {
             Event::MouseDoubleClick { .. } => {
                 if let Some(controller) = self.camera_controller.as_mut() {
                     controller.apply_action(NavigationAction::Reset);
+                    camera_changed = true;
+                }
+            }
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                let action = match *key {
+                    key_codes::LEFT => Some(NavigationAction::RotateLeft),
+                    key_codes::RIGHT => Some(NavigationAction::RotateRight),
+                    key_codes::UP => Some(NavigationAction::RotateUp),
+                    key_codes::DOWN => Some(NavigationAction::RotateDown),
+                    _ => None,
+                };
+                if let (Some(action), Some(controller)) = (action, self.camera_controller.as_mut())
+                {
+                    controller.apply_action(action);
                     camera_changed = true;
                 }
             }
@@ -403,5 +437,34 @@ mod tests {
         .expect("valid triangle mesh");
         widget.model_mut().add_mesh("triangle", mesh);
         assert_eq!(widget.get("item_count").unwrap(), CapabilityValue::UInt(1));
+    }
+
+    #[test]
+    fn focused_arrow_keys_orbit_the_camera() {
+        use rust_widgets::event::FocusReason;
+
+        let mut widget = Chart3D::new(Rect::new(0, 0, 200, 160));
+        widget.set_camera_controller(Navigation3D::new());
+        let initial = widget.model().camera();
+        widget.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(widget.model().camera(), initial, "keys need focus");
+
+        widget.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        widget.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_ne!(widget.model().camera().eye, initial.eye, "right orbits the camera");
+        let yaw_after_right = widget.camera_controller().expect("controller attached").yaw();
+        widget.handle_event(&Event::KeyPress { key: key_codes::LEFT, modifiers: 0 });
+        assert!(
+            (widget.camera_controller().expect("controller attached").yaw() - yaw_after_right)
+                .abs()
+                > 1e-6,
+            "left changes yaw back"
+        );
+        let before_up = widget.camera_controller().expect("controller attached").pitch();
+        widget.handle_event(&Event::KeyPress { key: key_codes::UP, modifiers: 0 });
+        assert!(widget.camera_controller().expect("controller attached").pitch() > before_up);
+        let before_down = widget.camera_controller().expect("controller attached").pitch();
+        widget.handle_event(&Event::KeyPress { key: key_codes::DOWN, modifiers: 0 });
+        assert!(widget.camera_controller().expect("controller attached").pitch() < before_down);
     }
 }

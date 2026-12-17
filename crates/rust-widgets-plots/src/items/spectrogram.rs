@@ -4,6 +4,8 @@
 //! Spectrogram item: raster data drawn as a colour-mapped image or as contour
 //! lines, reusing [`RasterData`] and [`ColorMap`] from the base layer.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::base::{ColorMap, ColorMapPreset, GridField, Interval, RasterData};
@@ -11,7 +13,7 @@ use crate::engine::item::PlotItem;
 use crate::engine::mapper::{to_core_point, PointMapper};
 use crate::engine::types::ChartContext;
 
-use super::util::{format_number, pixel_rect, DirtyFlag};
+use super::util::{format_number, pixel_rect, with_alpha, DirtyFlag};
 
 /// Rendering mode of a [`SpectrogramItem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -25,6 +27,19 @@ pub enum SpectrogramMode {
     Both,
 }
 
+/// Cached contour grid coordinates, levels and data-space iso segments.
+#[derive(Default)]
+struct SpectrogramCache {
+    revision: Option<u64>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    levels: Vec<f64>,
+    segments: Vec<((f64, f64), (f64, f64))>,
+    segment_levels: Vec<usize>,
+    #[cfg(test)]
+    rebuilds: usize,
+}
+
 /// A 2D spectrogram backed by any [`RasterData`] implementation.
 pub struct SpectrogramItem {
     title: String,
@@ -36,8 +51,13 @@ pub struct SpectrogramItem {
     contour_levels: Vec<f64>,
     automatic_contours: usize,
     contour_color: Color,
+    contour_colors: Vec<Color>,
     contour_width: f32,
+    raster_alpha: f32,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw paths.
+    revision: u64,
+    cache: RefCell<SpectrogramCache>,
 }
 
 impl SpectrogramItem {
@@ -58,9 +78,19 @@ impl SpectrogramItem {
             contour_levels: Vec::new(),
             automatic_contours: 5,
             contour_color: Color::rgb(20, 20, 20),
+            contour_colors: Vec::new(),
             contour_width: 1.0,
+            raster_alpha: 1.0,
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(SpectrogramCache::default()),
         }
+    }
+
+    /// Marks the item dirty and advances the cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
     }
 
     /// Creates a spectrogram from the shared [`GridField`] input.
@@ -97,7 +127,7 @@ impl SpectrogramItem {
     /// Replaces or clears the raster data.
     pub fn set_raster(&mut self, raster: Option<Box<dyn RasterData>>) {
         self.raster = raster;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Replaces or clears the raster through the shared [`GridField`] input.
@@ -118,7 +148,7 @@ impl SpectrogramItem {
     /// Sets the colour map.
     pub fn set_color_map(&mut self, color_map: Box<dyn ColorMap>) {
         self.color_map = color_map;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper for the colour map.
@@ -130,13 +160,13 @@ impl SpectrogramItem {
     /// Sets a preset colour map.
     pub fn set_preset(&mut self, preset: ColorMapPreset) {
         self.color_map = Box::new(preset.linear());
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the rendering mode.
     pub fn set_mode(&mut self, mode: SpectrogramMode) {
         self.mode = mode;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper for the rendering mode.
@@ -154,31 +184,63 @@ impl SpectrogramItem {
                 None
             }
         });
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets explicit contour levels. An empty list restores automatic levels.
     pub fn set_contour_levels(&mut self, levels: Vec<f64>) {
         self.contour_levels = levels.into_iter().filter(|v| v.is_finite()).collect();
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets how many evenly spaced automatic contour levels to derive from the data.
     pub fn set_automatic_contours(&mut self, count: usize) {
         self.automatic_contours = count;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the contour line colour.
     pub fn set_contour_color(&mut self, color: Color) {
         self.contour_color = color;
-        self.dirty.mark();
+        self.touch();
+    }
+
+    /// Sets per-level contour colours, cycling by level index.
+    ///
+    /// An empty list falls back to [`Self::contour_color`].
+    pub fn set_contour_colors(&mut self, colors: Vec<Color>) {
+        self.contour_colors = colors;
+        self.touch();
+    }
+
+    /// Per-level contour colours.
+    pub fn contour_colors(&self) -> &[Color] {
+        &self.contour_colors
     }
 
     /// Sets the contour line width in pixels.
     pub fn set_contour_width(&mut self, width: f32) {
         self.contour_width = if width.is_finite() { width.max(0.1) } else { 1.0 };
-        self.dirty.mark();
+        self.touch();
+    }
+
+    /// Sets the raster layer alpha in `0.0..=1.0` (non-finite values restore `1.0`).
+    pub fn set_raster_alpha(&mut self, alpha: f32) {
+        self.raster_alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 1.0 };
+        self.touch();
+    }
+
+    /// The raster layer alpha.
+    pub fn raster_alpha(&self) -> f32 {
+        self.raster_alpha
+    }
+
+    fn level_color(&self, level_index: usize) -> Color {
+        if self.contour_colors.is_empty() {
+            self.contour_color
+        } else {
+            self.contour_colors[level_index % self.contour_colors.len()]
+        }
     }
 
     fn value_bounds(&self, raster: &dyn RasterData) -> Option<(f64, f64)> {
@@ -282,9 +344,79 @@ impl SpectrogramItem {
                 let Some(rect) = pixel_rect(canvas, a.0, a.1, b.0, b.1) else {
                     continue;
                 };
-                let color = self.color_map.color(Self::normalized(value, Some(bounds)));
-                ctx.draw_rect(rect, color);
+                let base = self.color_map.color(Self::normalized(value, Some(bounds)));
+                let alpha = (base.a as f32 * self.raster_alpha).round().clamp(0.0, 255.0) as u8;
+                ctx.draw_rect(rect, with_alpha(base, alpha));
             }
+        }
+    }
+
+    /// Rebuilds the cached contour coordinates, levels and segments when the revision changed.
+    fn refresh_contour_cache(&self, raster: &dyn RasterData) {
+        {
+            let cache = self.cache.borrow();
+            if cache.revision == Some(self.revision) {
+                return;
+            }
+        }
+        let w = raster.width();
+        let h = raster.height();
+        let x_int = raster.x_interval();
+        let y_int = raster.y_interval();
+        let mut guard = self.cache.borrow_mut();
+        guard.xs.clear();
+        guard.ys.clear();
+        guard.levels.clear();
+        guard.segments.clear();
+        guard.segment_levels.clear();
+        if w >= 2 && h >= 2 && x_int.is_valid() && y_int.is_valid() {
+            guard.xs.extend(
+                (0..w).map(|i| x_int.min + (x_int.max - x_int.min) * i as f64 / (w - 1) as f64),
+            );
+            guard.ys.extend(
+                (0..h).map(|j| y_int.min + (y_int.max - y_int.min) * j as f64 / (h - 1) as f64),
+            );
+            let bounds = self.value_bounds(raster);
+            guard.levels.extend(self.resolved_levels(bounds));
+            let mut segments = Vec::new();
+            let mut segment_levels = Vec::new();
+            for level_index in 0..guard.levels.len() {
+                let level = guard.levels[level_index];
+                for j in 0..h - 1 {
+                    for i in 0..w - 1 {
+                        let (Some(v00), Some(v10), Some(v11), Some(v01)) = (
+                            raster.value(i, j),
+                            raster.value(i + 1, j),
+                            raster.value(i + 1, j + 1),
+                            raster.value(i, j + 1),
+                        ) else {
+                            continue;
+                        };
+                        if !v00.is_finite()
+                            || !v10.is_finite()
+                            || !v11.is_finite()
+                            || !v01.is_finite()
+                        {
+                            continue;
+                        }
+                        let c00 = (guard.xs[i], guard.ys[j], v00);
+                        let c10 = (guard.xs[i + 1], guard.ys[j], v10);
+                        let c11 = (guard.xs[i + 1], guard.ys[j + 1], v11);
+                        let c01 = (guard.xs[i], guard.ys[j + 1], v01);
+                        let produced = marching_squares(level, c00, c10, c11, c01);
+                        segment_levels
+                            .extend(std::iter::repeat_n(level_index, produced.len()));
+                        segments.extend(produced);
+                    }
+                }
+            }
+            guard.segments = segments;
+            guard.segment_levels = segment_levels;
+        }
+        guard.revision = Some(self.revision);
+        #[cfg(test)]
+        {
+            guard.rebuilds += 1;
         }
     }
 
@@ -294,57 +426,17 @@ impl SpectrogramItem {
         mapper: &PointMapper,
         ctx: &mut dyn ChartContext,
     ) {
-        let w = raster.width();
-        let h = raster.height();
-        if w < 2 || h < 2 {
-            return;
-        }
-        let x_int = raster.x_interval();
-        let y_int = raster.y_interval();
-        if !x_int.is_valid() || !y_int.is_valid() {
-            return;
-        }
-        let bounds = self.value_bounds(raster);
-        let levels = self.resolved_levels(bounds);
-        if levels.is_empty() {
-            return;
-        }
-        let xs: Vec<f64> = (0..w)
-            .map(|i| x_int.min + (x_int.max - x_int.min) * i as f64 / (w - 1) as f64)
-            .collect();
-        let ys: Vec<f64> = (0..h)
-            .map(|j| y_int.min + (y_int.max - y_int.min) * j as f64 / (h - 1) as f64)
-            .collect();
-        for level in levels {
-            for j in 0..h - 1 {
-                for i in 0..w - 1 {
-                    let (Some(v00), Some(v10), Some(v11), Some(v01)) = (
-                        raster.value(i, j),
-                        raster.value(i + 1, j),
-                        raster.value(i + 1, j + 1),
-                        raster.value(i, j + 1),
-                    ) else {
-                        continue;
-                    };
-                    if !v00.is_finite() || !v10.is_finite() || !v11.is_finite() || !v01.is_finite()
-                    {
-                        continue;
-                    }
-                    let c00 = (xs[i], ys[j], v00);
-                    let c10 = (xs[i + 1], ys[j], v10);
-                    let c11 = (xs[i + 1], ys[j + 1], v11);
-                    let c01 = (xs[i], ys[j + 1], v01);
-                    for (a, b) in marching_squares(level, c00, c10, c11, c01) {
-                        if let Some((p0, p1)) = mapper.clip_segment(a, b) {
-                            ctx.draw_line(
-                                to_core_point(p0),
-                                to_core_point(p1),
-                                self.contour_width,
-                                self.contour_color,
-                            );
-                        }
-                    }
-                }
+        self.refresh_contour_cache(raster);
+        let guard = self.cache.borrow();
+        for (index, &(a, b)) in guard.segments.iter().enumerate() {
+            if let Some((p0, p1)) = mapper.clip_segment(a, b) {
+                let level_index = guard.segment_levels.get(index).copied().unwrap_or(0);
+                ctx.draw_line(
+                    to_core_point(p0),
+                    to_core_point(p1),
+                    self.contour_width,
+                    self.level_color(level_index),
+                );
             }
         }
     }
@@ -409,7 +501,7 @@ impl PlotItem for SpectrogramItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
@@ -473,7 +565,9 @@ impl std::fmt::Debug for SpectrogramItem {
             .field("contour_levels", &self.contour_levels)
             .field("automatic_contours", &self.automatic_contours)
             .field("contour_color", &self.contour_color)
+            .field("contour_colors", &self.contour_colors)
             .field("contour_width", &self.contour_width)
+            .field("raster_alpha", &self.raster_alpha)
             .field("dirty", &self.dirty)
             .finish()
     }
@@ -585,6 +679,37 @@ mod tests {
     }
 
     #[test]
+    fn contour_cache_reuses_geometry_and_invalidates_on_setters() {
+        let mut item = two_by_two(vec![0.0, 10.0, 0.0, 10.0]).with_mode(SpectrogramMode::Contours);
+        item.set_automatic_contours(1);
+        let first = commands(&item);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+        assert_eq!(item.cache.borrow().xs.len(), 2);
+        assert_eq!(item.cache.borrow().levels.len(), 1);
+        let second = commands(&item);
+        assert_eq!(first, second);
+        assert_eq!(item.cache.borrow().rebuilds, 1, "unchanged redraw reuses contours");
+
+        item.set_contour_levels(vec![2.5, 5.0, 7.5]);
+        let third = commands(&item);
+        assert_eq!(item.cache.borrow().rebuilds, 2);
+        assert_eq!(third.len(), 3);
+        assert_eq!(item.cache.borrow().levels.len(), 3);
+
+        item.set_contour_width(2.0);
+        let fourth = commands(&item);
+        assert_eq!(item.cache.borrow().rebuilds, 3);
+        assert!(
+            fourth.iter().all(|command| command.starts_with("line:") && command.ends_with(":2")),
+            "{fourth:?}"
+        );
+
+        item.set_mode(SpectrogramMode::Image);
+        let _ = commands(&item);
+        assert_eq!(item.cache.borrow().rebuilds, 3, "image mode does not touch contour cache");
+    }
+
+    #[test]
     fn constructors_range_and_visibility() {
         let grid = SpectrogramItem::from_grid(
             "grid",
@@ -604,6 +729,55 @@ mod tests {
         assert_eq!(item.legend_label(), Some("spec"));
         item.set_raster(None);
         assert!(!item.has_raster());
+    }
+
+    #[test]
+    fn contour_colors_cycle_by_level_and_fallback() {
+        use crate::engine::svg::SvgChartContext;
+
+        let mut item = two_by_two(vec![0.0, 10.0, 0.0, 10.0])
+            .with_mode(SpectrogramMode::Contours);
+        item.set_contour_levels(vec![2.5, 5.0, 7.5]);
+        assert!(item.contour_colors().is_empty());
+        item.set_contour_color(Color::rgb(10, 20, 30));
+        let mut fallback = SvgChartContext::new(100, 100);
+        item.draw(&mapper(), &mut fallback);
+        let fallback_text = fallback.to_svg_string();
+        assert_eq!(fallback_text.matches("stroke=\"#0A141E\"").count(), 3);
+
+        item.set_contour_colors(vec![Color::rgb(255, 0, 0), Color::rgb(0, 255, 0)]);
+        assert_eq!(item.contour_colors().len(), 2);
+        let mut svg = SvgChartContext::new(100, 100);
+        item.draw(&mapper(), &mut svg);
+        let text = svg.to_svg_string();
+        assert_eq!(text.matches("stroke=\"#FF0000\"").count(), 2, "levels 0 and 2 use colour 0");
+        assert_eq!(text.matches("stroke=\"#00FF00\"").count(), 1, "level 1 uses colour 1");
+        assert!(!text.contains("#0A141E"), "per-level colours replace the fallback");
+    }
+
+    #[test]
+    fn raster_alpha_scales_rect_opacity_and_clamps() {
+        use crate::engine::svg::SvgChartContext;
+
+        let item = two_by_two(vec![0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(item.raster_alpha(), 1.0);
+        let mut opaque = SvgChartContext::new(100, 100);
+        item.draw(&mapper(), &mut opaque);
+        assert!(opaque.to_svg_string().contains("fill-opacity=\"1.000\""));
+
+        let mut item = item;
+        item.set_raster_alpha(0.5);
+        assert_eq!(item.raster_alpha(), 0.5);
+        let mut half = SvgChartContext::new(100, 100);
+        item.draw(&mapper(), &mut half);
+        assert!(half.to_svg_string().contains("fill-opacity=\"0.502\""));
+
+        item.set_raster_alpha(2.0);
+        assert_eq!(item.raster_alpha(), 1.0);
+        item.set_raster_alpha(-1.0);
+        assert_eq!(item.raster_alpha(), 0.0);
+        item.set_raster_alpha(f32::NAN);
+        assert_eq!(item.raster_alpha(), 1.0);
     }
 
     impl SpectrogramItem {

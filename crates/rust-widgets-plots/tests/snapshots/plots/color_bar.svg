@@ -68,13 +68,13 @@
 <line x1="316" y1="196" x2="302" y2="196" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
 <line x1="302" y1="196" x2="302" y2="4" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
 <line x1="316" y1="196" x2="319" y2="196" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="304" y="198.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="sans-serif">-20</text>
+<text x="304" y="198.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="serif">-20</text>
 <line x1="316" y1="148" x2="319" y2="148" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="315" y="150.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="sans-serif">0</text>
+<text x="315" y="150.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="serif">0</text>
 <line x1="316" y1="100" x2="319" y2="100" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="309" y="102.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="sans-serif">20</text>
+<text x="309" y="102.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="serif">20</text>
 <line x1="316" y1="52" x2="319" y2="52" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="309" y="54.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="sans-serif">40</text>
+<text x="309" y="54.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="serif">40</text>
 <line x1="316" y1="4" x2="319" y2="4" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="309" y="7.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="sans-serif">60</text>
+<text x="309" y="7.20" fill="#282828" fill-opacity="1.000" font-size="9.00" font-family="serif">60</text>
 </svg>

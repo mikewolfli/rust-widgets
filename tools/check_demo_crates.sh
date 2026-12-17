@@ -2,8 +2,9 @@
 # ============================================================================
 # check_demo_crates.sh — the demo crates must compile
 # ============================================================================
-# `demo/control`, `demo/finance`, `demo/code_editor`, `demo/wasm_gallery` and
-# `demo/atlas_console` are separate crates that depend on this library by path. No root-workspace target
+# `demo/control`, `demo/finance`, `demo/code_editor`, `demo/wasm_gallery`,
+# `demo/atlas_console` and `demo/chart_examples` are separate crates that depend on this library by
+# path. No root-workspace target
 # compiles them, so a library change that breaks a demo is invisible to
 # `cargo test` at the root: two of the three were found broken (missing
 # `Layout::arrange*` / `Layout::update_with_context` implementations, which the
@@ -27,7 +28,7 @@ DEMO_BUDGET="${RW_GATE_TIMEOUT:-900}"
 PASS=0
 FAIL=0
 
-for crate in demo/control demo/finance demo/code_editor demo/wasm_gallery demo/atlas_console; do
+for crate in demo/control demo/finance demo/code_editor demo/wasm_gallery demo/atlas_console demo/chart_examples; do
     echo "═══ DEMO CRATE: $crate ═══"
     if [[ ! -f "$crate/Cargo.toml" ]]; then
         echo "  ❌ $crate has no Cargo.toml"

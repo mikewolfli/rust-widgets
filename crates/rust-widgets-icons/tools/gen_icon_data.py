@@ -59,7 +59,7 @@ OUT = REPO_ROOT / "src" / "data.rs"
 
 # `IconName`'s declaration order — curated tokens first, then the catalogue. It is the order
 # `ICON_DATA` and `ICON_FALLBACK` must be in, because `IconName::data` indexes the table by
-# discriminant. `tests/icon_data_integrity_test.rs` asserts the table matches the enum at test
+# discriminant. `tests/integrity.rs` asserts the table matches the enum at test
 # time, so a reorder on either side fails by name rather than drawing the wrong picture.
 DECLARATION_ORDER = [token for token, _variant, _doc in declarations()]
 
@@ -218,7 +218,7 @@ def render(rows: list[tuple[str, str, str, str]]) -> str:
     lines.append(f"/// Every icon's data, indexed by `IconName`'s declaration order. {count} entries.")
     lines.append("///")
     lines.append("/// `IconName::data` indexes this with the variant's discriminant, and")
-    lines.append("/// `tests/icon_data_integrity_test.rs` asserts the names line up, so the order is checked")
+    lines.append("/// `tests/integrity.rs` asserts the names line up, so the order is checked")
     lines.append("/// in every build rather than only asserted in a debug one.")
     lines.append("#[rustfmt::skip]")
     lines.append(f"pub(crate) static ICON_DATA: [IconData; {count}] = [")

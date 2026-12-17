@@ -139,12 +139,14 @@ impl MobileServices for AndroidServices {
                 Status::Available
             }
             Service::Notifications => {
-                let enabled =
-                    with_env(|env, context| notifications_enabled(env, context)).flatten();
+                let enabled = with_env(notifications_enabled).flatten();
                 match enabled {
                     Some(true) => Status::Available,
                     Some(false) => Status::Denied,
-                    None => Status::Unsupported,
+                    // The binding exists (checked above); a failed settings query is
+                    // `Unknown`, not `Unsupported`, so the caller retries instead of
+                    // concluding the platform has no notification service.
+                    None => Status::Unknown,
                 }
             }
             Service::Permissions => Status::Available,
@@ -310,6 +312,11 @@ impl MobileServices for AndroidServices {
     }
 
     fn notify(&self, request: &NotificationRequest) -> Result<(), ServiceError> {
+        if request.title.trim().is_empty() && request.body.trim().is_empty() {
+            // Invalid caller input, not a refusal: `Denied` would send the caller down a
+            // permission-recovery path that cannot help.
+            return Err(ServiceError::InvalidInput);
+        }
         with_env(|env, context| {
             let manager = service(env, context, "notification").ok_or(ServiceError::Failed)?;
             if notifications_enabled(env, context) == Some(false) {
@@ -698,11 +705,7 @@ mod tests {
             Err(ServiceError::Unsupported)
         );
         assert_eq!(
-            services.share(&ShareRequest {
-                text: String::from("hello"),
-                url: None,
-                title: None,
-            }),
+            services.share(&ShareRequest { text: String::from("hello"), url: None, title: None }),
             Err(ServiceError::Unsupported)
         );
         assert_eq!(services.open_url("https://example.com"), Err(ServiceError::Unsupported));
@@ -718,6 +721,16 @@ mod tests {
         // An empty share is invalid input, not a platform refusal.
         assert_eq!(
             services.share(&ShareRequest { text: String::new(), url: None, title: None }),
+            Err(ServiceError::InvalidInput)
+        );
+        // An empty notification is invalid input too, before the attachment is consulted.
+        assert_eq!(
+            services.notify(&NotificationRequest {
+                id: 1,
+                title: String::from("  "),
+                body: String::new(),
+                icon_resource: None,
+            }),
             Err(ServiceError::InvalidInput)
         );
         // A content-executing scheme is refused by the shared URL rule.

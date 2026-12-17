@@ -209,7 +209,7 @@ fn write_tick_value(
     } else {
         let _ = write!(out, "{value:.1}");
     }
-    // Qwt-style compact labels: whole numbers print as `0`, `20`, `80` rather than
+    // Compact labels: whole numbers print as `0`, `20`, `80` rather than
     // `0.0`, and negative zero prints as `0`.
     if out.ends_with(".0") {
         out.truncate(out.len() - 2);

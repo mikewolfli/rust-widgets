@@ -801,7 +801,10 @@ impl MapView {
     /// did. `Mercator` maps a latitude in degrees onto its Web Mercator ordinate (also in degrees),
     /// which makes the same trip cover more screen height near the poles — the reason a slippy map's
     /// equator-to-45° band is smaller than its 45°-to-60° band. x is untouched by either.
-    fn project_world_y(&self, y: f32) -> f32 {
+    ///
+    /// Public so a host can feed an anchored companion the same projected coordinates the map
+    /// paints with.
+    pub fn project_world_y(&self, y: f32) -> f32 {
         match self.projection {
             MapProjection::Linear => y,
             MapProjection::Mercator => {
@@ -1207,7 +1210,11 @@ impl MapView {
         self.zoom_from + (self.zoom - self.zoom_from) * t
     }
 
-    fn world_to_screen(&self, world_x: f32, world_y: f32) -> (f32, f32) {
+    /// Projects a world coordinate into screen space using the painted camera.
+    ///
+    /// Public so a host can position anchored companions, such as a marker detail window,
+    /// at the same screen point the map uses for its markers and hit tests.
+    pub fn world_to_screen(&self, world_x: f32, world_y: f32) -> (f32, f32) {
         let rect = self.geometry();
         // The **painted** zoom, not the stored target: see `painted_zoom`. Everything below derives
         // its scale from this one value, so the pane, the grid and the markers cannot disagree
@@ -1719,6 +1726,93 @@ impl WidgetProperties for MapView {
     }
 }
 
+impl MapView {
+    /// Resolves a press at `pos` against the overlay controls, clusters, markers and the map
+    /// surface. `start_pan` is false for a completed tap so it cannot leave the drag latch set.
+    fn press_at(&mut self, pos: Point, start_pan: bool) {
+        if self.show_map_controls {
+            // The companions handle the shared press event, so a touch press is delivered as the
+            // same synthesized mouse press their hit-testing already accepts.
+            let press = Event::mouse_press(pos.x, pos.y, 1);
+            if self.control_fits(self.zoom_control.base().geometry())
+                && self.zoom_control.base().geometry().contains_point(pos)
+            {
+                // The camera may have moved since the last paint, and the strip is only
+                // mirrored there: without this the press would step from a stale level
+                // (a `+` press could even zoom the map out).
+                self.sync_map_controls();
+                let before = self.zoom_control.zoom_level();
+                self.zoom_control.handle_event(&press);
+                let after = self.zoom_control.zoom_level();
+                if (after - before).abs() > f32::EPSILON {
+                    self.set_zoom(after);
+                }
+                return;
+            }
+            if self.control_fits(self.compass.base().geometry())
+                && self.compass.base().geometry().contains_point(pos)
+            {
+                // The dial, not its bounding box, is the target, and a compass with
+                // `clickable == false` reports nothing: only a real reset request
+                // returns the needle to north. `enabled` is part of that test because
+                // the companion itself returns early when disabled: without it the map
+                // reset the needle while the compass emitted no reset request.
+                let reset = self.compass.base().is_enabled()
+                    && self.compass.clickable()
+                    && self.compass.hit_dial(pos);
+                self.compass.handle_event(&press);
+                if reset {
+                    self.compass.set_bearing(0.0);
+                }
+                return;
+            }
+            if self.control_fits(self.scale_bar.base().geometry())
+                && self.scale_bar.base().geometry().contains_point(pos)
+            {
+                // The legend is painted over the pins, so a press on it must not fall
+                // through to the cluster/marker/pan logic: it selected an invisible
+                // marker under the legend, or panned the map as if the legend were bare
+                // imagery.
+                self.scale_bar.handle_event(&press);
+                return;
+            }
+        }
+        // A cluster badge is a target of its own: pressing one reports the group it stands
+        // for instead of selecting whichever member happens to be nearest.
+        if let Some(cluster) = self.cluster_at(pos) {
+            self.cluster_clicked.emit(cluster.world);
+            self.base.request_redraw();
+            return;
+        }
+        if let Some(index) = self.hit_marker_index(pos) {
+            let _ = self.select_marker(index);
+        } else if start_pan {
+            // A press on empty map starts a pan; a press on a pin selects instead.
+            self.drag = Some((pos, self.center_x, self.project_world_y(self.center_y)));
+        }
+    }
+
+    /// Moves the pointer and, while a pan is active, recentres the map with the same delta
+    /// arithmetic the mouse move path uses.
+    fn drag_to(&mut self, pos: Point) {
+        self.last_pointer = Some(pos);
+        if let Some((origin, center_x, center_y)) = self.drag {
+            let zoom = self.painted_zoom().max(0.0001);
+            // `center_y` is held in projected space for the duration of the drag, so a
+            // Mercator map pans smoothly instead of accelerating as the pointer climbs.
+            self.set_center(
+                center_x - (pos.x - origin.x) as f32 / zoom,
+                self.unproject_world_y(center_y - (pos.y - origin.y) as f32 / zoom),
+            );
+        }
+    }
+
+    /// Ends the pan latch.
+    fn end_drag(&mut self) {
+        self.drag = None;
+    }
+}
+
 impl EventHandler for MapView {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -1745,22 +1839,11 @@ impl EventHandler for MapView {
                     self.zoom_at(0.87, anchor);
                 }
             }
-            Event::MouseMove { pos } => {
-                self.last_pointer = Some(*pos);
-                if let Some((origin, center_x, center_y)) = self.drag {
-                    let zoom = self.painted_zoom().max(0.0001);
-                    // `center_y` is held in projected space for the duration of the drag, so a
-                    // Mercator map pans smoothly instead of accelerating as the pointer climbs.
-                    self.set_center(
-                        center_x - (pos.x - origin.x) as f32 / zoom,
-                        self.unproject_world_y(center_y - (pos.y - origin.y) as f32 / zoom),
-                    );
-                }
-            }
+            Event::MouseMove { pos } => self.drag_to(*pos),
             Event::MouseRelease { button: 1, .. } | Event::MouseLeave { .. } | Event::FocusLost => {
                 // A release outside the widget is not delivered to it, and focus can move
                 // mid-drag; both end the gesture rather than leaving the pan latch set.
-                self.drag = None;
+                self.end_drag();
             }
             // A two-finger pinch is a zoom around the gesture's midpoint. The recogniser already
             // supplies the anchor, so the same pointer-anchored path the wheel uses applies.
@@ -1771,6 +1854,22 @@ impl EventHandler for MapView {
                     self.zoom_at(*scale, *center);
                 }
             }
+            // Single-finger pan: the contact opens the same target resolution as a press, moves
+            // through the shared drag arithmetic, and ends the pan on lift-off.
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos, true),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.drag_to(*pos);
+                self.end_drag();
+            }
+            // A completed tap resolves the same targets without opening a pan.
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos, false),
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => self.end_drag(),
             Event::KeyPress { key, modifiers: _ } if self.base.focus_reason().is_some() => {
                 match *key {
                     // A key is a 20 px pan, converted through the same projection and painted zoom a
@@ -1786,65 +1885,7 @@ impl EventHandler for MapView {
                     _ => { /* Other keys are not relevant */ }
                 }
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.show_map_controls {
-                    if self.control_fits(self.zoom_control.base().geometry())
-                        && self.zoom_control.base().geometry().contains_point(*pos)
-                    {
-                        // The camera may have moved since the last paint, and the strip is only
-                        // mirrored there: without this the press would step from a stale level
-                        // (a `+` press could even zoom the map out).
-                        self.sync_map_controls();
-                        let before = self.zoom_control.zoom_level();
-                        self.zoom_control.handle_event(event);
-                        let after = self.zoom_control.zoom_level();
-                        if (after - before).abs() > f32::EPSILON {
-                            self.set_zoom(after);
-                        }
-                        return;
-                    }
-                    if self.control_fits(self.compass.base().geometry())
-                        && self.compass.base().geometry().contains_point(*pos)
-                    {
-                        // The dial, not its bounding box, is the target, and a compass with
-                        // `clickable == false` reports nothing: only a real reset request
-                        // returns the needle to north. `enabled` is part of that test because
-                        // the companion itself returns early when disabled: without it the map
-                        // reset the needle while the compass emitted no reset request.
-                        let reset = self.compass.base().is_enabled()
-                            && self.compass.clickable()
-                            && self.compass.hit_dial(*pos);
-                        self.compass.handle_event(event);
-                        if reset {
-                            self.compass.set_bearing(0.0);
-                        }
-                        return;
-                    }
-                    if self.control_fits(self.scale_bar.base().geometry())
-                        && self.scale_bar.base().geometry().contains_point(*pos)
-                    {
-                        // The legend is painted over the pins, so a press on it must not fall
-                        // through to the cluster/marker/pan logic: it selected an invisible
-                        // marker under the legend, or panned the map as if the legend were bare
-                        // imagery.
-                        self.scale_bar.handle_event(event);
-                        return;
-                    }
-                }
-                // A cluster badge is a target of its own: pressing one reports the group it stands
-                // for instead of selecting whichever member happens to be nearest.
-                if let Some(cluster) = self.cluster_at(*pos) {
-                    self.cluster_clicked.emit(cluster.world);
-                    self.base.request_redraw();
-                    return;
-                }
-                if let Some(index) = self.hit_marker_index(*pos) {
-                    let _ = self.select_marker(index);
-                } else {
-                    // A press on empty map starts a pan; a press on a pin selects instead.
-                    self.drag = Some((*pos, self.center_x, self.project_world_y(self.center_y)));
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos, true),
             _ => { /* Other events are not relevant */ }
         }
     }
@@ -2404,6 +2445,25 @@ mod tests {
         assert_eq!(got, vec!["m1".to_string(), "m1".to_string()]);
     }
 
+    /// The public projection is the same point the painted marker box and hit test use.
+    #[test]
+    fn the_public_projection_matches_the_painted_marker_bounds() {
+        let mut map = MapView::new(Rect::new(0, 0, 400, 240));
+        map.set_projection(MapProjection::Mercator);
+        map.set_center(12.0, 34.0);
+        map.set_zoom(2.0);
+        map.set_markers(vec![MapMarker::new("m1", "Station", 14.0, 36.0)]);
+
+        let (sx, sy) = map.world_to_screen(14.0, 36.0);
+        let projected = Point::new(sx.round() as i32, sy.round() as i32);
+        let bounds = map.marker_bounds(0).expect("the marker has a painted box");
+        assert!(
+            bounds.contains_point(projected),
+            "the public projection must land inside the painted marker box"
+        );
+        assert_eq!(map.hit_marker_index(projected), Some(0));
+    }
+
     #[test]
     fn mercator_projection_pushes_northern_latitudes_away_from_the_centre() {
         let mut map = MapView::new(Rect::new(0, 0, 400, 240));
@@ -2929,7 +2989,10 @@ mod tests {
 
         compass.handle_event(&Event::mouse_press(24, 24, 1));
         assert_eq!(resets.lock().map(|guard| *guard).unwrap_or(0), 1);
-        assert!((compass.bearing_deg() - 0.0).abs() < f32::EPSILON, "the host owns the bearing");
+        assert!(
+            (compass.bearing_deg() - 0.0).abs() < f32::EPSILON,
+            "the host owns the bearing and feeds it through set_bearing"
+        );
 
         compass.set_clickable(false);
         compass.handle_event(&Event::mouse_press(24, 24, 1));
@@ -3098,6 +3161,26 @@ mod tests {
             Err(CapabilityAccessError::ConstraintViolation { .. })
         ));
         assert_eq!(map.markers().len(), 2, "a refused write changes nothing");
+    }
+
+    /// A single-finger drag pans the map and a tap selects the pin under the finger.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_drag_pans_and_tap_selects_a_marker() {
+        let mut map = MapView::new(Rect::new(0, 0, 400, 300));
+        let before_x = map.center_x;
+        map.handle_event(&Event::TouchBegin { pos: Point::new(200, 150), touch_id: 1 });
+        map.handle_event(&Event::TouchMove { pos: Point::new(250, 150), touch_id: 1 });
+        map.handle_event(&Event::TouchEnd { pos: Point::new(250, 150), touch_id: 1 });
+        assert!(map.center_x < before_x, "a rightward drag pans the centre left");
+        let panned_x = map.center_x;
+        map.handle_event(&Event::TouchMove { pos: Point::new(300, 150), touch_id: 1 });
+        assert_eq!(map.center_x, panned_x, "the pan latch ended with the touch");
+
+        map.set_markers(vec![MapMarker::new("m1", "Alpha", 0.0, 0.0)]);
+        let (sx, sy) = map.world_to_screen(0.0, 0.0);
+        map.handle_event(&Event::tap(sx as i32, sy as i32));
+        assert_eq!(map.selected_marker_id(), Some("m1"));
     }
 
     /// SP-021: a pinch zooms around its midpoint, leaving the world point under it in place.

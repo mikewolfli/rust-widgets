@@ -21,6 +21,7 @@ pub struct PolarCurve {
     line_width: f32,
     closed: bool,
     legend: Option<String>,
+    marker_size: Option<f32>,
     dirty: bool,
 }
 
@@ -35,8 +36,26 @@ impl PolarCurve {
             line_width: 1.5,
             closed: false,
             legend: None,
+            marker_size: None,
             dirty: true,
         }
+    }
+
+    /// Builder helper drawing circular sample markers of `size` pixels.
+    pub fn with_markers(mut self, size: f32) -> Self {
+        self.marker_size = if size.is_finite() && size > 0.0 { Some(size) } else { None };
+        self
+    }
+
+    /// Sets or clears the circular sample marker radius.
+    pub fn set_marker_size(&mut self, size: Option<f32>) {
+        self.marker_size = size.filter(|value| value.is_finite() && *value > 0.0);
+        self.dirty = true;
+    }
+
+    /// The circular sample marker radius, when markers are enabled.
+    pub fn marker_size(&self) -> Option<f32> {
+        self.marker_size
     }
 
     /// Sets the stroke colour.
@@ -137,6 +156,10 @@ impl PolarItem for PolarCurve {
         self.legend.as_deref()
     }
 
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.color)
+    }
+
     fn pick_points(&self) -> Vec<PolarPoint> {
         self.points.clone()
     }
@@ -152,6 +175,13 @@ impl PolarItem for PolarCurve {
                 points.push(points[0]);
             }
             ctx.draw_path(&points, width, self.color);
+        }
+        if let Some(radius) = self.marker_size {
+            for point in &self.points {
+                if let Some((px, py)) = layout.map_polar(*point) {
+                    ctx.draw_circle(to_core_point((px, py)), radius, self.color);
+                }
+            }
         }
     }
 
@@ -277,6 +307,10 @@ impl PolarItem for PolarMarker {
 
     fn legend_label(&self) -> Option<&str> {
         self.legend.as_deref()
+    }
+
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.color)
     }
 
     fn pick_points(&self) -> Vec<PolarPoint> {

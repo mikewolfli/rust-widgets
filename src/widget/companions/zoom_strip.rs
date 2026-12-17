@@ -13,7 +13,9 @@
 //!
 //! `ZoomPanController` owns the actual view transform. A host typically connects
 //! [`ZoomStrip::zoom_requested`] to `ZoomPanController::set_zoom_level` and
-//! [`ZoomStrip::fit_requested`] to the appropriate fit method.
+//! [`ZoomStrip::fit_requested`] to the appropriate fit method. The parent crate provides a
+//! ready-made binding for `ImageView` (`ImageView::attach_zoom_strip`); the chart and map packages
+//! provide their own pane bindings.
 //!
 //! # Non-finite input
 //!
@@ -118,6 +120,8 @@ impl ZoomStrip {
             self.zoom_level = zoom_level;
             self.base.request_redraw();
             self.zoom_requested.emit(zoom_level);
+            #[cfg(not(alloc_frugal))]
+            self.submit_zoom_state();
         }
     }
 
@@ -156,6 +160,16 @@ impl ZoomStrip {
         if self.zoom_level != zoom_level {
             self.zoom_level = zoom_level;
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            self.submit_zoom_state();
+        }
+    }
+
+    /// Announces the zoom level to accessibility after a visible change (W14-07).
+    #[cfg(not(alloc_frugal))]
+    fn submit_zoom_state(&self) {
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_state_changed(id);
         }
     }
 
@@ -185,6 +199,8 @@ impl ZoomStrip {
         if clamped != self.zoom_level {
             self.zoom_level = clamped;
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            self.submit_zoom_state();
         }
         true
     }
@@ -831,5 +847,69 @@ mod tests {
             strip.handle_event(&Event::TouchEnd { pos: Point::new(200, 10), touch_id: 0 });
             assert_eq!(values(&fits), vec![ZoomMode::FitWidth], "touch release fits like a click");
         }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    struct A11yRecorder {
+        states: std::sync::Mutex<Vec<crate::core::ObjectId>>,
+    }
+
+    #[cfg(not(alloc_frugal))]
+    impl A11yRecorder {
+        fn new() -> Self {
+            Self { states: std::sync::Mutex::new(Vec::new()) }
+        }
+        fn state_count(&self) -> usize {
+            self.states.lock().expect("not poisoned").len()
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    impl crate::platform::accessibility::AccessibilityBridge for A11yRecorder {
+        fn set_accessibility_name(&self, _id: crate::core::ObjectId, _name: &str) {}
+        fn accessibility_name(&self, _id: crate::core::ObjectId) -> Option<String> {
+            None
+        }
+        fn notify_name_changed(&self, _id: crate::core::ObjectId) {}
+        fn notify_value_changed(&self, _id: crate::core::ObjectId) {}
+        fn notify_state_changed(&self, id: crate::core::ObjectId) {
+            self.states.lock().expect("not poisoned").push(id);
+        }
+        fn notify_focus_changed(&self, _id: crate::core::ObjectId) {}
+    }
+
+    #[cfg(not(alloc_frugal))]
+    struct A11yGuard;
+
+    #[cfg(not(alloc_frugal))]
+    impl Drop for A11yGuard {
+        fn drop(&mut self) {
+            let _ = crate::widget::a11y_submit::uninstall_bridge();
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn zoom_changes_submit_an_accessibility_state_update() {
+        let recorder: &'static A11yRecorder = Box::leak(Box::new(A11yRecorder::new()));
+        crate::widget::a11y_submit::install_bridge(recorder);
+        let _guard = A11yGuard;
+        let id =
+            crate::widget::runtime::register(Box::new(ZoomStrip::new(Rect::new(0, 0, 240, 28))))
+                .expect("mount the zoom strip");
+        let after_mount = recorder.state_count();
+
+        crate::widget::runtime::with_widget_mut(id, |widget| {
+            if let Some(strip) =
+                crate::widget::capability::coercion::widget_as_mut::<ZoomStrip>(widget)
+            {
+                strip.set_zoom(2.0);
+            }
+        });
+        assert!(
+            recorder.state_count() > after_mount,
+            "a zoom change announces its accessibility state"
+        );
+        crate::widget::runtime::unregister(id);
     }
 }

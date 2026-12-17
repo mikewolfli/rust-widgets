@@ -868,6 +868,13 @@ impl rust_widgets::event::EventHandler for OrderBookWidget {
                     self.level_clicked.emit(row);
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is the touch equivalent of a primary press on a ladder row.
+                if let Some(row) = self.row_at(pos.y) {
+                    self.level_clicked.emit(row);
+                }
+            }
             _ => {}
         }
         self.base.handle_event(event);
@@ -1783,5 +1790,20 @@ mod tests {
             rtl.iter().all(|&(left, _, _, _)| left >= spine),
             "RTL puts the bid columns right of the spine: {rtl:?}"
         );
+    }
+
+    /// A touch tap emits the ladder row under the contact.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_clicks_a_ladder_row() {
+        let mut ladder = OrderBookWidget::new(Rect::new(0, 0, 320, 240));
+        ladder.set_book(fixtures::sample_book(5));
+        let count = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&count);
+        ladder.level_clicked.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+        ladder.handle_event(&rust_widgets::event::Event::tap(100, 10));
+        assert_eq!(count.load(Ordering::SeqCst), 1, "a tap on a row emits it");
     }
 }

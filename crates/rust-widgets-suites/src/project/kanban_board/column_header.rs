@@ -314,6 +314,17 @@ impl WidgetProperties for KanbanColumnHeader {
     }
 }
 
+impl KanbanColumnHeader {
+    /// Resolves a press or tap at `pos` against the collapse chevron and the add button.
+    fn press_at(&mut self, pos: Point) {
+        if self.collapse_rect().contains_point(pos) {
+            self.set_collapsed(!self.collapsed);
+        } else if self.add_rect().contains_point(pos) {
+            self.add_card_requested.emit();
+        }
+    }
+}
+
 impl EventHandler for KanbanColumnHeader {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -353,13 +364,9 @@ impl EventHandler for KanbanColumnHeader {
             {
                 let _ = self.begin_title_edit();
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.collapse_rect().contains_point(*pos) {
-                    self.set_collapsed(!self.collapsed);
-                } else if self.add_rect().contains_point(*pos) {
-                    self.add_card_requested.emit();
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
             Event::MouseDoubleClick { pos, button: 1, .. }
                 if self.editable && self.base.geometry().contains_point(*pos) =>
             {
@@ -477,6 +484,8 @@ impl Draw for KanbanColumnHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "touch")]
+    use rust_widgets::compat::{Arc, Mutex};
 
     #[test]
     fn header_wip_state_tracks_the_count() {
@@ -492,6 +501,24 @@ mod tests {
         header.set_wip_limit(None);
         assert!(!header.is_at_wip_limit());
         assert_eq!(header.count(), 3);
+    }
+
+    /// A tap toggles collapse and requests a card just like the mouse press path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn header_tap_toggles_collapse_and_adds_a_card() {
+        let mut header = KanbanColumnHeader::new(Rect::new(0, 0, 220, 32), "Todo");
+        let added = Arc::new(Mutex::new(0usize));
+        let sink = Arc::clone(&added);
+        header.add_card_requested.connect(move || {
+            *sink.lock().expect("add sink") += 1;
+        });
+        let add = header.add_rect();
+        header.handle_event(&Event::Tap { pos: Point::new(add.x + 2, add.y + 2) });
+        assert_eq!(*added.lock().expect("add sink"), 1);
+        let collapse = header.collapse_rect();
+        header.handle_event(&Event::Tap { pos: Point::new(collapse.x + 2, collapse.y + 2) });
+        assert!(header.is_collapsed());
     }
 
     #[test]

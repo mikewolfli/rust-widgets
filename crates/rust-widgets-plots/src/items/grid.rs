@@ -22,6 +22,8 @@ pub struct GridItem {
     y_tick_count: usize,
     color: Color,
     line_width: f32,
+    minor_per_major: u32,
+    minor_color: Option<Color>,
     show_vertical: bool,
     show_horizontal: bool,
     dirty: DirtyFlag,
@@ -39,6 +41,8 @@ impl GridItem {
             y_tick_count: 5,
             color: Color::rgba(120, 120, 120, 80),
             line_width: 1.0,
+            minor_per_major: 0,
+            minor_color: None,
             show_vertical: true,
             show_horizontal: true,
             dirty: DirtyFlag::new(),
@@ -121,6 +125,30 @@ impl GridItem {
         self.dirty.mark();
     }
 
+    /// Sets how many minor intervals each major interval is split into.
+    ///
+    /// `0` (the default) and `1` draw no minor lines, preserving the existing grid.
+    pub fn set_minor_per_major(&mut self, count: u32) {
+        self.minor_per_major = count;
+        self.dirty.mark();
+    }
+
+    /// Number of minor intervals per major interval.
+    pub fn minor_per_major(&self) -> u32 {
+        self.minor_per_major
+    }
+
+    /// Sets an optional minor line colour (`None` falls back to the major colour).
+    pub fn set_minor_color(&mut self, color: Option<Color>) {
+        self.minor_color = color;
+        self.dirty.mark();
+    }
+
+    /// The minor line colour override, if any.
+    pub fn minor_color(&self) -> Option<Color> {
+        self.minor_color
+    }
+
     fn resolve_x(&self, mapper: &PointMapper) -> Option<Interval> {
         match self.x_interval {
             Some(interval) => interval.is_valid().then_some(interval),
@@ -150,6 +178,26 @@ fn division_ticks(interval: Interval, max_ticks: usize) -> Vec<f64> {
     } else {
         division.major
     }
+}
+
+fn minor_ticks(major: &[f64], per_major: u32) -> Vec<f64> {
+    if per_major <= 1 || major.len() < 2 {
+        return Vec::new();
+    }
+    let mut ticks = Vec::with_capacity((major.len() - 1) * (per_major as usize - 1));
+    for pair in major.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        if !start.is_finite() || !end.is_finite() {
+            continue;
+        }
+        for step in 1..per_major {
+            let value = start + (end - start) * step as f64 / per_major as f64;
+            if value.is_finite() {
+                ticks.push(value);
+            }
+        }
+    }
+    ticks
 }
 
 impl PlotItem for GridItem {
@@ -187,12 +235,15 @@ impl PlotItem for GridItem {
         let x = self.resolve_x(mapper);
         let y = self.resolve_y(mapper);
         if let (Some(x), Some(y)) = (x, y) {
+            let x_major = division_ticks(x, self.x_tick_count);
+            let y_major = division_ticks(y, self.y_tick_count);
+            let minor_color = self.minor_color.unwrap_or(self.color);
             if self.show_vertical {
-                for tick in division_ticks(x, self.x_tick_count) {
+                for tick in &x_major {
                     if !tick.is_finite() {
                         continue;
                     }
-                    if let Some((p0, p1)) = mapper.clip_segment((tick, y.min), (tick, y.max)) {
+                    if let Some((p0, p1)) = mapper.clip_segment((*tick, y.min), (*tick, y.max)) {
                         ctx.draw_line(
                             to_core_point(p0),
                             to_core_point(p1),
@@ -201,18 +252,38 @@ impl PlotItem for GridItem {
                         );
                     }
                 }
+                for tick in minor_ticks(&x_major, self.minor_per_major) {
+                    if let Some((p0, p1)) = mapper.clip_segment((tick, y.min), (tick, y.max)) {
+                        ctx.draw_line(
+                            to_core_point(p0),
+                            to_core_point(p1),
+                            self.line_width,
+                            minor_color,
+                        );
+                    }
+                }
             }
             if self.show_horizontal {
-                for tick in division_ticks(y, self.y_tick_count) {
+                for tick in &y_major {
                     if !tick.is_finite() {
                         continue;
                     }
-                    if let Some((p0, p1)) = mapper.clip_segment((x.min, tick), (x.max, tick)) {
+                    if let Some((p0, p1)) = mapper.clip_segment((x.min, *tick), (x.max, *tick)) {
                         ctx.draw_line(
                             to_core_point(p0),
                             to_core_point(p1),
                             self.line_width,
                             self.color,
+                        );
+                    }
+                }
+                for tick in minor_ticks(&y_major, self.minor_per_major) {
+                    if let Some((p0, p1)) = mapper.clip_segment((x.min, tick), (x.max, tick)) {
+                        ctx.draw_line(
+                            to_core_point(p0),
+                            to_core_point(p1),
+                            self.line_width,
+                            minor_color,
                         );
                     }
                 }
@@ -237,6 +308,8 @@ impl std::fmt::Debug for GridItem {
             .field("y_tick_count", &self.y_tick_count)
             .field("color", &self.color)
             .field("line_width", &self.line_width)
+            .field("minor_per_major", &self.minor_per_major)
+            .field("minor_color", &self.minor_color)
             .field("show_vertical", &self.show_vertical)
             .field("show_horizontal", &self.show_horizontal)
             .field("dirty", &self.dirty)
@@ -595,6 +668,40 @@ mod tests {
         assert_eq!(item.legend_label(), Some("grid"));
         item.set_visible(false);
         assert!(grid_commands(&item).is_empty());
+    }
+
+    #[test]
+    fn grid_minor_lines_honour_defaults_and_minor_color() {
+        let item =
+            GridItem::with_intervals("grid", Interval::new(0.0, 10.0), Interval::new(0.0, 10.0));
+        assert_eq!(item.minor_per_major(), 0);
+        assert_eq!(item.minor_color(), None);
+        let base = grid_commands(&item);
+
+        let mut one =
+            GridItem::with_intervals("grid", Interval::new(0.0, 10.0), Interval::new(0.0, 10.0));
+        one.set_minor_per_major(1);
+        assert_eq!(grid_commands(&one), base, "one minor interval per major is a no-op");
+
+        let mut item =
+            GridItem::with_intervals("grid", Interval::new(0.0, 10.0), Interval::new(0.0, 10.0));
+        item.set_x_tick_count(3);
+        item.set_y_tick_count(3);
+        let major_only = grid_commands(&item);
+        item.set_minor_per_major(2);
+        assert_eq!(item.minor_per_major(), 2);
+        assert!(item.dirty_notify(), "setter marks the grid dirty");
+        let with_minor = grid_commands(&item);
+        assert!(with_minor.len() > major_only.len(), "minor lines are inserted between majors");
+
+        let mut svg = crate::engine::svg::SvgChartContext::new(100, 100);
+        item.set_color(Color::rgb(10, 20, 30));
+        item.set_minor_color(Some(Color::rgb(200, 100, 50)));
+        assert_eq!(item.minor_color(), Some(Color::rgb(200, 100, 50)));
+        item.draw(&mapper(), &mut svg);
+        let text = svg.to_svg_string();
+        assert!(text.contains("stroke=\"#0A141E\""), "major lines keep the main colour");
+        assert!(text.contains("stroke=\"#C86432\""), "minor lines use the override colour");
     }
 
     #[test]

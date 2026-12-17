@@ -397,6 +397,24 @@ impl WidgetProperties for ZoomControl {
     }
 }
 
+impl ZoomControl {
+    /// Activates the button under `pos`, shared by mouse press and touch tap.
+    fn activate_at(&mut self, pos: Point) {
+        match self.hit_button(pos) {
+            Some(ZoomButton::Out) => {
+                self.zoom_out();
+            }
+            Some(ZoomButton::Reset) => {
+                self.reset();
+            }
+            Some(ZoomButton::In) => {
+                self.zoom_in();
+            }
+            None => { /* A press outside the three buttons changes nothing. */ }
+        }
+    }
+}
+
 impl EventHandler for ZoomControl {
     fn handle_event(&mut self, event: &Event) {
         // A controller report is a shared-cell write, so it is drained before routing: the frame
@@ -407,18 +425,9 @@ impl EventHandler for ZoomControl {
             return;
         }
         match event {
-            Event::MousePress { pos, button: 1, .. } => match self.hit_button(*pos) {
-                Some(ZoomButton::Out) => {
-                    self.zoom_out();
-                }
-                Some(ZoomButton::Reset) => {
-                    self.reset();
-                }
-                Some(ZoomButton::In) => {
-                    self.zoom_in();
-                }
-                None => { /* A press outside the three buttons changes nothing. */ }
-            },
+            Event::MousePress { pos, button: 1, .. } => self.activate_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.activate_at(*pos),
             Event::Wheel { delta, .. } => {
                 if delta.y < 0 {
                     self.zoom_in();
@@ -591,6 +600,16 @@ mod tests {
         let target = control.button_rect(ZoomButton::In);
         control.handle_event(&Event::mouse_press(target.x + 2, target.y + 2, 1));
         assert!((control.zoom_level() - 1.0).abs() < f32::EPSILON);
+    }
+
+    /// A tap on the in button matches the mouse press behaviour.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_in_button_doubles_the_level() {
+        let mut control = ZoomControl::new(Rect::new(0, 0, 90, 30));
+        let target = control.button_rect(ZoomButton::In);
+        control.handle_event(&Event::tap(target.x + 2, target.y + 2));
+        assert!((control.zoom_level() - 2.0).abs() < f32::EPSILON);
     }
 
     #[test]

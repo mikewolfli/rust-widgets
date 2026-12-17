@@ -159,6 +159,7 @@ impl DialNeedle {
         }
         self.fraction = clamped;
         self.fraction_changed.emit(clamped);
+        super::slider_protocol::notify_value_changed(&self.base);
         self.base.request_redraw();
     }
 
@@ -578,5 +579,47 @@ mod tests {
                 assert!(svg.starts_with("<svg"));
             }
         }
+    }
+
+    #[test]
+    fn fraction_changes_report_the_value_to_accessibility() {
+        use rust_widgets::core::ObjectId;
+        use rust_widgets::platform::accessibility::AccessibilityBridge;
+        use rust_widgets::widget::capability::coercion::widget_as_mut;
+        use rust_widgets::widget::{a11y_submit, runtime};
+        use std::sync::{Arc, Mutex};
+
+        struct Recording {
+            values: Arc<Mutex<Vec<ObjectId>>>,
+        }
+
+        impl AccessibilityBridge for Recording {
+            fn set_accessibility_name(&self, _id: ObjectId, _name: &str) {}
+            fn accessibility_name(&self, _id: ObjectId) -> Option<String> {
+                None
+            }
+            fn notify_name_changed(&self, _id: ObjectId) {}
+            fn notify_value_changed(&self, id: ObjectId) {
+                self.values.lock().expect("values lock").push(id);
+            }
+            fn notify_state_changed(&self, _id: ObjectId) {}
+            fn notify_focus_changed(&self, _id: ObjectId) {}
+        }
+
+        let values = Arc::new(Mutex::new(Vec::new()));
+        let bridge: &'static Recording =
+            Box::leak(Box::new(Recording { values: Arc::clone(&values) }));
+        a11y_submit::install_bridge(bridge);
+        let id = runtime::register(Box::new(DialNeedle::new(Rect::new(0, 0, 80, 80))))
+            .expect("test thread has a widget registry");
+        runtime::with_widget_mut(id, |widget| {
+            let needle = widget_as_mut::<DialNeedle>(widget).expect("registered needle");
+            needle.set_fraction(0.5);
+            needle.set_fraction(0.5);
+        })
+        .expect("widget is mounted");
+        assert_eq!(values.lock().expect("values lock").as_slice(), &[id]);
+        assert!(runtime::unregister(id));
+        assert!(a11y_submit::uninstall_bridge());
     }
 }

@@ -17,8 +17,9 @@
 //! no second curve implementation.
 
 use core::cell::RefCell;
-use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
+use rust_widgets::event::key_codes;
+use rust_widgets::event::{Event, EventHandler, WheelScroll};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::{draw_arc_segments, point_on_circle, RenderContext};
 use rust_widgets::signal::Signal1;
@@ -594,6 +595,16 @@ impl Gauge {
         self.displayed_fraction()
     }
 
+    /// The step applied by wheel and keyboard input, proportional to the range width.
+    fn input_step(&self) -> f32 {
+        let span = self.maximum - self.minimum;
+        if span > 0.0 && span.is_finite() {
+            span / 20.0
+        } else {
+            1.0
+        }
+    }
+
     /// The geometry the dial's arcs are drawn at.
     ///
     /// Returned rather than recomputed in `draw` because the tests pin it: the radius has to
@@ -1009,7 +1020,7 @@ impl Draw for Gauge {
 
         // The readout: the value with its unit, and the caption beneath it. Both are bounded to
         // the inner square, so a long unit cannot run past the dial.
-        let font = style.font.clone().unwrap_or_else(|| Font::simple("Arial", 12.0));
+        let font = rust_widgets::widget::metrics::role_font(style, 12.0);
         let mut cache = self.readout_cache.borrow_mut();
         if cache.as_ref().is_none_or(|(bits, _)| *bits != self.value.to_bits()) {
             let readout = if self.unit.is_empty() {
@@ -1114,6 +1125,26 @@ impl EventHandler for Gauge {
             Event::MouseLeave { .. } => {
                 self.dragging = false;
                 self.base.set_mouse_pressed(false);
+            }
+            Event::Wheel { delta, modifiers } => {
+                let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
+                if scroll.lines_y != 0 {
+                    let step = self.input_step();
+                    self.set_value(self.value - scroll.lines_y as f32 * step);
+                }
+            }
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                let step = self.input_step();
+                let next = match *key {
+                    key_codes::LEFT | key_codes::DOWN => self.value - step,
+                    key_codes::RIGHT | key_codes::UP => self.value + step,
+                    key_codes::PAGE_UP => self.value - step * 5.0,
+                    key_codes::PAGE_DOWN => self.value + step * 5.0,
+                    key_codes::HOME => self.minimum,
+                    key_codes::END => self.maximum,
+                    _ => return,
+                };
+                self.set_value(next);
             }
             _ => { /* Other events are not relevant */ }
         }
@@ -1312,5 +1343,54 @@ mod tests {
         assert!((gauge.displayed_fraction() - 1.0).abs() < f32::EPSILON);
         gauge.set_displayed_fraction(f32::NAN);
         assert!((gauge.displayed_fraction() - 1.0).abs() < f32::EPSILON, "NaN is ignored");
+    }
+
+    #[test]
+    fn wheel_and_focused_keys_step_the_gauge_value() {
+        use rust_widgets::event::FocusReason;
+
+        let mut gauge = Gauge::new(Rect::new(0, 0, 160, 160));
+        gauge.set_value(50.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(gauge.value(), 50.0, "an unfocused key does nothing");
+        gauge.handle_event(&Event::Wheel { delta: Point::new(0, 1), modifiers: 0 });
+        assert_eq!(gauge.value(), 45.0, "wheel up steps down by one twentieth of the span");
+        gauge.handle_event(&Event::Wheel { delta: Point::new(0, -1), modifiers: 0 });
+        assert_eq!(gauge.value(), 50.0);
+
+        gauge.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        gauge.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(gauge.value(), 55.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::DOWN, modifiers: 0 });
+        assert_eq!(gauge.value(), 50.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::PAGE_DOWN, modifiers: 0 });
+        assert_eq!(gauge.value(), 75.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::END, modifiers: 0 });
+        assert_eq!(gauge.value(), 100.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::HOME, modifiers: 0 });
+        assert_eq!(gauge.value(), 0.0);
+    }
+
+    #[test]
+    fn readout_font_uses_the_theme_chain_instead_of_a_platform_hardcode() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let banned_family = concat!("ar", "ial");
+        assert!(
+            !include_str!("gauge.rs").to_ascii_lowercase().contains(banned_family),
+            "the gauge must not hardcode a platform font fallback"
+        );
+        let mut gauge = Gauge::new(Rect::new(0, 0, 160, 160));
+        gauge.set_value(40.0);
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut gauge);
+        let default_boxes = rust_widgets::widget::svg::text_ink_boxes(&default_svg);
+        assert_eq!(default_boxes.len(), 1);
+        gauge.set_font(Some(rust_widgets::core::Font::simple("ThemeProbe", 28.0)));
+        let themed_svg = rust_widgets::widget::svg::render_to_svg(&mut gauge);
+        let themed_boxes = rust_widgets::widget::svg::text_ink_boxes(&themed_svg);
+        assert_eq!(themed_boxes.len(), 1);
+        assert!(
+            themed_boxes[0].3 - themed_boxes[0].1 > default_boxes[0].3 - default_boxes[0].1,
+            "the style font reaches the readout"
+        );
     }
 }

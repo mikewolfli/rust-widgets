@@ -20,12 +20,12 @@ heatmap: cell_clicked, cell_double_clicked, cell_hovered, cell_unhovered, region
 knob: value_changed, knob_pressed, knob_released
 line_chart: data_changed, point_clicked, point_hovered, point_unhovered, series_toggled
 mini_chart: point_hover_changed
-parasite_plot: axis_attached, axis_removed
+parasite_plot: axis_attached, axis_range_changed, axis_removed
 pie_chart: data_changed, series_toggled, slice_clicked, slice_hovered, slice_unhovered
 plot2d: view_changed, item_hovered, item_clicked
 plot_figure: subplot_activated
 plot_legend: entry_toggled
-polar_chart:
+polar_chart: view_changed, item_hovered, item_clicked
 radar_chart: axis_hovered, axis_unhovered, series_clicked, series_visibility_changed, vertex_clicked, vertex_hovered, vertex_unhovered
 range_gauge: band_clicked, value_changed
 rotary_wheel: value_changed, wheel_pressed, wheel_released

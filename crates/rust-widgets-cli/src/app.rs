@@ -81,16 +81,29 @@ fn execute(options: &Options) -> (Vec<Diagnostic>, bool) {
         Command::Json2Rust { input, overrides, targets, check } => {
             run_json2rust(input, overrides, targets, *check, options.strict, options.json)
         }
-        Command::Fmt { input, output } => (run_fmt(input, output.as_deref()), false),
-        Command::Rust2Json { input, output } => {
-            (crate::rust2json::run(input, output.as_deref()), false)
+        Command::Fmt { input, output } => {
+            let diagnostics = run_fmt(input, output.as_deref());
+            let io_failure = io_failed(&diagnostics);
+            (diagnostics, io_failure)
         }
-        Command::Create { name, profile, output_root, rust_widgets_path } => (
-            run_create(name, *profile, output_root, rust_widgets_path.as_deref(), options.json),
-            false,
-        ),
+        Command::Rust2Json { input, output } => {
+            let diagnostics = crate::rust2json::run(input, output.as_deref());
+            let io_failure = io_failed(&diagnostics);
+            (diagnostics, io_failure)
+        }
+        Command::Create { name, profile, output_root, rust_widgets_path } => {
+            let diagnostics =
+                run_create(name, *profile, output_root, rust_widgets_path.as_deref(), options.json);
+            let io_failure = io_failed(&diagnostics);
+            (diagnostics, io_failure)
+        }
         Command::Help => (Vec::new(), false),
     }
+}
+
+/// Whether the tool could not run because an input could not be read or an output written.
+fn io_failed(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics.iter().any(|diagnostic| diagnostic.code == IO_FAILED)
 }
 
 /// `create`: scaffold a project and report every file written.
@@ -243,12 +256,7 @@ fn run_fmt(input: &Path, output: Option<&Path>) -> Vec<Diagnostic> {
     let pretty = match serde_json::to_string_pretty(&value) {
         Ok(pretty) => format!("{pretty}\n"),
         Err(error) => {
-            return vec![Diagnostic::file(
-                crate::diagnostics::JSON_PARSE_FAILED,
-                Severity::Error,
-                &file,
-                error.to_string(),
-            )]
+            return vec![Diagnostic::file(IO_FAILED, Severity::Error, &file, error.to_string())]
         }
     };
     match output {
@@ -442,6 +450,27 @@ mod tests {
         let root = scratch("function");
         assert_eq!(function_name(&bundle_with(&root, vec![], None)), "build_ui");
         assert_eq!(function_name(&bundle_with(&root, vec![], Some("make_window"))), "make_window");
+    }
+
+    #[test]
+    fn io_failures_reach_the_exit_code_for_fmt_and_rust2json() {
+        let root = scratch("io-exit");
+        let missing = root.join("missing.json");
+        let options = Options {
+            command: Command::Fmt { input: missing.clone(), output: None },
+            json: false,
+            strict: false,
+        };
+        let (diagnostics, io_failure) = execute(&options);
+        assert!(io_failure, "a missing input must use exit code 2: {diagnostics:?}");
+
+        let options = Options {
+            command: Command::Rust2Json { input: missing, output: None },
+            json: false,
+            strict: false,
+        };
+        let (_, io_failure) = execute(&options);
+        assert!(io_failure, "a missing rust input must use exit code 2");
     }
 
     #[test]

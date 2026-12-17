@@ -259,4 +259,24 @@ mod tests {
         gauge.inner_mut().set_value(10.0);
         assert_eq!(gauge.value(), 10.0);
     }
+
+    #[test]
+    fn wheel_and_focused_keys_reach_the_wrapped_gauge() {
+        use rust_widgets::core::Point;
+        use rust_widgets::event::{key_codes, Event, FocusReason};
+
+        let mut gauge = RangeGauge::new(Rect::new(0, 0, 160, 160));
+        gauge.set_value(50.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::END, modifiers: 0 });
+        assert_eq!(gauge.value(), 50.0, "an unfocused key does nothing");
+        gauge.handle_event(&Event::Wheel { delta: Point::new(0, 1), modifiers: 0 });
+        assert_eq!(gauge.value(), 45.0);
+        gauge.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        gauge.handle_event(&Event::KeyPress { key: key_codes::END, modifiers: 0 });
+        assert_eq!(gauge.value(), 100.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::LEFT, modifiers: 0 });
+        assert_eq!(gauge.value(), 95.0);
+        gauge.handle_event(&Event::KeyPress { key: key_codes::HOME, modifiers: 0 });
+        assert_eq!(gauge.value(), 0.0);
+    }
 }

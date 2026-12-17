@@ -1354,6 +1354,32 @@ impl EventHandler for FormSet {
                 return;
             }
         }
+        #[cfg(feature = "touch")]
+        if let Event::Tap { pos } = event {
+            // A tap reaches the same page tab or navigation button the mouse press does.
+            if self.show_header {
+                if let Some(index) = (0..self.pages.len()).find(|index| {
+                    self.header_item_rect(*index).is_some_and(|rect| rect.contains_point(*pos))
+                }) {
+                    let _ = self.set_current_index(index);
+                    return;
+                }
+            }
+            if let Some(action) = self.action_at(*pos) {
+                match action {
+                    SetAction::Submit => {
+                        let _ = self.submit();
+                    }
+                    SetAction::Next => {
+                        let _ = self.next_page();
+                    }
+                    SetAction::Previous => {
+                        let _ = self.previous_page();
+                    }
+                }
+                return;
+            }
+        }
         match event {
             Event::KeyPress { key, .. } if *key == rust_widgets::event::key_codes::LEFT => {
                 let _ = self.previous_page();

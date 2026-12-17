@@ -103,7 +103,7 @@ fn a_second_run_into_the_same_directory_is_refused() {
     assert_eq!(code(&first), 0, "{}", stderr(&first));
 
     let second = rwui(&["create", "demoapp", "-o", root]);
-    assert_eq!(code(&second), 1, "a scaffold must not overwrite: {}", stderr(&second));
+    assert_eq!(code(&second), 2, "a scaffold must not overwrite: {}", stderr(&second));
     assert!(stderr(&second).contains("RWCLI-012"), "{}", stderr(&second));
     assert!(stderr(&second).contains("already exists"), "{}", stderr(&second));
 }
@@ -112,7 +112,7 @@ fn a_second_run_into_the_same_directory_is_refused() {
 fn an_invalid_package_name_is_reported() {
     let scratch = Scratch::new("bad-name");
     let output = rwui(&["create", "Demo", "-o", scratch.path().to_str().unwrap()]);
-    assert_eq!(code(&output), 1, "{}", stderr(&output));
+    assert_eq!(code(&output), 2, "{}", stderr(&output));
     assert!(stderr(&output).contains("lowercase"), "{}", stderr(&output));
 }
 

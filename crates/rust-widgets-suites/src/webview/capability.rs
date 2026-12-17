@@ -39,6 +39,7 @@ pub(super) const WEB_VIEW_PROPERTIES: &[PropertySchema] = &[
     PropertySchema::new("user_agent", PropertyValueKind::String, true, true),
     PropertySchema::new("background_transparent", PropertyValueKind::Bool, true, true),
     PropertySchema::new("cookie_persistence_enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("zoom_factor", PropertyValueKind::Float, true, true),
 ];
 
 pub(super) const WEB_FIND_BAR_PROPERTIES: &[PropertySchema] = &[
@@ -225,12 +226,23 @@ pub fn install(factory: &mut WidgetFactory) -> Result<(), RegistrationError> {
     for (capability, ctor) in rows {
         let name = capability.canonical_name;
         factory.try_register(capability, ctor)?;
-        // Only the history panel has a row the parent's kind-level table cannot answer.
+        // The rows the parent's kind-level table cannot answer register their own defaults.
+        if name == "web_engine_view" {
+            let _ = factory.register_property_defaults(name, web_view_defaults);
+        }
         if name == "web_history_panel" {
             let _ = factory.register_property_defaults(name, web_history_panel_defaults);
         }
     }
     Ok(())
+}
+
+/// The `web_engine_view` defaults the shared kind table does not know.
+fn web_view_defaults(name: &str) -> Option<CapabilityValue> {
+    match name {
+        "zoom_factor" => Some(CapabilityValue::Float(1.0)),
+        _ => None,
+    }
 }
 
 /// The `web_history_panel` defaults the shared kind table does not know (RW-106).

@@ -52,6 +52,7 @@ use crate::diagnostics::{Diagnostic, Severity, DOCUMENT_CONTRACT, IO_FAILED};
 use rust_widgets::designer::GENERATED_MARKER;
 use rust_widgets::json::EVENTS_KEY;
 use serde_json::{Map, Number, Value};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// The prefix the generator puts on a wire carried as a `Node` prop.
@@ -106,7 +107,7 @@ pub fn run(input: &Path, output: Option<&Path>) -> Vec<Diagnostic> {
         Ok(pretty) => format!("{pretty}\n"),
         Err(error) => {
             return vec![Diagnostic::file(
-                DOCUMENT_CONTRACT,
+                IO_FAILED,
                 Severity::Error,
                 &file,
                 format!("the reconstructed document could not be serialised: {error}"),
@@ -655,6 +656,7 @@ struct RawNode {
 
 fn convert_stripped(source: &str) -> Result<Value, Failure> {
     let mut nodes: Vec<(String, RawNode)> = Vec::new();
+    let mut node_index: HashMap<String, usize> = HashMap::new();
     let mut edges: Vec<(String, String)> = Vec::new();
     let mut offset = 0usize;
 
@@ -672,6 +674,8 @@ fn convert_stripped(source: &str) -> Result<Value, Failure> {
                 column: 0,
                 message,
             })?;
+            let index = nodes.len();
+            node_index.entry(binding.clone()).or_insert(index);
             nodes.push((
                 binding,
                 RawNode {
@@ -690,45 +694,51 @@ fn convert_stripped(source: &str) -> Result<Value, Failure> {
         }
 
         if let Some((binding, name, value)) = setter_statement(trimmed) {
-            if let Some((_, node)) = nodes.iter_mut().find(|(candidate, _)| *candidate == binding) {
-                node.properties.push((name, value));
+            if let Some(&index) = node_index.get(&binding) {
+                nodes[index].1.properties.push((name, value));
             }
         }
     }
 
-    let Some((_, root_node)) = nodes.iter().find(|(binding, _)| binding == "root") else {
+    let Some(&root_index) = node_index.get("root") else {
         return Err(Failure::file(String::from(
             "expected a `let mut root = <Control>::new(..)` statement: the stripped template \
              constructs the root first",
         )));
     };
-    let root_widget = root_node.widget.clone();
+    let root_widget = nodes[root_index].1.widget.clone();
 
-    let mut children: Vec<(String, Vec<String>)> = Vec::new();
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
     for (parent, child) in edges {
-        match children.iter_mut().find(|(binding, _)| *binding == parent) {
-            Some((_, kids)) => kids.push(child),
-            None => children.push((parent, vec![child])),
-        }
+        children.entry(parent).or_default().push(child);
     }
 
-    let root = node_value("root", true, &nodes, &children)?;
+    let mut visited: HashSet<&str> = HashSet::new();
+    let root = node_value("root", true, &nodes, &node_index, &children, &mut visited)?;
     let mut document = Map::new();
     document.insert(root_widget, root);
     Ok(Value::Object(document))
 }
 
-fn node_value(
-    binding: &str,
+fn node_value<'a>(
+    binding: &'a str,
     is_root: bool,
     nodes: &[(String, RawNode)],
-    children: &[(String, Vec<String>)],
+    node_index: &HashMap<String, usize>,
+    children: &'a HashMap<String, Vec<String>>,
+    visited: &mut HashSet<&'a str>,
 ) -> Result<Value, Failure> {
-    let Some((_, node)) = nodes.iter().find(|(candidate, _)| candidate == binding) else {
+    if !visited.insert(binding) {
+        return Err(Failure::file(format!(
+            "`try_add_child` references `{binding}`, which no `let {binding} = …` statement defines"
+        )));
+    }
+    let Some(&index) = node_index.get(binding) else {
         return Err(Failure::file(format!(
             "`try_add_child` references `{binding}`, which no `let {binding} = …` statement defines"
         )));
     };
+    let node = &nodes[index].1;
 
     let mut map = Map::new();
     if let Some(text) = &node.text {
@@ -744,22 +754,23 @@ fn node_value(
         map.insert(String::from("width"), Value::Number(Number::from(node.rect.2)));
         map.insert(String::from("height"), Value::Number(Number::from(node.rect.3)));
     }
-    if let Some((_, kids)) = children.iter().find(|(candidate, _)| candidate == binding) {
+    if let Some(kids) = children.get(binding) {
         let mut array = Vec::with_capacity(kids.len());
         for kid in kids {
-            let Some((_, child)) = nodes.iter().find(|(candidate, _)| candidate == kid) else {
+            let Some(&kid_index) = node_index.get(kid.as_str()) else {
                 return Err(Failure::file(format!(
                     "`try_add_child` references `{kid}`, which no `let {kid} = …` statement defines"
                 )));
             };
-            let widget = child.widget.clone();
-            let body = node_value(kid, false, nodes, children)?;
+            let widget = nodes[kid_index].1.widget.clone();
+            let body = node_value(kid, false, nodes, node_index, children, visited)?;
             let mut wrapper = Map::new();
             wrapper.insert(widget, body);
             array.push(Value::Object(wrapper));
         }
         map.insert(String::from("children"), Value::Array(array));
     }
+    visited.remove(binding);
     Ok(Value::Object(map))
 }
 
@@ -1024,6 +1035,25 @@ mod tests {
         let failure = convert(&source).unwrap_err();
         assert!(failure.message.contains("`.key("), "{}", failure.message);
         assert_eq!(failure.line, 2, "the location names the statement: {failure:?}");
+    }
+
+    #[test]
+    fn a_cyclic_stripped_tree_is_reported_instead_of_overflowing_the_stack() {
+        let source = format!(
+            "{GENERATED_MARKER}\n\
+             pub fn build_ui() {{\n\
+             \x20   let mut root = rust_widgets::widget::Window::new(String::from(\"T\"), Rect::new(0, 0, 640, 480));\n\
+             \x20   let n_0 = rust_widgets::widget::CheckBox::new(String::from(\"C\"), Rect::new(0, 0, 640, 480));\n\
+             \x20   root.base_mut().try_add_child(n_0.base().id());\n\
+             \x20   n_0.base_mut().try_add_child(root.base().id());\n\
+             }}\n"
+        );
+        let failure = convert(&source).unwrap_err();
+        assert!(
+            failure.message.contains("references `root`"),
+            "the back edge is named: {}",
+            failure.message
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! `ToastHost` — a bounded toast queue with expiry and overflow policy.
 
 use crate::compat::{String, ToString, Vec};
-use crate::core::{Color, Font, Rect, Size};
+use crate::core::{Color, Font, Point, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::impl_draw_bridge;
 use crate::impl_widget_property_hooks;
@@ -191,6 +191,8 @@ pub struct ToastHost {
     reveal: PopupReveal,
     /// The exit reveal started when a row is removed (W10-05).
     exit: PopupReveal,
+    /// The row that just left and the rectangle it occupied while exiting (W14-01).
+    exiting: Option<(HostedToast, Rect)>,
     /// Emitted with the id of a toast removed by its deadline.
     pub toast_expired: Signal1<u64>,
     /// Emitted with the id of a toast removed by [`Self::dismiss`], a policy drop or
@@ -220,6 +222,7 @@ impl ToastHost {
             overlay_offset: 0,
             reveal: PopupReveal::new(true),
             exit: PopupReveal::new(true),
+            exiting: None,
             toast_expired: Signal1::new(),
             toast_dismissed: Signal1::new(),
             queue_overflow: Signal1::new(),
@@ -273,19 +276,29 @@ impl ToastHost {
         self.now_ms = self.now_ms.max(now_ms);
         let now = self.now_ms;
         let visible_before = self.visible.len();
-        let mut expired = Vec::new();
-        self.visible.retain(|toast| {
-            if toast.deadline_ms <= now {
-                expired.push(toast.id);
-                false
-            } else {
-                true
-            }
-        });
+        let expired: Vec<u64> = self
+            .visible
+            .iter()
+            .filter(|toast| toast.deadline_ms <= now)
+            .map(|toast| toast.id)
+            .collect();
+        let mut removals: Vec<(usize, Rect)> = self
+            .visible
+            .iter()
+            .enumerate()
+            .filter(|(_, toast)| toast.deadline_ms <= now)
+            .map(|(index, _)| (index, self.row_rect(index).unwrap_or_else(|| self.geometry())))
+            .collect();
+        let mut staged = None;
+        for (index, rect) in removals.drain(..).rev() {
+            let toast = self.visible.remove(index);
+            staged = Some((toast, rect));
+        }
         for id in &expired {
             self.toast_expired.emit(*id);
         }
-        if !expired.is_empty() {
+        if let Some((toast, rect)) = staged {
+            self.exiting = Some((toast, rect));
             self.begin_exit();
         }
         self.promote();
@@ -293,6 +306,8 @@ impl ToastHost {
         // made an empty queue re-rasterise the whole window on every frame; only an expiry or a
         // promotion changes a pixel.
         if !expired.is_empty() || self.visible.len() != visible_before {
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
             self.base.request_redraw();
         }
         expired.len()
@@ -305,6 +320,8 @@ impl ToastHost {
             self.toast_dismissed.emit(id);
             self.begin_exit();
             self.promote();
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
             self.base.request_redraw();
         }
         removed
@@ -313,8 +330,16 @@ impl ToastHost {
     /// Dismisses every visible and queued toast. Returns how many were removed.
     pub fn dismiss_all(&mut self) -> usize {
         let mut ids = Vec::new();
-        for toast in self.visible.drain(..) {
+        let visible_count = self.visible.len();
+        let rects: Vec<Rect> = (0..visible_count)
+            .map(|index| self.row_rect(index).unwrap_or_else(|| self.geometry()))
+            .collect();
+        let mut staged = None;
+        for (index, toast) in self.visible.drain(..).enumerate() {
             ids.push(toast.id);
+            if index == 0 {
+                staged = Some((toast, rects[index]));
+            }
         }
         for toast in self.queued.drain(..) {
             ids.push(toast.id);
@@ -322,9 +347,14 @@ impl ToastHost {
         for id in &ids {
             self.toast_dismissed.emit(*id);
         }
+        if let Some((toast, rect)) = staged {
+            self.exiting = Some((toast, rect));
+        }
         if !ids.is_empty() {
             self.reveal.jump_to(true);
             self.begin_exit();
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
         }
         self.base.request_redraw();
         ids.len()
@@ -349,14 +379,23 @@ impl ToastHost {
     pub fn set_max_visible(&mut self, max_visible: usize) {
         let max_visible = max_visible.max(1);
         self.max_visible = max_visible;
+        let mut changed = false;
         while self.visible.len() > self.max_visible {
+            let rect = self.row_rect(0).unwrap_or_else(|| self.geometry());
             let extra = self.visible.remove(0);
+            changed = true;
             if self.queued.len() < self.max_queued {
                 self.queued.insert(0, extra);
             } else {
                 self.toast_dismissed.emit(extra.id);
                 self.queue_overflow.emit(self.queued.len() + 1);
+                self.exiting = Some((extra, rect));
+                self.begin_exit();
             }
+        }
+        if changed {
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
         }
         self.base.request_redraw();
     }
@@ -373,10 +412,16 @@ impl ToastHost {
     pub fn set_max_queued(&mut self, max_queued: usize) {
         let max_queued = max_queued.clamp(1, 64);
         self.max_queued = max_queued;
+        let mut changed = false;
         while self.queued.len() > self.max_queued {
             let extra = self.queued.remove(0);
             self.toast_dismissed.emit(extra.id);
             self.queue_overflow.emit(self.queued.len() + 1);
+            changed = true;
+        }
+        if changed {
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
         }
         self.base.request_redraw();
     }
@@ -489,6 +534,8 @@ impl ToastHost {
         if self.visible.len() < self.max_visible {
             self.visible.push(toast);
             self.begin_enter();
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
             self.base.request_redraw();
             return Some(id);
         }
@@ -496,6 +543,8 @@ impl ToastHost {
             ToastOverflowPolicy::Queue => {
                 if self.queued.len() < self.max_queued {
                     self.queued.push(toast);
+                    #[cfg(not(alloc_frugal))]
+                    self.submit_rows_changed();
                     Some(id)
                 } else {
                     self.queue_overflow.emit(self.queued.len() + 1);
@@ -511,10 +560,15 @@ impl ToastHost {
                     self.queue_overflow.emit(1);
                     return None;
                 }
+                let rect = self.row_rect(0).unwrap_or_else(|| self.geometry());
                 let dropped = self.visible.remove(0);
                 self.toast_dismissed.emit(dropped.id);
                 self.visible.push(toast);
+                self.exiting = Some((dropped, rect));
                 self.begin_enter();
+                self.begin_exit();
+                #[cfg(not(alloc_frugal))]
+                self.submit_rows_changed();
                 self.base.request_redraw();
                 Some(id)
             }
@@ -524,7 +578,9 @@ impl ToastHost {
     /// Removes `id` from whichever list holds it.
     fn remove_id(&mut self, id: u64) -> bool {
         if let Some(position) = self.visible.iter().position(|toast| toast.id == id) {
-            self.visible.remove(position);
+            let rect = self.row_rect(position).unwrap_or_else(|| self.geometry());
+            let toast = self.visible.remove(position);
+            self.exiting = Some((toast, rect));
             return true;
         }
         if let Some(position) = self.queued.iter().position(|toast| toast.id == id) {
@@ -545,6 +601,16 @@ impl ToastHost {
         }
         if promoted {
             self.begin_enter();
+            #[cfg(not(alloc_frugal))]
+            self.submit_rows_changed();
+        }
+    }
+
+    /// Announces the row count to accessibility after a row is added or removed (W14-07).
+    #[cfg(not(alloc_frugal))]
+    fn submit_rows_changed(&self) {
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_state_changed(id);
         }
     }
 
@@ -556,8 +622,14 @@ impl ToastHost {
 
     /// Starts the exit reveal for a row that just left.
     fn begin_exit(&mut self) {
+        if self.exiting.is_none() {
+            return;
+        }
         self.exit.jump_to(true);
         self.exit.set_open(false);
+        if !self.exit.is_animating() {
+            self.exiting = None;
+        }
     }
 
     /// The painted rectangle of visible row `index`, including the rise-in offset.
@@ -640,38 +712,108 @@ impl EventHandler for ToastHost {
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button: 1, .. } = event {
-            let hit = {
-                let font = effective_font(self.base.style());
-                (0..self.visible.len()).find_map(|index| {
-                    // Accept the painted row while it is still arriving and its settled seat, so a
-                    // press on a freshly pushed toast does not miss while the reveal is in flight.
-                    let painted = self.visual_row_rect(index)?;
-                    let row = if painted.contains(*pos) {
-                        painted
-                    } else {
-                        let seat = self.row_rect(index)?;
-                        if seat.contains(*pos) {
-                            seat
-                        } else {
-                            return None;
-                        }
-                    };
-                    let toast = &self.visible[index];
-                    let on_action = toast
-                        .action_label
-                        .as_deref()
-                        .is_some_and(|label| action_rect_for(row, label, font).contains(*pos));
-                    Some((toast.id, on_action))
-                })
+        match event {
+            Event::MousePress { pos, button: 1, .. } => self.handle_press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                self.base.set_pressed(self.press_target_at(*pos).is_some());
+                self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.base.set_pressed(false);
+                self.handle_press_at(*pos);
+                self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => {
+                self.base.set_pressed(false);
+                self.base.request_redraw();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl ToastHost {
+    /// Resolves the toast row under `pos` to its id and whether the action label was hit.
+    fn press_target_at(&self, pos: Point) -> Option<(u64, bool)> {
+        let font = effective_font(self.base.style());
+        (0..self.visible.len()).find_map(|index| {
+            // Accept the painted row while it is still arriving and its settled seat, so a
+            // press on a freshly pushed toast does not miss while the reveal is in flight.
+            let painted = self.visual_row_rect(index)?;
+            let row = if painted.contains(pos) {
+                painted
+            } else {
+                let seat = self.row_rect(index)?;
+                if seat.contains(pos) {
+                    seat
+                } else {
+                    return None;
+                }
             };
-            if let Some((id, true)) = hit {
+            let toast = &self.visible[index];
+            let on_action = toast
+                .action_label
+                .as_deref()
+                .is_some_and(|label| action_rect_for(row, label, font).contains(pos));
+            Some((toast.id, on_action))
+        })
+    }
+
+    /// Handles a primary press at `pos` from either a mouse or a touch release (W14-02).
+    fn handle_press_at(&mut self, pos: Point) {
+        match self.press_target_at(pos) {
+            Some((id, true)) => {
                 self.toast_activated.emit(id);
                 self.dismiss(id);
-            } else if let Some((id, false)) = hit {
+            }
+            Some((id, false)) => {
                 self.dismiss(id);
             }
+            None => {}
         }
+    }
+}
+
+/// Paints one toast row, including its severity stripe and optional action button (W14-06).
+fn paint_toast_row(
+    context: &mut RenderContext,
+    surface: Color,
+    ink: Color,
+    font: &Font,
+    row: Rect,
+    toast: &HostedToast,
+    alpha: u8,
+) {
+    context.fill_rect(row, surface.blend(&ink, 0.10).with_alpha(alpha));
+    context.draw_rect(row, surface.blend(&ink, 0.30).with_alpha(alpha));
+    let stripe = Rect::new(row.x, row.y, 4.min(row.width), row.height);
+    context.fill_rect(stripe, toast_level_color(toast.level()).with_alpha(alpha));
+    let action = toast.action_label.as_deref().map(|label| action_rect_for(row, label, font));
+    let text_left = stripe.x + stripe.width as i32 + 8;
+    let text_right = action.map(|rect| rect.x - 4).unwrap_or_else(|| row.x + row.width as i32 - 8);
+    let text = Rect::new(text_left, row.y, (text_right - text_left).max(0) as u32, row.height);
+    context.draw_text_fitted_ellipsis(
+        text,
+        &toast.message,
+        font,
+        ink.with_alpha(alpha),
+        crate::core::HorizontalAlignment::Left,
+    );
+    if let (Some(label), Some(action)) = (toast.action_label.as_deref(), action) {
+        // The action label carries a button surface and border so the painted target matches
+        // the padded hit rectangle the press path tests (W14-06).
+        context.fill_rect(action, surface.blend(&ink, 0.10).with_alpha(alpha));
+        context.draw_rect(action, surface.blend(&ink, 0.30).with_alpha(alpha));
+        context.draw_text_line_ellipsis(
+            action,
+            label,
+            font,
+            ink.with_alpha(alpha),
+            crate::core::HorizontalAlignment::Right,
+        );
     }
 }
 
@@ -680,7 +822,8 @@ impl Draw for ToastHost {
         let style = self.style();
         let (surface, ink) = surface_ink(style);
         let font = effective_font(style);
-        if self.visible.is_empty() {
+        let has_exit = self.exiting.is_some() && !self.exit.is_closed();
+        if self.visible.is_empty() && !has_exit {
             // The empty queue still paints its resting slot, so it is visible and theme-aware.
             let rect = self.geometry();
             context.fill_rect(rect, surface.with_alpha(32));
@@ -689,6 +832,11 @@ impl Draw for ToastHost {
             // through the shared hover layer like the queue below (W5-04).
             self.base.paint_hover_wash(context, rect);
             return;
+        }
+        if self.visible.is_empty() {
+            let rect = self.geometry();
+            context.fill_rect(rect, surface.with_alpha(32));
+            context.draw_rect(rect, surface.blend(&ink, 0.18));
         }
         let count = self.visible.len();
         let entering = self.reveal.is_animating();
@@ -700,32 +848,20 @@ impl Draw for ToastHost {
             let toast = &self.visible[index];
             let alpha =
                 if index + 1 == count && entering { (reveal * 255.0).round() as u8 } else { 255 };
-            context.fill_rect(row, surface.blend(&ink, 0.10).with_alpha(alpha));
-            context.draw_rect(row, surface.blend(&ink, 0.30).with_alpha(alpha));
-            let stripe = Rect::new(row.x, row.y, 4.min(row.width), row.height);
-            context.fill_rect(stripe, toast_level_color(toast.level()).with_alpha(alpha));
-            let action =
-                toast.action_label.as_deref().map(|label| action_rect_for(row, label, font));
-            let text_left = stripe.x + stripe.width as i32 + 8;
-            let text_right =
-                action.map(|rect| rect.x - 4).unwrap_or_else(|| row.x + row.width as i32 - 8);
-            let text =
-                Rect::new(text_left, row.y, (text_right - text_left).max(0) as u32, row.height);
-            context.draw_text_fitted_ellipsis(
-                text,
-                &toast.message,
-                font,
-                ink.with_alpha(alpha),
-                crate::core::HorizontalAlignment::Left,
-            );
-            if let (Some(label), Some(action)) = (toast.action_label.as_deref(), action) {
-                context.draw_text_line_ellipsis(
-                    action,
-                    label,
-                    font,
-                    ink.with_alpha(alpha),
-                    crate::core::HorizontalAlignment::Right,
-                );
+            paint_toast_row(context, surface, ink, font, row, toast, alpha);
+        }
+        if let Some((toast, seat)) = self.exiting.as_ref() {
+            let progress = self.exit.value().clamp(0.0, 1.0);
+            if progress > 0.0 {
+                let slide = ((TOAST_ROW_HEIGHT as f32) * (1.0 - progress)).round() as i32;
+                let y = if self.anchor.is_top() {
+                    seat.y.saturating_sub(slide)
+                } else {
+                    seat.y.saturating_add(slide)
+                };
+                let row = Rect::new(seat.x, y, seat.width, seat.height);
+                let alpha = (progress * 255.0).round() as u8;
+                paint_toast_row(context, surface, ink, font, row, toast, alpha);
             }
         }
         // The host paints no interaction state of its own, so the shared hover layer is what
@@ -750,7 +886,12 @@ impl Widget for ToastHost {
     fn tick(&mut self, delta_ms: u32) -> bool {
         let mut moving = self.reveal.tick(delta_ms);
         moving |= self.exit.tick(delta_ms);
-        if moving {
+        let mut settled = false;
+        if !self.exit.is_animating() && self.exiting.is_some() {
+            self.exiting = None;
+            settled = true;
+        }
+        if moving || settled {
             self.base.request_redraw();
         }
         moving
@@ -1001,5 +1142,162 @@ mod tests {
             host.tick(16);
         }
         assert!(!host.is_animating(), "the exit reveal settles");
+    }
+
+    #[test]
+    fn the_exit_reveal_consumes_the_exiting_row_and_clears_its_seat() {
+        let _guard = crate::style::theme_test_guard();
+        let mut host = ToastHost::new(Rect::new(0, 0, 320, 200));
+        let id =
+            host.push_item(ToastItem::new("a", "first", ToastLevel::Info, 3_000)).expect("visible");
+        host.reveal.jump_to(true);
+        let settled = crate::widget::svg::render_to_svg(&mut host);
+        assert!(host.exiting.is_none(), "a visible row has no exit seat");
+
+        assert!(host.dismiss(id));
+        assert!(host.exiting.is_some(), "the removed row takes the exit seat");
+        assert!(host.is_animating(), "the exit reveal owes frames");
+        host.tick(16);
+        let leaving = crate::widget::svg::render_to_svg(&mut host);
+        assert_ne!(leaving, settled, "the exiting row is painted while it leaves");
+        host.tick(16);
+        let later = crate::widget::svg::render_to_svg(&mut host);
+        assert_ne!(later, leaving, "each frame consumes the exit reveal value");
+
+        for _ in 0..1_000 {
+            if !host.is_animating() {
+                break;
+            }
+            host.tick(16);
+        }
+        assert!(host.exiting.is_none(), "the exit seat clears when the reveal settles");
+    }
+
+    #[test]
+    fn an_action_label_paints_a_button_surface() {
+        let _guard = crate::style::theme_test_guard();
+        let mut plain = ToastHost::new(Rect::new(0, 0, 320, 200));
+        plain.push_item(ToastItem::new("a", "Saved", ToastLevel::Info, 3_000));
+        plain.reveal.jump_to(true);
+        let plain_svg = crate::widget::svg::render_to_svg(&mut plain);
+
+        let mut actionable = ToastHost::new(Rect::new(0, 0, 320, 200));
+        let mut item = ToastItem::new("a", "Saved", ToastLevel::Info, 3_000);
+        item.action_label = Some(String::from("Undo"));
+        actionable.push_item(item);
+        actionable.reveal.jump_to(true);
+        let action_svg = crate::widget::svg::render_to_svg(&mut actionable);
+        assert!(
+            action_svg.matches("<rect").count() > plain_svg.matches("<rect").count(),
+            "the action label adds a button fill and border to the row"
+        );
+    }
+
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_release_activates_a_toast_action_and_cancel_clears_the_press() {
+        use std::sync::{Arc, Mutex};
+
+        let mut host = ToastHost::new(Rect::new(0, 0, 320, 200));
+        let mut toast = Toast::new(Rect::new(0, 0, 200, 48), "Saved");
+        toast.set_action_label(Some("Undo"));
+        let id = host.push_at(toast, 0).expect("the queue admits a toast");
+        host.reveal.jump_to(true);
+        let row = host.row_rect(0).expect("one visible row");
+        let font = effective_font(host.base.style());
+        let action = action_rect_for(row, "Undo", font);
+        let pos =
+            Point::new(action.x + action.width as i32 / 2, action.y + action.height as i32 / 2);
+
+        host.handle_event(&Event::TouchBegin { pos, touch_id: 0 });
+        assert!(host.base.is_pressed(), "touch begin marks the row held");
+        host.handle_event(&crate::event::translator::touch_cancel(pos, 0));
+        assert!(!host.base.is_pressed(), "touch cancel clears the press");
+        assert_eq!(host.visible_toasts().len(), 1, "cancel does not activate the action");
+
+        let fired = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&fired);
+        host.toast_activated.connect(move |id| sink.lock().unwrap().push(*id));
+        host.handle_event(&Event::TouchBegin { pos, touch_id: 0 });
+        host.handle_event(&Event::TouchEnd { pos, touch_id: 0 });
+        assert_eq!(*fired.lock().unwrap(), vec![id], "touch release activates the action");
+        assert!(host.visible_toasts().is_empty(), "the action row is removed");
+    }
+
+    #[cfg(not(alloc_frugal))]
+    struct A11yRecorder {
+        states: std::sync::Mutex<Vec<crate::core::ObjectId>>,
+    }
+
+    #[cfg(not(alloc_frugal))]
+    impl A11yRecorder {
+        fn new() -> Self {
+            Self { states: std::sync::Mutex::new(Vec::new()) }
+        }
+        fn state_count(&self) -> usize {
+            self.states.lock().expect("not poisoned").len()
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    impl crate::platform::accessibility::AccessibilityBridge for A11yRecorder {
+        fn set_accessibility_name(&self, _id: crate::core::ObjectId, _name: &str) {}
+        fn accessibility_name(&self, _id: crate::core::ObjectId) -> Option<String> {
+            None
+        }
+        fn notify_name_changed(&self, _id: crate::core::ObjectId) {}
+        fn notify_value_changed(&self, _id: crate::core::ObjectId) {}
+        fn notify_state_changed(&self, id: crate::core::ObjectId) {
+            self.states.lock().expect("not poisoned").push(id);
+        }
+        fn notify_focus_changed(&self, _id: crate::core::ObjectId) {}
+    }
+
+    #[cfg(not(alloc_frugal))]
+    struct A11yGuard;
+
+    #[cfg(not(alloc_frugal))]
+    impl Drop for A11yGuard {
+        fn drop(&mut self) {
+            let _ = crate::widget::a11y_submit::uninstall_bridge();
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn row_additions_and_removals_submit_an_accessibility_state_update() {
+        let recorder: &'static A11yRecorder = Box::leak(Box::new(A11yRecorder::new()));
+        crate::widget::a11y_submit::install_bridge(recorder);
+        let _guard = A11yGuard;
+        let id =
+            crate::widget::runtime::register(Box::new(ToastHost::new(Rect::new(0, 0, 320, 200))))
+                .expect("mount the toast host");
+        let after_mount = recorder.state_count();
+
+        let toast_id = crate::widget::runtime::with_widget_mut(id, |widget| {
+            crate::widget::capability::coercion::widget_as_mut::<ToastHost>(widget).and_then(
+                |host| host.push_item(ToastItem::new("a", "Saved", ToastLevel::Info, 3_000)),
+            )
+        })
+        .flatten()
+        .expect("the host admits the toast");
+        assert!(
+            recorder.state_count() > after_mount,
+            "adding a row announces its accessibility state"
+        );
+
+        let before_remove = recorder.state_count();
+        crate::widget::runtime::with_widget_mut(id, |widget| {
+            if let Some(host) =
+                crate::widget::capability::coercion::widget_as_mut::<ToastHost>(widget)
+            {
+                host.dismiss(toast_id);
+            }
+        });
+        assert!(
+            recorder.state_count() > before_remove,
+            "removing a row announces its accessibility state"
+        );
+        crate::widget::runtime::unregister(id);
     }
 }

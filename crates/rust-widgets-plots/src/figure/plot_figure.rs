@@ -5,7 +5,11 @@
 
 use rust_widgets::core::{Color, Point, Rect};
 
+use crate::base::Interval;
 use crate::engine::types::{Chart, ChartContext};
+use crate::figure::axis_alignment::{
+    AlignAxis, AlignMode, AxisAlignment, AxisAlignmentReport, SubplotAxes,
+};
 use crate::figure::fractional::FractionalLayout;
 use crate::figure::grid::{FigureError, FigureGrid};
 
@@ -37,6 +41,7 @@ pub struct PlotFigure {
     title_height: u32,
     footer_height: u32,
     charts: Vec<Option<Box<dyn Chart>>>,
+    subplot_axes: Vec<SubplotAxes>,
     layout_mode: FigureLayoutMode,
     fractional: Option<FractionalLayout>,
 }
@@ -45,6 +50,15 @@ impl PlotFigure {
     /// Creates an empty figure with the supplied grid and no title or footer.
     pub fn new(rect: Rect, grid: FigureGrid) -> Self {
         let capacity = grid.cell_count();
+        let subplot_axes = (0..capacity)
+            .map(|cell| SubplotAxes {
+                cell,
+                x: Interval::new(0.0, 1.0),
+                y: Interval::new(0.0, 1.0),
+                x_ticks: 5,
+                y_ticks: 5,
+            })
+            .collect();
         Self {
             rect,
             grid,
@@ -53,6 +67,7 @@ impl PlotFigure {
             title_height: DEFAULT_TITLE_HEIGHT,
             footer_height: DEFAULT_FOOTER_HEIGHT,
             charts: (0..capacity).map(|_| None).collect(),
+            subplot_axes,
             layout_mode: FigureLayoutMode::Grid,
             fractional: None,
         }
@@ -227,6 +242,41 @@ impl PlotFigure {
         self.grid.cell_count()
     }
 
+    /// Per-cell axis ranges and tick counts used for figure-level alignment.
+    pub fn subplot_axes(&self) -> &[SubplotAxes] {
+        &self.subplot_axes
+    }
+
+    /// Replaces one cell's axis ranges and tick counts.
+    pub fn set_subplot_axes(&mut self, axes: SubplotAxes) -> Result<(), FigureError> {
+        let rows = self.grid.rows();
+        let columns = self.grid.columns();
+        let cell = axes.cell;
+        if cell >= self.subplot_axes.len() {
+            return Err(FigureError::CellOutOfBounds {
+                row: cell / columns.max(1),
+                column: cell % columns.max(1),
+                rows,
+                columns,
+            });
+        }
+        self.subplot_axes[cell] = axes;
+        Ok(())
+    }
+
+    /// Applies an axis alignment constraint to every subplot.
+    ///
+    /// Returns `None` when no subplot has a valid range or an intersection would be empty; in
+    /// that case the stored subplot axes are unchanged.
+    pub fn align_axes_with(&mut self, alignment: &AxisAlignment) -> Option<AxisAlignmentReport> {
+        alignment.apply(&mut self.subplot_axes)
+    }
+
+    /// Aligns every subplot's `axis` ranges using `mode`.
+    pub fn align_axes(&mut self, axis: AlignAxis, mode: AlignMode) -> Option<AxisAlignmentReport> {
+        self.align_axes_with(&AxisAlignment::new(axis, mode))
+    }
+
     /// Places a subfigure at `(row, column)`.
     pub fn set_chart(
         &mut self,
@@ -365,7 +415,7 @@ impl PlotFigure {
             }
             match self.charts.get(index).and_then(|slot| slot.as_deref()) {
                 Some(chart) => chart.draw(cell, context),
-                None => context.draw_rect(cell, Color::rgb(220, 220, 220)),
+                None => context.draw_rect_outline(cell, 1.0, Color::rgb(220, 220, 220)),
             }
         }
     }
@@ -486,6 +536,26 @@ mod tests {
         assert!(svg.contains("left"));
         assert!(svg.contains("right"));
         assert!(svg.contains("<rect"));
+    }
+
+    #[test]
+    fn empty_cells_are_outlined_not_filled() {
+        use crate::engine::svg::MemoryChartContext;
+
+        let grid = FigureGrid::new(1, 2).expect("valid grid");
+        let figure = PlotFigure::new(Rect::new(0, 0, 400, 200), grid);
+        let mut context = MemoryChartContext::default();
+        figure.draw(&mut context);
+        assert!(
+            !context.commands.iter().any(|cmd| cmd.starts_with("rect:")),
+            "empty cells must be outlined, not filled: {:?}",
+            context.commands
+        );
+        assert_eq!(
+            context.commands.iter().filter(|cmd| cmd.starts_with("path:")).count(),
+            2,
+            "each empty cell draws one outline"
+        );
     }
 
     #[test]

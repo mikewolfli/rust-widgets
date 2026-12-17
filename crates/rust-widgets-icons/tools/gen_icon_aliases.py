@@ -23,7 +23,7 @@ What the guard existed to prevent — *a duplicate nobody can see* — is still 
 publishing the relation instead of permitting it quietly:
 
   * this file is generated from the shipped `d`, so it cannot disagree with the data;
-  * `tests/icon_data_integrity_test.rs` asserts that the set of duplicate outlines is **exactly**
+  * `tests/integrity.rs` asserts that the set of duplicate outlines is **exactly**
     the set listed here, so a new duplicate that this file does not name fails the test;
   * a host may read [`UPSTREAM_ALIASES`] to group an icon picker, which is what makes the
     relation useful rather than merely tolerated.
@@ -80,7 +80,7 @@ def render(entries: list[tuple[str, str]]) -> str:
     lines.append("// Symbols publishes one picture under several names (`star`/`grade`/`star_outline`,")
     lines.append("// `close`/`clear`, `phone`/`call`), and this crate's curated spellings add a few more")
     lines.append("// (`user`/`person`, `cross`/`cancel`). The relation is listed rather than deduplicated,")
-    lines.append("// so nothing about it is implicit; `tests/icon_data_integrity_test.rs` asserts this table")
+    lines.append("// so nothing about it is implicit; `tests/integrity.rs` asserts this table")
     lines.append("// is exactly the set of duplicate outlines the data has.")
     lines.append("")
     lines.append("use crate::IconName;")

@@ -456,6 +456,49 @@ impl WidgetProperties for MapOverviewPanel {
     }
 }
 
+impl MapOverviewPanel {
+    /// Starts a drag at `pos`, shared by the mouse press and touch begin paths.
+    fn press_at(&mut self, pos: Point) {
+        if let Some((x, y)) = self.normalized_at(pos) {
+            // The gesture starts even when the press lands on the centre the panel already holds;
+            // only the published position change is suppressed (the signal reports a change, and
+            // every other setter guards the same way).
+            let moved = self.set_normalized_center(x, y);
+            self.dragging = true;
+            if moved {
+                self.overview_drag.emit((x, y));
+            }
+        }
+    }
+
+    /// Moves the viewport centre while a pointer drag is active.
+    fn drag_to(&mut self, pos: Point) {
+        if !self.dragging {
+            return;
+        }
+        if let Some((x, y)) = self.normalized_at(pos) {
+            if self.set_normalized_center(x, y) {
+                self.overview_drag.emit((x, y));
+            }
+        }
+    }
+
+    /// Handles a completed tap without leaving the drag latch set.
+    #[cfg(feature = "touch")]
+    fn tap_at(&mut self, pos: Point) {
+        if let Some((x, y)) = self.normalized_at(pos) {
+            if self.set_normalized_center(x, y) {
+                self.overview_drag.emit((x, y));
+            }
+        }
+    }
+
+    /// Ends a pointer drag.
+    fn end_drag(&mut self) {
+        self.dragging = false;
+    }
+}
+
 impl EventHandler for MapOverviewPanel {
     fn handle_event(&mut self, event: &Event) {
         // A camera report is a shared-cell write, so it is drained before routing: the frame that
@@ -467,8 +510,16 @@ impl EventHandler for MapOverviewPanel {
         }
 
         if self.collapsed {
-            if let Event::MousePress { pos, button: 1, .. } = event {
-                if self.collapsed_tab_rect().is_some_and(|tab| tab.contains_point(*pos)) {
+            let expand = match event {
+                Event::MousePress { pos, button: 1, .. } => Some(*pos),
+                #[cfg(feature = "touch")]
+                Event::Tap { pos } => Some(*pos),
+                #[cfg(feature = "touch")]
+                Event::TouchBegin { pos, .. } => Some(*pos),
+                _ => None,
+            };
+            if let Some(pos) = expand {
+                if self.collapsed_tab_rect().is_some_and(|tab| tab.contains_point(pos)) {
                     self.set_collapsed(false);
                 }
             }
@@ -476,33 +527,26 @@ impl EventHandler for MapOverviewPanel {
         }
 
         match event {
-            Event::MousePress { pos, button: 1, .. } => {
-                if let Some((x, y)) = self.normalized_at(*pos) {
-                    // The gesture starts even when the press lands on the centre the panel already
-                    // holds; only the published position change is suppressed (the signal reports
-                    // a change, and every other setter guards the same way).
-                    let moved = self.set_normalized_center(x, y);
-                    self.dragging = true;
-                    if moved {
-                        self.overview_drag.emit((x, y));
-                    }
-                }
-            }
-            Event::MouseMove { pos } => {
-                if !self.dragging {
-                    return;
-                }
-                if let Some((x, y)) = self.normalized_at(*pos) {
-                    if self.set_normalized_center(x, y) {
-                        self.overview_drag.emit((x, y));
-                    }
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            Event::MouseMove { pos } => self.drag_to(*pos),
             // A release outside the panel is not delivered to it, and focus can move
             // mid-drag; both end the gesture rather than leaving the latch set.
             Event::MouseRelease { button: 1, .. } | Event::MouseLeave { .. } | Event::FocusLost => {
-                self.dragging = false
+                self.end_drag()
             }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.drag_to(*pos);
+                self.end_drag();
+            }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.tap_at(*pos),
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => self.end_drag(),
             _ => { /* Other events are not relevant. */ }
         }
     }
@@ -612,6 +656,29 @@ mod tests {
         );
         assert!((emitted[0].0 - 0.25).abs() < 1e-5);
         assert!((emitted[0].1 - 0.25).abs() < 1e-5);
+        let center = panel.normalized_viewport_center();
+        assert!((center.0 - 0.25).abs() < 1e-5);
+        assert!((center.1 - 0.25).abs() < 1e-5);
+    }
+
+    /// A touch drag maps to normalised coordinates and clears its latch on release.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_touch_drag_maps_to_normalized_coordinates_and_ends() {
+        let mut panel = MapOverviewPanel::new(Rect::new(0, 0, 202, 102));
+        let emitted = drag_events(
+            &mut panel,
+            &[
+                Event::TouchBegin { pos: Point::new(101, 51), touch_id: 1 },
+                Event::TouchMove { pos: Point::new(51, 26), touch_id: 1 },
+                Event::TouchEnd { pos: Point::new(51, 26), touch_id: 1 },
+            ],
+        );
+        assert_eq!(emitted.len(), 1, "the touch move reports the position change");
+        assert!((emitted[0].0 - 0.25).abs() < 1e-5);
+        assert!((emitted[0].1 - 0.25).abs() < 1e-5);
+        // The latch is cleared: a later move does nothing.
+        panel.handle_event(&Event::TouchMove { pos: Point::new(180, 90), touch_id: 1 });
         let center = panel.normalized_viewport_center();
         assert!((center.0 - 0.25).abs() < 1e-5);
         assert!((center.1 - 0.25).abs() < 1e-5);

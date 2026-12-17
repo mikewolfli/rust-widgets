@@ -63,7 +63,8 @@ pub struct MapMarkerDetail {
     anchor: Option<String>,
     /// The world point this window describes, for a cluster with no single marker.
     anchor_point: Option<(f32, f32)>,
-    /// The anchor's screen position, fed by the host from the map's projection.
+    /// The anchor's screen position, fed by the host from the map's projection
+    /// (`MapView::world_to_screen` exposes that projection to hosts).
     anchor_screen: Option<Point>,
     /// Offset from the anchor, in pixels.
     offset: (i32, i32),
@@ -473,6 +474,27 @@ impl WidgetProperties for MapMarkerDetail {
     }
 }
 
+impl MapMarkerDetail {
+    /// Handles an activation press at `pos`, shared by mouse press and touch tap.
+    fn press_at(&mut self, pos: Point) {
+        if let Some(action) = self.action_rect() {
+            if action.contains_point(pos) {
+                if let Some(label) = self.action_label.clone() {
+                    self.action_triggered.emit(label);
+                }
+                return;
+            }
+        }
+        // A press inside the window but outside its action keeps it open; a press outside
+        // it closes it when the host asked for that, which is the same rule a popover
+        // follows. A host that wants the window to survive a map press disables the rule.
+        let inside = self.detail_rect().is_some_and(|rect| rect.contains_point(pos));
+        if !inside && self.dismiss_on_map_press {
+            self.close();
+        }
+    }
+}
+
 impl EventHandler for MapMarkerDetail {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -480,23 +502,9 @@ impl EventHandler for MapMarkerDetail {
             return;
         }
         match event {
-            Event::MousePress { pos, button: 1, .. } => {
-                if let Some(action) = self.action_rect() {
-                    if action.contains_point(*pos) {
-                        if let Some(label) = self.action_label.clone() {
-                            self.action_triggered.emit(label);
-                        }
-                        return;
-                    }
-                }
-                // A press inside the window but outside its action keeps it open; a press outside
-                // it closes it when the host asked for that, which is the same rule a popover
-                // follows. A host that wants the window to survive a map press disables the rule.
-                let inside = self.detail_rect().is_some_and(|rect| rect.contains_point(*pos));
-                if !inside && self.dismiss_on_map_press {
-                    self.close();
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
             Event::KeyPress { key: key_codes::ESCAPE, .. } => self.close(),
             _ => {}
         }
@@ -672,6 +680,27 @@ mod tests {
         assert!(detail.is_visible(), "an action press must not dismiss the window");
     }
 
+    /// A tap on the action button reports its label just like a mouse press.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_action_button_reports_its_label() {
+        let mut detail = MapMarkerDetail::new(Rect::new(0, 0, 300, 200));
+        detail.open_for_marker("m1", "Station", Vec::new());
+        detail.set_projection_anchor(Point::new(40, 80));
+        detail.set_action_label(Some("Directions"));
+        let action = detail.action_rect().expect("the action row is laid out");
+        let emitted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = emitted.clone();
+        detail.action_triggered.connect(move |label| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(label.as_ref().clone());
+            }
+        });
+        detail.handle_event(&Event::Tap { pos: Point::new(action.x + 2, action.y + 2) });
+        assert_eq!(*emitted.lock().expect("emitted lock"), vec!["Directions".to_string()]);
+        assert!(detail.is_visible(), "an action tap must not dismiss the window");
+    }
+
     /// Opening for another anchor waits for a fresh projection instead of reusing the old point.
     #[test]
     fn reopening_for_another_anchor_waits_for_a_fresh_projection() {
@@ -689,6 +718,35 @@ mod tests {
         detail.set_projection_anchor(Point::new(120, 100));
         let rect = detail.detail_rect().expect("the new anchor places the window");
         assert_eq!(rect.x, 120);
+    }
+
+    /// A host feeds the map's public projection into the detail anchor, so the bubble lands
+    /// on the same screen point the map paints and hit-tests for the marker.
+    #[test]
+    fn a_host_anchor_uses_the_maps_real_projection() {
+        use crate::maps::{MapMarker, MapProjection, MapView};
+
+        let mut map = MapView::new(Rect::new(0, 0, 400, 240));
+        map.set_projection(MapProjection::Mercator);
+        map.set_center(12.0, 34.0);
+        map.set_zoom(2.0);
+        map.set_markers(vec![MapMarker::new("m1", "Station", 14.0, 36.0)]);
+        let (sx, sy) = map.world_to_screen(14.0, 36.0);
+        let projected = Point::new(sx.round() as i32, sy.round() as i32);
+        map.handle_event(&Event::mouse_press(projected.x, projected.y, 1));
+        assert_eq!(
+            map.selected_marker_id(),
+            Some("m1"),
+            "the projected point is the marker's painted hit target"
+        );
+
+        let mut detail = MapMarkerDetail::new(Rect::new(0, 0, 400, 240));
+        detail.open_for_marker("m1", "Station", vec![DetailLine::new("Line 1")]);
+        detail.set_projection_anchor(projected);
+        assert!(detail.is_visible(), "the real projected anchor places the window");
+        let rect = detail.detail_rect().expect("the projected anchor lays out the window");
+        assert_eq!(rect.x, projected.x + detail.offset().0);
+        assert_eq!(rect.y + rect.height as i32, projected.y + detail.offset().1);
     }
 
     /// `dismiss_on_map_press` gates the press-outside rule.

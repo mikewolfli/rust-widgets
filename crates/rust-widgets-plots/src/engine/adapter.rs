@@ -113,6 +113,32 @@ impl ChartContext for ChartContextAdapter<'_, '_> {
         );
     }
 
+    fn draw_text_rotated(
+        &mut self,
+        text: &str,
+        pos: Point,
+        angle_degrees: f32,
+        font_size: f32,
+        color: Color,
+    ) {
+        // The SVG context rotates about the text baseline origin. `RenderContext` rotates the
+        // finished box about an explicit pivot, so pass the same baseline point as the pivot to
+        // keep a rotated label (a parasite axis caption, a rotated tick) in the same place on
+        // screen and in exported SVG.
+        let origin = Point { x: Self::px(pos.x as f32), y: Self::px(pos.y as f32) };
+        let font = self.font_at(font_size);
+        let baseline = Point { x: origin.x, y: origin.y + Self::px(font_size * 0.8) };
+        self.inner.draw_text_rotated(
+            origin,
+            text,
+            &font,
+            color,
+            rust_widgets::core::HorizontalAlignment::Left,
+            baseline,
+            angle_degrees.to_radians(),
+        );
+    }
+
     fn measure_text(&self, text: &str, font_size: f32) -> f32 {
         // The renderer's own metrics, so a label anchored by this width ends on the same pixel
         // the widget path measured. Falls back through the trait default when the backend has
@@ -264,6 +290,7 @@ mod tests {
             dynamic.draw_line(Point { x: 0, y: 0 }, Point { x: 32, y: 32 }, 2.0, Color::BLACK);
             dynamic.draw_rect(Rect::new(0, 0, 10, 10), Color::RED);
             dynamic.draw_text("42", Point { x: 2, y: 20 }, 10.0, Color::BLACK);
+            dynamic.draw_text_rotated("y", Point { x: 2, y: 20 }, -90.0, 10.0, Color::BLACK);
             dynamic.draw_circle(Point { x: 20, y: 20 }, 4.0, Color::BLUE);
             dynamic.set_fill_color(Color::GREEN);
             dynamic.set_stroke_color(Color::WHITE);

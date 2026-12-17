@@ -5,6 +5,11 @@
 use std::collections::VecDeque;
 const MAX_HISTORY_SIZE: usize = 100;
 /// An entry in the navigation history (session-based back/forward).
+///
+/// Parity surface: kept so the pre-move `rust_widgets::web` name still resolves. The live
+/// engine view records [`crate::webview::web_engine::HistoryEntry`] (with its scroll position)
+/// instead; this type has no production consumer.
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct NavigationEntry {
     /// The address that was navigated to.
@@ -23,6 +28,11 @@ impl Default for NavigationEntry {
     }
 }
 /// Session-based navigation history (back/forward stack).
+///
+/// Parity surface: kept so the pre-move `rust_widgets::web` name still resolves. The live
+/// engine view keeps its own index-based history in `WebEngineView` so a navigation entry can
+/// carry the scroll position the model needs; this type has no production consumer.
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct NavigationHistory {
     entries: VecDeque<NavigationEntry>,

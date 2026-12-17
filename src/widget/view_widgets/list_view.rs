@@ -23,7 +23,7 @@ use crate::widget::capability::coercion::{
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
-use crate::widget::companions::{ListState, ListStateHost};
+use crate::widget::companions::ListStateHost;
 use crate::widget::metrics::{dimensions, effective_font, ControlMetrics};
 use crate::widget::view_widgets::collection_state::{
     paint_collection_placeholder, CollectionPlaceholder, CollectionState,
@@ -743,17 +743,7 @@ impl ListView {
     /// model is [`ListState::Empty`]; bound rows are [`ListState::Idle`]. `Loading` and `Error` are
     /// loader-owned and are never overwritten.
     fn push_list_state(host: &mut ListStateHost, rows: usize, bound: bool) -> bool {
-        let desired = match (bound, rows, host.state()) {
-            (false, _, ListState::Idle | ListState::Empty) => ListState::Idle,
-            (true, 0, ListState::Idle | ListState::Empty) => ListState::Empty,
-            (true, rows, ListState::Empty) if rows > 0 => ListState::Idle,
-            (_, _, current) => current,
-        };
-        if host.state() == desired {
-            return false;
-        }
-        host.set_state(desired);
-        true
+        host.sync_row_state(rows, bound)
     }
     /// Returns whether a model is currently bound.
     pub fn has_model(&self) -> bool {
@@ -2101,6 +2091,7 @@ impl crate::event::EventHandler for ListView {
 mod tests {
     use super::*;
     use crate::event::EventHandler as _;
+    use crate::widget::companions::ListState;
     use std::sync::Arc;
 
     struct StaticListModel;

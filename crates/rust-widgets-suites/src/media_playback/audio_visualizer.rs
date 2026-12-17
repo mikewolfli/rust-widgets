@@ -1351,6 +1351,10 @@ impl EventHandler for AudioVisualizer {
                 // and fall. Assigning the flag directly left them frozen.
                 self.set_peak_hold(!self.peak_hold);
             }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } if self.geometry().contains_point(*pos) => {
+                self.set_peak_hold(!self.peak_hold);
+            }
             _ => {
                 self.base.handle_event(event);
             }
@@ -2101,6 +2105,19 @@ mod tests {
         av.handle_event(&Event::MousePress { pos: Point::new(10, 10), button: 1, modifiers: 0 });
         assert!(av.is_peak_hold_enabled(), "the click toggled peak hold");
         assert!(av.is_animating(), "the enabled markers need a clock before they can move");
+    }
+
+    /// A tap toggles peak hold through the same setter as a mouse press.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_enables_peak_hold_and_owes_frames() {
+        let mut av = AudioVisualizer::new(Rect::new(0, 0, 300, 150));
+        assert!(!av.is_animating());
+        av.handle_event(&Event::Tap { pos: Point::new(10, 10) });
+        assert!(av.is_peak_hold_enabled(), "the tap toggled peak hold");
+        assert!(av.is_animating(), "the enabled markers need a clock before they can move");
+        av.handle_event(&Event::Tap { pos: Point::new(900, 900) });
+        assert!(av.is_peak_hold_enabled(), "a tap outside the visualizer is ignored");
     }
 
     /// A non-finite sample must not poison the history or the meter built from it.

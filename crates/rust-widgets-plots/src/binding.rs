@@ -28,14 +28,17 @@
 //! lets binding work without requiring a renderer's `DataPoint`/`Color` fields, and neither is a
 //! second spelling of the other.
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use crate::items::bar_chart::{BarChart, BarSeries};
 use crate::items::heatmap::HeatmapCell;
 use crate::items::line_chart::LineChart;
 use crate::items::Heatmap;
 use crate::polar::{PieChart, PieSlice, RadarChart};
-use rust_widgets::compat::{format, String, Vec};
+use rust_widgets::compat::{format, lock, Arc, Mutex, String, Vec};
 use rust_widgets::core::{Color, ObjectId};
 use rust_widgets::data_binding::Binding;
+use rust_widgets::signal::GenericSignal;
 
 /// One chart snapshot: ordered `(x, y)` points plus optional category labels.
 ///
@@ -117,7 +120,7 @@ impl ChartSeries {
 
     /// The labels a bar chart should use: the explicit ones when they line up, otherwise the `x`
     /// components spelled out.
-    fn resolved_labels(&self) -> Vec<String> {
+    pub fn resolved_labels(&self) -> Vec<String> {
         if self.labels.len() == self.points.len() {
             return self.labels.clone();
         }
@@ -136,6 +139,76 @@ fn slice_color(index: usize) -> Color {
     ];
     let (r, g, b) = PALETTE[index % PALETTE.len()];
     Color::rgb(r, g, b)
+}
+
+/// A control that accepts a binding-layer [`ChartSeries`] snapshot (model → control).
+///
+/// This is the unmounted counterpart to [`write_chart_series`]: a control can own a bridge
+/// without being registered in the runtime widget registry.
+pub trait ChartSeriesSink {
+    /// Applies `series` to the control, reporting whether the control changed.
+    fn apply_chart_series(&mut self, series: &ChartSeries) -> bool;
+}
+
+/// Writes a snapshot into a control implementing [`ChartSeriesSink`].
+pub fn write_chart_series_to<S: ChartSeriesSink + ?Sized>(
+    sink: &mut S,
+    series: &ChartSeries,
+) -> bool {
+    sink.apply_chart_series(series)
+}
+
+/// A poll-based model → control subscription for a [`Binding<ChartSeries>`].
+///
+/// A binding listener cannot borrow the control, so it publishes the newest snapshot into a
+/// shared slot and asks the control to repaint; the control drains the slot from its own
+/// drain path. This is the same queue shape used by the attached data table and zoom strip
+/// companions.
+pub struct ChartSeriesBinding {
+    binding: Binding<ChartSeries>,
+    key: String,
+    pending: Arc<Mutex<Option<ChartSeries>>>,
+}
+
+impl ChartSeriesBinding {
+    /// Subscribes to `binding` under a unique key derived from `prefix`, emitting `redraw`
+    /// whenever the model changes.
+    pub fn attach(binding: &Binding<ChartSeries>, prefix: &str, redraw: GenericSignal) -> Self {
+        static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
+        let key = format!("{prefix}-{}", NEXT_KEY.fetch_add(1, Ordering::Relaxed));
+        Self::attach_with_key(binding, &key, redraw)
+    }
+
+    /// Subscribes to `binding` under an explicit `key`, emitting `redraw` on each change.
+    pub fn attach_with_key(
+        binding: &Binding<ChartSeries>,
+        key: &str,
+        redraw: GenericSignal,
+    ) -> Self {
+        let pending = Arc::new(Mutex::new(None));
+        let sink = Arc::clone(&pending);
+        binding.observe(key, move |series| {
+            *lock(&sink) = Some(series.clone());
+            redraw.emit();
+        });
+        Self { binding: binding.clone(), key: key.to_string(), pending }
+    }
+
+    /// Takes the newest model value queued since the last poll.
+    pub fn take_pending(&self) -> Option<ChartSeries> {
+        lock(&self.pending).take()
+    }
+
+    /// Whether a model change is waiting to be polled.
+    pub fn has_pending(&self) -> bool {
+        lock(&self.pending).is_some()
+    }
+}
+
+impl Drop for ChartSeriesBinding {
+    fn drop(&mut self) {
+        self.binding.unsubscribe(&self.key);
+    }
 }
 
 /// Writes one snapshot into a chart control.

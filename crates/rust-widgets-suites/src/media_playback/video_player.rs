@@ -2360,6 +2360,92 @@ impl Draw for VideoPlayer {
     }
 }
 
+impl VideoPlayer {
+    /// Resolves a primary press at `pos` against the control bar and the video surface.
+    fn press_at(&mut self, pos: Point) {
+        let rect = self.geometry();
+        if !rect.contains_point(pos) {
+            return;
+        }
+
+        let control_bar_height = 36u32;
+        let control_bar_y = rect.y + rect.height as i32 - control_bar_height as i32;
+
+        if pos.y >= control_bar_y && pos.y < rect.y + rect.height as i32 && self.controls_visible {
+            // The painted rectangles are the hit regions. The fallbacks match the
+            // draw path's constants, so a press that arrives before the first
+            // paint still addresses the button it looks like.
+            let play_rect = self.play_rect.unwrap_or(Rect::new(
+                rect.x + 8,
+                control_bar_y,
+                16,
+                control_bar_height,
+            ));
+            if play_rect.contains_point(pos) {
+                self.toggle_play();
+                return;
+            }
+            let fs_box = self.fullscreen_rect.unwrap_or(Rect::new(
+                rect.x + rect.width as i32 - 16 - 8 - 16 - 24,
+                control_bar_y,
+                16,
+                control_bar_height,
+            ));
+            if fs_box.contains_point(pos) {
+                self.toggle_fullscreen();
+                return;
+            }
+            // The volume icon cycles mute, which is the only action a speaker can
+            // carry (MW-07).
+            if self.volume_rect.is_some_and(|box_| box_.contains_point(pos)) {
+                self.set_muted(!self.muted);
+                self.notify_pointer_activity();
+                return;
+            }
+            // The seek bar starts a drag. The press also seeks, so a tap jumps in
+            // one gesture while a drag keeps updating.
+            if self.seek_bar_rect.is_some_and(|bar| bar.contains_point(pos)) {
+                let time = self.time_from_seek_x(pos.x);
+                self.scrubbing = true;
+                self.scrub_time = Some(time);
+                self.seek(time);
+                self.notify_pointer_activity();
+                return;
+            }
+        }
+
+        // Click on video area toggles controls visibility or play/pause.
+        if pos.y < control_bar_y {
+            if self.controls_visible {
+                self.toggle_play();
+            } else {
+                self.show_controls();
+            }
+        }
+    }
+
+    /// Updates the scrub preview while a pointer drag is active.
+    fn drag_scrub(&mut self, pos: Point) {
+        if self.scrubbing {
+            let time = self.time_from_seek_x(pos.x);
+            self.scrub_time = Some(time);
+            self.seek(time);
+        }
+    }
+
+    /// Commits the scrub on release and clears the latch.
+    fn release_scrub(&mut self, pos: Point) {
+        if !self.scrubbing {
+            return;
+        }
+        let time = self.time_from_seek_x(pos.x);
+        self.seek(time);
+        self.scrubbing = false;
+        self.scrub_time = None;
+        self.notify_pointer_activity();
+    }
+}
+
 impl EventHandler for VideoPlayer {
     fn handle_event(&mut self, event: &Event) {
         if !self.base.is_enabled() {
@@ -2378,87 +2464,16 @@ impl EventHandler for VideoPlayer {
                     self.notify_pointer_activity();
                 }
             }
-            Event::Drag { pos, .. } => {
-                if self.scrubbing {
-                    let time = self.time_from_seek_x(pos.x);
-                    self.scrub_time = Some(time);
-                    self.seek(time);
-                }
-            }
+            Event::Drag { pos, .. } => self.drag_scrub(*pos),
             Event::MousePress { pos, button, .. } => {
                 if *button == 1 {
-                    let rect = self.geometry();
-                    if !rect.contains_point(*pos) {
-                        return;
-                    }
-
-                    let control_bar_height = 36u32;
-                    let control_bar_y = rect.y + rect.height as i32 - control_bar_height as i32;
-
-                    if pos.y >= control_bar_y
-                        && pos.y < rect.y + rect.height as i32
-                        && self.controls_visible
-                    {
-                        // The painted rectangles are the hit regions. The fallbacks match the
-                        // draw path's constants, so a press that arrives before the first
-                        // paint still addresses the button it looks like.
-                        let play_rect = self.play_rect.unwrap_or(Rect::new(
-                            rect.x + 8,
-                            control_bar_y,
-                            16,
-                            control_bar_height,
-                        ));
-                        if play_rect.contains_point(*pos) {
-                            self.toggle_play();
-                            return;
-                        }
-                        let fs_box = self.fullscreen_rect.unwrap_or(Rect::new(
-                            rect.x + rect.width as i32 - 16 - 8 - 16 - 24,
-                            control_bar_y,
-                            16,
-                            control_bar_height,
-                        ));
-                        if fs_box.contains_point(*pos) {
-                            self.toggle_fullscreen();
-                            return;
-                        }
-                        // The volume icon cycles mute, which is the only action a speaker can
-                        // carry (MW-07).
-                        if self.volume_rect.is_some_and(|box_| box_.contains_point(*pos)) {
-                            self.set_muted(!self.muted);
-                            self.notify_pointer_activity();
-                            return;
-                        }
-                        // The seek bar starts a drag. The press also seeks, so a tap jumps in
-                        // one gesture while a drag keeps updating.
-                        if self.seek_bar_rect.is_some_and(|bar| bar.contains_point(*pos)) {
-                            let time = self.time_from_seek_x(pos.x);
-                            self.scrubbing = true;
-                            self.scrub_time = Some(time);
-                            self.seek(time);
-                            self.notify_pointer_activity();
-                            return;
-                        }
-                    }
-
-                    // Click on video area toggles controls visibility or play/pause.
-                    if pos.y < control_bar_y {
-                        if self.controls_visible {
-                            self.toggle_play();
-                        } else {
-                            self.show_controls();
-                        }
-                    }
+                    self.press_at(*pos);
                 }
             }
             // A scrub ends on release and commits the position already previewed.
             Event::MouseRelease { pos, button, .. } if self.scrubbing => {
                 if *button == 1 {
-                    let time = self.time_from_seek_x(pos.x);
-                    self.seek(time);
-                    self.scrubbing = false;
-                    self.scrub_time = None;
-                    self.notify_pointer_activity();
+                    self.release_scrub(*pos);
                 }
             }
             // A release can land outside the control, and focus can move mid-drag; either
@@ -2478,6 +2493,23 @@ impl EventHandler for VideoPlayer {
                 // The base still needs the leave to clear its hover state.
                 self.base.handle_event(event);
                 self.base.request_redraw();
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_scrub(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => self.release_scrub(*pos),
+            // A withdrawn contact drops the scrub latch without committing a new sample.
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
+                let was_scrubbing = self.scrubbing;
+                self.scrubbing = false;
+                self.scrub_time = None;
+                self.base.handle_event(event);
+                if was_scrubbing {
+                    self.base.request_redraw();
+                }
             }
             Event::KeyPress { key, modifiers } if self.base.focus_reason().is_some() => {
                 match (*key, *modifiers) {
@@ -2948,6 +2980,45 @@ mod tests {
         assert!(vp.subtitle_at(3.5).is_none());
         vp.set_subtitles_enabled(false);
         assert!(!vp.subtitles_enabled());
+    }
+
+    /// Touch presses activate the control bar and a touch drag scrubs the seek bar.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_controls_activate_and_scrub() {
+        let mut vp = VideoPlayer::new(Rect::new(0, 0, 320, 180));
+        vp.load("movie.mp4");
+        vp.set_duration(100.0);
+        let mut backend =
+            rust_widgets::render::SoftwarePaintBackend::new(rust_widgets::core::Size::new(320, 180), 1.0);
+        backend.begin_frame(rust_widgets::core::Color::BLACK);
+        vp.draw(&mut rust_widgets::render::RenderContext::new(&mut backend));
+        backend.end_frame();
+        assert!(vp.controls_visible);
+        let bar = vp.seek_bar_rect.expect("the transport painted a seek bar");
+        vp.handle_event(&Event::TouchBegin {
+            pos: Point::new(bar.x + bar.width as i32 / 2, bar.y + 1),
+            touch_id: 1,
+        });
+        assert!(vp.scrubbing);
+        vp.handle_event(&Event::TouchMove {
+            pos: Point::new(bar.x + bar.width as i32 - 2, bar.y + 1),
+            touch_id: 1,
+        });
+        assert!(vp.current_time() > 40.0, "the touch drag seeks the timeline");
+        vp.handle_event(&Event::TouchEnd {
+            pos: Point::new(bar.x + bar.width as i32 - 2, bar.y + 1),
+            touch_id: 1,
+        });
+        assert!(!vp.scrubbing, "lift-off clears the scrub latch");
+
+        vp.show_controls();
+        let play = vp.play_rect.expect("the transport painted a play button");
+        vp.handle_event(&Event::TouchBegin {
+            pos: Point::new(play.x + 2, play.y + 2),
+            touch_id: 2,
+        });
+        assert!(vp.is_playing(), "a touch on play starts playback");
     }
 
     #[test]

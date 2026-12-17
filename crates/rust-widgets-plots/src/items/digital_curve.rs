@@ -3,6 +3,8 @@
 
 //! Digital (logic-level) waveform item: draws 0/1 state steps with optional baseline.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::engine::item::PlotItem;
@@ -12,6 +14,16 @@ use crate::engine::types::ChartContext;
 use super::util::{
     bounds_from_points, draw_pixel_polyline, finite_points, point_tooltip, DirtyFlag,
 };
+
+/// Cached compressed states and step polyline for the current data revision.
+#[derive(Default)]
+struct DigitalCurveCache {
+    revision: Option<u64>,
+    states: Vec<(f64, f64)>,
+    steps: Vec<(f64, f64)>,
+    #[cfg(test)]
+    rebuilds: usize,
+}
 
 /// A digital logic waveform item.
 ///
@@ -29,6 +41,9 @@ pub struct DigitalCurveItem {
     line_width: f32,
     baseline: Option<f64>,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw or bounds paths.
+    revision: u64,
+    cache: RefCell<DigitalCurveCache>,
 }
 
 impl DigitalCurveItem {
@@ -45,6 +60,52 @@ impl DigitalCurveItem {
             line_width: 1.5,
             baseline: Some(0.0),
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(DigitalCurveCache::default()),
+        }
+    }
+
+    /// Marks the item dirty and advances the cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
+    }
+
+    /// Rebuilds the compressed states and step polyline when the revision changed.
+    fn ensure_cache(&self) {
+        let mut guard = self.cache.borrow_mut();
+        let cache = &mut *guard;
+        if cache.revision == Some(self.revision) {
+            return;
+        }
+        cache.states.clear();
+        cache.steps.clear();
+        let threshold = self.threshold;
+        for &(x, value) in &self.points {
+            if !x.is_finite() || !value.is_finite() {
+                continue;
+            }
+            let level = if value >= threshold { self.high_level } else { self.low_level };
+            if cache.states.last().is_none_or(|(_, last)| *last != level) {
+                cache.states.push((x, level));
+            }
+        }
+        let states_len = cache.states.len();
+        if states_len < 2 {
+            cache.steps.extend_from_slice(&cache.states);
+        } else {
+            cache.steps.push(cache.states[0]);
+            for index in 1..states_len {
+                let (_, y0) = cache.states[index - 1];
+                let (x1, y1) = cache.states[index];
+                cache.steps.push((x1, y0));
+                cache.steps.push((x1, y1));
+            }
+        }
+        cache.revision = Some(self.revision);
+        #[cfg(test)]
+        {
+            cache.rebuilds += 1;
         }
     }
 
@@ -63,7 +124,7 @@ impl DigitalCurveItem {
     /// Replaces the samples.
     pub fn set_points(&mut self, points: Vec<(f64, f64)>) {
         self.points = points;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The samples.
@@ -74,7 +135,7 @@ impl DigitalCurveItem {
     /// Sets the stroke colour.
     pub fn set_color(&mut self, color: Color) {
         self.color = color;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The stroke colour.
@@ -85,13 +146,13 @@ impl DigitalCurveItem {
     /// Sets the line width in pixels.
     pub fn set_line_width(&mut self, width: f32) {
         self.line_width = if width.is_finite() { width.max(0.1) } else { 1.5 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the classification threshold (non-finite falls back to `0.5`).
     pub fn set_threshold(&mut self, threshold: f64) {
         self.threshold = if threshold.is_finite() { threshold } else { 0.5 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The classification threshold.
@@ -103,7 +164,7 @@ impl DigitalCurveItem {
     pub fn set_levels(&mut self, low: f64, high: f64) {
         self.low_level = if low.is_finite() { low } else { 0.0 };
         self.high_level = if high.is_finite() { high } else { 1.0 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The configured `(low, high)` drawing levels.
@@ -114,7 +175,7 @@ impl DigitalCurveItem {
     /// Sets or clears the horizontal baseline.
     pub fn set_baseline(&mut self, baseline: Option<f64>) {
         self.baseline = baseline.filter(|value| value.is_finite());
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Compresses consecutive equal states into `(x, level)` samples.
@@ -122,36 +183,14 @@ impl DigitalCurveItem {
     /// The returned list contains the first sample of every run; no vertical
     /// transitions are included.
     pub fn compressed_states(&self) -> Vec<(f64, f64)> {
-        let threshold = self.threshold;
-        let mut states: Vec<(f64, f64)> = Vec::new();
-        for &(x, value) in &self.points {
-            if !x.is_finite() || !value.is_finite() {
-                continue;
-            }
-            let level = if value >= threshold { self.high_level } else { self.low_level };
-            if states.last().is_none_or(|(_, last)| *last != level) {
-                states.push((x, level));
-            }
-        }
-        states
+        self.ensure_cache();
+        self.cache.borrow().states.clone()
     }
 
     /// Full step polyline in data space: horizontal runs joined by vertical transitions.
     pub fn step_points(&self) -> Vec<(f64, f64)> {
-        let states = self.compressed_states();
-        if states.len() < 2 {
-            return states;
-        }
-        let mut result = Vec::with_capacity(states.len() * 2 - 1);
-        result.push(states[0]);
-        for pair in states.windows(2) {
-            let (x0, y0) = pair[0];
-            let (x1, y1) = pair[1];
-            result.push((x1, y0));
-            result.push((x1, y1));
-            let _ = x0;
-        }
-        result
+        self.ensure_cache();
+        self.cache.borrow().steps.clone()
     }
 }
 
@@ -171,7 +210,7 @@ impl PlotItem for DigitalCurveItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
@@ -195,9 +234,11 @@ impl PlotItem for DigitalCurveItem {
         if !self.visible {
             return;
         }
-        let steps = self.step_points();
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let steps = &guard.steps;
         if steps.len() >= 2 {
-            for run in mapper.split_polyline(&steps) {
+            for run in mapper.split_polyline(steps) {
                 draw_pixel_polyline(ctx, &run, self.line_width, self.color);
             }
         }
@@ -286,6 +327,39 @@ mod tests {
         assert_eq!(item.levels(), (0.0, 5.0));
         item.set_baseline(None);
         assert!(item.bounding_rect().is_some());
+    }
+
+    #[test]
+    fn cache_reuses_steps_and_invalidates_on_setters() {
+        let mut item = DigitalCurveItem::new(
+            "clock",
+            vec![(0.5, 0.0), (2.0, 1.0), (4.0, 1.0), (5.0, 0.0), (8.0, 1.0)],
+        );
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+        let steps = item.step_points();
+        let states = item.compressed_states();
+        assert_eq!(steps.len(), 7);
+        assert_eq!(states.len(), 4);
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(first.commands, second.commands);
+        assert_eq!(item.cache.borrow().rebuilds, 1, "unchanged redraw reuses cached steps");
+
+        item.set_threshold(1.5);
+        let changed = item.step_points();
+        assert_eq!(item.cache.borrow().rebuilds, 2);
+        assert_ne!(changed, steps);
+        item.set_levels(-1.0, 3.0);
+        let _ = item.step_points();
+        assert_eq!(item.cache.borrow().rebuilds, 3);
+        item.set_points(vec![(0.0, 0.0), (2.0, 1.0), (4.0, 0.0)]);
+        let mut third = MemoryChartContext::default();
+        item.draw(&map, &mut third);
+        assert_eq!(item.cache.borrow().rebuilds, 4);
+        assert_ne!(third.commands, first.commands);
     }
 
     #[test]

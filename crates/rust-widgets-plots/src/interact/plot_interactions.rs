@@ -10,11 +10,13 @@
 //! every enabled machine and mutates the plot's data ranges in place.
 
 use rust_widgets::core::{Point, Rect};
-use rust_widgets::event::Event;
+use rust_widgets::event::{key_codes, Event};
 
 use crate::base::Interval;
+use crate::engine::item::PlotItem;
 use crate::engine::mapper::PointMapper;
 use crate::engine::types::ChartContext;
+use crate::items::{DragLineAnnotation, DragPointAnnotation, DragRectAnnotation};
 
 use super::axis_router::{AxisEventRouter, RouteOutcome};
 use super::axis_wheel::{AxisWheelScroller, ScrollAxis};
@@ -28,7 +30,7 @@ use super::pan::DragPanner;
 use super::picker::PlotPicker;
 use super::rescale::AxisRescaler;
 use super::selection::{PointSelect, PolygonSelect, RectSelect, SelectionRect};
-use super::zoom::WheelZoomer;
+use super::zoom::{WheelZoomer, ZoomStackTool};
 
 fn modifiers_from_bits(bits: u32) -> Modifiers {
     Modifiers::from_bits_truncate(bits as u8)
@@ -142,9 +144,13 @@ pub struct PlotInteractions {
     axis_wheel: Option<AxisWheelScroller>,
     axis_router: Option<AxisEventRouter>,
     last_routed_axis: Option<usize>,
+    zoom_stack: ZoomStackTool,
     drag_point: Option<DragPointTool>,
     drag_line: Option<DragLineTool>,
     drag_rect: Option<DragRectTool>,
+    drag_point_annotation: Option<DragPointAnnotation>,
+    drag_line_annotation: Option<DragLineAnnotation>,
+    drag_rect_annotation: Option<DragRectAnnotation>,
     drag_position: Option<DragPosition>,
     canvas_tap: Option<CanvasEventTap>,
     last_selection_rect: Option<SelectionRect>,
@@ -182,9 +188,13 @@ impl PlotInteractions {
             axis_wheel: None,
             axis_router: None,
             last_routed_axis: None,
+            zoom_stack: ZoomStackTool::new(),
             drag_point: None,
             drag_line: None,
             drag_rect: None,
+            drag_point_annotation: None,
+            drag_line_annotation: None,
+            drag_rect_annotation: None,
             drag_position: None,
             canvas_tap: None,
             last_selection_rect: None,
@@ -306,6 +316,27 @@ impl PlotInteractions {
         self
     }
 
+    /// Replaces the zoom rollback stack.
+    pub fn with_zoom_stack(mut self, stack: ZoomStackTool) -> Self {
+        self.zoom_stack = stack;
+        self
+    }
+
+    /// Replaces the zoom rollback stack.
+    pub fn set_zoom_stack(&mut self, stack: ZoomStackTool) {
+        self.zoom_stack = stack;
+    }
+
+    /// The zoom rollback stack.
+    pub fn zoom_stack(&self) -> &ZoomStackTool {
+        &self.zoom_stack
+    }
+
+    /// Mutable access to the zoom rollback stack.
+    pub fn zoom_stack_mut(&mut self) -> &mut ZoomStackTool {
+        &mut self.zoom_stack
+    }
+
     /// Opts into the draggable point annotation tool.
     pub fn with_drag_point(mut self, tool: DragPointTool) -> Self {
         self.drag_point = Some(tool);
@@ -322,6 +353,54 @@ impl PlotInteractions {
     pub fn with_drag_rect(mut self, tool: DragRectTool) -> Self {
         self.drag_rect = Some(tool);
         self
+    }
+
+    /// Opts into the drawable point annotation with its signal outlet.
+    pub fn with_drag_point_annotation(mut self, annotation: DragPointAnnotation) -> Self {
+        self.drag_point_annotation = Some(annotation);
+        self
+    }
+
+    /// Opts into the drawable line annotation with its signal outlet.
+    pub fn with_drag_line_annotation(mut self, annotation: DragLineAnnotation) -> Self {
+        self.drag_line_annotation = Some(annotation);
+        self
+    }
+
+    /// Opts into the drawable rectangle annotation with its signal outlet.
+    pub fn with_drag_rect_annotation(mut self, annotation: DragRectAnnotation) -> Self {
+        self.drag_rect_annotation = Some(annotation);
+        self
+    }
+
+    /// The drawable point annotation, when mounted.
+    pub fn drag_point_annotation(&self) -> Option<&DragPointAnnotation> {
+        self.drag_point_annotation.as_ref()
+    }
+
+    /// Mutable access to the drawable point annotation, when mounted.
+    pub fn drag_point_annotation_mut(&mut self) -> Option<&mut DragPointAnnotation> {
+        self.drag_point_annotation.as_mut()
+    }
+
+    /// The drawable line annotation, when mounted.
+    pub fn drag_line_annotation(&self) -> Option<&DragLineAnnotation> {
+        self.drag_line_annotation.as_ref()
+    }
+
+    /// Mutable access to the drawable line annotation, when mounted.
+    pub fn drag_line_annotation_mut(&mut self) -> Option<&mut DragLineAnnotation> {
+        self.drag_line_annotation.as_mut()
+    }
+
+    /// The drawable rectangle annotation, when mounted.
+    pub fn drag_rect_annotation(&self) -> Option<&DragRectAnnotation> {
+        self.drag_rect_annotation.as_ref()
+    }
+
+    /// Mutable access to the drawable rectangle annotation, when mounted.
+    pub fn drag_rect_annotation_mut(&mut self) -> Option<&mut DragRectAnnotation> {
+        self.drag_rect_annotation.as_mut()
     }
 
     /// The most recent nearest-point pick, when a data picker is enabled.
@@ -392,6 +471,17 @@ impl PlotInteractions {
         if self.home.is_none() && x_range.is_valid() && y_range.is_valid() {
             self.home = Some((*x_range, *y_range));
         }
+        if Self::is_zoom_rollback_event(event) {
+            let Some((x, y)) = self.zoom_stack.pop() else {
+                return false;
+            };
+            let changed = *x_range != x || *y_range != y;
+            *x_range = x;
+            *y_range = y;
+            self.pan_origin = None;
+            return changed;
+        }
+        let view_before = (*x_range, *y_range);
         let mut changed = false;
         let pointer = pointer_position(event);
         if let Some(pos) = pointer {
@@ -435,6 +525,12 @@ impl PlotInteractions {
         changed |= self.handle_picker(event, canvas, mapper);
         changed |= self.handle_selection(event, mapper);
         changed |= self.handle_drag_tools(event, canvas, mapper);
+        if (*x_range != view_before.0 || *y_range != view_before.1)
+            && view_before.0.is_valid()
+            && view_before.1.is_valid()
+        {
+            self.zoom_stack.push(view_before);
+        }
         if let Some(pickers) = self.data_picker.as_ref() {
             if let Some(pos) = pointer {
                 let hit = if canvas.contains_point(pos) {
@@ -449,6 +545,15 @@ impl PlotInteractions {
             }
         }
         changed
+    }
+
+    /// Whether `event` requests one zoom-stack rollback step.
+    fn is_zoom_rollback_event(event: &Event) -> bool {
+        match event {
+            Event::MousePress { button: 3, .. } => true,
+            Event::KeyPress { key, .. } if *key == key_codes::BACKSPACE => true,
+            _ => false,
+        }
     }
 
     fn handle_pan(
@@ -663,6 +768,33 @@ impl PlotInteractions {
         if let Some(tool) = self.drag_rect.as_mut() {
             changed |= Self::drive_rect_tool(tool, event, data, tolerance, &mut self.drag_position);
         }
+        if let Some(annotation) = self.drag_point_annotation.as_mut() {
+            changed |= Self::drive_point_annotation(
+                annotation,
+                event,
+                data,
+                tolerance,
+                &mut self.drag_position,
+            );
+        }
+        if let Some(annotation) = self.drag_line_annotation.as_mut() {
+            changed |= Self::drive_line_annotation(
+                annotation,
+                event,
+                data,
+                tolerance,
+                &mut self.drag_position,
+            );
+        }
+        if let Some(annotation) = self.drag_rect_annotation.as_mut() {
+            changed |= Self::drive_rect_annotation(
+                annotation,
+                event,
+                data,
+                tolerance,
+                &mut self.drag_position,
+            );
+        }
         changed
     }
 
@@ -760,12 +892,111 @@ impl PlotInteractions {
         }
     }
 
-    /// Draws the picker overlay, when one is active.
+    fn drive_point_annotation(
+        annotation: &mut DragPointAnnotation,
+        event: &Event,
+        data: (f64, f64),
+        tolerance: f64,
+        result: &mut Option<DragPosition>,
+    ) -> bool {
+        match event {
+            Event::MousePress { button: 1, .. } => annotation.press(data, tolerance),
+            Event::MouseMove { .. } => {
+                let _ = annotation.hover(annotation.hit_test(data, tolerance));
+                if let Some(position) = annotation.drag(data) {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::MouseRelease { button: 1, .. } => {
+                if let Some(position) = annotation.release() {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn drive_line_annotation(
+        annotation: &mut DragLineAnnotation,
+        event: &Event,
+        data: (f64, f64),
+        tolerance: f64,
+        result: &mut Option<DragPosition>,
+    ) -> bool {
+        match event {
+            Event::MousePress { button: 1, .. } => annotation.press(data, tolerance),
+            Event::MouseMove { .. } => {
+                let _ = annotation.hover(annotation.hit_test(data, tolerance));
+                if let Some(position) = annotation.drag(data) {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::MouseRelease { button: 1, .. } => {
+                if let Some(position) = annotation.release() {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn drive_rect_annotation(
+        annotation: &mut DragRectAnnotation,
+        event: &Event,
+        data: (f64, f64),
+        tolerance: f64,
+        result: &mut Option<DragPosition>,
+    ) -> bool {
+        match event {
+            Event::MousePress { button: 1, .. } => annotation.press(data, tolerance),
+            Event::MouseMove { .. } => {
+                let _ = annotation.hover(annotation.hit_test(data, tolerance));
+                if let Some(position) = annotation.drag(data) {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::MouseRelease { button: 1, .. } => {
+                if let Some(position) = annotation.release() {
+                    *result = Some(position);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// Draws the picker overlay and mounted drag annotations.
     pub fn draw_overlay(&self, ctx: &mut dyn ChartContext, mapper: &PointMapper) {
         if let Some(picker) = self.picker.as_ref() {
             if picker.is_active() {
                 picker.draw_overlay(ctx, mapper);
             }
+        }
+        if let Some(annotation) = self.drag_point_annotation.as_ref() {
+            PlotItem::draw(annotation, mapper, ctx);
+        }
+        if let Some(annotation) = self.drag_line_annotation.as_ref() {
+            PlotItem::draw(annotation, mapper, ctx);
+        }
+        if let Some(annotation) = self.drag_rect_annotation.as_ref() {
+            PlotItem::draw(annotation, mapper, ctx);
         }
     }
 }

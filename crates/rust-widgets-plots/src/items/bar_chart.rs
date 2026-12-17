@@ -2219,6 +2219,24 @@ impl WidgetProperties for BarChart {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "bar_spacing" => Ok(CapabilityValue::Float(self.bar_spacing() as f64)),
+            "title" => Ok(CapabilityValue::String(self.title().unwrap_or("").to_string())),
+            "x_axis_label" => {
+                Ok(CapabilityValue::String(self.x_axis_label().unwrap_or("").to_string()))
+            }
+            "y_axis_label" => {
+                Ok(CapabilityValue::String(self.y_axis_label().unwrap_or("").to_string()))
+            }
+            "show_grid" => Ok(CapabilityValue::Bool(self.show_grid())),
+            "show_values" => Ok(CapabilityValue::Bool(self.show_values())),
+            "show_legend" => Ok(CapabilityValue::Bool(self.show_legend())),
+            "show_tooltip" => Ok(CapabilityValue::Bool(self.show_tooltip())),
+            "zoom_enabled" => Ok(CapabilityValue::Bool(self.is_zoom_enabled())),
+            "bar_color" => Ok(CapabilityValue::Color(self.bar_color())),
+            "series_count" => Ok(CapabilityValue::UInt(self.series.len() as u64)),
+            "data_table_attached" => Ok(CapabilityValue::Bool(self.is_chart_data_table_attached())),
+            "zoom_strip_attached" => Ok(CapabilityValue::Bool(self.is_zoom_strip_attached())),
+            "axis_picker_attached" => Ok(CapabilityValue::Bool(self.is_axis_picker_attached())),
+            "tooltip_attached" => Ok(CapabilityValue::Bool(self.is_tooltip_attached())),
             // RW-67: the single-series bar values. Multi-series data has per-series labels and
             // cannot be reconstructed from one flat list, so it is not carried here.
             "data" => Ok(CapabilityValue::Tuple(
@@ -2234,6 +2252,74 @@ impl WidgetProperties for BarChart {
                 self.set_bar_spacing(expect_f32(value)?);
                 Ok(())
             }
+            "title" => {
+                let CapabilityValue::String(title) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_title(title);
+                Ok(())
+            }
+            "x_axis_label" => {
+                let CapabilityValue::String(label) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_x_axis_label(label);
+                Ok(())
+            }
+            "y_axis_label" => {
+                let CapabilityValue::String(label) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_y_axis_label(label);
+                Ok(())
+            }
+            "show_grid" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_grid(show);
+                Ok(())
+            }
+            "show_values" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_values(show);
+                Ok(())
+            }
+            "show_legend" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_legend(show);
+                Ok(())
+            }
+            "show_tooltip" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_tooltip(show);
+                Ok(())
+            }
+            "zoom_enabled" => {
+                let CapabilityValue::Bool(enabled) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_zoom_enabled(enabled);
+                Ok(())
+            }
+            "bar_color" => {
+                let CapabilityValue::Color(color) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_bar_color(color);
+                Ok(())
+            }
+            "series_count"
+            | "data_table_attached"
+            | "zoom_strip_attached"
+            | "axis_picker_attached"
+            | "tooltip_attached" => Err(CapabilityAccessError::ReadOnlyProperty),
             "data" => {
                 let values = rust_widgets::widget::capability::coercion::expect_number_list(value)?;
                 // Preserve the labels already at each position: this carrier owns the values, not
@@ -2257,7 +2343,25 @@ impl WidgetProperties for BarChart {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["data", "bar_spacing", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "data",
+            "bar_spacing",
+            "title",
+            "x_axis_label",
+            "y_axis_label",
+            "show_grid",
+            "show_values",
+            "show_legend",
+            "show_tooltip",
+            "zoom_enabled",
+            "bar_color",
+            "series_count",
+            "data_table_attached",
+            "zoom_strip_attached",
+            "axis_picker_attached",
+            "tooltip_attached",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 

@@ -14,9 +14,6 @@ use crate::engine::types::ChartContext;
 use super::item::PolarItem;
 use super::layout::PolarLayout;
 
-const AXIS_COLOR: Color = Color::rgb(90, 90, 90);
-const LABEL_COLOR: Color = Color::rgb(55, 55, 55);
-const TITLE_COLOR: Color = Color::rgb(30, 30, 30);
 /// Height of the title band reserved above the polar canvas.
 const TITLE_BAND_HEIGHT: u32 = 20;
 
@@ -263,23 +260,74 @@ impl PolarChart {
     }
 
     fn draw_with_layout(&self, layout: &PolarLayout, bounds: Rect, ctx: &mut dyn ChartContext) {
+        let (surface, ink) = rust_widgets::style::palette_shared()
+            .map(|colors| (colors.background, colors.foreground))
+            .unwrap_or((Color::WHITE, Color::BLACK));
+        if bounds.width > 0 && bounds.height > 0 {
+            ctx.draw_rect(bounds, surface);
+        }
         for item in &self.items {
             if item.is_visible() {
                 item.draw(layout, ctx);
             }
         }
-        self.draw_tick_labels(layout, bounds, ctx);
+        self.draw_tick_labels(layout, bounds, ctx, &surface, &ink);
+        self.draw_legend(bounds, ctx, &surface, &ink);
         if !self.title.is_empty() && bounds.height > 0 {
             let band =
                 Rect::new(bounds.x, bounds.y, bounds.width, TITLE_BAND_HEIGHT.min(bounds.height));
-            let width = ctx.measure_text(&self.title, 12.0);
+            let width = ctx.measure_text(&self.title, 13.0);
             let x = bounds.x as f32 + (bounds.width as f32 - width).max(0.0) * 0.5;
-            let line = ctx.text_line(band, 12.0);
-            ctx.draw_text(&self.title, Point::from_f32(x, line.y as f32), 12.0, TITLE_COLOR);
+            let line = ctx.text_line(band, 13.0);
+            ctx.draw_text_bold(&self.title, Point::from_f32(x, line.y as f32), 13.0, ink);
         }
     }
 
-    fn draw_tick_labels(&self, layout: &PolarLayout, bounds: Rect, ctx: &mut dyn ChartContext) {
+    fn draw_legend(&self, bounds: Rect, ctx: &mut dyn ChartContext, surface: &Color, ink: &Color) {
+        let entries: Vec<(&str, Color)> = self
+            .items
+            .iter()
+            .filter(|item| item.is_visible())
+            .filter_map(|item| {
+                let label = item.legend_label()?;
+                let color = item.legend_color()?;
+                (!label.is_empty()).then_some((label, color))
+            })
+            .collect();
+        if entries.is_empty() || bounds.height == 0 {
+            return;
+        }
+        let font_size = 10.0_f32;
+        let swatch = 8.0_f32;
+        let gap = 6.0_f32;
+        let spacing = 14.0_f32;
+        let widths: Vec<f32> = entries
+            .iter()
+            .map(|(label, _)| swatch + gap + ctx.measure_text(label, font_size))
+            .collect();
+        let total: f32 =
+            widths.iter().sum::<f32>() + spacing * entries.len().saturating_sub(1) as f32;
+        let mut x = bounds.x as f32 + (bounds.width as f32 - total).max(0.0) * 0.5;
+        let y = bounds.y as f32 + bounds.height as f32 - 16.0;
+        let label_color = surface.blend(ink, 0.85);
+        for ((label, color), width) in entries.iter().zip(&widths) {
+            ctx.draw_rect(
+                Rect::new(x.round() as i32, y.round() as i32, swatch as u32, swatch as u32),
+                *color,
+            );
+            ctx.draw_text(label, Point::from_f32(x + swatch + gap, y), font_size, label_color);
+            x += width + spacing;
+        }
+    }
+
+    fn draw_tick_labels(
+        &self,
+        layout: &PolarLayout,
+        bounds: Rect,
+        ctx: &mut dyn ChartContext,
+        surface: &Color,
+        ink: &Color,
+    ) {
         let (cx, cy) = layout.center();
         let radius = layout.radius_px();
         let font_size = 9.0_f32;
@@ -312,13 +360,18 @@ impl PolarChart {
             let angular = layout
                 .angular_tick_values(self.angular_ticks)
                 .into_iter()
-                .map(|angle| (angle, format!("{:.0} deg", angle.to_degrees())))
+                .map(|angle| {
+                    let degrees = angle.to_degrees().rem_euclid(360.0);
+                    (angle, format!("{:.0}", degrees))
+                })
                 .collect();
             *cache = Some(PolarTickLabelCache { key, radial, angular });
         }
         let Some(cached) = cache.as_ref() else {
             return;
         };
+        let axis_color = surface.blend(ink, 0.65);
+        let label_color = surface.blend(ink, 0.85);
         for (value, label) in &cached.radial {
             let Some(fraction) = layout.radial_fraction(*value) else {
                 continue;
@@ -328,14 +381,14 @@ impl PolarChart {
             };
             let x = (px + 3.0).clamp(min_x, max_x);
             let y = (py + 3.0).clamp(min_y, max_y);
-            ctx.draw_text(label, Point::from_f32(x, y), 9.0, AXIS_COLOR);
+            ctx.draw_text(label, Point::from_f32(x, y), 9.0, axis_color);
         }
         for (angle, label) in &cached.angular {
             let dir_x = angle.cos() as f32;
             let dir_y = -angle.sin() as f32;
             let x = (cx + dir_x * (radius + 9.0)).clamp(min_x, max_x);
             let y = (cy + dir_y * (radius + 9.0)).clamp(min_y, max_y);
-            ctx.draw_text(label, Point::from_f32(x, y), 9.0, LABEL_COLOR);
+            ctx.draw_text(label, Point::from_f32(x, y), 9.0, label_color);
         }
     }
 }
@@ -436,7 +489,13 @@ mod tests {
             ctx.commands
         );
         assert!(ctx.commands.iter().any(|c| c.starts_with("text:demo@")));
-        assert!(ctx.commands.iter().any(|c| c.contains("deg")), "angular tick labels are drawn");
+        assert!(
+            ctx.commands.iter().any(|c| c.starts_with("text:0@")
+                || c.starts_with("text:90@")
+                || c.starts_with("text:180@")),
+            "angular tick labels use plain degrees: {:?}",
+            ctx.commands
+        );
 
         let removed = chart.remove_item("first").expect("first exists");
         assert_eq!(removed.title(), "first");

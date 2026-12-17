@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
 // SPDX-License-Identifier: MIT
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 /// A JavaScript value in the engine-neutral subset understood by this module.
 ///
@@ -216,7 +217,14 @@ pub type JsResult<T> = Result<T, JsError>;
 pub struct JsContext {
     global: HashMap<String, JsValue>,
     console_messages: Vec<ConsoleMessage>,
+    /// Monotonic marker bumped by every global write, so an engine can skip an unchanged import.
+    revision: u64,
+    /// Identity of this context, so two contexts at the same revision are not confused.
+    id: u64,
 }
+
+/// Source of unique context identities for the import cache.
+static NEXT_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// A single captured `console.*` call.
 #[derive(Debug, Clone)]
 pub struct ConsoleMessage {
@@ -255,7 +263,12 @@ impl JsContext {
         global.insert("undefined".to_string(), JsValue::Undefined);
         global.insert("NaN".to_string(), JsValue::Number(f64::NAN));
         global.insert("Infinity".to_string(), JsValue::Number(f64::INFINITY));
-        Self { global, console_messages: Vec::new() }
+        Self {
+            global,
+            console_messages: Vec::new(),
+            revision: 0,
+            id: NEXT_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
+        }
     }
     /// Defines or overwrites the global named `name`.
     ///
@@ -263,6 +276,15 @@ impl JsContext {
     /// including the seeded `undefined`/`NaN`/`Infinity`.
     pub fn set_global(&mut self, name: &str, value: JsValue) {
         self.global.insert(name.to_string(), value);
+        self.revision = self.revision.wrapping_add(1);
+    }
+    /// The context's write marker, bumped by every [`Self::set_global`].
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+    /// The context's unique identity.
+    fn identity(&self) -> u64 {
+        self.id
     }
     /// Borrows the global named `name`, or `None` if it was never defined.
     pub fn get_global(&self, name: &str) -> Option<&JsValue> {
@@ -381,6 +403,10 @@ pub struct SimpleJsEngine {
     /// would otherwise consume native stack until the process aborts — not a `JsError` the host
     /// could handle. The bound follows the `for` loop's runaway policy: report it, never crash.
     call_depth: usize,
+    /// Names written by the current `evaluate`, so the export writes back only changed keys.
+    written: HashSet<String>,
+    /// The `(identity, revision)` of the context last imported, to skip unchanged imports.
+    imported_context: Option<(u64, u64)>,
 }
 impl SimpleJsEngine {
     /// Creates an engine with the five built-in functions pre-registered and no
@@ -394,7 +420,20 @@ impl SimpleJsEngine {
         functions.insert("String".to_string(), JsValue::Function("String".to_string()));
         functions.insert("Number".to_string(), JsValue::Function("Number".to_string()));
         functions.insert("Boolean".to_string(), JsValue::Function("Boolean".to_string()));
-        Self { variables: HashMap::new(), functions, block_cache: HashMap::new(), call_depth: 0 }
+        Self {
+            variables: HashMap::new(),
+            functions,
+            block_cache: HashMap::new(),
+            call_depth: 0,
+            written: HashSet::new(),
+            imported_context: None,
+        }
+    }
+    /// Writes a variable and records it as changed for the enclosing `evaluate` export.
+    fn write_variable(&mut self, name: impl Into<String>, value: JsValue) {
+        let name = name.into();
+        self.variables.insert(name.clone(), value);
+        self.written.insert(name);
     }
     /// Parses a literal: numbers, strings, booleans, `null`/`undefined`, array literals and
     /// a variable reference. **No operators** — see [`Self::eval_expression`], which is what
@@ -682,7 +721,7 @@ impl SimpleJsEngine {
                     ));
                 }
                 let value = self.eval_expression(rest[eq_pos + 1..].trim(), context)?;
-                self.variables.insert(name.to_string(), value.clone());
+                self.write_variable(name, value.clone());
                 return Ok(value);
             }
             let name = rest.trim_end_matches(';').trim();
@@ -693,7 +732,7 @@ impl SimpleJsEngine {
                     stmt.len(),
                 ));
             }
-            self.variables.insert(name.to_string(), JsValue::Undefined);
+            self.write_variable(name, JsValue::Undefined);
             return Ok(JsValue::Undefined);
         }
         // --- function definition ---
@@ -725,7 +764,7 @@ impl SimpleJsEngine {
                     })?;
                     let body = after_params[1..close].to_string();
                     let func = JsValue::FunctionDef { name: name.to_string(), params, body };
-                    self.variables.insert(name.to_string(), func.clone());
+                    self.write_variable(name, func.clone());
                     return Ok(func);
                 }
             }
@@ -866,7 +905,7 @@ impl SimpleJsEngine {
                     let name = stmt[..eq_pos].trim().to_string();
                     let value_str = stmt[eq_pos + 1..].trim();
                     let value = self.eval_expression(value_str, context)?;
-                    self.variables.insert(name, value.clone());
+                    self.write_variable(name, value.clone());
                     return Ok(value);
                 }
             }
@@ -949,23 +988,18 @@ fn find_top_level_operator<'a>(text: &str, operators: &[&'a str]) -> Option<(usi
     let bytes = text.as_bytes();
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
-    let mut candidates: Vec<(usize, &'a str)> = Vec::new();
+    let mut candidate: Option<(usize, &'a str)> = None;
 
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut position = 0usize;
-    while position < chars.len() {
-        let (index, ch) = chars[position];
+    for (index, ch) in text.char_indices() {
         if let Some(open) = quote {
             if ch == open {
                 quote = None;
             }
-            position += 1;
             continue;
         }
         match ch {
             '"' | '\'' => {
                 quote = Some(ch);
-                position += 1;
                 continue;
             }
             '(' | '[' | '{' => depth += 1,
@@ -1033,15 +1067,14 @@ fn find_top_level_operator<'a>(text: &str, operators: &[&'a str]) -> Option<(usi
                 {
                     continue;
                 }
-                candidates.push((index, operator));
+                candidate = Some((index, operator));
                 break;
             }
         }
-        position += 1;
     }
 
     // The rightmost candidate is the leftmost operation of a left-associative chain.
-    candidates.pop()
+    candidate
 }
 
 /// Applies a binary operator with ECMAScript's coercion rules for the supported cases.
@@ -1250,9 +1283,18 @@ impl JsEngine for SimpleJsEngine {
     fn evaluate(&mut self, script: &str, context: &mut JsContext) -> JsResult<JsValue> {
         // The context is the shared namespace: import its globals so a value a host wrote
         // through `JsContext::set_global` (or another engine sharing this context) is visible.
-        for (name, value) in context.globals() {
-            self.variables.insert(name.clone(), value.clone());
+        // An unchanged context keeps the previous import, and a changed one only clones globals
+        // whose values actually moved.
+        let context_key = (context.identity(), context.revision());
+        if self.imported_context != Some(context_key) {
+            for (name, value) in context.globals() {
+                if self.variables.get(name) != Some(value) {
+                    self.variables.insert(name.clone(), value.clone());
+                }
+            }
+            self.imported_context = Some(context_key);
         }
+        let previous_written = core::mem::take(&mut self.written);
         // The body below is a closure so every early returns still funnels through the export; a
         // copied export at each `return` is exactly the kind of drift this avoids.
         let result = (|| -> JsResult<JsValue> {
@@ -1306,11 +1348,11 @@ impl JsEngine for SimpleJsEngine {
                     let value_str = rest[eq_pos + 1..].trim();
                     // Check if value is a function definition or complex expression
                     let value = self.eval_expression(value_str, context)?;
-                    self.variables.insert(name, value.clone());
+                    self.write_variable(name, value.clone());
                     return Ok(value);
                 } else {
                     let name = rest.trim().trim_end_matches(';').to_string();
-                    self.variables.insert(name, JsValue::Undefined);
+                    self.write_variable(name, JsValue::Undefined);
                     return Ok(JsValue::Undefined);
                 }
             }
@@ -1332,11 +1374,15 @@ impl JsEngine for SimpleJsEngine {
             }
             self.eval_expression(script, context)
         })();
-        // Write the namespace back so the context (and any engine sharing it) sees the
-        // script's declarations and assignments.
-        for (name, value) in &self.variables {
-            context.set_global(name, value.clone());
+        // Write only the keys this evaluation wrote so the context (and any engine sharing it)
+        // sees the script's declarations and assignments without copying the whole namespace.
+        for name in &self.written {
+            if let Some(value) = self.variables.get(name) {
+                context.set_global(name, value.clone());
+            }
         }
+        self.written = previous_written;
+        self.imported_context = Some((context.identity(), context.revision()));
         result
     }
     /// Calls a user-defined function if one exists, otherwise a built-in.
@@ -2062,6 +2108,82 @@ mod tests {
             second.evaluate("y + 1", &mut context).unwrap(),
             JsValue::Number(6.0),
             "a second engine sharing the context sees the same globals"
+        );
+    }
+
+    /// Only the globals this evaluation wrote are exported back to the context.
+    #[test]
+    fn evaluating_only_exports_written_globals() {
+        let mut engine = SimpleJsEngine::new();
+        let mut context = JsContext::new();
+        context.set_global("host", JsValue::Number(3.0));
+        let before = context.revision();
+        engine.evaluate("var fresh = 5;", &mut context).unwrap();
+        assert_eq!(
+            context.revision().wrapping_sub(before),
+            1,
+            "one written global bumps the context marker once"
+        );
+        assert_eq!(context.get_global("host"), Some(&JsValue::Number(3.0)));
+        assert_eq!(context.get_global("fresh"), Some(&JsValue::Number(5.0)));
+        assert!(context.get_global("undefined").is_some(), "seeded globals remain");
+    }
+
+    /// An unchanged context skips the import, and a host write is re-imported on the next call.
+    #[test]
+    fn context_import_is_skipped_until_the_context_changes() {
+        let mut engine = SimpleJsEngine::new();
+        let mut context = JsContext::new();
+        engine.evaluate("1", &mut context).unwrap();
+        let warm = engine.imported_context;
+        assert_eq!(warm, Some((context.identity(), context.revision())));
+        engine.evaluate("2", &mut context).unwrap();
+        assert_eq!(engine.imported_context, warm, "an unchanged context keeps the import warm");
+
+        context.set_global("x", JsValue::Number(8.0));
+        assert_ne!(
+            engine.imported_context,
+            Some((context.identity(), context.revision())),
+            "a host write invalidates the cached import"
+        );
+        assert_eq!(engine.evaluate("x + 1", &mut context).unwrap(), JsValue::Number(9.0));
+
+        // A second context at the same revision is distinct by identity.
+        let mut other = JsContext::new();
+        other.set_global("x", JsValue::Number(20.0));
+        assert_eq!(engine.evaluate("x + 1", &mut other).unwrap(), JsValue::Number(21.0));
+    }
+
+    /// A dirty context re-imports only the global that moved; unchanged values keep their clone.
+    #[test]
+    fn a_context_import_skips_unchanged_globals() {
+        let mut engine = SimpleJsEngine::new();
+        let mut context = JsContext::new();
+        context.set_global("big", JsValue::String("payload".repeat(16)));
+        engine.evaluate("1", &mut context).unwrap();
+        let before = match engine.variables.get("big") {
+            Some(JsValue::String(text)) => text.as_ptr(),
+            other => panic!("expected the imported string, got {other:?}"),
+        };
+
+        context.set_global("small", JsValue::Number(1.0));
+        assert_eq!(engine.evaluate("small + 1", &mut context).unwrap(), JsValue::Number(2.0));
+        let after = match engine.variables.get("big") {
+            Some(JsValue::String(text)) => text.as_ptr(),
+            other => panic!("expected the imported string, got {other:?}"),
+        };
+        assert_eq!(before, after, "an unchanged global is not cloned again");
+    }
+
+    /// The operator scan walks `char_indices` directly, preserving multibyte operands.
+    #[test]
+    fn find_top_level_operator_handles_multibyte_text() {
+        assert_eq!(find_top_level_operator("\u{e9} + 2", &["+"]), Some((3, "+")));
+        let mut engine = SimpleJsEngine::new();
+        let mut context = JsContext::new();
+        assert_eq!(
+            engine.evaluate("'\u{3b1}' + '\u{3b2}'", &mut context).unwrap(),
+            JsValue::String("\u{3b1}\u{3b2}".to_string())
         );
     }
 }

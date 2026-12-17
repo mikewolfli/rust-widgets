@@ -36,6 +36,21 @@ pub enum MarkerSymbol {
 impl MarkerSymbol {
     /// Draws the marker centred on `center` with a nominal diameter of `size` pixels.
     pub fn draw(&self, ctx: &mut dyn ChartContext, center: (f32, f32), size: f32, color: Color) {
+        self.draw_with_outline(ctx, center, size, color, None);
+    }
+
+    /// Draws the marker with an optional stroke width for the line glyphs.
+    ///
+    /// `None` keeps the default `(size * 0.15).max(1.0)` stroke. A positive finite
+    /// `outline_width` overrides it; non-positive or non-finite values fall back to the default.
+    pub fn draw_with_outline(
+        &self,
+        ctx: &mut dyn ChartContext,
+        center: (f32, f32),
+        size: f32,
+        color: Color,
+        outline_width: Option<f32>,
+    ) {
         if matches!(self, Self::None)
             || !center.0.is_finite()
             || !center.1.is_finite()
@@ -46,6 +61,7 @@ impl MarkerSymbol {
         let size = size.max(1.0);
         let half = size * 0.5;
         let (cx, cy) = center;
+        let stroke = resolved_outline_width(outline_width, (size * 0.15).max(1.0));
         match self {
             Self::None => {}
             Self::Circle => {
@@ -73,7 +89,6 @@ impl MarkerSymbol {
                 fill_polygon(ctx, &points, color);
             }
             Self::Cross => {
-                let stroke = (size * 0.15).max(1.0);
                 ctx.draw_line(
                     to_core_point((cx - half, cy - half)),
                     to_core_point((cx + half, cy + half)),
@@ -88,7 +103,6 @@ impl MarkerSymbol {
                 );
             }
             Self::Plus => {
-                let stroke = (size * 0.15).max(1.0);
                 ctx.draw_line(
                     to_core_point((cx - half, cy)),
                     to_core_point((cx + half, cy)),
@@ -145,6 +159,24 @@ impl BarSymbol {
         y1: f32,
         color: Color,
     ) {
+        self.draw_with_outline(ctx, x0, y0, x1, y1, color, None);
+    }
+
+    /// Draws the bar with an optional stroke width for the line shape.
+    ///
+    /// `None` keeps the default `width.clamp(1.0, 2.0)` stroke. A positive finite
+    /// `outline_width` overrides it; non-positive or non-finite values fall back to the default.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with_outline(
+        &self,
+        ctx: &mut dyn ChartContext,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color: Color,
+        outline_width: Option<f32>,
+    ) {
         if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
             return;
         }
@@ -188,7 +220,7 @@ impl BarSymbol {
             }
             Self::Line => {
                 let mid_x = (left + right) * 0.5;
-                let stroke = width.clamp(1.0, 2.0);
+                let stroke = resolved_outline_width(outline_width, width.clamp(1.0, 2.0));
                 ctx.draw_line(
                     to_core_point((mid_x, top)),
                     to_core_point((mid_x, bottom)),
@@ -224,6 +256,24 @@ impl IntervalBar {
         y1: f32,
         color: Color,
     ) {
+        self.draw_with_outline(ctx, x0, y0, x1, y1, color, None);
+    }
+
+    /// Draws the interval symbol with an optional stroke width for outlined shapes.
+    ///
+    /// `None` keeps the default `1.0` box outline and `1.5` beam strokes. A positive finite
+    /// `outline_width` overrides them; non-positive or non-finite values fall back to the default.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with_outline(
+        &self,
+        ctx: &mut dyn ChartContext,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color: Color,
+        outline_width: Option<f32>,
+    ) {
         if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
             return;
         }
@@ -247,31 +297,33 @@ impl IntervalBar {
                         Point::new(rect.x, rect.y + rect.height as i32),
                         Point::new(rect.x, rect.y),
                     ];
-                    ctx.draw_path(&ring, 1.0, color);
+                    let stroke = resolved_outline_width(outline_width, 1.0);
+                    ctx.draw_path(&ring, stroke, color);
                 }
             }
             Self::HLine => {
                 let mid_y = (top + bottom) * 0.5;
                 let cap_top = if bottom > top { top } else { mid_y - 4.0 };
                 let cap_bottom = if bottom > top { bottom } else { mid_y + 4.0 };
+                let stroke = resolved_outline_width(outline_width, 1.5);
                 if right > left {
                     ctx.draw_line(
                         to_core_point((left, mid_y)),
                         to_core_point((right, mid_y)),
-                        1.5,
+                        stroke,
                         color,
                     );
                 }
                 ctx.draw_line(
                     to_core_point((left, cap_top)),
                     to_core_point((left, cap_bottom)),
-                    1.5,
+                    stroke,
                     color,
                 );
                 ctx.draw_line(
                     to_core_point((right, cap_top)),
                     to_core_point((right, cap_bottom)),
-                    1.5,
+                    stroke,
                     color,
                 );
             }
@@ -363,6 +415,10 @@ impl VectorSymbol {
     }
 }
 
+fn resolved_outline_width(outline_width: Option<f32>, fallback: f32) -> f32 {
+    outline_width.filter(|width| width.is_finite() && *width > 0.0).unwrap_or(fallback)
+}
+
 fn fill_polygon(ctx: &mut dyn ChartContext, points: &[(f32, f32)], color: Color) {
     if points.len() < 3 {
         return;
@@ -444,5 +500,73 @@ mod tests {
         let mut ctx = MemoryChartContext::default();
         VectorSymbol::Arrow.draw(&mut ctx, (f32::NAN, 0.0), (1.0, 1.0), 1.0, Color::BLACK);
         assert!(ctx.commands.is_empty());
+    }
+
+    #[test]
+    fn outline_width_defaults_match_the_original_strokes_and_override_them() {
+        let mut marker_default = MemoryChartContext::default();
+        MarkerSymbol::Cross.draw(&mut marker_default, (10.0, 10.0), 10.0, Color::BLACK);
+        assert_eq!(
+            marker_default.commands,
+            vec!["line:5,5->15,15:1.5".to_string(), "line:5,15->15,5:1.5".to_string(),]
+        );
+        let mut marker_custom = MemoryChartContext::default();
+        MarkerSymbol::Cross.draw_with_outline(
+            &mut marker_custom,
+            (10.0, 10.0),
+            10.0,
+            Color::BLACK,
+            Some(3.0),
+        );
+        assert!(
+            marker_custom.commands.iter().all(|command| command.ends_with(":3")),
+            "the caller outline width reaches both strokes: {:?}",
+            marker_custom.commands
+        );
+        let mut marker_invalid = MemoryChartContext::default();
+        MarkerSymbol::Plus.draw_with_outline(
+            &mut marker_invalid,
+            (10.0, 10.0),
+            10.0,
+            Color::BLACK,
+            Some(f32::NAN),
+        );
+        assert!(marker_invalid.commands.iter().all(|command| command.ends_with(":1.5")));
+
+        let mut bar_default = MemoryChartContext::default();
+        BarSymbol::Line.draw(&mut bar_default, 10.0, 10.0, 30.0, 30.0, Color::BLACK);
+        assert_eq!(bar_default.commands, vec!["line:20,10->20,30:2".to_string()]);
+        let mut bar_custom = MemoryChartContext::default();
+        BarSymbol::Line.draw_with_outline(
+            &mut bar_custom,
+            10.0,
+            10.0,
+            30.0,
+            30.0,
+            Color::BLACK,
+            Some(4.0),
+        );
+        assert_eq!(bar_custom.commands, vec!["line:20,10->20,30:4".to_string()]);
+
+        let mut interval_default = MemoryChartContext::default();
+        IntervalBar::HLine.draw(&mut interval_default, 10.0, 10.0, 20.0, 30.0, Color::BLACK);
+        assert!(
+            interval_default.commands.iter().all(|command| command.ends_with(":1.5")),
+            "the beam and caps keep their original stroke"
+        );
+        let mut interval_custom = MemoryChartContext::default();
+        IntervalBar::HLine.draw_with_outline(
+            &mut interval_custom,
+            10.0,
+            10.0,
+            20.0,
+            30.0,
+            Color::BLACK,
+            Some(2.5),
+        );
+        assert!(
+            interval_custom.commands.iter().all(|command| command.ends_with(":2.5")),
+            "the caller outline width reaches the beam and caps"
+        );
     }
 }

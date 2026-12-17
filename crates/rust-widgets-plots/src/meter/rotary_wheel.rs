@@ -27,6 +27,16 @@ const SWEEP: f64 = std::f64::consts::PI * 1.5;
 const SWEEP_START: f64 = std::f64::consts::PI * 0.75;
 /// Hub radius painted at the centre of the wheel.
 const HUB_RADIUS: u32 = 4;
+/// Inertia mass used by default: zero leaves the existing immediate-stop drag behaviour.
+const DEFAULT_MASS: f32 = 0.0;
+/// Largest accepted inertia mass, keeping the time constant finite.
+const MAX_MASS: f32 = 100.0;
+/// Assumed interval between pointer-move samples when deriving a coast velocity.
+const DRAG_SAMPLE_MS: f64 = 16.0;
+/// Decay time constant in milliseconds per unit of mass.
+const INERTIA_DECAY_MS_PER_MASS: f64 = 400.0;
+/// Velocity below which the coast is considered settled (value units per millisecond).
+const INERTIA_MIN_VELOCITY: f64 = 0.001;
 
 /// An infinitely rotatable wheel control with optional wrapping.
 pub struct RotaryWheel {
@@ -35,6 +45,10 @@ pub struct RotaryWheel {
     step: f64,
     value: f64,
     wrapping: bool,
+    total_angle: f64,
+    mass: f32,
+    /// Angular coast velocity in value units per millisecond, zero when settled.
+    inertia_velocity: f64,
     dragging: bool,
     active_touch: Option<u64>,
     /// Emitted with the new value whenever it changes.
@@ -54,6 +68,9 @@ impl RotaryWheel {
             step: 1.0,
             value: 0.0,
             wrapping: true,
+            total_angle: SWEEP,
+            mass: DEFAULT_MASS,
+            inertia_velocity: 0.0,
             dragging: false,
             active_touch: None,
             value_changed: Signal1::new(),
@@ -90,6 +107,49 @@ impl RotaryWheel {
     /// Whether a pointer or touch drag is active.
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// The visual sweep angle of a non-wrapping wheel in radians. Defaults to 270 degrees.
+    pub fn total_angle(&self) -> f64 {
+        self.total_angle
+    }
+
+    /// Sets the visual sweep angle in radians for non-wrapping layout.
+    ///
+    /// Non-finite, non-positive and larger-than-full-turn values are ignored. The indicator and
+    /// the pointer hit test share this span so the needle and the hit target stay in phase.
+    pub fn set_total_angle(&mut self, angle: f64) {
+        if !angle.is_finite()
+            || angle <= 0.0
+            || angle > 2.0 * std::f64::consts::PI
+            || self.total_angle == angle
+        {
+            return;
+        }
+        self.total_angle = angle;
+        self.base.request_redraw();
+    }
+
+    /// The inertia mass applied after a drag release. Zero disables inertia.
+    pub fn mass(&self) -> f32 {
+        self.mass
+    }
+
+    /// Sets the inertia mass. Heavier values coast longer after release; zero stops inertia and
+    /// restores the immediate-stop drag behaviour.
+    pub fn set_mass(&mut self, mass: f32) {
+        if !mass.is_finite() || mass < 0.0 {
+            return;
+        }
+        let mass = mass.min(MAX_MASS);
+        if self.mass == mass {
+            return;
+        }
+        self.mass = mass;
+        if mass <= 0.0 {
+            self.inertia_velocity = 0.0;
+        }
+        self.base.request_redraw();
     }
 
     /// Updates the lower bound and re-maps the current value.
@@ -200,11 +260,15 @@ impl RotaryWheel {
         let fraction = if self.wrapping {
             ((angle + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)).rem_euclid(1.0)
         } else {
+            let sweep = self.total_angle;
+            if sweep <= 0.0 {
+                return self.value;
+            }
             let progress = (angle - SWEEP_START).rem_euclid(2.0 * std::f64::consts::PI);
-            if progress <= SWEEP {
-                progress / SWEEP
+            if progress <= sweep {
+                progress / sweep
             } else {
-                let to_end = progress - SWEEP;
+                let to_end = progress - sweep;
                 let to_start = 2.0 * std::f64::consts::PI - progress;
                 if to_start < to_end {
                     0.0
@@ -219,6 +283,53 @@ impl RotaryWheel {
                 + ((raw - self.range.low()) / self.step.max(f64::EPSILON)).round()
                     * self.step.max(f64::EPSILON),
         )
+    }
+
+    /// The shortest signed value delta between two positions, unwrapping when wrapping is on.
+    fn signed_delta(&self, from: f64, to: f64) -> f64 {
+        if self.wrapping {
+            let span = self.range.span();
+            if span > 0.0 {
+                let delta = to - from;
+                return ((delta + span / 2.0).rem_euclid(span)) - span / 2.0;
+            }
+        }
+        to - from
+    }
+
+    /// Advances the inertia coast by `delta_ms`; returns whether more frames are owed.
+    fn advance_inertia(&mut self, delta_ms: u32) -> bool {
+        if self.mass <= 0.0
+            || delta_ms == 0
+            || self.range.is_degenerate()
+            || self.inertia_velocity.abs() < INERTIA_MIN_VELOCITY
+        {
+            self.inertia_velocity = 0.0;
+            return false;
+        }
+        let dt = f64::from(delta_ms);
+        let step = self.inertia_velocity * dt;
+        if !step.is_finite() || step == 0.0 {
+            self.inertia_velocity = 0.0;
+            return false;
+        }
+        let before = self.value;
+        let next = self.normalize(self.value + step);
+        self.commit(next);
+        if !self.wrapping && self.value == before {
+            // The value reached a bound; no motion is left to integrate.
+            self.inertia_velocity = 0.0;
+            return false;
+        }
+        let tau = f64::from(self.mass) * INERTIA_DECAY_MS_PER_MASS;
+        let decay = if tau > 0.0 { (-dt / tau).exp() } else { 0.0 };
+        self.inertia_velocity *= decay;
+        if !self.inertia_velocity.is_finite() || self.inertia_velocity.abs() < INERTIA_MIN_VELOCITY
+        {
+            self.inertia_velocity = 0.0;
+            return false;
+        }
+        true
     }
 
     /// Stores `value` and emits only when it changed.
@@ -237,6 +348,7 @@ impl RotaryWheel {
             return false;
         }
         self.wheel_pressed.emit();
+        self.inertia_velocity = 0.0;
         self.dragging = true;
         let next = self.value_at_point(pos);
         self.commit(next);
@@ -246,6 +358,10 @@ impl RotaryWheel {
     fn handle_pointer_move(&mut self, pos: Point) {
         if self.dragging {
             let next = self.value_at_point(pos);
+            let delta = self.signed_delta(self.value, next);
+            if delta != 0.0 && delta.is_finite() {
+                self.inertia_velocity = delta / DRAG_SAMPLE_MS;
+            }
             self.commit(next);
         }
     }
@@ -254,6 +370,11 @@ impl RotaryWheel {
         if self.dragging {
             self.dragging = false;
             self.active_touch = None;
+            if self.mass <= 0.0 || self.inertia_velocity.abs() < INERTIA_MIN_VELOCITY {
+                self.inertia_velocity = 0.0;
+            } else {
+                self.base.request_redraw();
+            }
             self.wheel_released.emit();
         }
     }
@@ -297,6 +418,17 @@ impl Widget for RotaryWheel {
         Size::new(96, 96)
     }
 
+    /// Advances the inertia coast after a drag release.
+    fn tick(&mut self, delta_ms: u32) -> bool {
+        self.advance_inertia(delta_ms)
+    }
+
+    fn is_animating(&self) -> bool {
+        self.mass > 0.0
+            && self.inertia_velocity.abs() >= INERTIA_MIN_VELOCITY
+            && !self.range.is_degenerate()
+    }
+
     fn event_signal_dyn(&self, name: &str) -> Option<rust_widgets::signal::EventSignalRef> {
         use rust_widgets::signal::EventSignalRef;
         match name {
@@ -323,6 +455,8 @@ impl WidgetProperties for RotaryWheel {
             "value" => Ok(CapabilityValue::Float(self.value())),
             "step" => Ok(CapabilityValue::Float(self.step())),
             "wrapping" => Ok(CapabilityValue::Bool(self.wrapping())),
+            "total_angle" => Ok(CapabilityValue::Float(self.total_angle())),
+            "mass" => Ok(CapabilityValue::Float(f64::from(self.mass()))),
             _ => base_property_get(self, name),
         }
     }
@@ -365,12 +499,37 @@ impl WidgetProperties for RotaryWheel {
                 self.set_wrapping(expect_bool(value)?);
                 Ok(())
             }
+            "total_angle" => {
+                let requested = expect_f64(value)?;
+                if !requested.is_finite() {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                self.set_total_angle(requested);
+                confirm_stored_float(self.get("total_angle")?, requested)
+            }
+            "mass" => {
+                let requested = expect_f64(value)? as f32;
+                if !requested.is_finite() || requested < 0.0 {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                self.set_mass(requested);
+                confirm_stored_float(self.get("mass")?, f64::from(requested))
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["minimum", "maximum", "value", "step", "wrapping", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "minimum",
+            "maximum",
+            "value",
+            "step",
+            "wrapping",
+            "total_angle",
+            "mass",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 
@@ -378,6 +537,7 @@ impl EventHandler for RotaryWheel {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
+            self.inertia_velocity = 0.0;
             self.end_drag();
             return;
         }
@@ -390,32 +550,36 @@ impl EventHandler for RotaryWheel {
             Event::Wheel { delta, modifiers } => {
                 let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
                 if scroll.lines_y != 0 {
+                    self.inertia_velocity = 0.0;
                     let delta_value = -scroll.lines_y as f64 * self.step;
                     let next = self.normalize(self.value + delta_value);
                     self.commit(next);
                 }
             }
-            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => match *key {
-                key_codes::LEFT | key_codes::DOWN => {
-                    let next = self.normalize(self.value - self.step);
-                    self.commit(next);
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                self.inertia_velocity = 0.0;
+                match *key {
+                    key_codes::LEFT | key_codes::DOWN => {
+                        let next = self.normalize(self.value - self.step);
+                        self.commit(next);
+                    }
+                    key_codes::RIGHT | key_codes::UP => {
+                        let next = self.normalize(self.value + self.step);
+                        self.commit(next);
+                    }
+                    key_codes::PAGE_UP => {
+                        let next = self.normalize(self.value - self.step * 10.0);
+                        self.commit(next);
+                    }
+                    key_codes::PAGE_DOWN => {
+                        let next = self.normalize(self.value + self.step * 10.0);
+                        self.commit(next);
+                    }
+                    key_codes::HOME => self.commit(self.range.low()),
+                    key_codes::END => self.commit(self.range.high()),
+                    _ => {}
                 }
-                key_codes::RIGHT | key_codes::UP => {
-                    let next = self.normalize(self.value + self.step);
-                    self.commit(next);
-                }
-                key_codes::PAGE_UP => {
-                    let next = self.normalize(self.value - self.step * 10.0);
-                    self.commit(next);
-                }
-                key_codes::PAGE_DOWN => {
-                    let next = self.normalize(self.value + self.step * 10.0);
-                    self.commit(next);
-                }
-                key_codes::HOME => self.commit(self.range.low()),
-                key_codes::END => self.commit(self.range.high()),
-                _ => {}
-            },
+            }
             // Touch input is compiled whenever the full widget profile is active (meter is gated
             // on the device profile, and every device profile enables parent touch support).
             Event::TouchBegin { pos, touch_id } => {
@@ -501,7 +665,7 @@ impl Draw for RotaryWheel {
         let angle = if self.wrapping {
             fraction as f32 * std::f32::consts::TAU - std::f32::consts::PI
         } else {
-            SWEEP_START as f32 + fraction as f32 * SWEEP as f32
+            SWEEP_START as f32 + fraction as f32 * self.total_angle as f32
         };
         let indicator_radius = (radius as f32 * 0.82).max(1.0);
         let indicator = Point::new(
@@ -617,5 +781,98 @@ mod tests {
             let svg = rust_widgets::widget::svg::render_to_svg(&mut wheel);
             assert!(svg.starts_with("<svg"));
         }
+    }
+
+    #[test]
+    fn total_angle_steers_the_non_wrapping_indicator_and_hit_test() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut wheel = RotaryWheel::new(Rect::new(0, 0, 100, 100));
+        wheel.set_range(0.0, 100.0);
+        wheel.set_wrapping(false);
+        assert!((wheel.total_angle() - SWEEP).abs() < 1e-9);
+        wheel.set_value(50.0);
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut wheel);
+        let top_default = wheel.value_at_point(Point::new(50, 5));
+        assert!((top_default - 50.0).abs() <= 1.0, "top is the midpoint of the default sweep");
+
+        wheel.set_total_angle(SWEEP / 2.0);
+        assert!((wheel.total_angle() - SWEEP / 2.0).abs() < 1e-9);
+        let narrowed_svg = rust_widgets::widget::svg::render_to_svg(&mut wheel);
+        assert_ne!(default_svg, narrowed_svg, "the indicator follows the narrower sweep");
+        let top_narrow = wheel.value_at_point(Point::new(50, 5));
+        assert!(top_narrow >= 99.0, "top is now the end of the sweep: {top_narrow}");
+
+        wheel.set_total_angle(0.0);
+        wheel.set_total_angle(-1.0);
+        wheel.set_total_angle(f64::NAN);
+        wheel.set_total_angle(2.0 * std::f64::consts::PI + 0.1);
+        assert!((wheel.total_angle() - SWEEP / 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn inertia_mass_coasts_after_release_and_heavier_settles_later() {
+        fn released(mass: f32) -> RotaryWheel {
+            let mut wheel = RotaryWheel::new(Rect::new(0, 0, 100, 100));
+            wheel.set_range(0.0, 1000.0);
+            wheel.set_mass(mass);
+            wheel.handle_event(&Event::mouse_press(50, 5, 1));
+            wheel.handle_event(&Event::mouse_move(51, 5));
+            wheel.handle_event(&Event::mouse_release(51, 5, 1, 0));
+            assert!(!wheel.is_dragging());
+            wheel
+        }
+        fn settle(mut wheel: RotaryWheel) -> (u32, f64) {
+            let start = wheel.value();
+            let mut ticks = 0u32;
+            loop {
+                let moving = <RotaryWheel as Widget>::tick(&mut wheel, 16);
+                ticks += 1;
+                if !moving {
+                    break;
+                }
+                assert!(ticks < 5000, "inertia must settle in a bounded number of ticks");
+            }
+            assert!(!wheel.is_animating(), "settled wheel reports no animation");
+            (ticks, wheel.value() - start)
+        }
+
+        // The default mass is zero: the historical immediate-stop behaviour is unchanged.
+        let default_wheel = RotaryWheel::new(Rect::new(0, 0, 100, 100));
+        assert_eq!(default_wheel.mass(), 0.0);
+        assert!(!default_wheel.is_animating());
+        let mut off = released(0.0);
+        let settled = off.value();
+        assert!(!off.is_animating());
+        assert!(!<RotaryWheel as Widget>::tick(&mut off, 16));
+        assert_eq!(off.value(), settled, "mass 0 must not coast");
+
+        // A positive mass coasts past the release value and heavier masses settle later.
+        let light = released(0.5);
+        let heavy = released(2.0);
+        assert!(light.is_animating());
+        assert!(heavy.is_animating());
+        let (light_ticks, light_travel) = settle(light);
+        let (heavy_ticks, heavy_travel) = settle(heavy);
+        assert!(light_travel.abs() > 0.0, "the light wheel keeps moving after release");
+        assert!(heavy_travel.abs() > light_travel.abs(), "heavier mass coasts further");
+        assert!(heavy_ticks > light_ticks, "heavier mass takes longer to settle");
+
+        // Setting mass back to zero stops an active coast immediately.
+        let mut stopped = released(1.0);
+        assert!(stopped.is_animating());
+        stopped.set_mass(0.0);
+        assert!(!stopped.is_animating());
+        let held = stopped.value();
+        assert!(!<RotaryWheel as Widget>::tick(&mut stopped, 16));
+        assert_eq!(stopped.value(), held);
+
+        // Invalid masses are ignored.
+        stopped.set_mass(1.0);
+        stopped.set_mass(-1.0);
+        stopped.set_mass(f32::NAN);
+        stopped.set_mass(f32::INFINITY);
+        assert_eq!(stopped.mass(), 1.0);
+        stopped.set_mass(f32::MAX);
+        assert_eq!(stopped.mass(), 100.0, "the mass is capped to keep the time constant finite");
     }
 }

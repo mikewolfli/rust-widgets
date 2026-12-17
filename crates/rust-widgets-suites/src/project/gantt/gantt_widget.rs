@@ -455,6 +455,8 @@ pub struct GanttWidget {
     /// Roll-up used to scan every task and walk each candidate's parent chain for every painted
     /// row. The index makes a leaf an O(1) `None` and an aggregate cost only its own subtree.
     children_cache: RefCell<Option<HashMap<String, Vec<usize>>>>,
+    /// Ancestor depth per task index, rebuilt whenever the hierarchy changes.
+    task_depth_cache: RefCell<Option<Vec<usize>>>,
     /// Reused visited marks and stack for [`Self::task_rollup`].
     rollup_scratch: RefCell<GanttRollupScratch>,
     /// The pointer position that produced [`Self::hovered_task`], for the read-out anchor.
@@ -535,6 +537,7 @@ impl GanttWidget {
             tasks_revision: 0,
             readout_cache: RefCell::new(None),
             children_cache: RefCell::new(None),
+            task_depth_cache: RefCell::new(None),
             rollup_scratch: RefCell::new(GanttRollupScratch::new()),
             hover_position: Point::new(0, 0),
             pointer_known: false,
@@ -1305,9 +1308,40 @@ impl GanttWidget {
         self.invalidate_children_cache();
     }
 
-    /// Marks the parent → children snapshot stale.
+    /// Marks the parent → children snapshot and the depth index stale.
     fn invalidate_children_cache(&mut self) {
         *self.children_cache.borrow_mut() = None;
+        *self.task_depth_cache.borrow_mut() = None;
+    }
+
+    /// Rebuilds the ancestor depth of every task in row order.
+    fn build_task_depths(&self) -> Vec<usize> {
+        let mut depths = Vec::with_capacity(self.tasks.len());
+        for task in &self.tasks {
+            let mut depth = 0usize;
+            let mut cursor = self.task_parents.get(&task.id);
+            while let Some(parent_id) = cursor {
+                depth += 1;
+                if depth > self.tasks.len() {
+                    // A malformed chain must not hang the paint path.
+                    break;
+                }
+                cursor = self.task_parents.get(parent_id);
+            }
+            depths.push(depth);
+        }
+        depths
+    }
+
+    /// The ancestor depth of every task, built once per hierarchy revision.
+    fn task_depths(&self) -> Ref<'_, Vec<usize>> {
+        if self.task_depth_cache.borrow().is_none() {
+            let depths = self.build_task_depths();
+            *self.task_depth_cache.borrow_mut() = Some(depths);
+        }
+        Ref::map(self.task_depth_cache.borrow(), |slot| {
+            slot.as_ref().expect("task_depths() populates the snapshot")
+        })
     }
 
     /// The direct child indices per parent id, built on a miss.
@@ -1593,20 +1627,10 @@ impl GanttWidget {
 
     /// How many ancestors task `index` has; `0` for a root and for an unknown index.
     pub fn task_depth(&self, index: usize) -> usize {
-        let Some(task) = self.tasks.get(index) else {
+        if index >= self.tasks.len() {
             return 0;
-        };
-        let mut depth = 0usize;
-        let mut cursor = self.task_parents.get(&task.id);
-        while let Some(parent_id) = cursor {
-            depth += 1;
-            if depth > self.tasks.len() {
-                // A malformed chain must not hang the paint path.
-                break;
-            }
-            cursor = self.task_parents.get(parent_id);
         }
-        depth
+        self.task_depths().get(index).copied().unwrap_or(0)
     }
 
     /// The rolled-up `(start, end, progress)` of task `index`'s descendants.
@@ -2023,6 +2047,131 @@ impl WidgetProperties for GanttWidget {
     }
 }
 
+impl GanttWidget {
+    /// Resolves a primary press at `pos` against the dependency editor, task bars and the
+    /// empty timeline surface.
+    fn press_at(&mut self, pos: Point) {
+        if self.show_dependency_editor && self.dependency_editor_rect().contains_point(pos) {
+            // The editor owns its rows: a press selects the edge under the pointer and the
+            // widget re-emits it, so a host connects to the chart rather than to a child it
+            // never mounted itself.
+            let press = Event::mouse_press(pos.x, pos.y, 1);
+            self.dependency_editor.handle_event(&press);
+            // A read-only editor selects nothing, so the chart must not report a selection it
+            // did not make. The editor's own `editable` switch is the one rule both paths obey.
+            if self.dependency_editor.editable() {
+                if let Some(dependency) = self.dependency_at(pos) {
+                    self.link_selected.emit(dependency);
+                }
+            }
+            self.base.request_redraw();
+            return;
+        }
+        if self.begin_bar_drag(pos) {
+            return;
+        }
+        // An empty plot is the timeline's own surface: holding it and moving pans the
+        // axis, which is the gesture every map and gantt timeline offers.
+        let (track_x, track_w) = self.track_geometry();
+        let top = self.geometry().y + self.axis_height();
+        if pos.y >= top && pos.x >= track_x && pos.x <= track_x + track_w as i32 {
+            self.pan = Some(GanttPan {
+                origin_x: pos.x,
+                start: self.viewport_start,
+                end: self.viewport_end,
+            });
+        }
+    }
+
+    /// Moves the pointer through the shared hover, pan and bar-drag logic.
+    fn move_to(&mut self, pos: Point) {
+        self.pointer_known = true;
+        self.hover_position = pos;
+        if let Some(pan) = self.pan.as_ref() {
+            // The pan is a pixel translation, so the grabbed date stays under the pointer
+            // whatever the viewport does between events.
+            let (_, track_w) = self.track_geometry();
+            // Saturating: the viewport can legitimately span the whole `i64` range (a task
+            // at `i64::MIN` and one at `i64::MAX`), and the subtraction used to panic there.
+            let span = pan.end.saturating_sub(pan.start).max(1);
+            let shift =
+                i64::from(pos.x - pan.origin_x).saturating_mul(span) / i64::from(track_w.max(1));
+            self.set_viewport(pan.start.saturating_sub(shift), pan.end.saturating_sub(shift));
+            return;
+        }
+        if self.drag.is_none() {
+            // Hover is tracked only while nothing is being dragged: during a drag the
+            // pointer belongs to the bar, not to a read-out target.
+            let hovered = self.row_at(pos);
+            if hovered != self.hovered_task {
+                self.hovered_task = hovered;
+                self.task_hovered.emit(hovered);
+                self.base.request_redraw();
+            }
+            return;
+        }
+        // Edge auto-scroll runs first, so the drag's target date is computed against the
+        // viewport the scroll just produced. Without it a bar could only be dropped into
+        // the slice of time already on screen.
+        self.autoscroll_drag(pos);
+        self.layout_companions();
+        let Some(drag) = self.drag.as_ref() else {
+            return;
+        };
+        let (index, origin_value, start, end, kind) =
+            (drag.task, drag.origin_value, drag.start, drag.end, drag.kind);
+        if index >= self.tasks.len() {
+            return;
+        }
+        // The delta is converted through the axis rather than a pixels-per-unit
+        // constant, so the bar tracks the pointer at any zoom level. Both endpoints are
+        // recomputed from the **press** value, so a drag that reverses direction across the
+        // origin lands where the pointer is rather than drifting by the distance travelled.
+        let shift = self.axis_value_at(pos.x).saturating_sub(origin_value);
+        if kind == GanttDragKind::Progress {
+            self.set_progress_from_pointer(index, start, end, pos.x);
+            return;
+        }
+        if shift == 0 {
+            return;
+        }
+        let Some(task) = self.tasks.get_mut(index) else {
+            return;
+        };
+        match kind {
+            GanttDragKind::Move => {
+                // No zero floor: the axis unit is the caller's (a pre-epoch date schedule is
+                // negative), `saturating_add` already prevents overflow, and the other
+                // resize arm already produces negative positions.
+                task.start = start.saturating_add(shift);
+                task.end = end.saturating_add(shift);
+            }
+            // A resize keeps the opposite edge pinned and never crosses it: a reversed
+            // range would paint a negative-width bar, which reads as a rendering fault.
+            // `min` rather than `clamp`: a task whose end is at or before the axis origin
+            // gives `end - 1 < 0`, which `clamp(0, …)` rejects by panicking.
+            GanttDragKind::ResizeStart => {
+                task.start = start.saturating_add(shift).min(end.saturating_sub(1));
+                task.end = end;
+            }
+            GanttDragKind::ResizeEnd => {
+                task.start = start;
+                task.end = end.saturating_add(shift).max(start.saturating_add(1));
+            }
+            GanttDragKind::Progress => unreachable!("progress returned above"),
+        }
+        self.invalidate_critical_path();
+        self.tasks_revision = self.tasks_revision.wrapping_add(1);
+        self.base.request_redraw();
+    }
+
+    /// Ends a pan or bar drag.
+    fn release_pointer(&mut self) {
+        self.pan = None;
+        self.finish_drag();
+    }
+}
+
 impl EventHandler for GanttWidget {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -2035,126 +2184,9 @@ impl EventHandler for GanttWidget {
         self.layout_companions();
 
         match event {
-            Event::MousePress { pos, button: 1, .. }
-                if self.show_dependency_editor
-                    && self.dependency_editor_rect().contains_point(*pos) =>
-            {
-                // The editor owns its rows: a press selects the edge under the pointer and the
-                // widget re-emits it, so a host connects to the chart rather than to a child it
-                // never mounted itself.
-                self.dependency_editor.handle_event(event);
-                // A read-only editor selects nothing, so the chart must not report a selection it
-                // did not make. The editor's own `editable` switch is the one rule both paths obey.
-                if self.dependency_editor.editable() {
-                    if let Some(dependency) = self.dependency_at(*pos) {
-                        self.link_selected.emit(dependency);
-                    }
-                }
-                self.base.request_redraw();
-            }
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.begin_bar_drag(*pos) {
-                    return;
-                }
-                // An empty plot is the timeline's own surface: holding it and moving pans the
-                // axis, which is the gesture every map and gantt timeline offers.
-                let (track_x, track_w) = self.track_geometry();
-                let top = self.geometry().y + self.axis_height();
-                if pos.y >= top && pos.x >= track_x && pos.x <= track_x + track_w as i32 {
-                    self.pan = Some(GanttPan {
-                        origin_x: pos.x,
-                        start: self.viewport_start,
-                        end: self.viewport_end,
-                    });
-                }
-            }
-            Event::MouseMove { pos } => {
-                self.pointer_known = true;
-                self.hover_position = *pos;
-                if let Some(pan) = self.pan.as_ref() {
-                    // The pan is a pixel translation, so the grabbed date stays under the pointer
-                    // whatever the viewport does between events.
-                    let (_, track_w) = self.track_geometry();
-                    // Saturating: the viewport can legitimately span the whole `i64` range (a task
-                    // at `i64::MIN` and one at `i64::MAX`), and the subtraction used to panic there.
-                    let span = pan.end.saturating_sub(pan.start).max(1);
-                    let shift = i64::from(pos.x - pan.origin_x).saturating_mul(span)
-                        / i64::from(track_w.max(1));
-                    self.set_viewport(
-                        pan.start.saturating_sub(shift),
-                        pan.end.saturating_sub(shift),
-                    );
-                    return;
-                }
-                if self.drag.is_none() {
-                    // Hover is tracked only while nothing is being dragged: during a drag the
-                    // pointer belongs to the bar, not to a read-out target.
-                    let hovered = self.row_at(*pos);
-                    if hovered != self.hovered_task {
-                        self.hovered_task = hovered;
-                        self.task_hovered.emit(hovered);
-                        self.base.request_redraw();
-                    }
-                    return;
-                }
-                // Edge auto-scroll runs first, so the drag's target date is computed against the
-                // viewport the scroll just produced. Without it a bar could only be dropped into
-                // the slice of time already on screen.
-                self.autoscroll_drag(*pos);
-                self.layout_companions();
-                let Some(drag) = self.drag.as_ref() else {
-                    return;
-                };
-                let (index, origin_value, start, end, kind) =
-                    (drag.task, drag.origin_value, drag.start, drag.end, drag.kind);
-                if index >= self.tasks.len() {
-                    return;
-                }
-                // The delta is converted through the axis rather than a pixels-per-unit
-                // constant, so the bar tracks the pointer at any zoom level. Both endpoints are
-                // recomputed from the **press** value, so a drag that reverses direction across the
-                // origin lands where the pointer is rather than drifting by the distance travelled.
-                let shift = self.axis_value_at(pos.x).saturating_sub(origin_value);
-                if kind == GanttDragKind::Progress {
-                    self.set_progress_from_pointer(index, start, end, pos.x);
-                    return;
-                }
-                if shift == 0 {
-                    return;
-                }
-                let Some(task) = self.tasks.get_mut(index) else {
-                    return;
-                };
-                match kind {
-                    GanttDragKind::Move => {
-                        // No zero floor: the axis unit is the caller's (a pre-epoch date schedule is
-                        // negative), `saturating_add` already prevents overflow, and the other
-                        // resize arm already produces negative positions.
-                        task.start = start.saturating_add(shift);
-                        task.end = end.saturating_add(shift);
-                    }
-                    // A resize keeps the opposite edge pinned and never crosses it: a reversed
-                    // range would paint a negative-width bar, which reads as a rendering fault.
-                    // `min` rather than `clamp`: a task whose end is at or before the axis origin
-                    // gives `end - 1 < 0`, which `clamp(0, …)` rejects by panicking.
-                    GanttDragKind::ResizeStart => {
-                        task.start = start.saturating_add(shift).min(end.saturating_sub(1));
-                        task.end = end;
-                    }
-                    GanttDragKind::ResizeEnd => {
-                        task.start = start;
-                        task.end = end.saturating_add(shift).max(start.saturating_add(1));
-                    }
-                    GanttDragKind::Progress => unreachable!("progress returned above"),
-                }
-                self.invalidate_critical_path();
-                self.tasks_revision = self.tasks_revision.wrapping_add(1);
-                self.base.request_redraw();
-            }
-            Event::MouseRelease { button: 1, .. } => {
-                self.pan = None;
-                self.finish_drag();
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            Event::MouseMove { pos } => self.move_to(*pos),
+            Event::MouseRelease { button: 1, .. } => self.release_pointer(),
             // A drag that loses the pointer must not leave a bar following a pointer that is no
             // longer there; the gesture is committed at its last position.
             Event::MouseLeave { .. } => {
@@ -2163,6 +2195,24 @@ impl EventHandler for GanttWidget {
                 if self.hovered_task.take().is_some() {
                     self.task_hovered.emit(None);
                 }
+                self.finish_drag();
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.move_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                if self.pan.is_some() || self.drag.is_some() {
+                    self.move_to(*pos);
+                }
+                self.release_pointer();
+            }
+            // A withdrawn contact drops the pan/drag latch without committing further moves.
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
+                self.pointer_known = false;
+                self.pan = None;
                 self.finish_drag();
             }
             Event::Wheel { delta, modifiers } => {
@@ -2186,23 +2236,51 @@ impl EventHandler for GanttWidget {
                     }
                 }
             }
-            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => match *key {
-                key_codes::UP => {
-                    let index = self.selected_index.map_or(0, |index| index.saturating_sub(1));
-                    let _ = self.select_index(index);
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                // The mounted editor owns the Delete key while it is shown; forward it so a
+                // selected edge can be removed from the chart's own keyboard path and re-emit
+                // the removal the host already listens for.
+                if self.show_dependency_editor
+                    && matches!(*key, key_codes::DELETE | key_codes::DELETE_ASCII)
+                {
+                    let before = self.dependency_editor.dependencies().to_vec();
+                    self.dependency_editor.handle_event(event);
+                    for edge in before {
+                        let still_present =
+                            self.dependency_editor.dependencies().iter().any(|current| {
+                                current.predecessor == edge.predecessor
+                                    && current.successor == edge.successor
+                            });
+                        if !still_present {
+                            self.sync_tasks_from_dependencies();
+                            self.dependency_removed.emit(edge);
+                            self.base.request_redraw();
+                        }
+                    }
+                    return;
                 }
-                key_codes::DOWN => {
-                    if !self.tasks.is_empty() {
-                        let index = self
-                            .selected_index
-                            .map_or(0, |index| (index + 1).min(self.tasks.len() - 1));
+                match *key {
+                    key_codes::UP => {
+                        let index = self.selected_index.map_or(0, |index| index.saturating_sub(1));
                         let _ = self.select_index(index);
                     }
+                    key_codes::DOWN => {
+                        if !self.tasks.is_empty() {
+                            let index = self
+                                .selected_index
+                                .map_or(0, |index| (index + 1).min(self.tasks.len() - 1));
+                            let _ = self.select_index(index);
+                        }
+                    }
+                    key_codes::PAGE_UP => {
+                        self.scroll_by(-(self.visible_row_count().max(1) as isize))
+                    }
+                    key_codes::PAGE_DOWN => {
+                        self.scroll_by(self.visible_row_count().max(1) as isize)
+                    }
+                    _ => {}
                 }
-                key_codes::PAGE_UP => self.scroll_by(-(self.visible_row_count().max(1) as isize)),
-                key_codes::PAGE_DOWN => self.scroll_by(self.visible_row_count().max(1) as isize),
-                _ => {}
-            },
+            }
             _ => { /* Other events are not relevant */ }
         }
     }
@@ -2320,6 +2398,7 @@ impl Draw for GanttWidget {
 
         let first_visible = self.scroll_offset;
         let visible_rows = self.visible_row_count();
+        let task_depths = self.task_depths();
         for visible_row in 0..visible_rows {
             let index = first_visible + visible_row;
             let Some(task) = self.tasks.get(index) else {
@@ -2341,7 +2420,7 @@ impl Draw for GanttWidget {
             // `draw_text_line` is the entry point that centres on both axes.
             // A task with a parent is indented one step per level, so the schedule reads as the
             // tree the hierarchy describes; a flat schedule has depth 0 and is unchanged.
-            let indent = (self.task_depth(index) as i32) * 12;
+            let indent = (task_depths.get(index).copied().unwrap_or(0) as i32) * 12;
             let label_band = Rect::new(
                 rect.x + indent,
                 y,
@@ -2452,6 +2531,7 @@ impl Draw for GanttWidget {
                 separator,
             );
         }
+        drop(task_depths);
 
         // ── Dependency arrows ──
         //
@@ -3088,6 +3168,34 @@ mod tests {
         );
     }
 
+    /// A single-finger touch drag resizes a bar just like the mouse drag.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_drag_resizes_a_bar_and_reports_finish() {
+        let mut gantt = GanttWidget::new(Rect::new(0, 0, 700, 180));
+        gantt.set_tasks(sample_tasks());
+        let finished = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = finished.clone();
+        gantt.task_resize_finished.connect(move |id| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(id.as_ref().clone());
+            }
+        });
+        let (track_x, track_w) = gantt.track_geometry();
+        let task = &gantt.tasks()[0];
+        let x1 = gantt.project_x(task.end, track_x, track_w);
+        let y = gantt.lane_rect(0).y + 10;
+        gantt.handle_event(&Event::TouchBegin { pos: Point::new(x1 - 1, y), touch_id: 1 });
+        gantt.handle_event(&Event::TouchMove { pos: Point::new(x1 + 20, y), touch_id: 1 });
+        gantt.handle_event(&Event::TouchEnd { pos: Point::new(x1 + 20, y), touch_id: 1 });
+        assert!(gantt.tasks()[0].end > 10, "the end edge moved under touch");
+        assert_eq!(gantt.tasks()[0].start, 0, "resizing the end pins the start");
+        assert_eq!(
+            finished.lock().ok().map(|guard| guard.clone()).unwrap_or_default(),
+            vec!["t1".to_string()]
+        );
+    }
+
     #[test]
     fn dragging_the_progress_strip_changes_progress_without_moving_the_bar() {
         let mut gantt = GanttWidget::new(Rect::new(0, 0, 700, 180));
@@ -3393,6 +3501,32 @@ mod tests {
         );
     }
 
+    /// Delete on a focused chart forwards to the mounted editor and re-emits the removal.
+    #[test]
+    fn delete_key_removes_the_selected_dependency_on_the_chart() {
+        use rust_widgets::event::FocusReason;
+        let mut gantt = GanttWidget::new(Rect::new(0, 0, 700, 240));
+        assert!(gantt.add_dependency("a", "b"));
+        gantt.set_show_dependency_editor(true);
+        let removed = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let sink = removed.clone();
+        gantt.dependency_removed.connect(move |edge| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push((*edge).clone());
+            }
+        });
+
+        gantt.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        gantt.handle_event(&Event::mouse_press(520, 30, 1));
+        gantt.handle_event(&Event::key_press(key_codes::DELETE, 0));
+
+        assert!(gantt.dependency_editor().dependencies().is_empty());
+        assert_eq!(
+            removed.lock().ok().map(|guard| guard.clone()).unwrap_or_default(),
+            vec![Dependency::new("a", "b")]
+        );
+    }
+
     /// The editor's edge list can be rebuilt from the tasks' two dependency spellings.
     #[test]
     fn dependencies_sync_from_tasks() {
@@ -3588,6 +3722,38 @@ mod tests {
         assert!(!gantt.set_task_parent("missing", "root"));
         assert!(gantt.clear_task_parent("grand"));
         assert_eq!(gantt.task_depth(2), 0);
+    }
+
+    /// The depth index is reused between draws and dropped whenever the hierarchy changes.
+    #[test]
+    fn task_depth_cache_is_reused_and_follows_hierarchy_edits() {
+        let mut gantt = GanttWidget::new(Rect::new(0, 0, 700, 180));
+        gantt.set_tasks(vec![
+            GanttTask::new("root", "Root", 0, 10, 100),
+            GanttTask::new("child", "Child", 2, 6, 50),
+            GanttTask::new("grand", "Grand", 7, 12, 0),
+        ]);
+        assert!(gantt.set_task_parent("child", "root"));
+        assert!(gantt.set_task_parent("grand", "child"));
+        assert_eq!((gantt.task_depth(0), gantt.task_depth(1), gantt.task_depth(2)), (0, 1, 2));
+        let cached = {
+            let cache = gantt.task_depth_cache.borrow();
+            cache.as_ref().expect("the depth index was built").as_ptr()
+        };
+        assert_eq!(gantt.task_depth(2), 2);
+        let reused = {
+            let cache = gantt.task_depth_cache.borrow();
+            cache.as_ref().expect("the depth index stays cached").as_ptr()
+        };
+        assert_eq!(cached, reused, "repeated reads reuse the depth index");
+
+        assert!(gantt.set_task_parent("grand", "root"));
+        assert_eq!(gantt.task_depth(2), 1, "a hierarchy edit invalidates the depth index");
+        assert_eq!(gantt.add_task(GanttTask::new("leaf", "Leaf", 20, 24, 0)), 3);
+        assert!(gantt.set_task_parent("leaf", "grand"));
+        assert_eq!(gantt.task_depth(3), 2, "an added row joins the rebuilt index");
+        assert!(gantt.clear_task_parent("child"));
+        assert_eq!((gantt.task_depth(1), gantt.task_depth(2)), (0, 1));
     }
 
     /// A positive wheel delta moves the content down, so the visible rows move back.

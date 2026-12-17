@@ -26,6 +26,11 @@ pub trait PolarItem {
         None
     }
 
+    /// Swatch colour used when the item appears in the chart legend.
+    fn legend_color(&self) -> Option<rust_widgets::core::Color> {
+        None
+    }
+
     /// Optional tooltip text for a polar position.
     fn tooltip(&self, _point: PolarPoint) -> Option<String> {
         None

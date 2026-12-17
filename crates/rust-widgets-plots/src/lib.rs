@@ -19,7 +19,8 @@
 //! * [`figure`] — multi-plot containers and their controls.
 //! * [`spatial3d`] — 3D data, rendering and the `Chart3D` control.
 //! * [`companions`] — plot companion controls (`AxisPicker` and the shared `AxisEdge`).
-//! * [`binding`] — chart-series data binding between a model snapshot and chart controls.
+//! * [`binding`] — chart-series data binding between a model snapshot and chart controls;
+//!   `Plot2D` and `ChartWidget` expose `attach_binding` for the model → control bridge.
 //! * [`capability`] — registered capability metadata and factory constructors for the plot and
 //!   meter controls.
 //! * [`sample`] — sample-data fills for verification paths (snapshot export, census).

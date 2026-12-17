@@ -128,6 +128,8 @@ impl Diagnostic {
     }
 }
 
+// Codes are stable and selected by CI: `RWCLI-003`, `RWCLI-004`, `RWCLI-005`, `RWCLI-009` and
+// `RWCLI-010` are intentionally reserved gaps from retired diagnostics; do not reuse them.
 /// RWCLI-001 — the document is not JSON.
 pub const JSON_PARSE_FAILED: &str = "RWCLI-001";
 /// RWCLI-002 — the document parses but does not match the project contract.

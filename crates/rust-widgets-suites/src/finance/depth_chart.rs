@@ -689,6 +689,29 @@ impl rust_widgets::event::EventHandler for DepthChart {
                     }
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is the touch equivalent of a primary press on a depth level.
+                let area = self.plot_area();
+                let (low, high) = self.price_bounds();
+                let inside_y = pos.y >= area.rect.y && pos.y < area.bottom();
+                if inside_y && high > low && area.rect.width > 0 {
+                    let fraction = (pos.x - area.rect.x) as f64 / area.rect.width as f64;
+                    if (0.0..=1.0).contains(&fraction) {
+                        let pointer = low + fraction * (high - low);
+                        if let Some((level, side)) = self.nearest_level(pointer, pos.y) {
+                            if self.hovered_level != Some(level) || self.hovered_side != Some(side)
+                            {
+                                self.hovered_level = Some(level);
+                                self.hovered_side = Some(side);
+                                self.level_hovered.emit(level);
+                            }
+                            self.level_clicked.emit(level);
+                            self.base.request_redraw();
+                        }
+                    }
+                }
+            }
             _ => {}
         }
         self.base.handle_event(event);
@@ -1376,5 +1399,23 @@ mod tests {
         });
         assert_eq!(chart.hovered_level(), hovered.lock().unwrap().last().copied());
         assert_eq!(hovered.lock().unwrap().len(), 1, "the press reported the hover once");
+    }
+
+    /// A touch tap reaches the same level a primary press does.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_emits_the_depth_level_it_hits() {
+        let mut chart = DepthChart::new(Rect::new(0, 0, 400, 200));
+        chart.set_book(fixtures::sample_book(4));
+        let area = chart.plot_area();
+        let x = area.rect.x + area.rect.width as i32 / 2;
+        let clicked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
+        let sink = clicked.clone();
+        chart.level_clicked.connect(move |level: std::sync::Arc<f64>| {
+            sink.lock().unwrap().push(*level);
+        });
+        chart.handle_event(&rust_widgets::event::Event::tap(x, area.rect.y + 40));
+        assert_eq!(clicked.lock().unwrap().len(), 1, "a tap emits the level under it");
+        assert_eq!(chart.hovered_level(), clicked.lock().unwrap().last().copied());
     }
 }

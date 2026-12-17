@@ -4,6 +4,7 @@
 //! Wheel, rectangle and canvas zoomers with span/bound clamping and axis toggles.
 
 use rust_widgets::core::Rect;
+use rust_widgets::signal::Signal1;
 
 use crate::base::Interval;
 use crate::engine::mapper::PointMapper;
@@ -422,6 +423,103 @@ impl Default for CanvasZoomer {
     }
 }
 
+/// Bounded stack of previous `(x_range, y_range)` views for zoom rollback.
+///
+/// The bottom entry is the zoom base and is retained when the stack is full;
+/// further pushes drop the oldest intermediate view so `pop()` can always roll
+/// back to the original view. An empty stack ignores pushes and returns `None`
+/// from `pop()` and `base()`.
+#[derive(Clone)]
+pub struct ZoomStackTool {
+    stack: Vec<(Interval, Interval)>,
+    max_depth: usize,
+    /// Emitted after a successful rollback (`pop`).
+    pub view_rolled: Signal1<()>,
+}
+
+impl ZoomStackTool {
+    /// Creates an empty stack with a default depth of 32 views.
+    pub fn new() -> Self {
+        Self { stack: Vec::new(), max_depth: 32, view_rolled: Signal1::new() }
+    }
+
+    /// Builder helper setting the maximum number of remembered views.
+    pub fn with_max_depth(mut self, max_depth: usize) -> Self {
+        self.set_max_depth(max_depth);
+        self
+    }
+
+    /// The maximum number of remembered views.
+    pub fn max_depth(&self) -> usize {
+        self.max_depth
+    }
+
+    /// Sets the maximum depth, truncating the stack while keeping the base view.
+    pub fn set_max_depth(&mut self, max_depth: usize) {
+        self.max_depth = max_depth;
+        if self.max_depth == 0 {
+            self.stack.clear();
+            return;
+        }
+        while self.stack.len() > self.max_depth {
+            if self.stack.len() > 1 {
+                self.stack.remove(1);
+            } else {
+                self.stack.clear();
+            }
+        }
+    }
+
+    /// Remembers `view`, truncating the oldest intermediate entry at full depth.
+    ///
+    /// Invalid intervals and a depth of zero are ignored.
+    pub fn push(&mut self, view: (Interval, Interval)) {
+        if self.max_depth == 0 || !view.0.is_valid() || !view.1.is_valid() {
+            return;
+        }
+        if self.stack.len() >= self.max_depth {
+            if self.max_depth == 1 {
+                return;
+            }
+            self.stack.remove(1);
+        }
+        self.stack.push(view);
+    }
+
+    /// Removes and returns the most recently remembered view.
+    pub fn pop(&mut self) -> Option<(Interval, Interval)> {
+        let view = self.stack.pop()?;
+        self.view_rolled.emit(());
+        Some(view)
+    }
+
+    /// The base view at the bottom of the stack, when one is remembered.
+    pub fn base(&self) -> Option<(Interval, Interval)> {
+        self.stack.first().copied()
+    }
+
+    /// Number of remembered views.
+    pub fn depth(&self) -> usize {
+        self.stack.len()
+    }
+
+    /// Whether no view is remembered.
+    pub fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
+
+    /// Removes all remembered views.
+    pub fn clear(&mut self) {
+        self.stack.clear();
+    }
+}
+
+impl Default for ZoomStackTool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,5 +683,45 @@ mod tests {
         assert_eq!(y, Interval::new(0.0, 100.0));
         zoomer.reset();
         assert!(approx(zoomer.scale(), 1.0));
+    }
+
+    #[test]
+    fn zoom_stack_push_pop_base_and_max_depth() {
+        let view_a = (Interval::new(0.0, 10.0), Interval::new(0.0, 10.0));
+        let view_b = (Interval::new(1.0, 9.0), Interval::new(1.0, 9.0));
+        let view_c = (Interval::new(2.0, 8.0), Interval::new(2.0, 8.0));
+
+        let mut stack = ZoomStackTool::new().with_max_depth(2);
+        assert!(stack.is_empty());
+        assert_eq!(stack.base(), None);
+        assert_eq!(stack.pop(), None);
+
+        stack.push(view_a);
+        stack.push(view_b);
+        stack.push(view_c);
+        assert_eq!(stack.depth(), 2, "max depth truncates the oldest intermediate view");
+        assert_eq!(stack.base(), Some(view_a), "base is preserved at full depth");
+
+        let rolled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sink = std::sync::Arc::clone(&rolled);
+        stack.view_rolled.connect(move |_| {
+            sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+
+        assert_eq!(stack.pop(), Some(view_c));
+        assert_eq!(stack.pop(), Some(view_a));
+        assert_eq!(stack.pop(), None, "empty stack returns None");
+        assert_eq!(rolled.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(stack.base(), None);
+
+        // Depth zero disables storing; depth one keeps only the base.
+        let mut disabled = ZoomStackTool::new().with_max_depth(0);
+        disabled.push(view_a);
+        assert!(disabled.is_empty());
+        let mut single = ZoomStackTool::new().with_max_depth(1);
+        single.push(view_a);
+        single.push(view_b);
+        assert_eq!(single.depth(), 1);
+        assert_eq!(single.base(), Some(view_a));
     }
 }

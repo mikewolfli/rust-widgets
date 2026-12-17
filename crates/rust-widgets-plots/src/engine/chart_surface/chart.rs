@@ -11,6 +11,7 @@
 //! signals are gated in the mutators that emit them, so a host that disabled the control hears
 //! nothing it cannot reach. `BarChart` states the same division for its own signals.
 use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect};
+use rust_widgets::data_binding::Binding;
 use rust_widgets::event::{Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
@@ -28,6 +29,8 @@ use rust_widgets::{impl_widget_property_hooks, property_names_of};
 use std::borrow::Cow;
 use std::cell::{Ref, RefCell};
 use std::fmt::Write as _;
+
+use crate::companions::{AxisEdge, AxisPicker};
 /// The chart styles [`ChartWidget`] can switch between at runtime.
 ///
 /// # Scope, and why this is not the same enum as the other `ChartType`s
@@ -154,6 +157,16 @@ struct ChartDataTableBinding {
     _scope: rust_widgets::signal::ConnectionScope,
 }
 
+/// Ties an attached [`AxisPicker`] to this chart.
+struct AxisPickerBinding {
+    /// Assignments reported since the last poll.
+    assignments: rust_widgets::compat::Arc<rust_widgets::compat::Mutex<Vec<(usize, AxisEdge)>>>,
+    /// The assignment the chart actually honoured, if any.
+    applied: Option<(usize, AxisEdge)>,
+    /// The subscription, dropped with the binding so a detached chart leaves no slot behind.
+    _scope: rust_widgets::signal::ConnectionScope,
+}
+
 /// Ties an attached [`ZoomStrip`] to this chart (COMP-A8).
 struct ZoomStripBinding {
     /// Levels the strip requested since the last poll.
@@ -239,6 +252,8 @@ pub struct ChartWidget {
     /// rendered at another screen scale — produced a different width from the one cached.
     legend_rows: Vec<(String, u32)>,
     legend_key: Option<(u64, usize, rust_widgets::core::Font, u32)>,
+    /// Legend row height (line box plus spacing), measured with the legend key.
+    legend_line_height: i32,
     /// The rows the attached legend should show, and the revision they were built from.
     ///
     /// The revision is every input [`Self::legend_entries`] reads: the data generation, the
@@ -305,6 +320,10 @@ pub struct ChartWidget {
     chart_data_table: Option<ChartDataTableBinding>,
     /// The attached zoom strip binding (COMP-A8).
     zoom_strip: Option<ZoomStripBinding>,
+    /// The attached axis picker binding.
+    axis_picker: Option<AxisPickerBinding>,
+    /// The attached model binding (model → control).
+    binding: Option<crate::binding::ChartSeriesBinding>,
 }
 impl ChartWidget {
     /// Creates a new chart widget.
@@ -333,6 +352,7 @@ impl ChartWidget {
             names_generation: 0,
             legend_rows: Vec::new(),
             legend_key: None,
+            legend_line_height: 0,
             legend_entries_cache: None,
             readout_cache: None,
             hover_anchor_cache: RefCell::new(None),
@@ -354,6 +374,8 @@ impl ChartWidget {
             data_changed: Signal1::new(),
             chart_data_table: None,
             zoom_strip: None,
+            axis_picker: None,
+            binding: None,
         }
     }
 
@@ -842,6 +864,151 @@ impl ChartWidget {
                 binding.last_pushed = factor;
                 changed = true;
             }
+        }
+        changed
+    }
+
+    /// Follows `picker` as this chart's series-to-edge list.
+    ///
+    /// On attach the picker receives this chart's series names. Assignments flow picker → chart
+    /// and are applied by [`Self::poll_axis_picker`]; because a [`ChartWidget`] has one category
+    /// axis and one value axis it cannot honour a per-series edge, so the assignment is recorded
+    /// as `None` rather than mapped onto a model the chart does not have (see
+    /// [`Self::axis_assignment`]).
+    pub fn attach_axis_picker(&mut self, picker: &mut AxisPicker) {
+        picker.set_series(self.chart_series_names());
+
+        let assignments =
+            rust_widgets::compat::Arc::new(rust_widgets::compat::Mutex::new(Vec::new()));
+        let scope = rust_widgets::signal::ConnectionScope::new();
+        let sink = rust_widgets::compat::Arc::clone(&assignments);
+        let redraw = self.base.redraw_requested_signal().clone();
+        picker.axis_assigned.connect_scoped(&scope, move |value| {
+            rust_widgets::compat::lock(&sink).push(*value);
+            // A picker click redraws the chart, so the poll that applies it happens next frame.
+            redraw.emit();
+        });
+
+        self.axis_picker = Some(AxisPickerBinding { assignments, applied: None, _scope: scope });
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached picker; the last recorded assignment stays.
+    pub fn detach_axis_picker(&mut self) {
+        if self.axis_picker.take().is_some() {
+            self.base.request_redraw();
+        }
+    }
+
+    /// Whether an [`AxisPicker`] is attached.
+    pub fn is_axis_picker_attached(&self) -> bool {
+        self.axis_picker.is_some()
+    }
+
+    /// Consumes the assignments the attached picker reported.
+    ///
+    /// Called from `draw` and `handle_event`. Returns whether any assignment was consumed. A
+    /// consumed assignment is recorded through [`Self::axis_assignment`], which stays `None` for
+    /// this single-axis chart.
+    pub fn poll_axis_picker(&mut self) -> bool {
+        let pending: Vec<(usize, AxisEdge)> = {
+            let Some(binding) = self.axis_picker.as_ref() else {
+                return false;
+            };
+            core::mem::take(&mut *rust_widgets::compat::lock(&binding.assignments))
+        };
+        if pending.is_empty() {
+            return false;
+        }
+        let mut applied = None;
+        for (series, edge) in pending {
+            if let Some(result) = self.apply_axis_assignment(series, edge) {
+                applied = Some(result);
+            }
+        }
+        if let Some(binding) = self.axis_picker.as_mut() {
+            binding.applied = applied;
+        }
+        true
+    }
+
+    /// The `(series, edge)` the attached picker last assigned, or `None`.
+    ///
+    /// Always `None` here: a [`ChartWidget`] has one category axis and one value axis, so it has
+    /// no per-series edge to move a series to. The report is drained and recorded honestly
+    /// instead of being mapped onto an axis model the chart does not have.
+    pub fn axis_assignment(&self) -> Option<(usize, AxisEdge)> {
+        self.axis_picker.as_ref().and_then(|binding| binding.applied)
+    }
+
+    /// Applies one picker assignment, returning the pair when the chart honoured it.
+    ///
+    /// A single-axis chart cannot honour one, so this returns `None` and changes nothing. Hiding
+    /// a series when the picker moved it to Top or Bottom would invent an axis model; a future
+    /// multi-axis chart would map `edge` here.
+    fn apply_axis_assignment(
+        &mut self,
+        _series: usize,
+        _edge: AxisEdge,
+    ) -> Option<(usize, AxisEdge)> {
+        None
+    }
+
+    /// The series labels the axis picker lists.
+    fn chart_series_names(&self) -> Vec<String> {
+        (0..self.series.len())
+            .map(|index| {
+                self.series_names
+                    .get(index)
+                    .filter(|name| !name.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| format!("Series {}", index + 1))
+            })
+            .collect()
+    }
+
+    /// Follows `binding` as this chart's model source (model → control).
+    ///
+    /// The initial snapshot is applied immediately; later values are queued by the binding
+    /// listener and applied by [`Self::poll_binding`] (called from `draw` and `handle_event`).
+    pub fn attach_binding(&mut self, binding: &Binding<crate::binding::ChartSeries>) {
+        let initial = binding.get();
+        let bridge = crate::binding::ChartSeriesBinding::attach(
+            binding,
+            "chart_widget",
+            self.base.redraw_requested_signal().clone(),
+        );
+        self.binding = Some(bridge);
+        let _ = crate::binding::write_chart_series_to(self, &initial);
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached model binding; the last applied data stays.
+    pub fn detach_binding(&mut self) {
+        if self.binding.take().is_some() {
+            self.base.request_redraw();
+        }
+    }
+
+    /// Whether a model binding is attached.
+    pub fn is_binding_attached(&self) -> bool {
+        self.binding.is_some()
+    }
+
+    /// Applies the newest snapshot queued by the attached model binding.
+    ///
+    /// Called from `draw` and `handle_event`. Returns whether the control changed.
+    pub fn poll_binding(&mut self) -> bool {
+        let pending = match self.binding.as_ref() {
+            Some(bridge) => bridge.take_pending(),
+            None => return false,
+        };
+        let Some(series) = pending else {
+            return false;
+        };
+        let changed = crate::binding::write_chart_series_to(self, &series);
+        if changed {
+            self.base.request_redraw();
         }
         changed
     }
@@ -1447,6 +1614,25 @@ struct ProjectionCache {
     /// One vertex list per series, aligned with `ChartWidget::series`.
     series: Vec<Vec<Point>>,
 }
+impl crate::binding::ChartSeriesSink for ChartWidget {
+    fn apply_chart_series(&mut self, series: &crate::binding::ChartSeries) -> bool {
+        let values = series.values();
+        let labels = series.resolved_labels();
+        let next_series = if values.is_empty() { Vec::new() } else { vec![values] };
+        let series_changed = self.series != next_series;
+        if !series_changed && self.labels == labels {
+            return false;
+        }
+        if series_changed {
+            self.set_series(next_series);
+        }
+        if self.labels != labels {
+            self.set_labels(labels);
+        }
+        true
+    }
+}
+
 impl Widget for ChartWidget {
     fn capability_name(&self) -> Option<&'static str> {
         Some("chart")
@@ -1571,6 +1757,23 @@ impl WidgetProperties for ChartWidget {
             ) as u64)),
             "label_count" => Ok(CapabilityValue::UInt(self.labels().len() as u64)),
             "series_count" => Ok(CapabilityValue::UInt(self.series().len() as u64)),
+            "labels" => Ok(CapabilityValue::Tuple(
+                self.labels().iter().map(|label| CapabilityValue::String(label.clone())).collect(),
+            )),
+            "series_names" => Ok(CapabilityValue::Tuple(
+                self.series_names()
+                    .iter()
+                    .map(|name| CapabilityValue::String(name.clone()))
+                    .collect(),
+            )),
+            "show_legend" => Ok(CapabilityValue::Bool(self.show_legend())),
+            "show_tooltip" => Ok(CapabilityValue::Bool(self.show_tooltip())),
+            "legend_attached" => Ok(CapabilityValue::Bool(self.legend().is_some())),
+            "tooltip_attached" => Ok(CapabilityValue::Bool(self.chart_tooltip().is_some())),
+            "data_table_attached" => Ok(CapabilityValue::Bool(self.is_chart_data_table_attached())),
+            "zoom_strip_attached" => Ok(CapabilityValue::Bool(self.is_zoom_strip_attached())),
+            "axis_picker_attached" => Ok(CapabilityValue::Bool(self.is_axis_picker_attached())),
+            "binding_attached" => Ok(CapabilityValue::Bool(self.is_binding_attached())),
             // RW-67: the primary series' values. `set_series` remains the route for more than one
             // series, because this carrier has one row and no series identity.
             "data" => Ok(CapabilityValue::Tuple(
@@ -1588,12 +1791,58 @@ impl WidgetProperties for ChartWidget {
             }
             // Both counts are derived from the series the caller supplied through
             // `set_data` / `set_series` / `set_labels`.
-            "point_count" | "label_count" | "series_count" => {
-                Err(CapabilityAccessError::ReadOnlyProperty)
-            }
+            "point_count"
+            | "label_count"
+            | "series_count"
+            | "legend_attached"
+            | "tooltip_attached"
+            | "data_table_attached"
+            | "zoom_strip_attached"
+            | "axis_picker_attached"
+            | "binding_attached" => Err(CapabilityAccessError::ReadOnlyProperty),
             "data" => {
                 let values = rust_widgets::widget::capability::coercion::expect_number_list(value)?;
                 self.set_data(values);
+                Ok(())
+            }
+            "labels" => {
+                let CapabilityValue::Tuple(items) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                let mut labels = Vec::with_capacity(items.len());
+                for item in items {
+                    let CapabilityValue::String(text) = item else {
+                        return Err(CapabilityAccessError::TypeMismatch);
+                    };
+                    labels.push(text);
+                }
+                self.set_labels(labels);
+                Ok(())
+            }
+            "series_names" => {
+                let CapabilityValue::Tuple(items) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                let mut names = Vec::with_capacity(items.len());
+                for item in items {
+                    let CapabilityValue::String(text) = item else {
+                        return Err(CapabilityAccessError::TypeMismatch);
+                    };
+                    names.push(text);
+                }
+                self.set_series_names(names);
+                Ok(())
+            }
+            "show_legend" => {
+                self.set_show_legend(rust_widgets::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "show_tooltip" => {
+                self.set_show_tooltip(rust_widgets::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
                 Ok(())
             }
             _ => base_property_set(self, name, value),
@@ -1607,8 +1856,28 @@ impl WidgetProperties for ChartWidget {
             "point_count",
             "label_count",
             "series_count",
+            "labels",
+            "series_names",
+            "show_legend",
+            "show_tooltip",
+            "legend_attached",
+            "tooltip_attached",
+            "data_table_attached",
+            "zoom_strip_attached",
+            "axis_picker_attached",
+            "binding_attached",
             BASE_PROPERTY_NAMES
         ]
+    }
+
+    fn command(&mut self, name: &str) -> Result<(), CapabilityAccessError> {
+        match name {
+            "reset_zoom" => {
+                self.reset_zoom();
+                Ok(())
+            }
+            _ => self.default_command(name),
+        }
     }
 }
 
@@ -1633,6 +1902,8 @@ impl Draw for ChartWidget {
         // applies to the picture being painted, not the next one.
         self.poll_chart_data_table();
         self.poll_zoom_strip();
+        self.poll_axis_picker();
+        self.poll_binding();
         // The attached legend is a standard control: keep its rows aligned with the series before
         // either the self-drawn path or the attached control is painted.
         self.sync_legend();
@@ -1811,7 +2082,7 @@ impl Draw for ChartWidget {
         self.legend_hits.clear();
         if self.show_legend && self.series.len() > 1 && self.legend.is_none() {
             let font = effective_font(style);
-            let line_height = context.measure_text("M", font).height.max(1) as i32 + 4;
+            let line_height = self.legend_line_height;
             let mut y = rect.y + 8;
             for index in 0..self.legend_rows.len() {
                 let (name, text_width) = &self.legend_rows[index];
@@ -2391,6 +2662,7 @@ impl ChartWidget {
         if self.legend_key.as_ref() == Some(&key) {
             return;
         }
+        let line_height = context.measure_text("M", font).height.max(1) as i32 + 4;
         let mut rows = Vec::with_capacity(self.series.len());
         let mut fallback = String::new();
         for index in 0..self.series.len() {
@@ -2406,6 +2678,7 @@ impl ChartWidget {
             rows.push((name, width));
         }
         self.legend_rows = rows;
+        self.legend_line_height = line_height;
         self.legend_key = Some(key);
     }
 
@@ -3093,6 +3366,8 @@ impl EventHandler for ChartWidget {
         // sees the view the table or strip has just requested.
         self.poll_chart_data_table();
         self.poll_zoom_strip();
+        self.poll_axis_picker();
+        self.poll_binding();
         // A mounted legend is the hit-test and selection path for its rectangle. Its own
         // `series_toggled` is queued by the slot `set_legend` installed, then drained into the
         // chart's existing visibility so both controls cannot disagree.
@@ -3304,6 +3579,89 @@ mod tests {
 
         assert_eq!(hovered_values, vec![2]);
         assert_eq!(clicked_values, vec![2]);
+    }
+
+    /// Counts `measure_text("M", ..)` calls while delegating every command to the software
+    /// backend, so the legend's line-height measurement can be observed.
+    struct LegendMeasureBackend {
+        inner: rust_widgets::render::SoftwarePaintBackend,
+        m_calls: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+
+    impl rust_widgets::render::PaintBackend for LegendMeasureBackend {
+        fn begin_frame(&mut self, clear: Color) {
+            self.inner.begin_frame(clear);
+        }
+        fn end_frame(&mut self) {
+            self.inner.end_frame();
+        }
+        fn execute_command(&mut self, command: &rust_widgets::render::RenderCommand) {
+            self.inner.execute_command(command);
+        }
+        fn size(&self) -> rust_widgets::core::Size {
+            self.inner.size()
+        }
+        fn set_size(&mut self, size: rust_widgets::core::Size) {
+            self.inner.set_size(size);
+        }
+        fn dpi_scale(&self) -> f32 {
+            self.inner.dpi_scale()
+        }
+        fn set_dpi_scale(&mut self, dpi_scale: f32) {
+            self.inner.set_dpi_scale(dpi_scale);
+        }
+        fn measure_text(&self, text: &str, font: &Font) -> rust_widgets::render::TextMetrics {
+            if text == "M" {
+                self.m_calls.set(self.m_calls.get() + 1);
+            }
+            self.inner.measure_text(text, font)
+        }
+        fn shape_text(
+            &self,
+            text: &str,
+            font: &Font,
+        ) -> rust_widgets::compat::Rc<rust_widgets::render::ShapedText> {
+            self.inner.shape_text(text, font)
+        }
+        fn frame_rgba(&self) -> &[u8] {
+            self.inner.frame_rgba()
+        }
+    }
+
+    fn count_m_measurements(chart: &mut ChartWidget, width: u32, height: u32) -> usize {
+        use rust_widgets::core::Size;
+        use rust_widgets::render::{PaintBackend, RenderContext, SoftwarePaintBackend};
+        let m_calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut backend = LegendMeasureBackend {
+            inner: SoftwarePaintBackend::new(Size::new(width, height), 1.0),
+            m_calls: std::rc::Rc::clone(&m_calls),
+        };
+        backend.begin_frame(Color::WHITE);
+        let mut context = RenderContext::new(&mut backend);
+        chart.draw(&mut context);
+        backend.end_frame();
+        m_calls.get()
+    }
+
+    #[test]
+    fn legend_line_height_is_measured_once_per_key() {
+        let mut chart = ChartWidget::new(Rect::new(0, 0, 240, 160));
+        chart.set_series(vec![vec![1.0, 2.0], vec![3.0, 1.0]]);
+        chart.set_series_names(vec!["first".to_string(), "second".to_string()]);
+        chart.set_show_legend(true);
+
+        let first = count_m_measurements(&mut chart, 240, 160);
+        let second = count_m_measurements(&mut chart, 240, 160);
+        assert_eq!(
+            first,
+            second + 1,
+            "the legend line height is measured only when its key rebuilds"
+        );
+        assert!(chart.legend_line_height > 4);
+
+        chart.set_series_names(vec!["alpha".to_string(), "beta".to_string()]);
+        let rebuilt = count_m_measurements(&mut chart, 240, 160);
+        assert_eq!(rebuilt, second + 1, "renaming rebuilds the key and measures again");
     }
 
     /// Renders the chart into a software frame and returns the pixels.
@@ -3991,6 +4349,60 @@ mod issue_2_8_tests {
         assert!(!chart.is_chart_data_table_attached());
         chart.push_point(10.0);
         assert!(!chart.poll_chart_data_table(), "a detached table is not polled");
+    }
+
+    /// The generic chart exposes the same axis-picker attach point as Bar/Line.
+    #[test]
+    fn the_generic_chart_attaches_an_axis_picker() {
+        let mut chart = ChartWidget::new(Rect::new(0, 0, 400, 260));
+        chart.set_series(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+        chart.set_series_names(vec!["alpha".into(), "beta".into()]);
+        let mut picker = AxisPicker::new(Rect::new(0, 0, 220, 120));
+        chart.attach_axis_picker(&mut picker);
+        assert!(chart.is_axis_picker_attached());
+        assert_eq!(picker.series_names(), ["alpha", "beta"]);
+
+        assert!(picker.assign(0, AxisEdge::Right));
+        assert!(chart.poll_axis_picker(), "the report is consumed");
+        assert!(chart.is_series_visible(0), "a single-axis chart does not hide the series");
+        assert_eq!(chart.axis_assignment(), None, "the assignment is recorded as ignored");
+        assert!(!chart.poll_axis_picker(), "an unchanged picker reports nothing");
+
+        chart.detach_axis_picker();
+        assert!(!chart.is_axis_picker_attached());
+        assert!(picker.assign(0, AxisEdge::Top));
+        assert!(!chart.poll_axis_picker(), "a detached picker reports nothing");
+    }
+
+    /// The generic chart carries the model → control binding bridge.
+    #[test]
+    fn the_generic_chart_binding_pushes_model_values_into_the_control() {
+        let mut chart = ChartWidget::new(Rect::new(0, 0, 200, 100));
+        let binding = Binding::new(crate::binding::ChartSeries::from_labeled_values(
+            &[1.0, 2.5],
+            vec!["A".to_string(), "B".to_string()],
+        ));
+        chart.attach_binding(&binding);
+        assert!(chart.is_binding_attached());
+        assert_eq!(chart.data(), &[1.0, 2.5]);
+        assert_eq!(chart.labels().to_vec(), vec!["A".to_string(), "B".to_string()]);
+
+        binding.set(crate::binding::ChartSeries::from_labeled_values(
+            &[4.0, 5.0, 6.0],
+            vec!["X".to_string(), "Y".to_string(), "Z".to_string()],
+        ));
+        assert!(chart.poll_binding(), "the queued snapshot is applied");
+        assert_eq!(chart.series().to_vec(), vec![vec![4.0, 5.0, 6.0]]);
+        assert_eq!(
+            chart.labels().to_vec(),
+            vec!["X".to_string(), "Y".to_string(), "Z".to_string()]
+        );
+        assert!(!chart.poll_binding(), "an idle binding reports nothing");
+
+        chart.detach_binding();
+        assert!(!chart.is_binding_attached());
+        binding.set(crate::binding::ChartSeries::from_values(&[9.0]));
+        assert!(!chart.poll_binding(), "a detached binding is not polled");
     }
 
     /// The generic chart exposes the same zoom-strip attach point as Bar/Line.

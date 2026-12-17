@@ -63,6 +63,7 @@ pub struct BarsItem {
     visible: bool,
     series: Vec<BarSeries>,
     stacked: bool,
+    horizontal: bool,
     baseline: f64,
     bar_width: f64,
     symbol: BarSymbol,
@@ -81,6 +82,7 @@ impl BarsItem {
             visible: true,
             series: Vec::new(),
             stacked: false,
+            horizontal: false,
             baseline: 0.0,
             bar_width: 0.8,
             symbol: BarSymbol::Rect,
@@ -135,6 +137,24 @@ impl BarsItem {
     /// Whether series are stacked.
     pub fn is_stacked(&self) -> bool {
         self.stacked
+    }
+
+    /// Draws bars horizontally: categories run along the y axis and values along x.
+    pub fn set_horizontal(&mut self, horizontal: bool) {
+        self.horizontal = horizontal;
+        self.invalidate_cache();
+        self.dirty.mark();
+    }
+
+    /// Whether bars are drawn horizontally.
+    pub fn is_horizontal(&self) -> bool {
+        self.horizontal
+    }
+
+    /// Builder helper for horizontal bars.
+    pub fn with_horizontal(mut self, horizontal: bool) -> Self {
+        self.set_horizontal(horizontal);
+        self
     }
 
     /// Sets the baseline value bars grow from.
@@ -226,8 +246,12 @@ impl BarsItem {
         color: Color,
     ) {
         let canvas = mapper.canvas();
-        let Some(a) = mapper.map(x0, base) else { return };
-        let Some(b) = mapper.map(x1, value) else { return };
+        let mapped = if self.horizontal {
+            (mapper.map(base, x0), mapper.map(value, x1))
+        } else {
+            (mapper.map(x0, base), mapper.map(x1, value))
+        };
+        let (Some(a), Some(b)) = mapped else { return };
         let Some(a) = clamp_to_canvas(canvas, a) else { return };
         let Some(b) = clamp_to_canvas(canvas, b) else { return };
         if (b.0 - a.0).abs() <= 0.0 || (b.1 - a.1).abs() <= 0.0 {
@@ -257,9 +281,20 @@ impl PlotItem for BarsItem {
             let base = bounds_from_points(&cache.points)?;
             let half = category_half_width(&cache.point_xs, self.bar_width);
             let mut bounds = BoundsAccumulator::new();
-            bounds.add_rect(base.0, base.1, base.2, base.3);
-            bounds.add_point(base.0 - half, self.baseline);
-            bounds.add_point(base.0 + base.2 + half, self.baseline);
+            if self.horizontal {
+                let min_category = base.0;
+                let max_category = base.0 + base.2;
+                let min_value = base.1;
+                let max_value = base.1 + base.3;
+                bounds.add_point(min_value, min_category - half);
+                bounds.add_point(max_value, max_category + half);
+                bounds.add_point(self.baseline, min_category - half);
+                bounds.add_point(self.baseline, max_category + half);
+            } else {
+                bounds.add_rect(base.0, base.1, base.2, base.3);
+                bounds.add_point(base.0 - half, self.baseline);
+                bounds.add_point(base.0 + base.2 + half, self.baseline);
+            }
             bounds.finish()
         })
     }
@@ -272,10 +307,20 @@ impl PlotItem for BarsItem {
         }
     }
 
+    fn legend_color(&self) -> Option<rust_widgets::core::Color> {
+        self.series.first().map(|series| series.color)
+    }
+
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
         self.with_cache(|cache| {
             let name = if self.title.is_empty() { "bars" } else { self.title.as_str() };
-            point_tooltip(name, &cache.points, x, y)
+            if self.horizontal {
+                // Horizontal queries arrive as (value, category), while cached points stay
+                // (category, value); swapping the query keeps the displayed sample unchanged.
+                point_tooltip(name, &cache.points, y, x)
+            } else {
+                point_tooltip(name, &cache.points, x, y)
+            }
         })
     }
 
@@ -364,6 +409,7 @@ impl std::fmt::Debug for BarsItem {
             .field("visible", &self.visible)
             .field("series", &self.series)
             .field("stacked", &self.stacked)
+            .field("horizontal", &self.horizontal)
             .field("baseline", &self.baseline)
             .field("bar_width", &self.bar_width)
             .field("symbol", &self.symbol)
@@ -443,5 +489,34 @@ mod tests {
         assert_eq!(item.symbol(), BarSymbol::Rect);
         assert_eq!(item.tooltip(5.0, 5.0).as_deref(), Some("bars: (5, 5)"));
         assert!(item.dirty_notify());
+    }
+
+    #[test]
+    fn horizontal_swaps_axes_for_draw_bounds_and_tooltip() {
+        let mut item = BarsItem::from_points("bars", vec![(2.0, 5.0), (6.0, 3.0)]);
+        assert!(!item.is_horizontal());
+        let vertical = commands(&item);
+        let vertical_bounds = item.bounding_rect().expect("vertical bounds");
+
+        item.set_horizontal(true);
+        assert!(item.is_horizontal());
+        assert!(item.dirty_notify(), "orientation setter marks the item dirty");
+        let horizontal = commands(&item);
+        assert_eq!(horizontal.len(), 2, "one rectangle per category");
+        assert_ne!(vertical, horizontal, "horizontal bars swap x and y geometry");
+        let horizontal_bounds = item.bounding_rect().expect("horizontal bounds");
+        assert_ne!(vertical_bounds, horizontal_bounds);
+        // Horizontal bounds span values on x and categories on y.
+        assert!(horizontal_bounds.0 <= 0.0 && horizontal_bounds.0 + horizontal_bounds.2 >= 5.0);
+        assert!(
+            horizontal_bounds.1 <= 2.0 - 0.4 && horizontal_bounds.1 + horizontal_bounds.3 >= 6.4,
+            "category extent sits on y: {horizontal_bounds:?}"
+        );
+        // Horizontal tooltip queries use (value, category).
+        assert_eq!(item.tooltip(5.0, 2.0).as_deref(), Some("bars: (2, 5)"));
+
+        let built = BarsItem::from_points("bars", vec![(1.0, 2.0)]).with_horizontal(true);
+        assert!(built.is_horizontal());
+        assert_eq!(commands(&built).len(), 1);
     }
 }

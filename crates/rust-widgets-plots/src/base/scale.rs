@@ -288,6 +288,8 @@ pub enum DateTickUnit {
     Year,
     /// Calendar months.
     Month,
+    /// Calendar weeks aligned to Monday midnight.
+    Week,
     /// Days.
     Day,
     /// Hours.
@@ -298,14 +300,50 @@ pub enum DateTickUnit {
     Second,
 }
 
+/// Calendar interval hint for how [`DateAxis`] grades date ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DateInterval {
+    /// Chooses a calendar interval automatically from the axis span.
+    #[default]
+    Auto,
+    /// Calendar-year ticks at January 1st midnight.
+    Year,
+    /// Calendar-month ticks at the first day of each month (month length adapts).
+    Month,
+    /// Week ticks aligned to Monday midnight.
+    Week,
+    /// Day ticks aligned to midnight.
+    Day,
+    /// Hour ticks aligned to the start of each hour.
+    Hour,
+}
+
 /// Date/time interval decision helper.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct DateAxis;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DateAxis {
+    interval_hint: DateInterval,
+}
 
 impl DateAxis {
-    /// Creates a date axis helper.
+    /// Creates a date axis helper with automatic interval selection.
     pub fn new() -> Self {
-        Self
+        Self { interval_hint: DateInterval::Auto }
+    }
+
+    /// Builder helper selecting a fixed calendar interval hint.
+    pub fn with_interval_hint(mut self, interval_hint: DateInterval) -> Self {
+        self.interval_hint = interval_hint;
+        self
+    }
+
+    /// Selects a fixed calendar interval hint.
+    pub fn set_interval_hint(&mut self, interval_hint: DateInterval) {
+        self.interval_hint = interval_hint;
+    }
+
+    /// The selected calendar interval hint.
+    pub fn interval_hint(&self) -> DateInterval {
+        self.interval_hint
     }
 
     /// Chooses a calendar unit and stride so the span divides into at most `max_ticks`.
@@ -314,9 +352,10 @@ impl DateAxis {
         if !span_seconds.is_finite() || span_seconds <= 0.0 {
             return (DateTickUnit::Second, 1);
         }
-        let candidates: [(DateTickUnit, f64, i64); 6] = [
+        let candidates: [(DateTickUnit, f64, i64); 7] = [
             (DateTickUnit::Year, 365.25 * 86400.0, 1),
             (DateTickUnit::Month, 30.0 * 86400.0, 1),
+            (DateTickUnit::Week, 7.0 * 86400.0, 1),
             (DateTickUnit::Day, 86400.0, 1),
             (DateTickUnit::Hour, 3600.0, 1),
             (DateTickUnit::Minute, 60.0, 1),
@@ -345,7 +384,14 @@ impl DateAxis {
             return Vec::new();
         }
         let span = interval.max - interval.min;
-        let (unit, stride) = Self::choose_unit(span, max_ticks);
+        let (unit, stride) = match self.interval_hint {
+            DateInterval::Auto => Self::choose_unit(span, max_ticks),
+            DateInterval::Year => (DateTickUnit::Year, 1),
+            DateInterval::Month => (DateTickUnit::Month, 1),
+            DateInterval::Week => (DateTickUnit::Week, 1),
+            DateInterval::Day => (DateTickUnit::Day, 1),
+            DateInterval::Hour => (DateTickUnit::Hour, 1),
+        };
         let mut ticks = Vec::new();
         match unit {
             DateTickUnit::Year => {
@@ -380,13 +426,33 @@ impl DateAxis {
                     advance_month(&mut year, &mut month, stride.max(1) as u32);
                 }
             }
+            DateTickUnit::Week => {
+                // 1970-01-01 was a Thursday, so Monday-based weeks start three days earlier.
+                let day_index = (interval.min.floor() as i64).div_euclid(86400);
+                let weekday = (day_index + 3).rem_euclid(7);
+                let mut week_start_day = day_index - weekday;
+                let step_days = 7 * stride.max(1);
+                loop {
+                    if ticks.len() >= 4096 {
+                        break;
+                    }
+                    let t = week_start_day as f64 * 86400.0;
+                    if t > interval.max + 1e-6 {
+                        break;
+                    }
+                    if t >= interval.min {
+                        ticks.push(t);
+                    }
+                    week_start_day += step_days;
+                }
+            }
             _ => {
                 let seconds = match unit {
                     DateTickUnit::Day => 86400.0,
                     DateTickUnit::Hour => 3600.0,
                     DateTickUnit::Minute => 60.0,
                     DateTickUnit::Second => 1.0,
-                    DateTickUnit::Year | DateTickUnit::Month => unreachable!(),
+                    DateTickUnit::Year | DateTickUnit::Month | DateTickUnit::Week => unreachable!(),
                 };
                 let step = seconds * stride.max(1) as f64;
                 let first = (interval.min / step).ceil() * step;
@@ -610,6 +676,135 @@ mod tests {
         let ticks = DateAxis::new().divide(&Interval::new(start, end), 6);
         assert!(ticks.contains(&seconds_from_civil(2021, 1, 1, 0, 0, 0.0)));
         assert!(!ticks.is_empty());
+    }
+
+    #[test]
+    fn date_axis_interval_hint_explicit_intervals_align_calendar_boundaries() {
+        assert_eq!(DateAxis::new().interval_hint(), DateInterval::Auto);
+
+        let year_start = seconds_from_civil(2020, 1, 1, 0, 0, 0.0);
+        let year_end = seconds_from_civil(2025, 1, 1, 0, 0, 0.0);
+        let mut year_axis = DateAxis::new();
+        year_axis.set_interval_hint(DateInterval::Year);
+        assert_eq!(year_axis.interval_hint(), DateInterval::Year);
+        let year_ticks = year_axis.divide(&Interval::new(year_start, year_end), 20);
+        assert_eq!(year_ticks.len(), 6);
+        assert!(year_ticks.iter().all(|tick| is_start_of_year(*tick)));
+
+        let month_interval = Interval::new(
+            seconds_from_civil(2023, 12, 15, 0, 0, 0.0),
+            seconds_from_civil(2024, 3, 10, 0, 0, 0.0),
+        );
+        let month_ticks =
+            DateAxis::new().with_interval_hint(DateInterval::Month).divide(&month_interval, 20);
+        assert_eq!(
+            month_ticks,
+            vec![
+                seconds_from_civil(2024, 1, 1, 0, 0, 0.0),
+                seconds_from_civil(2024, 2, 1, 0, 0, 0.0),
+                seconds_from_civil(2024, 3, 1, 0, 0, 0.0),
+            ]
+        );
+
+        // 2024-01-03 (Wednesday) .. 2024-01-22 (Monday): Mondays are Jan 8, 15 and 22.
+        let week_interval = Interval::new(
+            seconds_from_civil(2024, 1, 3, 0, 0, 0.0),
+            seconds_from_civil(2024, 1, 22, 0, 0, 0.0),
+        );
+        let week_ticks =
+            DateAxis::new().with_interval_hint(DateInterval::Week).divide(&week_interval, 20);
+        assert_eq!(
+            week_ticks,
+            vec![
+                seconds_from_civil(2024, 1, 8, 0, 0, 0.0),
+                seconds_from_civil(2024, 1, 15, 0, 0, 0.0),
+                seconds_from_civil(2024, 1, 22, 0, 0, 0.0),
+            ]
+        );
+
+        let day_interval = Interval::new(
+            seconds_from_civil(2024, 2, 1, 12, 0, 0.0),
+            seconds_from_civil(2024, 2, 5, 0, 0, 0.0),
+        );
+        let day_ticks =
+            DateAxis::new().with_interval_hint(DateInterval::Day).divide(&day_interval, 20);
+        assert_eq!(
+            day_ticks,
+            vec![
+                seconds_from_civil(2024, 2, 2, 0, 0, 0.0),
+                seconds_from_civil(2024, 2, 3, 0, 0, 0.0),
+                seconds_from_civil(2024, 2, 4, 0, 0, 0.0),
+                seconds_from_civil(2024, 2, 5, 0, 0, 0.0),
+            ]
+        );
+
+        let hour_interval = Interval::new(
+            seconds_from_civil(2024, 2, 1, 10, 30, 0.0),
+            seconds_from_civil(2024, 2, 1, 13, 15, 0.0),
+        );
+        let hour_ticks =
+            DateAxis::new().with_interval_hint(DateInterval::Hour).divide(&hour_interval, 20);
+        assert_eq!(
+            hour_ticks,
+            vec![
+                seconds_from_civil(2024, 2, 1, 11, 0, 0.0),
+                seconds_from_civil(2024, 2, 1, 12, 0, 0.0),
+                seconds_from_civil(2024, 2, 1, 13, 0, 0.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn date_axis_auto_selects_interval_by_span() {
+        let auto = DateAxis::new();
+        let spans: [(Interval, usize, DateInterval); 5] = [
+            (
+                Interval::new(
+                    seconds_from_civil(2020, 1, 1, 0, 0, 0.0),
+                    seconds_from_civil(2025, 1, 1, 0, 0, 0.0),
+                ),
+                6,
+                DateInterval::Year,
+            ),
+            (
+                Interval::new(
+                    seconds_from_civil(2023, 12, 1, 0, 0, 0.0),
+                    seconds_from_civil(2024, 2, 1, 0, 0, 0.0),
+                ),
+                4,
+                DateInterval::Month,
+            ),
+            (
+                Interval::new(
+                    seconds_from_civil(2024, 1, 3, 0, 0, 0.0),
+                    seconds_from_civil(2024, 1, 18, 0, 0, 0.0),
+                ),
+                6,
+                DateInterval::Week,
+            ),
+            (
+                Interval::new(
+                    seconds_from_civil(2024, 2, 1, 0, 0, 0.0),
+                    seconds_from_civil(2024, 2, 6, 0, 0, 0.0),
+                ),
+                5,
+                DateInterval::Day,
+            ),
+            (
+                Interval::new(
+                    seconds_from_civil(2024, 2, 1, 0, 0, 0.0),
+                    seconds_from_civil(2024, 2, 1, 6, 0, 0.0),
+                ),
+                6,
+                DateInterval::Hour,
+            ),
+        ];
+        for (interval, max_ticks, expected_hint) in spans {
+            let auto_ticks = auto.divide(&interval, max_ticks);
+            let explicit_ticks =
+                DateAxis::new().with_interval_hint(expected_hint).divide(&interval, max_ticks);
+            assert_eq!(auto_ticks, explicit_ticks, "auto span should pick {expected_hint:?}");
+        }
     }
 
     #[test]

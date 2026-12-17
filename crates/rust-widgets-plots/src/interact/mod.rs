@@ -29,7 +29,7 @@ pub use event_pattern::{
     EventPattern, InputEvent, KeyAction, Modifiers, MouseAction, MouseButton, PatternKind,
 };
 pub use pan::{CachedPanner, DragPanner, PanCache};
-pub use picker::{PickerStyle, PlotPicker};
+pub use picker::{PickerShape, PickerStyle, PlotPicker};
 pub use plot_interactions::PlotInteractions;
 pub use rescale::{AxisRescaler, RescaleOutcome};
 pub use selection::{
@@ -37,4 +37,4 @@ pub use selection::{
     PointSelectState, PolygonSelect, PolygonSelectState, RectSelect, RectSelectState,
     SelectionEvent, SelectionMachine, SelectionRect,
 };
-pub use zoom::{AxisZoomer, CanvasZoomer, WheelZoomer};
+pub use zoom::{AxisZoomer, CanvasZoomer, WheelZoomer, ZoomStackTool};

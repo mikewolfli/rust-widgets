@@ -43,6 +43,15 @@ const NON_WRAPPING_SWEEP: f64 = std::f64::consts::PI * 1.5;
 /// centre" is the area that leaves the value alone.
 const HUB_RADIUS: i32 = 3;
 
+/// The default angle, in degrees clockwise from 3 o'clock, at which the scale's minimum sits.
+const DEFAULT_ORIGIN_DEG: f32 = 135.0;
+/// The default angular span of the scale, in degrees (270 degrees leaves the bottom gap).
+const DEFAULT_SWEEP_DEG: f32 = 270.0;
+/// The smallest accepted scale-arc span in degrees; a zero span has no mapping.
+const MIN_SWEEP_DEG: f32 = 0.01;
+/// The largest accepted scale-arc span in degrees; more than a full turn overlaps itself.
+const MAX_SWEEP_DEG: f32 = 360.0;
+
 /// Dial (rotary knob) widget.
 ///
 /// Holds an integer value in an inclusive `minimum ..= maximum` range and
@@ -60,6 +69,10 @@ pub struct Dial {
     notches_visible: bool,
     notch_target: f64,
     wrapping: bool,
+    /// The angle, in degrees clockwise from 3 o'clock, where the scale's minimum sits.
+    origin: f32,
+    /// The angular span of the non-wrapping scale in degrees; negative runs counter-clockwise.
+    sweep_deg: f32,
     /// Whether a pointer drag is in flight.
     dragging: bool,
     /// Whether a pointer drag snaps the value to `single_step` boundaries.
@@ -105,6 +118,8 @@ struct NotchKey {
     tick_inner: i32,
     count: usize,
     wrapping: bool,
+    origin_bits: u32,
+    sweep_bits: u32,
 }
 impl Dial {
     /// Creates a dial ranging over `0 ..= 99` with value `0`, a single step of
@@ -123,6 +138,8 @@ impl Dial {
             notches_visible: false,
             notch_target: 3.7,
             wrapping: false,
+            origin: DEFAULT_ORIGIN_DEG,
+            sweep_deg: DEFAULT_SWEEP_DEG,
             dragging: false,
             snap_drag_to_step: true,
             notch_ticks: Vec::new(),
@@ -183,6 +200,55 @@ impl Dial {
     /// Defaults to `false`.
     pub fn wrapping(&self) -> bool {
         self.wrapping
+    }
+    /// Returns the angle, in degrees clockwise from 3 o'clock, where the scale's
+    /// minimum sits. Defaults to `135.0` (the lower-left corner).
+    pub fn origin(&self) -> f32 {
+        self.origin
+    }
+    /// Sets the scale's origin angle in degrees while keeping the current angular span.
+    ///
+    /// A non-finite angle is ignored. The needle, the notch ring and the pointer hit test all
+    /// read the same mapping, so the setter rotates the whole scale atomically and invalidates the
+    /// cached notch geometry.
+    pub fn set_origin(&mut self, origin: f32) {
+        if !origin.is_finite() || self.origin == origin {
+            return;
+        }
+        self.origin = origin;
+        self.invalidate_notch_cache();
+        self.base.request_redraw();
+    }
+    /// Returns the scale's `(start, end)` angles in degrees clockwise from 3 o'clock.
+    pub fn scale_arc(&self) -> (f32, f32) {
+        (self.origin, self.origin + self.sweep_deg)
+    }
+    /// Sets the scale's start and end angles in degrees clockwise from 3 o'clock.
+    ///
+    /// A non-finite pair, a span under [`MIN_SWEEP_DEG`], or a span over [`MAX_SWEEP_DEG`] is
+    /// ignored so the scale always has a well-defined mapping. The needle, the notch ring and the
+    /// pointer hit test read the same mapping; the cached notch geometry is invalidated and a
+    /// redraw requested.
+    pub fn set_scale_arc(&mut self, start: f32, end: f32) {
+        if !start.is_finite() || !end.is_finite() {
+            return;
+        }
+        let sweep = end - start;
+        if !sweep.is_finite() || sweep.abs() < MIN_SWEEP_DEG || sweep.abs() > MAX_SWEEP_DEG {
+            return;
+        }
+        if self.origin == start && self.sweep_deg == sweep {
+            return;
+        }
+        self.origin = start;
+        self.sweep_deg = sweep;
+        self.invalidate_notch_cache();
+        self.base.request_redraw();
+    }
+    /// Drops the cached notch geometry after a scale-mapping change.
+    fn invalidate_notch_cache(&mut self) {
+        self.notch_key = None;
+        self.notch_ticks.clear();
     }
     /// Sets the lower bound and re-applies it to the current value through
     /// [`Dial::set_value`], so the value will be clamped or wrapped into the
@@ -317,9 +383,66 @@ impl Dial {
         self.wrapping = wrapping;
         self.base.request_redraw();
     }
-    /// Returns value as angle in radians (from -135° to +135°, or full circle if wrapping).
+    /// Returns the current value's angle in radians on the configured scale.
     fn value_angle(&self) -> f64 {
-        Self::angle_at_fraction(self.ratio(), self.wrapping)
+        self.angle_at_fraction_with(self.ratio())
+    }
+    /// The scale's start and sweep in radians.
+    ///
+    /// The default arc returns the historical radian constants verbatim so the pre-existing
+    /// exact-angle assertions keep holding; custom arcs convert from degrees.
+    fn scale_start_sweep_radians(&self) -> (f64, f64) {
+        if self.origin == DEFAULT_ORIGIN_DEG && self.sweep_deg == DEFAULT_SWEEP_DEG {
+            (NON_WRAPPING_START, NON_WRAPPING_SWEEP)
+        } else {
+            (
+                f64::from(self.origin) * std::f64::consts::PI / 180.0,
+                f64::from(self.sweep_deg) * std::f64::consts::PI / 180.0,
+            )
+        }
+    }
+    /// The angle, in radians, at a `0.0 ..= 1.0` position along this dial's configured scale.
+    fn angle_at_fraction_with(&self, fraction: f64) -> f64 {
+        if self.wrapping {
+            fraction * 2.0 * std::f64::consts::PI - std::f64::consts::PI
+        } else {
+            let (start, sweep) = self.scale_start_sweep_radians();
+            start + fraction * sweep
+        }
+    }
+    /// The angular span this dial's scale occupies, in radians.
+    fn scale_sweep_radians(&self) -> f64 {
+        if self.wrapping {
+            2.0 * std::f64::consts::PI
+        } else {
+            self.scale_start_sweep_radians().1.abs()
+        }
+    }
+    /// Maps an angle in radians to a `0.0 ..= 1.0` fraction on the configured non-wrapping arc.
+    ///
+    /// Points in the gap snap to the nearer end of the sweep.
+    fn fraction_at_angle(&self, angle: f64) -> f64 {
+        let (start, sweep) = self.scale_start_sweep_radians();
+        let magnitude = sweep.abs();
+        if magnitude == 0.0 {
+            return 0.0;
+        }
+        let progress = if sweep > 0.0 {
+            (angle - start).rem_euclid(2.0 * std::f64::consts::PI)
+        } else {
+            (start - angle).rem_euclid(2.0 * std::f64::consts::PI)
+        };
+        if progress <= magnitude {
+            progress / magnitude
+        } else {
+            let to_end = progress - magnitude;
+            let to_start = 2.0 * std::f64::consts::PI - progress;
+            if to_start < to_end {
+                0.0
+            } else {
+                1.0
+            }
+        }
     }
     /// Returns the current value's position in the range as a `0.0 ..= 1.0` fraction.
     ///
@@ -349,6 +472,7 @@ impl Dial {
     /// A wrapping dial sweeps the full circle from `-π` at the bottom of the range; a
     /// non-wrapping one sweeps 270° starting at `+135°` (the lower-left corner), leaving the gap
     /// across the bottom of the face.
+    #[cfg(test)]
     fn angle_at_fraction(fraction: f64, wrapping: bool) -> f64 {
         if wrapping {
             fraction * 2.0 * std::f64::consts::PI - std::f64::consts::PI
@@ -381,20 +505,9 @@ impl Dial {
         let fraction = if self.wrapping {
             ((angle + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)).rem_euclid(1.0)
         } else {
-            let progress = (angle - NON_WRAPPING_START).rem_euclid(2.0 * std::f64::consts::PI);
-            if progress <= NON_WRAPPING_SWEEP {
-                progress / NON_WRAPPING_SWEEP
-            } else {
-                // The point is in the gap: take the nearer end of the sweep rather than wrapping
-                // through it, which is what a knob's dead arc does.
-                let to_end = progress - NON_WRAPPING_SWEEP;
-                let to_start = 2.0 * std::f64::consts::PI - progress;
-                if to_start < to_end {
-                    0.0
-                } else {
-                    1.0
-                }
-            }
+            // The point is in the gap: take the nearer end of the sweep rather than wrapping
+            // through it, which is what a knob's dead arc does.
+            self.fraction_at_angle(angle)
         };
         let range = self.maximum as f64 - self.minimum as f64;
         let value = self.minimum as f64 + fraction * range;
@@ -425,6 +538,7 @@ impl Dial {
     }
 
     /// The angular sweep the dial's scale occupies, in radians.
+    #[cfg(test)]
     fn sweep_radians(wrapping: bool) -> f64 {
         if wrapping {
             2.0 * std::f64::consts::PI
@@ -546,6 +660,9 @@ impl WidgetProperties for Dial {
             "notches_visible" => Ok(CapabilityValue::Bool(self.notches_visible())),
             "notch_target" => Ok(CapabilityValue::Float(self.notch_target())),
             "wrapping" => Ok(CapabilityValue::Bool(self.wrapping())),
+            "origin" => Ok(CapabilityValue::Float(f64::from(self.origin()))),
+            "scale_start" => Ok(CapabilityValue::Float(f64::from(self.scale_arc().0))),
+            "scale_end" => Ok(CapabilityValue::Float(f64::from(self.scale_arc().1))),
             _ => base_property_get(self, name),
         }
     }
@@ -595,6 +712,33 @@ impl WidgetProperties for Dial {
                 self.set_wrapping(expect_bool(value)?);
                 Ok(())
             }
+            "origin" => {
+                let requested = expect_f64(value)? as f32;
+                if !requested.is_finite() {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                self.set_origin(requested);
+                confirm_stored_float(self.get("origin")?, f64::from(requested))
+            }
+            "scale_start" | "scale_end" => {
+                let requested = expect_f64(value)? as f32;
+                if !requested.is_finite() {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                let (current_start, current_end) = self.scale_arc();
+                let (start, end) = if name == "scale_start" {
+                    (requested, current_end)
+                } else {
+                    (current_start, requested)
+                };
+                self.set_scale_arc(start, end);
+                let stored = self.scale_arc();
+                if (stored.0 - start).abs() > f32::EPSILON || (stored.1 - end).abs() > f32::EPSILON
+                {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -610,6 +754,9 @@ impl WidgetProperties for Dial {
             "notches_visible",
             "notch_target",
             "wrapping",
+            "origin",
+            "scale_start",
+            "scale_end",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -787,7 +934,7 @@ impl Draw for Dial {
         const MAX_NOTCHES: usize = 128;
         if self.notches_visible {
             let radius_f = radius as f64;
-            let sweep = Self::sweep_radians(self.wrapping);
+            let sweep = self.scale_sweep_radians();
             // A zero target would make the division undefined; the setter rejects one, and
             // this keeps a target written through a future path from reaching the divide.
             let target_px =
@@ -836,12 +983,13 @@ impl Draw for Dial {
                 tick_inner,
                 count,
                 wrapping: self.wrapping,
+                origin_bits: self.origin.to_bits(),
+                sweep_bits: self.sweep_deg.to_bits(),
             };
             if self.notch_key != Some(key) {
                 self.notch_ticks.clear();
                 for i in 0..count {
-                    let tick_angle =
-                        Self::angle_at_fraction(i as f64 / (count - 1) as f64, self.wrapping);
+                    let tick_angle = self.angle_at_fraction_with(i as f64 / (count - 1) as f64);
                     let (dir_x, dir_y) = (tick_angle.cos(), tick_angle.sin());
                     let outer = Point {
                         x: center.x + (tick_outer as f64 * dir_x).round() as i32,
@@ -1437,5 +1585,60 @@ mod tests {
         d.set_value(50);
         d.handle_event(&Event::mouse_press(34, 32, 1));
         assert_eq!(d.value(), 50);
+    }
+
+    /// `set_origin` rotates the whole scale while keeping the span, and `set_scale_arc`
+    /// changes both ends; both feed the needle, the hit test and the notch-ring cache.
+    #[test]
+    fn dial_origin_and_scale_arc_steer_the_scale() {
+        use rust_widgets::core::Point;
+
+        let mut d = Dial::new(Rect::new(0, 0, 80, 80));
+        d.set_range(0, 100);
+        assert_eq!(d.origin(), 135.0);
+        assert_eq!(d.scale_arc(), (135.0, 405.0));
+
+        // Moving the origin to 180 degrees rotates the scale by 45 degrees: 9 o'clock is now
+        // the minimum, and the span is unchanged.
+        d.set_origin(180.0);
+        assert_eq!(d.origin(), 180.0);
+        assert_eq!(d.scale_arc(), (180.0, 450.0));
+        assert_eq!(d.value_at_point(Point::new(10, 40)), 0);
+        d.set_value(0);
+        assert!((d.value_angle() - std::f64::consts::PI).abs() < 1e-3);
+
+        // A 180-degree arc from 90 to 270 puts the midpoint on 9 o'clock as well.
+        d.set_scale_arc(90.0, 270.0);
+        assert_eq!(d.scale_arc(), (90.0, 270.0));
+        assert!((45..=55).contains(&d.value_at_point(Point::new(10, 40))));
+
+        // Degenerate, non-finite and over-full arcs are refused without disturbing the stored arc.
+        d.set_scale_arc(10.0, 10.0);
+        d.set_scale_arc(f32::NAN, 20.0);
+        d.set_scale_arc(0.0, 720.0);
+        d.set_origin(f32::INFINITY);
+        assert_eq!(d.scale_arc(), (90.0, 270.0));
+    }
+
+    /// The notch ring is cached by its inputs, so changing the arc must invalidate the cache and
+    /// move the drawn ring.
+    #[test]
+    fn dial_scale_arc_invalidates_the_notch_cache_and_moves_the_ring() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut d = Dial::new(Rect::new(0, 0, 120, 120));
+        d.set_notches_visible(true);
+        d.set_value(50);
+        let first = rust_widgets::widget::svg::render_to_svg(&mut d);
+        assert!(d.notch_key.is_some(), "the ring was cached");
+
+        d.set_scale_arc(90.0, 270.0);
+        assert!(d.notch_key.is_none(), "changing the arc drops the cached ring");
+        let second = rust_widgets::widget::svg::render_to_svg(&mut d);
+        assert_ne!(first, second, "the ring and needle follow the new arc");
+
+        d.set_origin(45.0);
+        assert!(d.notch_key.is_none(), "moving the origin drops the cached ring");
+        let third = rust_widgets::widget::svg::render_to_svg(&mut d);
+        assert_ne!(second, third);
     }
 }

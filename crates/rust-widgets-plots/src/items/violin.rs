@@ -3,6 +3,8 @@
 
 //! Violin item: mirrored kernel-density shapes with an optional median line.
 
+use std::cell::RefCell;
+
 use super::util::{
     category_half_width, draw_filled_polygon, with_alpha, BoundsAccumulator, DirtyFlag,
 };
@@ -23,6 +25,27 @@ impl ViolinSample {
     }
 }
 
+/// Cached data-space violin shape for one sample.
+struct ViolinCurve {
+    position: f64,
+    min: f64,
+    max: f64,
+    flat: bool,
+    median: f64,
+    polygon: Vec<(f64, f64)>,
+}
+
+/// Cached violin shapes for the current data revision.
+#[derive(Default)]
+struct ViolinCache {
+    revision: Option<u64>,
+    has_positions: bool,
+    half: f64,
+    curves: Vec<ViolinCurve>,
+    #[cfg(test)]
+    rebuilds: usize,
+}
+
 pub struct ViolinItem {
     title: String,
     visible: bool,
@@ -34,6 +57,9 @@ pub struct ViolinItem {
     line_width: f32,
     show_median: bool,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw or bounds paths.
+    revision: u64,
+    cache: RefCell<ViolinCache>,
 }
 
 impl ViolinItem {
@@ -49,18 +75,103 @@ impl ViolinItem {
             line_width: 1.5,
             show_median: true,
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(ViolinCache::default()),
         }
     }
+
+    /// Marks the item dirty and advances the cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
+    }
+
+    /// Rebuilds cached density shapes when the revision changed.
+    fn rebuild_cache(&self, cache: &mut ViolinCache) {
+        if cache.revision == Some(self.revision) {
+            return;
+        }
+        cache.curves.clear();
+        let mut positions: Vec<f64> = Vec::new();
+        for sample in &self.samples {
+            if sample.position.is_finite() {
+                positions.push(sample.position);
+            }
+        }
+        cache.has_positions = !positions.is_empty();
+        cache.half = category_half_width(&positions, self.half_width);
+        let half = cache.half;
+        let grid = 32usize;
+        for sample in &self.samples {
+            let values = Self::finite_values(sample);
+            if values.is_empty() {
+                continue;
+            }
+            let pos = sample.position;
+            let min = values[0];
+            let max = values[values.len() - 1];
+            if (max - min).abs() <= f64::EPSILON {
+                cache.curves.push(ViolinCurve {
+                    position: pos,
+                    min,
+                    max,
+                    flat: true,
+                    median: min,
+                    polygon: Vec::new(),
+                });
+                continue;
+            }
+            let bw = self.bandwidth_for(&values, min, max);
+            let mut densities = Vec::with_capacity(grid);
+            for i in 0..grid {
+                let y = min + (max - min) * i as f64 / (grid - 1) as f64;
+                let mut sum = 0.0;
+                for value in &values {
+                    let z = (y - value) / bw;
+                    sum += (-0.5 * z * z).exp();
+                }
+                densities.push((y, sum / values.len() as f64));
+            }
+            let max_density = densities.iter().map(|(_, d)| *d).fold(0.0_f64, f64::max).max(1e-12);
+            let mut polygon = Vec::with_capacity(densities.len() * 2);
+            for (y, d) in &densities {
+                polygon.push((pos + half * d / max_density, *y));
+            }
+            for (y, d) in densities.iter().rev() {
+                polygon.push((pos - half * d / max_density, *y));
+            }
+            cache.curves.push(ViolinCurve {
+                position: pos,
+                min,
+                max,
+                flat: false,
+                median: Self::median(&values),
+                polygon,
+            });
+        }
+        cache.revision = Some(self.revision);
+        #[cfg(test)]
+        {
+            cache.rebuilds += 1;
+        }
+    }
+
+    /// Ensures the cached density shapes are current.
+    fn ensure_cache(&self) {
+        let mut guard = self.cache.borrow_mut();
+        self.rebuild_cache(&mut guard);
+    }
+
     pub fn samples(&self) -> &[ViolinSample] {
         &self.samples
     }
     pub fn set_samples(&mut self, samples: Vec<ViolinSample>) {
         self.samples = samples;
-        self.dirty.mark();
+        self.touch();
     }
     pub fn set_half_width(&mut self, fraction: f64) {
         self.half_width = if fraction.is_finite() { fraction.clamp(0.05, 1.0) } else { 0.35 };
-        self.dirty.mark();
+        self.touch();
     }
     pub fn with_half_width(mut self, fraction: f64) -> Self {
         self.set_half_width(fraction);
@@ -68,7 +179,7 @@ impl ViolinItem {
     }
     pub fn set_bandwidth(&mut self, bandwidth: Option<f64>) {
         self.bandwidth = bandwidth.filter(|b| b.is_finite() && *b > 0.0);
-        self.dirty.mark();
+        self.touch();
     }
     pub fn with_bandwidth(mut self, bandwidth: f64) -> Self {
         self.set_bandwidth(Some(bandwidth));
@@ -76,7 +187,7 @@ impl ViolinItem {
     }
     pub fn set_color(&mut self, color: Color) {
         self.color = color;
-        self.dirty.mark();
+        self.touch();
     }
     pub fn with_color(mut self, color: Color) -> Self {
         self.set_color(color);
@@ -84,7 +195,7 @@ impl ViolinItem {
     }
     pub fn set_show_median(&mut self, show: bool) {
         self.show_median = show;
-        self.dirty.mark();
+        self.touch();
     }
     pub fn with_show_median(mut self, show: bool) -> Self {
         self.set_show_median(show);
@@ -136,30 +247,22 @@ impl PlotItem for ViolinItem {
     }
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
     fn legend_label(&self) -> Option<&str> {
         (!self.title.is_empty()).then_some(self.title.as_str())
     }
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let positions: Vec<f64> =
-            self.samples.iter().filter(|s| s.position.is_finite()).map(|s| s.position).collect();
-        if positions.is_empty() {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        if !cache.has_positions {
             return None;
         }
-        let half = category_half_width(&positions, self.half_width);
+        let half = cache.half;
         let mut bounds = BoundsAccumulator::new();
-        for sample in &self.samples {
-            let values = Self::finite_values(sample);
-            if values.is_empty() {
-                continue;
-            }
-            bounds.add_rect(
-                sample.position - half,
-                values[0],
-                half * 2.0,
-                values[values.len() - 1] - values[0],
-            );
+        for curve in &cache.curves {
+            bounds.add_rect(curve.position - half, curve.min, half * 2.0, curve.max - curve.min);
         }
         bounds.finish()
     }
@@ -167,48 +270,25 @@ impl PlotItem for ViolinItem {
         if !self.visible {
             return;
         }
-        let positions: Vec<f64> =
-            self.samples.iter().filter(|s| s.position.is_finite()).map(|s| s.position).collect();
-        let half = category_half_width(&positions, self.half_width);
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        let half = cache.half;
         if half <= 0.0 {
             self.dirty.clear();
             return;
         }
-        let grid = 32usize;
-        for sample in &self.samples {
-            let values = Self::finite_values(sample);
-            if values.is_empty() {
-                continue;
-            }
-            let pos = sample.position;
-            let min = values[0];
-            let max = values[values.len() - 1];
-            if (max - min).abs() <= f64::EPSILON {
-                if let Some((a, b)) = mapper.clip_segment((pos - half, min), (pos + half, min)) {
+        for curve in &cache.curves {
+            let pos = curve.position;
+            if curve.flat {
+                if let Some((a, b)) =
+                    mapper.clip_segment((pos - half, curve.min), (pos + half, curve.min))
+                {
                     ctx.draw_line(to_core_point(a), to_core_point(b), self.line_width, self.color);
                 }
                 continue;
             }
-            let bw = self.bandwidth_for(&values, min, max);
-            let mut densities = Vec::with_capacity(grid);
-            for i in 0..grid {
-                let y = min + (max - min) * i as f64 / (grid - 1) as f64;
-                let mut sum = 0.0;
-                for value in &values {
-                    let z = (y - value) / bw;
-                    sum += (-0.5 * z * z).exp();
-                }
-                densities.push((y, sum / values.len() as f64));
-            }
-            let max_density = densities.iter().map(|(_, d)| *d).fold(0.0_f64, f64::max).max(1e-12);
-            let mut right: Vec<(f64, f64)> =
-                densities.iter().map(|(y, d)| (pos + half * d / max_density, *y)).collect();
-            let mut left: Vec<(f64, f64)> =
-                densities.iter().rev().map(|(y, d)| (pos - half * d / max_density, *y)).collect();
-            let mut polygon = Vec::with_capacity(right.len() + left.len());
-            polygon.append(&mut right);
-            polygon.append(&mut left);
-            let clipped = mapper.clip_polygon(&polygon);
+            let clipped = mapper.clip_polygon(&curve.polygon);
             if clipped.len() >= 3 {
                 draw_filled_polygon(ctx, &clipped, with_alpha(self.color, self.fill_alpha));
                 let mut ring = clipped.clone();
@@ -218,9 +298,8 @@ impl PlotItem for ViolinItem {
                 ctx.draw_path(&path, self.line_width, self.color);
             }
             if self.show_median {
-                let median = Self::median(&values);
                 if let Some((a, b)) =
-                    mapper.clip_segment((pos - half, median), (pos + half, median))
+                    mapper.clip_segment((pos - half, curve.median), (pos + half, curve.median))
                 {
                     ctx.draw_line(
                         to_core_point(a),
@@ -299,5 +378,36 @@ mod tests {
         item.set_show_median(false);
         item.set_visible(false);
         assert!(!item.is_visible());
+    }
+
+    #[test]
+    fn density_cache_is_reused_and_invalidated_by_setters() {
+        let samples = vec![ViolinSample::new(2.0, vec![10.0, 20.0, 30.0, 40.0, 50.0])];
+        let mut item = ViolinItem::new("v", samples);
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(first.commands, second.commands);
+        assert_eq!(item.cache.borrow().rebuilds, 1, "unchanged redraw reuses cached density");
+        assert!(item.bounding_rect().is_some());
+        assert_eq!(item.cache.borrow().rebuilds, 1, "bounds reuse the cached shapes");
+        let first_polygon = item.cache.borrow().curves[0].polygon.clone();
+
+        item.set_bandwidth(Some(1.0));
+        let mut third = MemoryChartContext::default();
+        item.draw(&map, &mut third);
+        assert_eq!(item.cache.borrow().rebuilds, 2);
+        assert_ne!(item.cache.borrow().curves[0].polygon, first_polygon);
+
+        item.set_half_width(0.5);
+        assert!(item.bounding_rect().is_some());
+        assert_eq!(item.cache.borrow().rebuilds, 3);
+        item.set_samples(vec![ViolinSample::new(6.0, vec![1.0, 2.0, 3.0, 4.0])]);
+        let bounds = item.bounding_rect().expect("updated bounds");
+        assert_eq!(item.cache.borrow().rebuilds, 4);
+        assert!(bounds.0 < 6.0 && bounds.1 == 1.0);
     }
 }

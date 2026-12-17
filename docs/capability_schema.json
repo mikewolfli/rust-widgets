@@ -43853,6 +43853,15 @@
         "constraints": [    ]
       },
       {
+        "name": "match_count",
+        "kind": "uint",
+        "readable": true,
+        "writable": false,
+        "tokens": [],
+        "default": 0,
+        "constraints": [    ]
+      },
+      {
         "name": "match_mode",
         "kind": "enum",
         "readable": true,

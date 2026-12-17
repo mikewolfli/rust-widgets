@@ -62,6 +62,32 @@ const SETTLE_TICK_MS: u32 = 16;
 /// The most settle ticks spent on one control (the same bound the parent exporter uses).
 const MAX_SETTLE_TICKS: usize = 64;
 
+/// Companion controls that are only meaningful inside a host control.
+///
+/// They are not exported as standalone pictures: the gallery shows the composed host
+/// (`map_view`, `media_player`, `gantt_widget`, `web_engine_view`, `terminal_view`,
+/// `diff_viewer`, `kanban_board`) instead, matching the composite-only gallery contract.
+const COMPANION_CONTROLS: &[&str] = &[
+    "chapter_list_panel",
+    "compass",
+    "dependency_editor",
+    "diff_file_list",
+    "gantt_task_grid",
+    "kanban_card_view",
+    "kanban_column_header",
+    "map_marker_detail",
+    "media_scrubber",
+    "media_transport_bar",
+    "scale_bar",
+    "subtitle_bar",
+    "terminal_find_bar",
+    "tile_loader",
+    "timeline_axis",
+    "web_find_bar",
+    "web_history_panel",
+    "zoom_control",
+];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Serialises against any other test or probe that switches the process-wide theme.
     let _guard = theme_test_guard();
@@ -72,8 +98,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let parent = WidgetFactory::new_with_defaults();
     let parent_names: std::collections::HashSet<&str> = parent.widget_names().into_iter().collect();
     let factory = WidgetFactory::new_with_extensions(&[rust_widgets_suites::install])?;
-    let mut names: Vec<&'static str> =
-        factory.widget_names().into_iter().filter(|name| !parent_names.contains(name)).collect();
+    let mut names: Vec<&'static str> = factory
+        .widget_names()
+        .into_iter()
+        .filter(|name| !parent_names.contains(name) && !COMPANION_CONTROLS.contains(name))
+        .collect();
     names.sort_unstable();
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(OUTPUT_DIR_RELATIVE);

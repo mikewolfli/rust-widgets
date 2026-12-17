@@ -7,6 +7,19 @@ use rust_widgets::core::Color;
 
 use super::style_palette::{StylePalette, StyleRole};
 
+/// Gallery series palette: purple, steel blue, gold, then the remaining
+/// distinguishable colours the gallery uses for multi-series plots.
+pub const GALLERY_SERIES_PALETTE: [Color; 8] = [
+    Color::rgb(150, 60, 190),
+    Color::rgb(70, 130, 180),
+    Color::rgb(255, 215, 0),
+    Color::rgb(214, 39, 40),
+    Color::rgb(44, 160, 44),
+    Color::rgb(255, 127, 14),
+    Color::rgb(148, 103, 189),
+    Color::rgb(127, 127, 127),
+];
+
 /// A complete 2D plotting theme that maps semantic roles to a [`StylePalette`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotTheme {
@@ -125,6 +138,28 @@ impl PlotTheme {
             fill: Color::rgba(0, 255, 255, 96),
             stroke: Color::rgb(255, 255, 0),
             highlight: Color::rgb(255, 128, 0),
+        }
+    }
+
+    /// Gallery-style preset: white canvas, light grey grid, serif-friendly dark ink and
+    /// the purple/blue/gold series palette used by the chart gallery.
+    pub fn gallery() -> Self {
+        Self {
+            name: "gallery",
+            background: Color::rgb(255, 255, 255),
+            plot_background: Color::rgb(255, 255, 255),
+            grid: Color::rgb(200, 200, 200),
+            axis: Color::rgb(40, 40, 40),
+            text: Color::rgb(20, 20, 20),
+            legend_background: Color::rgba(255, 255, 255, 220),
+            legend_text: Color::rgb(20, 20, 20),
+            curve: Color::rgb(70, 130, 180),
+            bar: Color::rgb(150, 60, 190),
+            marker: Color::rgb(230, 85, 13),
+            zone: Color::rgba(255, 215, 0, 64),
+            fill: Color::rgba(70, 130, 180, 96),
+            stroke: Color::rgb(70, 130, 180),
+            highlight: Color::rgb(214, 39, 40),
         }
     }
 

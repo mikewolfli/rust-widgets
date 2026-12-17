@@ -70,6 +70,16 @@ def pairs() -> None:
     print(_table_len(r"PAIRS[^=]*=\s*&\[(.*?)\];"))
 
 
+def companions() -> None:
+    """Prints the number of companion controls exported only inside pair scenes."""
+    src = pathlib.Path(EXPORTER).read_text(encoding="utf-8")
+    match = re.search(r"COMPANION_CONTROLS[^=]*=\s*&\[(.*?)\];", src, re.DOTALL)
+    if match is None:
+        print(0)
+        return
+    print(len(re.findall(r'"([^"]+)"', match.group(1))))
+
+
 def _exempted(path: str) -> set:
     """The first whitespace-separated field of each non-comment line of an exemption table.
 
@@ -197,6 +207,16 @@ def same() -> None:
         name = path.name[: -len(".svg")]
         if name in extra_state:
             continue
+        companions = set()
+        match_comp = re.search(
+            r"COMPANION_CONTROLS[^=]*=\s*&\[(.*?)\];",
+            pathlib.Path(EXPORTER).read_text(encoding="utf-8"),
+            re.S,
+        )
+        if match_comp:
+            companions = set(re.findall(r'"([^"]+)"', match_comp.group(1)))
+        if name in companions:
+            continue
         # The icon sheets are a pair by file name, but they are not a *control*: `control.md` does
         # not list them and the theme-blind tables do not apply to them. Their pair is checked by
         # `tests/icon_census_test.rs` and by the fact that step 3 regenerates both files from one
@@ -229,6 +249,7 @@ COMMANDS = {
     "default-features": default_features,
     "extras": extras,
     "pairs": pairs,
+    "companions": companions,
     "empty": empty,
     "same": same,
 }

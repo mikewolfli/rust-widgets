@@ -30,6 +30,8 @@ use super::lines::{Label3D, Line3D, ProjectedLabel3D, ProjectedLineSegment3D};
 use super::scatter::{ProjectedScatterPoint, Scatter3D};
 use core::cell::RefCell;
 use core::fmt;
+use core::ops::Deref;
+use rust_widgets::compat::Arc;
 use rust_widgets::core::{Color, Rect, Size};
 use rust_widgets::gpu::GpuBackendTier;
 
@@ -259,6 +261,49 @@ impl Chart3DLabelItem {
     }
 }
 
+/// A shared, immutable list of projected frame primitives.
+///
+/// A cache hit hands each frame the same reference-counted projection instead of copying every
+/// vertex, colour and segment. The wrapper dereferences to a slice, so readers keep the same
+/// indexing, iteration and length behaviour the previous `Vec` fields had.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectedList<T>(Arc<[T]>);
+
+impl<T> ProjectedList<T> {
+    /// Builds a shared list from an owned vector without copying its items.
+    pub fn from_vec(values: Vec<T>) -> Self {
+        Self(Arc::<[T]>::from(values))
+    }
+
+    /// The projected items as a borrowed slice.
+    pub fn as_slice(&self) -> &[T] {
+        &self.0
+    }
+
+    /// Whether both lists share the same backing allocation.
+    #[cfg(test)]
+    fn shares_storage(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T> Deref for ProjectedList<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.0
+    }
+}
+
+impl<'a, T> IntoIterator for &'a ProjectedList<T> {
+    type Item = &'a T;
+    type IntoIter = core::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 /// Snapshot of one projected frame produced by [`Chart3D::render_frame`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chart3DFrame {
@@ -277,13 +322,13 @@ pub struct Chart3DFrame {
     /// Clear colour.
     pub background: Color,
     /// Projected triangles of all visible items.
-    pub triangles: Vec<ProjectedTriangle>,
+    pub triangles: ProjectedList<ProjectedTriangle>,
     /// Projected scatter points of all visible scatter items.
-    pub scatter_points: Vec<ProjectedScatterPoint>,
+    pub scatter_points: ProjectedList<ProjectedScatterPoint>,
     /// Projected line segments of all visible line items.
-    pub line_segments: Vec<ProjectedLineSegment3D>,
+    pub line_segments: ProjectedList<ProjectedLineSegment3D>,
     /// Projected labels of all visible label items.
-    pub labels: Vec<ProjectedLabel3D>,
+    pub labels: ProjectedList<ProjectedLabel3D>,
     /// Parent GPU tier observed through `rust_widgets::gpu::shared_selection`.
     pub gpu_tier: Option<GpuBackendTier>,
     /// Always `false`: this crate performs projection, not pixel rasterization.
@@ -389,10 +434,10 @@ struct ProjectionKey {
 #[derive(Debug, Clone, PartialEq)]
 struct ProjectionCache {
     key: ProjectionKey,
-    triangles: Vec<ProjectedTriangle>,
-    scatter_points: Vec<ProjectedScatterPoint>,
-    line_segments: Vec<ProjectedLineSegment3D>,
-    labels: Vec<ProjectedLabel3D>,
+    triangles: ProjectedList<ProjectedTriangle>,
+    scatter_points: ProjectedList<ProjectedScatterPoint>,
+    line_segments: ProjectedList<ProjectedLineSegment3D>,
+    labels: ProjectedList<ProjectedLabel3D>,
 }
 
 /// 3D chart container: view, lighting, render loop and item list.
@@ -853,6 +898,10 @@ impl Chart3D {
             }
         }
 
+        let triangles = ProjectedList::from_vec(triangles);
+        let scatter_points = ProjectedList::from_vec(scatter_points);
+        let line_segments = ProjectedList::from_vec(line_segments);
+        let labels = ProjectedList::from_vec(labels);
         *self.projection_cache.borrow_mut() = Some(ProjectionCache {
             key,
             triangles: triangles.clone(),
@@ -1093,5 +1142,26 @@ mod tests {
         assert_eq!(tiers[0], GpuBackendTier::Primary);
         assert!(!GpuBackendTier::Primary.is_degraded());
         assert!(GpuBackendTier::Software.is_degraded());
+    }
+
+    #[test]
+    fn repeated_frames_share_the_cached_projection_storage() {
+        let mut chart = Chart3D::new().with_viewport(Rect::new(0, 0, 100, 100));
+        chart.add_mesh("cube", cube_mesh());
+        let target = Size::new(100, 100);
+
+        let first = chart.render_frame(target).unwrap();
+        let second = chart.render_frame(target).unwrap();
+        assert_eq!(second.frame_index, 2);
+        assert!(first.triangles.shares_storage(&second.triangles));
+        assert!(first.scatter_points.shares_storage(&second.scatter_points));
+        assert!(first.line_segments.shares_storage(&second.line_segments));
+        assert!(first.labels.shares_storage(&second.labels));
+        assert_eq!(first.triangles.as_slice(), second.triangles.as_slice());
+
+        chart.items_mut()[0].visible = false;
+        let rebuilt = chart.render_frame(target).unwrap();
+        assert!(!first.triangles.shares_storage(&rebuilt.triangles));
+        assert!(rebuilt.triangles.is_empty(), "a hidden item projects no triangles");
     }
 }

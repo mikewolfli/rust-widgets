@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="140" viewBox="0 0 160 140">
-<text x="12" y="20.80" fill="#1E1E1E" fill-opacity="1.000" font-size="11.00" font-family="sans-serif">Temperature</text>
+<text x="12" y="20.80" fill="#1E1E1E" fill-opacity="1.000" font-size="11.00" font-family="serif">Temperature</text>
 <line x1="11" y1="28" x2="11" y2="130" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
 <line x1="11" y1="130" x2="16" y2="130" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="18" y="133.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">0</text>
+<text x="18" y="133.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="serif">0</text>
 <line x1="11" y1="105" x2="16" y2="105" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="18" y="108.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">25</text>
+<text x="18" y="108.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="serif">25</text>
 <line x1="11" y1="79" x2="16" y2="79" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="18" y="82.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">50</text>
+<text x="18" y="82.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="serif">50</text>
 <line x1="11" y1="54" x2="16" y2="54" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="18" y="57.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">75</text>
+<text x="18" y="57.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="serif">75</text>
 <line x1="11" y1="28" x2="16" y2="28" stroke="#5A5A5A" stroke-opacity="1.000" stroke-width="1.00" />
-<text x="18" y="31.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">100</text>
+<text x="18" y="31.00" fill="#373737" fill-opacity="1.000" font-size="10.00" font-family="serif">100</text>
 </svg>

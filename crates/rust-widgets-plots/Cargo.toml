@@ -93,3 +93,8 @@ required-features = ["figure"]
 name = "spatial3d_demo"
 path = "examples/spatial3d_demo/main.rs"
 required-features = ["spatial3d"]
+
+[[example]]
+name = "items_gallery"
+path = "examples/items_gallery.rs"
+required-features = ["interact"]

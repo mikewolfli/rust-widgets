@@ -105,6 +105,7 @@ const TERMINAL_VIEW_EVENTS: &[EventSchema] = &[
     EventSchema { name: "output_received", payload: Some(K::String), shape: Some(S::Scalar) },
     EventSchema { name: "resized", payload: Some(K::UInt), shape: Some(S::Tuple2) },
     EventSchema { name: "selection_changed", payload: Some(K::Bool), shape: Some(S::Scalar) },
+    EventSchema { name: "find_requested", payload: None, shape: None },
 ];
 
 /// `diff_viewer`'s published events.

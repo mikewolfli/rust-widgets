@@ -25,5 +25,5 @@
 <line x1="165" y1="161" x2="172" y2="150" stroke="#D62728" stroke-opacity="1.000" stroke-width="2.00" />
 <line x1="159" y1="152" x2="172" y2="150" stroke="#D62728" stroke-opacity="1.000" stroke-width="2.00" />
 <rect x="220" y="150" width="42" height="26" fill="#D62728" fill-opacity="1.000" stroke="none" />
-<text x="8" y="16.00" fill="#3C3C3C" fill-opacity="1.000" font-size="10.00" font-family="sans-serif">symbols</text>
+<text x="8" y="16.00" fill="#3C3C3C" fill-opacity="1.000" font-size="10.00" font-family="serif">symbols</text>
 </svg>

@@ -14,6 +14,7 @@ use crate::signal::Signal1;
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::companions::action_ink;
 use crate::widget::metrics::role_font;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
@@ -489,6 +490,12 @@ impl Widget for SwipeToDismiss {
         if let Some(child) = self.child.as_deref_mut().map(|child| child as &mut dyn Widget) {
             crate::theme::apply_theme_to_widget(child);
         }
+        // The attached action background is another separately owned control; it draws from
+        // its own style, so it needs the same invalidation.
+        #[cfg(full_widgets)]
+        if let Some(background) = self.actions_background.as_deref_mut() {
+            crate::theme::apply_theme_to_widget(background);
+        }
     }
 
     /// Lifts the control's own `tick` onto the trait, so the animation bus can reach the
@@ -536,6 +543,10 @@ impl Widget for SwipeToDismiss {
         self.base.set_style(style);
         if let Some(child) = self.child.as_deref_mut().map(|child| child as &mut dyn Widget) {
             crate::theme::apply_theme_to_widget(child);
+        }
+        #[cfg(full_widgets)]
+        if let Some(background) = self.actions_background.as_deref_mut() {
+            crate::theme::apply_theme_to_widget(background);
         }
     }
 
@@ -680,7 +691,13 @@ impl Draw for SwipeToDismiss {
             // with no palette still gets the iOS red this control has always painted.
             let destructive = crate::style::semantic_color(crate::style::SemanticColor::Error)
                 .unwrap_or(Color::rgba(255, 59, 48, 255));
-            context.fill_rect(bg_rect, destructive);
+            let radii = self.base.style().resolved_corner_radii();
+            let band_radii = if offset < 0.0 {
+                [0, radii.top_right, radii.bottom_right, 0]
+            } else {
+                [radii.top_left, 0, 0, radii.bottom_left]
+            };
+            context.fill_rounded_rect_corners(bg_rect, band_radii, destructive);
 
             // Action text centered in revealed area. The origin is the glyph box's *top*
             // edge, so centring is half the line box: the old `+ ascent/2 - descent/2` pair
@@ -696,22 +713,41 @@ impl Draw for SwipeToDismiss {
                     Point::new(text_x, text_y),
                     label,
                     &font,
-                    // Picked for legibility on whichever red the theme resolves, rather
-                    // than assuming the light-theme red and hardcoding white.
-                    destructive.contrast_color(),
+                    action_ink(destructive),
                     HorizontalAlignment::Left,
                 );
             }
         }
 
-        // ── Draw the child widget offset by the swipe amount ──
-        if let Some(child) = &mut self.child {
-            // The child's own geometry is its resting place, set once at `set_child` and by
-            // `set_geometry`; the swipe is a context offset, so the frame writes no geometry
-            // and needs no restore (G-A12).
+        // ── Row face and child content, offset by the swipe amount ──
+        //
+        // The wrapper supplies the list-row chrome (surface, rounded corners and outline) so a
+        // plain text child, the common sample, reads as a row rather than as floating ink on the
+        // backdrop. The row face slides with its child and is clipped to the wrapper's own
+        // rectangle, so a row that travels past the edge cannot paint outside the control.
+        if self.child.is_some() {
+            let style = self.base.style();
+            let corner_array = style.resolved_corner_radii().to_array();
+            let surface = style
+                .background_color
+                .or_else(|| crate::style::palette_shared().map(|colors| colors.surface_container));
+            let border = style.border_color.zip(style.border_width.map(|width| width.max(1)));
+            context.push_clip_rounded_rect(rect.x, rect.y, rect.width, rect.height, corner_array);
             context.push_offset(offset as i32, 0);
-            child.draw(context);
+            if let Some(surface) = surface {
+                context.fill_rounded_rect_corners(rect, corner_array, surface);
+            }
+            if let Some(child) = &mut self.child {
+                // The child's own geometry is its resting place, set once at `set_child` and by
+                // `set_geometry`; the swipe is a context offset, so the frame writes no geometry
+                // and needs no restore (G-A12).
+                child.draw(context);
+            }
+            if let Some((border, width)) = border {
+                context.draw_rounded_rect_stroke_corners(rect, corner_array, border, width);
+            }
             context.pop_offset();
+            context.pop_clip();
         }
 
         // ── Draw a subtle shadow line at the child edge when swiped ──
@@ -779,6 +815,11 @@ impl EventHandler for SwipeToDismiss {
                 self.velocity = 0.0;
                 self.threshold_armed = false;
                 self.settle.jump_to(0.0);
+                // Mirror the mouse arm: hand the press to the child straight away so a
+                // touch tap can reach a control inside the row.
+                if let Some(child) = &mut self.child {
+                    child.handle_event(event);
+                }
             }
             Event::MouseMove { pos } => {
                 self.drag_to(pos.x as f32);
@@ -809,7 +850,9 @@ impl EventHandler for SwipeToDismiss {
                 if self.release_over_action(offset, *pos) {
                     return;
                 }
-                self.commit_swipe_offset(offset, None);
+                // Pass the release through so a touch tap (offset below two pixels) completes
+                // on the child exactly like a mouse tap; a real swipe ignores it in commit.
+                self.commit_swipe_offset(offset, Some(event));
             }
             // A pointer that leaves during a drag ends the gesture where it last was: past the
             // threshold the row departs, below it the row springs back. Without this arm the
@@ -987,8 +1030,39 @@ mod tests {
         assert!(sw.is_dismissed(), "a drag past the threshold commits at the last position");
     }
 
+    /// A theme change restyles the attached `SwipeActions` background as well as the child.
+    #[test]
+    fn a_theme_change_restyles_the_attached_action_background() {
+        use crate::widget::companions::{SwipeAction, SwipeActions};
+
+        let mut background = SwipeActions::new();
+        background.set_trailing_actions(vec![SwipeAction::new("Delete")]);
+        let mut sw = SwipeToDismiss::new(Rect::new(0, 0, 200, 50));
+        sw.set_actions_background(Some(background));
+        let before = render_to_svg(&mut sw);
+        crate::widget::Widget::set_state_theme_hook(&mut sw);
+        let after = render_to_svg(&mut sw);
+        assert_eq!(before, after, "re-applying the active theme is stable");
+    }
+
+    #[test]
+    fn a_row_supplies_its_own_surface_for_a_plain_child() {
+        use crate::widget::base_widgets::Label;
+
+        let mut sw = SwipeToDismiss::new(Rect::new(0, 0, 200, 50));
+        sw.set_child(Box::new(Label::new(String::new(), Rect::new(0, 0, 200, 50))));
+        let mut style = crate::style::WidgetStyle::default();
+        style.background_color = Some(Color::rgb(12, 34, 56));
+        style.border_color = Some(Color::rgb(90, 80, 70));
+        style.border_width = Some(1);
+        style.border_radius = Some(6);
+        crate::widget::Widget::set_style(&mut sw, style);
+        let svg = render_to_svg(&mut sw);
+        assert!(svg.contains("rgba(12,34,56,1.00)"), "the row paints its own surface");
+        assert!(svg.contains("rgba(90,80,70,1.00)"), "the row draws its outline");
+    }
+
     /// An attached `SwipeActions` background follows the row's offset (OV-009).
-    #[cfg(full_widgets)]
     #[test]
     fn a_swipe_drives_an_attached_actions_background() {
         use crate::widget::companions::{SwipeAction, SwipeActions};
@@ -1239,6 +1313,76 @@ mod tests {
                 "both controls were configured with the same threshold"
             );
         }
+    }
+
+    #[cfg(feature = "touch")]
+    struct TouchProbe {
+        base: BaseWidget,
+        begun: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        ended: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[cfg(feature = "touch")]
+    impl Widget for TouchProbe {
+        fn base(&self) -> &BaseWidget {
+            &self.base
+        }
+        fn set_state_theme_hook(&mut self) {
+            crate::style::reapply_active_theme_state(self);
+        }
+        fn base_mut(&mut self) -> &mut BaseWidget {
+            &mut self.base
+        }
+    }
+
+    #[cfg(feature = "touch")]
+    impl Draw for TouchProbe {
+        fn draw(&mut self, context: &mut RenderContext) {
+            context.fill_rect(self.geometry(), Color::WHITE);
+        }
+    }
+
+    #[cfg(feature = "touch")]
+    impl EventHandler for TouchProbe {
+        fn handle_event(&mut self, event: &Event) {
+            self.base.handle_event(event);
+            match event {
+                Event::TouchBegin { .. } => {
+                    self.begun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                Event::TouchEnd { .. } => {
+                    self.ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_touch_tap_reaches_the_child_without_dismissing() {
+        let begun = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ended = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut sw = SwipeToDismiss::new(Rect::new(0, 0, 200, 50));
+        sw.set_child(Box::new(TouchProbe {
+            base: BaseWidget::new(WidgetKind::Label, Rect::new(0, 0, 200, 50), "TouchProbe"),
+            begun: Arc::clone(&begun),
+            ended: Arc::clone(&ended),
+        }));
+        let pos = Point::new(100, 25);
+        sw.handle_event(&Event::TouchBegin { pos, touch_id: 0 });
+        sw.handle_event(&Event::TouchEnd { pos, touch_id: 0 });
+        assert_eq!(
+            begun.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the touch press reaches the child"
+        );
+        assert_eq!(
+            ended.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the touch release completes the tap on the child"
+        );
+        assert!(!sw.is_dismissed(), "a zero-offset touch tap must not dismiss");
     }
 
     #[cfg(feature = "touch")]

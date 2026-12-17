@@ -79,6 +79,12 @@ pub struct KanbanBoard {
     /// [`Self::card_moved`] keeps its published single-card payload; this companion reports the
     /// batch a multi-selection drop produced without redefining that signal.
     pub cards_moved: Signal1<Vec<String>>,
+    /// Emitted when a keyboard action flips the focused card's done flag, with its new value.
+    ///
+    /// The card-view companion publishes the same event; the board emits it from the
+    /// Delete-key path so a keyboard-only host observes the change without reaching into the
+    /// model.
+    pub card_done_toggled: Signal1<bool>,
     /// The drag proxy this board keeps in step, when one is attached.
     pub(super) drag_ghost: Option<DragGhostBinding>,
     /// The per-column count badge, reused across columns and frames.
@@ -161,6 +167,11 @@ impl Widget for KanbanBoard {
                     v.iter().map(|id| CapabilityValue::String(id.clone())).collect(),
                 )
             })),
+            "card_done_toggled" => {
+                Some(EventSignalRef::mapped("card_done_toggled", &self.card_done_toggled, |v| {
+                    CapabilityValue::Bool(*v)
+                }))
+            }
             "selection_changed" => {
                 Some(EventSignalRef::mapped("selection_changed", &self.selection_changed, |v| {
                     CapabilityValue::Tuple(
@@ -275,6 +286,7 @@ impl KanbanBoard {
             card_hovered: Signal1::new(),
             selection_changed: Signal1::new(),
             cards_moved: Signal1::new(),
+            card_done_toggled: Signal1::new(),
             drag_ghost: None,
             badge_scratch: String::new(),
         }

@@ -11,6 +11,8 @@ use super::chart::PolarChart;
 /// Result of a polar nearest-point pick.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PolarPick {
+    /// Index of the owning item in the chart's registration order.
+    pub item_index: usize,
     /// Title of the item that owns the point.
     pub item: String,
     /// Index of the point within the item's pick list.
@@ -41,7 +43,7 @@ impl PolarChart {
         let layout = self.layout();
         let mapper = layout.mapper();
         let mut best: Option<PolarPick> = None;
-        for item in self.items() {
+        for (item_index, item) in self.items().iter().enumerate() {
             if !item.is_visible() {
                 continue;
             }
@@ -71,8 +73,14 @@ impl PolarChart {
                 continue;
             };
             let distance = hit.distance as f32;
-            let candidate =
-                PolarPick { item: item.title().to_string(), index, point, pixel: mapped, distance };
+            let candidate = PolarPick {
+                item_index,
+                item: item.title().to_string(),
+                index,
+                point,
+                pixel: mapped,
+                distance,
+            };
             if best.as_ref().is_none_or(|current| candidate.distance < current.distance) {
                 best = Some(candidate);
             }

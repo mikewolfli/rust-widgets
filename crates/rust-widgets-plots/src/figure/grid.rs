@@ -5,6 +5,9 @@
 
 use rust_widgets::core::Rect;
 
+/// Version tag of the blob produced by [`FigureGrid::save_state`].
+pub(crate) const FIGURE_GRID_STATE_VERSION: u8 = 1;
+
 /// Errors reported by figure containers and layouts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FigureError {
@@ -185,6 +188,98 @@ impl FigureGrid {
         let (x, width) = column_spans[column];
         Some(Rect::new(x, y, width, height))
     }
+
+    /// Serialises the grid shape and row/column ratios for session restore.
+    ///
+    /// The blob is versioned and records the dimensions first, so restoring into a differently
+    /// shaped grid is rejected rather than binding saved weights to another layout.
+    pub fn save_state(&self) -> Vec<u8> {
+        let mut state = Vec::with_capacity(
+            1 + 4 + 4 + 4 + self.row_ratios.len() * 8 + 4 + self.column_ratios.len() * 8,
+        );
+        state.push(FIGURE_GRID_STATE_VERSION);
+        state.extend_from_slice(&(self.rows as u32).to_le_bytes());
+        state.extend_from_slice(&(self.columns as u32).to_le_bytes());
+        state.extend_from_slice(&(self.row_ratios.len() as u32).to_le_bytes());
+        for ratio in &self.row_ratios {
+            state.extend_from_slice(&ratio.to_bits().to_le_bytes());
+        }
+        state.extend_from_slice(&(self.column_ratios.len() as u32).to_le_bytes());
+        for ratio in &self.column_ratios {
+            state.extend_from_slice(&ratio.to_bits().to_le_bytes());
+        }
+        state
+    }
+
+    /// Restores row and column ratios from a blob produced by [`Self::save_state`].
+    ///
+    /// Returns `false` when the blob is malformed, uses another version, was written for a
+    /// differently shaped grid, or contains a non-positive/non-finite ratio. Every rejection
+    /// leaves the existing grid untouched.
+    pub fn restore_state(&mut self, state: &[u8]) -> bool {
+        let Some((rows, columns, row_ratios, column_ratios)) = decode_state(state) else {
+            return false;
+        };
+        if rows != self.rows || columns != self.columns {
+            return false;
+        }
+        if validate_ratios("row", &row_ratios, self.rows).is_err()
+            || validate_ratios("column", &column_ratios, self.columns).is_err()
+        {
+            return false;
+        }
+        self.row_ratios = row_ratios;
+        self.column_ratios = column_ratios;
+        true
+    }
+}
+
+fn decode_state(state: &[u8]) -> Option<(usize, usize, Vec<f64>, Vec<f64>)> {
+    let mut cursor = 0usize;
+    let version = *state.get(cursor)?;
+    cursor += 1;
+    if version != FIGURE_GRID_STATE_VERSION {
+        return None;
+    }
+    let rows = read_u32(state, &mut cursor)? as usize;
+    let columns = read_u32(state, &mut cursor)? as usize;
+    if rows == 0 || columns == 0 {
+        return None;
+    }
+    let row_ratios = read_ratios(state, &mut cursor, rows)?;
+    let column_ratios = read_ratios(state, &mut cursor, columns)?;
+    if cursor != state.len() {
+        return None;
+    }
+    Some((rows, columns, row_ratios, column_ratios))
+}
+
+fn read_u32(state: &[u8], cursor: &mut usize) -> Option<u32> {
+    let end = (*cursor).checked_add(4)?;
+    let bytes = state.get((*cursor)..end)?;
+    *cursor = end;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn read_ratios(state: &[u8], cursor: &mut usize, expected: usize) -> Option<Vec<f64>> {
+    let count = read_u32(state, cursor)? as usize;
+    if count != expected {
+        return None;
+    }
+    let remaining = state.len().saturating_sub(*cursor);
+    if count.checked_mul(8)? > remaining {
+        return None;
+    }
+    let mut ratios = Vec::with_capacity(count);
+    for _ in 0..count {
+        let end = (*cursor).checked_add(8)?;
+        let bytes = state.get((*cursor)..end)?;
+        *cursor = end;
+        ratios.push(f64::from_le_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ]));
+    }
+    Some(ratios)
 }
 
 fn validate_ratios(axis: &'static str, ratios: &[f64], expected: usize) -> Result<(), FigureError> {
@@ -292,5 +387,51 @@ mod tests {
                 assert_eq!(cell.height, 0);
             }
         }
+    }
+
+    #[test]
+    fn state_round_trips_row_and_column_ratios() {
+        let grid = FigureGrid::with_ratios(2, 2, vec![1.5, 2.5], vec![3.0, 1.0]).expect("valid");
+        let saved = grid.save_state();
+        let mut restored = FigureGrid::new(2, 2).expect("valid");
+        assert!(restored.restore_state(&saved));
+        assert_eq!(restored.row_ratios(), &[1.5, 2.5]);
+        assert_eq!(restored.column_ratios(), &[3.0, 1.0]);
+        assert_eq!(restored.save_state(), saved);
+    }
+
+    #[test]
+    fn state_rejects_invalid_blobs_without_mutating_the_grid() {
+        let source = FigureGrid::with_ratios(2, 2, vec![1.0, 3.0], vec![2.0, 1.0]).expect("valid");
+        let saved = source.save_state();
+        let mut grid =
+            FigureGrid::with_ratios(2, 2, vec![2.0, 2.0], vec![2.0, 2.0]).expect("valid");
+
+        assert!(!grid.restore_state(&[]));
+        assert!(!grid.restore_state(&saved[..saved.len() - 1]));
+        let mut wrong_version = saved.clone();
+        wrong_version[0] = 99;
+        assert!(!grid.restore_state(&wrong_version));
+        let mut trailing = saved.clone();
+        trailing.push(0);
+        assert!(!grid.restore_state(&trailing));
+
+        let mut different_shape = FigureGrid::new(3, 2).expect("valid");
+        assert!(!different_shape.restore_state(&saved));
+        assert_eq!(different_shape.row_ratios(), &[1.0, 1.0, 1.0]);
+
+        let mut zero_ratio = saved.clone();
+        let row_ratio_offset = 1 + 4 + 4 + 4;
+        zero_ratio[row_ratio_offset..row_ratio_offset + 8]
+            .copy_from_slice(&0.0f64.to_bits().to_le_bytes());
+        assert!(!grid.restore_state(&zero_ratio));
+
+        let mut nan_ratio = saved.clone();
+        nan_ratio[row_ratio_offset..row_ratio_offset + 8]
+            .copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
+        assert!(!grid.restore_state(&nan_ratio));
+
+        assert_eq!(grid.row_ratios(), &[2.0, 2.0]);
+        assert_eq!(grid.column_ratios(), &[2.0, 2.0]);
     }
 }

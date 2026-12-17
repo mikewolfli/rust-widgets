@@ -160,6 +160,9 @@ impl PolarItem for PolarBarItem {
     fn legend_label(&self) -> Option<&str> {
         self.legend.as_deref()
     }
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.color)
+    }
     fn pick_points(&self) -> Vec<PolarPoint> {
         self.bars
             .iter()

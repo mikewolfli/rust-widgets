@@ -571,7 +571,6 @@ impl Draw for TooltipManager {
             let (surface, ink) = surface_ink(style);
             let font = effective_font(style);
             let measured = self.preferred_size_for_draw(context);
-            let _ = font;
             let width = measured.width.min(self.max_width).max(24);
             let height = measured.height.max(16) + 8;
             let origin = if self.follow_pointer {

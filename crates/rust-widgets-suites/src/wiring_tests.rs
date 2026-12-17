@@ -63,6 +63,18 @@ fn suite_factory() -> WidgetFactory {
 ///
 /// All rows are checked before the assertion fires, so one run names every control that fails
 /// instead of stopping at the first.
+#[cfg_attr(
+    not(any(
+        feature = "form",
+        feature = "webview",
+        feature = "finance",
+        feature = "maps",
+        feature = "project",
+        feature = "devtools",
+        feature = "media-playback"
+    )),
+    allow(dead_code)
+)]
 fn assert_group(
     factory: &mut WidgetFactory,
     group: &str,
@@ -111,6 +123,18 @@ fn assert_group(
 /// WV-04(b): the same gate the event rows get, for the read direction — and for a read-only row,
 /// the write direction must be refused. `event_signal_dyn` answering is no evidence that a
 /// schema row a designer will show can be read, which is how WV-03 landed.
+#[cfg_attr(
+    not(any(
+        feature = "form",
+        feature = "webview",
+        feature = "finance",
+        feature = "maps",
+        feature = "project",
+        feature = "devtools",
+        feature = "media-playback"
+    )),
+    allow(dead_code)
+)]
 fn assert_properties(
     factory: &mut WidgetFactory,
     group: &str,
@@ -152,6 +176,18 @@ fn assert_properties(
     }
 }
 
+#[cfg_attr(
+    not(any(
+        feature = "form",
+        feature = "webview",
+        feature = "finance",
+        feature = "maps",
+        feature = "project",
+        feature = "devtools",
+        feature = "media-playback"
+    )),
+    allow(unused_mut, unused_variables)
+)]
 #[test]
 fn every_published_suite_event_resolves_on_its_control() {
     let mut factory = suite_factory();
@@ -181,6 +217,18 @@ fn every_published_suite_event_resolves_on_its_control() {
 }
 
 /// WV-04(b): every published readable property is answered by the control that publishes it.
+#[cfg_attr(
+    not(any(
+        feature = "form",
+        feature = "webview",
+        feature = "finance",
+        feature = "maps",
+        feature = "project",
+        feature = "devtools",
+        feature = "media-playback"
+    )),
+    allow(unused_mut, unused_variables)
+)]
 #[test]
 fn every_published_suite_property_reads_on_its_control() {
     let mut factory = suite_factory();
@@ -292,6 +340,18 @@ fn every_registered_suite_control_exports_a_designer_manifest() {
     ));
 
     let mut checked = 0usize;
+    for (group, controls) in &groups {
+        for control in controls {
+            let capability = factory.capability(control).expect("registered control");
+            for property in capability.properties {
+                assert!(
+                    factory.default_property_value(control, property.name).is_ok(),
+                    "{group}: `{control}` property `{}` has no readable default",
+                    property.name
+                );
+            }
+        }
+    }
     for (group, controls) in groups {
         for control in controls {
             checked += 1;
@@ -328,7 +388,13 @@ fn every_registered_suite_control_exports_a_designer_manifest() {
 /// published where the rows were needed, or the only data entry point was a Rust method. This
 /// walks the published surface — `write_property` then `read_property` — and checks the command
 /// list names the same write, so a designer can reach it.
-#[cfg(any(feature = "finance", feature = "media-playback", feature = "webview"))]
+#[cfg(any(
+    feature = "finance",
+    feature = "media-playback",
+    feature = "webview",
+    feature = "maps",
+    feature = "project"
+))]
 #[test]
 fn the_design_time_data_carriers_round_trip() {
     use rust_widgets::widget::capability::types::CapabilityValue as V;
@@ -339,8 +405,18 @@ fn the_design_time_data_carriers_round_trip() {
     // `cargo test` fail to compile the crate at all (the wiring gate caught it).
     #[cfg(feature = "finance")]
     use crate::finance::types::BOOK_LEVEL_RECORD_SCHEMA;
+    #[cfg(feature = "finance")]
+    use crate::finance::QUOTE_RECORD_SCHEMA;
+    #[cfg(feature = "maps")]
+    use crate::maps::MAP_MARKER_SCHEMA;
     #[cfg(feature = "media-playback")]
     use crate::media_playback::chapter_list_panel::CHAPTER_RECORD_SCHEMA;
+    #[cfg(feature = "project")]
+    use crate::project::gantt::gantt_companions::DEPENDENCY_SCHEMA;
+    #[cfg(feature = "project")]
+    use crate::project::gantt::gantt_widget::GANTT_TASK_SCHEMA;
+    #[cfg(feature = "project")]
+    use crate::project::kanban_board::{KANBAN_CARD_SCHEMA, KANBAN_COLUMN_SCHEMA};
     #[cfg(feature = "webview")]
     use crate::webview::web_history_panel::HISTORY_RECORD_SCHEMA;
 
@@ -378,6 +454,178 @@ fn the_design_time_data_carriers_round_trip() {
         }
     }
 
+    // `quote_board`: the symbol-keyed rows, with the count derived from them.
+    #[cfg(feature = "finance")]
+    {
+        use rust_widgets::widget::capability::types::CapabilityAccessError;
+
+        let rows = RecordList::from_items(
+            &QUOTE_RECORD_SCHEMA,
+            vec![RecordValue::new()
+                .with("symbol", V::String("AAPL".into()))
+                .with("name", V::String("Apple".into()))
+                .with("last", V::Float(189.5))
+                .with("previous_close", V::Float(187.2))
+                .with("high", V::Float(190.4))
+                .with("low", V::Float(186.8))
+                .with("volume", V::Float(1_250_000.0))],
+        );
+        let mut board = factory.create("quote_board", rect, "").expect("the suite registers it");
+        factory
+            .write_property(board.as_mut(), "quotes", V::Records(rows))
+            .expect("quotes is writable");
+        let V::Records(read) = factory.read_property(board.as_ref(), "quotes").expect("readable")
+        else {
+            panic!("quote_board: quotes must read back as records")
+        };
+        assert_eq!(read.items().len(), 1, "quote_board: the written row must survive");
+        assert_eq!(read.items()[0].get("symbol"), Some(&V::String("AAPL".into())));
+        assert!(
+            matches!(
+                factory.invoke_command(board.as_mut(), "set_quotes"),
+                Err(CapabilityAccessError::OutOfRange)
+            ),
+            "quote_board: set_quotes must be published and reported as value-carrying"
+        );
+    }
+
+    // `map_view`: the marker list travels through MAP_MARKER_SCHEMA and derives the count.
+    #[cfg(feature = "maps")]
+    {
+        use rust_widgets::widget::capability::types::CapabilityAccessError;
+
+        let markers = RecordList::from_items(
+            &MAP_MARKER_SCHEMA,
+            vec![RecordValue::new()
+                .with("id", V::String("m1".into()))
+                .with("label", V::String("Alpha".into()))
+                .with("x", V::Float(10.0))
+                .with("y", V::Float(20.0))],
+        );
+        let mut map = factory.create("map_view", rect, "").expect("the suite registers it");
+        factory
+            .write_property(map.as_mut(), "markers", V::Records(markers))
+            .expect("markers is writable");
+        let V::Records(read) = factory.read_property(map.as_ref(), "markers").expect("readable")
+        else {
+            panic!("map_view: markers must read back as records")
+        };
+        assert_eq!(read.items().len(), 1, "map_view: the written marker must survive");
+        assert_eq!(read.items()[0].get("label"), Some(&V::String("Alpha".into())));
+        assert_eq!(factory.read_property(map.as_ref(), "marker_count"), Ok(V::UInt(1)));
+        assert!(
+            matches!(
+                factory.invoke_command(map.as_mut(), "set_markers"),
+                Err(CapabilityAccessError::OutOfRange)
+            ),
+            "map_view: set_markers must be published and reported as value-carrying"
+        );
+    }
+
+    // `gantt_widget`: the schedule as task records.
+    #[cfg(feature = "project")]
+    {
+        use rust_widgets::widget::capability::types::CapabilityAccessError;
+
+        let tasks = RecordList::from_items(
+            &GANTT_TASK_SCHEMA,
+            vec![RecordValue::new()
+                .with("id", V::String("design".into()))
+                .with("label", V::String("Design".into()))
+                .with("start", V::Int(2))
+                .with("end", V::Int(18))
+                .with("progress", V::UInt(100))],
+        );
+        let mut gantt = factory.create("gantt_widget", rect, "").expect("the suite registers it");
+        factory
+            .write_property(gantt.as_mut(), "tasks", V::Records(tasks))
+            .expect("tasks is writable");
+        let V::Records(read) = factory.read_property(gantt.as_ref(), "tasks").expect("readable")
+        else {
+            panic!("gantt_widget: tasks must read back as records")
+        };
+        assert_eq!(read.items().len(), 1, "gantt_widget: the written task must survive");
+        assert_eq!(read.items()[0].get("id"), Some(&V::String("design".into())));
+        assert_eq!(factory.read_property(gantt.as_ref(), "task_count"), Ok(V::UInt(1)));
+        assert!(
+            matches!(
+                factory.invoke_command(gantt.as_mut(), "set_tasks"),
+                Err(CapabilityAccessError::OutOfRange)
+            ),
+            "gantt_widget: set_tasks must be published and reported as value-carrying"
+        );
+    }
+
+    // `dependency_editor`: the edge list as records, with the count derived from it.
+    #[cfg(feature = "project")]
+    {
+        let edges = RecordList::from_items(
+            &DEPENDENCY_SCHEMA,
+            vec![RecordValue::new()
+                .with("predecessor", V::String("design".into()))
+                .with("successor", V::String("build".into()))
+                .with("kind", V::String("fts".into()))],
+        );
+        let mut editor =
+            factory.create("dependency_editor", rect, "").expect("the suite registers it");
+        factory
+            .write_property(editor.as_mut(), "dependency_edges", V::Records(edges))
+            .expect("dependency_edges is writable");
+        let V::Records(read) =
+            factory.read_property(editor.as_ref(), "dependency_edges").expect("readable")
+        else {
+            panic!("dependency_editor: dependency_edges must read back as records")
+        };
+        assert_eq!(read.items().len(), 1, "dependency_editor: the written edge must survive");
+        assert_eq!(read.items()[0].get("predecessor"), Some(&V::String("design".into())));
+        assert_eq!(factory.read_property(editor.as_ref(), "dependencies"), Ok(V::UInt(1)));
+    }
+
+    // `kanban_board`: columns then cards, the two flat record levels of the board.
+    #[cfg(feature = "project")]
+    {
+        use rust_widgets::widget::capability::types::CapabilityAccessError;
+
+        let columns = RecordList::from_items(
+            &KANBAN_COLUMN_SCHEMA,
+            vec![RecordValue::new()
+                .with("id", V::String("todo".into()))
+                .with("title", V::String("To do".into()))
+                .with("collapsed", V::Bool(false))],
+        );
+        let cards = RecordList::from_items(
+            &KANBAN_CARD_SCHEMA,
+            vec![RecordValue::new()
+                .with("id", V::String("c1".into()))
+                .with("title", V::String("Spec".into()))
+                .with("column", V::UInt(0))
+                .with("description", V::String("Draft the plan".into()))
+                .with("done", V::Bool(false))],
+        );
+        let mut board = factory.create("kanban_board", rect, "").expect("the suite registers it");
+        factory
+            .write_property(board.as_mut(), "columns", V::Records(columns))
+            .expect("columns is writable");
+        factory
+            .write_property(board.as_mut(), "cards", V::Records(cards))
+            .expect("cards is writable");
+        let V::Records(read) = factory.read_property(board.as_ref(), "cards").expect("readable")
+        else {
+            panic!("kanban_board: cards must read back as records")
+        };
+        assert_eq!(read.items().len(), 1, "kanban_board: the written card must survive");
+        assert_eq!(read.items()[0].get("id"), Some(&V::String("c1".into())));
+        assert_eq!(factory.read_property(board.as_ref(), "card_count"), Ok(V::UInt(1)));
+        assert_eq!(factory.read_property(board.as_ref(), "column_count"), Ok(V::UInt(1)));
+        assert!(
+            matches!(
+                factory.invoke_command(board.as_mut(), "set_cards"),
+                Err(CapabilityAccessError::OutOfRange)
+            ),
+            "kanban_board: set_cards must be published and reported as value-carrying"
+        );
+    }
+
     // `chapter_list_panel`: the rows, with the count under its own name.
     #[cfg(feature = "media-playback")]
     {
@@ -401,6 +649,44 @@ fn the_design_time_data_carriers_round_trip() {
             Ok(V::UInt(2)),
             "the count must follow the written rows"
         );
+    }
+
+    // `web_engine_view`: writable page properties round-trip, including the zoom factor.
+    #[cfg(feature = "webview")]
+    {
+        let mut view = factory.create("web_engine_view", rect, "").expect("registered");
+        factory
+            .write_property(view.as_mut(), "url", V::String("https://example.com/".into()))
+            .expect("url is writable");
+        assert_eq!(
+            factory.read_property(view.as_ref(), "url"),
+            Ok(V::String("https://example.com/".into()))
+        );
+        factory
+            .write_property(view.as_mut(), "title", V::String("Example Domain".into()))
+            .expect("title is writable");
+        assert_eq!(
+            factory.read_property(view.as_ref(), "title"),
+            Ok(V::String("Example Domain".into()))
+        );
+        factory
+            .write_property(view.as_mut(), "zoom_factor", V::Float(1.5))
+            .expect("zoom_factor is writable");
+        assert_eq!(factory.read_property(view.as_ref(), "zoom_factor"), Ok(V::Float(1.5)));
+    }
+
+    // `web_find_bar`: the query and progress counters are writable and read back.
+    #[cfg(feature = "webview")]
+    {
+        let mut bar = factory.create("web_find_bar", rect, "").expect("registered");
+        factory
+            .write_property(bar.as_mut(), "query", V::String("sample".into()))
+            .expect("query is writable");
+        assert_eq!(factory.read_property(bar.as_ref(), "query"), Ok(V::String("sample".into())));
+        factory
+            .write_property(bar.as_mut(), "match_count", V::UInt(3))
+            .expect("match_count is writable");
+        assert_eq!(factory.read_property(bar.as_ref(), "match_count"), Ok(V::UInt(3)));
     }
 
     // `web_history_panel`: sample history, and the `clear` command.

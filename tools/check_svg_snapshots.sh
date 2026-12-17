@@ -155,6 +155,9 @@ EXTRAS="$("$PYTHON" tools/svg_snapshot_check.py extras)"
 # a pair is two files, and a number written here could drift from the table that declares
 # them. A missing pair would otherwise be silently subtracted from an expected total.
 PAIRS="$("$PYTHON" tools/svg_snapshot_check.py pairs)"
+# Companion controls are composition parts: they are exported only inside pair scenes,
+# never as standalone pictures, so the standalone control count excludes them.
+COMPANIONS="$("$PYTHON" tools/svg_snapshot_check.py companions)"
 COMMITTED="$(find "$SNAPSHOT_DIR" -maxdepth 1 -name '*.svg' | wc -l)"
 # The icon sheets are counted separately, because they are a different *kind* of file: they
 # do not come from the control registry, so folding them into `CONTROLS * 2` would make the
@@ -168,12 +171,13 @@ SHEETS="$(find "$SNAPSHOT_DIR" -maxdepth 1 -name 'icon_sheet*.svg' | wc -l)"
 # the default shape says nothing about, say, `draw_win_panel_frame`'s white/grey bevel, whose whole
 # purpose is an illusion of relief and which is only ever reachable by setting the property. A total
 # of `EXTRAS` here would have made this gate report every declared extra as an unaccounted file.
-EXPECTED=$((CONTROLS * 2 + EXTRAS * 2 + PAIRS * 2 + SHEETS))
+STANDALONE=$((CONTROLS - COMPANIONS))
+EXPECTED=$((STANDALONE * 2 + EXTRAS * 2 + PAIRS * 2 + SHEETS))
 if [[ "$COMMITTED" -ne "$EXPECTED" ]]; then
-    echo "  FAIL  expected $EXPECTED committed SVGs ($CONTROLS controls x 2 appearances + $EXTRAS extra state(s) x 2 + $PAIRS companion pair(s) x 2 + $SHEETS icon sheet(s)), found $COMMITTED"
+    echo "  FAIL  expected $EXPECTED committed SVGs (($CONTROLS - $COMPANIONS companion) controls x 2 appearances + $EXTRAS extra state(s) x 2 + $PAIRS companion pair(s) x 2 + $SHEETS icon sheet(s)), found $COMMITTED"
     exit 1
 fi
-echo "  PASS  $CONTROLS controls x 2 appearances + $EXTRAS extra x 2 + $PAIRS pairs x 2 + $SHEETS icon sheet(s) = $COMMITTED files"
+echo "  PASS  $STANDALONE controls x 2 appearances + $EXTRAS extra x 2 + $PAIRS pairs x 2 + $SHEETS icon sheet(s) = $COMMITTED files"
 
 echo "[3b/5] every snapshot contains content, not just a skeleton"
 EMPTY="$("$PYTHON" tools/svg_snapshot_check.py empty)"

@@ -242,7 +242,10 @@ fn svg_snapshot_line_chart_stable() {
     // top-left passed by `ChartContext::draw_text` into the SVG text baseline
     // (`y + 0.8 * font_size`), so every text element moved down by its ascent. The
     // geometry is unchanged; the generated snapshot is the corrected rendering.
-    let expected = 9179081930127696077u64;
+    // Re-pinned for the gallery visual alignment: the SVG text face is now `serif` and the axis
+    // scale draw paints minor ticks / nice tick values, so the emitted text and tick commands
+    // changed while the chart geometry stayed the same.
+    let expected = 9755844823855905525u64;
     assert_eq!(got, expected, "line snapshot hash changed: {got}");
 }
 #[test]
@@ -273,7 +276,9 @@ fn svg_snapshot_bar_chart_stable() {
     // Same re-pin as the line chart's snapshot, for the same clamped rightmost axis label.
     // And the same y-label right-anchor re-pin: only the y-tick labels moved.
     // Re-pinned by B33-M17-01 for the same SVG text baseline conversion as the line chart.
-    let expected = 3037390058896247412u64;
+    // Re-pinned for the same gallery visual alignment as the line chart: serif text face plus
+    // minor ticks / nice tick values on the scale draw.
+    let expected = 8939361875673982396u64;
     assert_eq!(got, expected, "bar snapshot hash changed: {got}");
 }
 

@@ -75,12 +75,50 @@ impl ChartContext for SvgChartContext {
         let font_size = font_size.max(1.0);
         let baseline = pos.y as f32 + font_size * 0.8;
         self.elements.push(format!(
-            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" font-size=\"{:.2}\" font-family=\"sans-serif\">{}</text>",
+            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" font-size=\"{:.2}\" font-family=\"serif\">{}</text>",
             pos.x,
             baseline,
             svg_color_hex(color),
             svg_alpha(color),
             font_size,
+            svg_escape_text(text)
+        ));
+    }
+
+    fn draw_text_bold(&mut self, text: &str, pos: Point, font_size: f32, color: Color) {
+        let font_size = font_size.max(1.0);
+        let baseline = pos.y as f32 + font_size * 0.8;
+        self.elements.push(format!(
+            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" font-size=\"{:.2}\" font-family=\"serif\" font-weight=\"700\">{}</text>",
+            pos.x,
+            baseline,
+            svg_color_hex(color),
+            svg_alpha(color),
+            font_size,
+            svg_escape_text(text)
+        ));
+    }
+
+    fn draw_text_rotated(
+        &mut self,
+        text: &str,
+        pos: Point,
+        angle_degrees: f32,
+        font_size: f32,
+        color: Color,
+    ) {
+        let font_size = font_size.max(1.0);
+        let baseline = pos.y as f32 + font_size * 0.8;
+        self.elements.push(format!(
+            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" font-size=\"{:.2}\" font-family=\"serif\" transform=\"rotate({:.2} {:.2} {:.2})\">{}</text>",
+            pos.x,
+            baseline,
+            svg_color_hex(color),
+            svg_alpha(color),
+            font_size,
+            angle_degrees,
+            pos.x,
+            baseline,
             svg_escape_text(text)
         ));
     }

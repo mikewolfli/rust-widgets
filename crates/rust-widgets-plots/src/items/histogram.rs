@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use rust_widgets::core::Color;
+use rust_widgets::core::{Color, Point};
 
 use crate::base::{Interval, IntervalSample};
 use crate::engine::item::PlotItem;
@@ -27,10 +27,26 @@ pub enum HistogramNormalization {
     Cumulative,
 }
 
-/// Cached valid finite samples for the current data revision.
+/// Rendering style of a [`HistogramItem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistogramStyle {
+    /// Draw only the outline of each bin.
+    Outline,
+    /// Fill each bin as a column using the configured symbol (default).
+    #[default]
+    Columns,
+    /// Connect the value-side centre of each bin with a polyline.
+    Lines,
+}
+
+/// Cached valid finite samples for the current data revision and style.
 struct HistogramCache {
     /// Data revision the cache was built for.
     revision: u64,
+    /// Rendering style the cache was built for.
+    style: HistogramStyle,
+    /// Orientation the cache was built for.
+    horizontal: bool,
     /// Samples with valid finite intervals and finite values.
     finite: Vec<IntervalSample>,
 }
@@ -45,6 +61,8 @@ pub struct HistogramItem {
     outline_color: Option<Color>,
     baseline: f64,
     symbol: BarSymbol,
+    style: HistogramStyle,
+    horizontal: bool,
     normalization: HistogramNormalization,
     dirty: DirtyFlag,
     /// Bumped whenever the samples change so cached bins can be reused.
@@ -64,6 +82,8 @@ impl HistogramItem {
             outline_color: None,
             baseline: 0.0,
             symbol: BarSymbol::Rect,
+            style: HistogramStyle::Columns,
+            horizontal: false,
             normalization: HistogramNormalization::Counts,
             dirty: DirtyFlag::new(),
             data_revision: 0,
@@ -256,13 +276,51 @@ impl HistogramItem {
         self
     }
 
+    /// Sets the rendering style.
+    pub fn set_style(&mut self, style: HistogramStyle) {
+        self.style = style;
+        self.dirty.mark();
+    }
+
+    /// The rendering style.
+    pub fn style(&self) -> HistogramStyle {
+        self.style
+    }
+
+    /// Builder helper for the rendering style.
+    pub fn with_style(mut self, style: HistogramStyle) -> Self {
+        self.set_style(style);
+        self
+    }
+
+    /// Draws bins horizontally: intervals run along the y axis and values along x.
+    pub fn set_horizontal(&mut self, horizontal: bool) {
+        self.horizontal = horizontal;
+        self.data_revision = self.data_revision.wrapping_add(1);
+        self.dirty.mark();
+    }
+
+    /// Whether bins are drawn horizontally.
+    pub fn is_horizontal(&self) -> bool {
+        self.horizontal
+    }
+
+    /// Builder helper for horizontal bins.
+    pub fn with_horizontal(mut self, horizontal: bool) -> Self {
+        self.set_horizontal(horizontal);
+        self
+    }
+
     /// Runs `f` with the cached valid finite samples for the current revision,
     /// rebuilding the cache only when the data revision changed.
     fn with_cache<R>(&self, f: impl FnOnce(&[IntervalSample]) -> R) -> R {
         {
             let cache = self.cache.borrow();
             if let Some(cached) = cache.as_ref() {
-                if cached.revision == self.data_revision {
+                if cached.revision == self.data_revision
+                    && cached.style == self.style
+                    && cached.horizontal == self.horizontal
+                {
                     return f(&cached.finite);
                 }
             }
@@ -279,7 +337,12 @@ impl HistogramItem {
             })
             .collect();
         let result = f(&finite);
-        *self.cache.borrow_mut() = Some(HistogramCache { revision: self.data_revision, finite });
+        *self.cache.borrow_mut() = Some(HistogramCache {
+            revision: self.data_revision,
+            style: self.style,
+            horizontal: self.horizontal,
+            finite,
+        });
         result
     }
 
@@ -289,27 +352,86 @@ impl HistogramItem {
         if !top_value.is_finite() {
             return;
         }
-        let Some(a) = mapper.map(sample.interval.min, self.baseline) else { return };
-        let Some(b) = mapper.map(sample.interval.max, top_value) else { return };
+        let mapped = if self.horizontal {
+            (
+                mapper.map(self.baseline, sample.interval.min),
+                mapper.map(top_value, sample.interval.max),
+            )
+        } else {
+            (
+                mapper.map(sample.interval.min, self.baseline),
+                mapper.map(sample.interval.max, top_value),
+            )
+        };
+        let (Some(a), Some(b)) = mapped else { return };
         let Some(a) = clamp_to_canvas(canvas, a) else { return };
         let Some(b) = clamp_to_canvas(canvas, b) else { return };
         if (b.0 - a.0).abs() <= 0.0 || (b.1 - a.1).abs() <= 0.0 {
             return;
         }
-        self.symbol.draw(ctx, a.0, a.1, b.0, b.1, self.color);
-        if let Some(outline) = self.outline_color {
-            let left = a.0.min(b.0);
-            let right = a.0.max(b.0);
-            let top = a.1.min(b.1);
-            let bottom = a.1.max(b.1);
-            let ring = [
-                rust_widgets::core::Point::from_f32(left, top),
-                rust_widgets::core::Point::from_f32(right, top),
-                rust_widgets::core::Point::from_f32(right, bottom),
-                rust_widgets::core::Point::from_f32(left, bottom),
-                rust_widgets::core::Point::from_f32(left, top),
-            ];
-            ctx.draw_path(&ring, 1.0, outline);
+        let left = a.0.min(b.0);
+        let right = a.0.max(b.0);
+        let top = a.1.min(b.1);
+        let bottom = a.1.max(b.1);
+        let ring = [
+            Point::from_f32(left, top),
+            Point::from_f32(right, top),
+            Point::from_f32(right, bottom),
+            Point::from_f32(left, bottom),
+            Point::from_f32(left, top),
+        ];
+        match self.style {
+            HistogramStyle::Columns => {
+                self.symbol.draw(ctx, a.0, a.1, b.0, b.1, self.color);
+                if let Some(outline) = self.outline_color {
+                    ctx.draw_path(&ring, 1.0, outline);
+                }
+            }
+            HistogramStyle::Outline => {
+                let outline = self.outline_color.unwrap_or(self.color);
+                ctx.draw_path(&ring, 1.0, outline);
+            }
+            HistogramStyle::Lines => {}
+        }
+    }
+
+    fn draw_lines(
+        &self,
+        mapper: &PointMapper,
+        ctx: &mut dyn ChartContext,
+        samples: &[IntervalSample],
+    ) {
+        let canvas = mapper.canvas();
+        let color = self.outline_color.unwrap_or(self.color);
+        let mut points: Vec<(f64, (f32, f32), (f32, f32))> = Vec::new();
+        for sample in samples {
+            let value = self.baseline + sample.value;
+            if !value.is_finite() {
+                continue;
+            }
+            let center = (sample.interval.min + sample.interval.max) * 0.5;
+            let mapped = if self.horizontal {
+                (mapper.map(value, center), mapper.map(self.baseline, center))
+            } else {
+                (mapper.map(center, value), mapper.map(center, self.baseline))
+            };
+            let (Some(top), Some(base)) = mapped else { continue };
+            let Some(top) = clamp_to_canvas(canvas, top) else { continue };
+            let Some(base) = clamp_to_canvas(canvas, base) else { continue };
+            points.push((center, top, base));
+        }
+        if points.len() >= 2 {
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let path: Vec<Point> =
+                points.iter().map(|(_, (x, y), _)| Point::from_f32(*x, *y)).collect();
+            ctx.draw_path(&path, 1.0, color);
+        } else if let Some((_, top, base)) = points.first() {
+            ctx.draw_line(
+                Point::from_f32(base.0, base.1),
+                Point::from_f32(top.0, top.1),
+                1.0,
+                color,
+            );
         }
     }
 }
@@ -345,10 +467,18 @@ impl PlotItem for HistogramItem {
             }
             let mut bounds = BoundsAccumulator::new();
             for sample in finite {
-                bounds.add_point(sample.interval.min, self.baseline);
-                bounds.add_point(sample.interval.max, self.baseline);
-                bounds.add_point(sample.interval.min, self.baseline + sample.value);
-                bounds.add_point(sample.interval.max, self.baseline + sample.value);
+                let value = self.baseline + sample.value;
+                if self.horizontal {
+                    bounds.add_point(self.baseline, sample.interval.min);
+                    bounds.add_point(self.baseline, sample.interval.max);
+                    bounds.add_point(value, sample.interval.min);
+                    bounds.add_point(value, sample.interval.max);
+                } else {
+                    bounds.add_point(sample.interval.min, self.baseline);
+                    bounds.add_point(sample.interval.max, self.baseline);
+                    bounds.add_point(sample.interval.min, value);
+                    bounds.add_point(sample.interval.max, value);
+                }
             }
             bounds.finish()
         })
@@ -366,11 +496,12 @@ impl PlotItem for HistogramItem {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
+        let coordinate = if self.horizontal { y } else { x };
         self.with_cache(|finite| {
             if finite.is_empty() {
                 return None;
             }
-            let exact = finite.iter().find(|sample| sample.interval.contains(x)).copied();
+            let exact = finite.iter().find(|sample| sample.interval.contains(coordinate)).copied();
             let sample = match exact {
                 Some(sample) => sample,
                 None => {
@@ -387,7 +518,7 @@ impl PlotItem for HistogramItem {
                             continue;
                         }
                         let mid = (s.interval.min + s.interval.max) * 0.5;
-                        let distance = (mid - x).abs();
+                        let distance = (mid - coordinate).abs();
                         if best.is_none_or(|(_, current)| distance < current) {
                             best = Some((*s, distance));
                         }
@@ -414,9 +545,12 @@ impl PlotItem for HistogramItem {
         if !self.visible {
             return;
         }
-        self.with_cache(|finite| {
-            for sample in finite {
-                self.draw_bin(mapper, ctx, *sample);
+        self.with_cache(|finite| match self.style {
+            HistogramStyle::Lines => self.draw_lines(mapper, ctx, finite),
+            HistogramStyle::Columns | HistogramStyle::Outline => {
+                for sample in finite {
+                    self.draw_bin(mapper, ctx, *sample);
+                }
             }
         });
         self.dirty.clear();
@@ -437,6 +571,8 @@ impl std::fmt::Debug for HistogramItem {
             .field("outline_color", &self.outline_color)
             .field("baseline", &self.baseline)
             .field("symbol", &self.symbol)
+            .field("style", &self.style)
+            .field("horizontal", &self.horizontal)
             .field("dirty", &self.dirty)
             .finish()
     }
@@ -559,5 +695,63 @@ mod tests {
         let text = item.tooltip(1.5, 0.0).expect("inside a bin");
         assert!(text.contains("hist"), "{text}");
         assert!(item.tooltip(f64::NAN, 0.0).is_none());
+    }
+
+    #[test]
+    fn styles_draw_distinct_columns_outline_and_lines() {
+        let samples = vec![
+            IntervalSample::new(Interval::new(1.0, 2.0), 3.0),
+            IntervalSample::new(Interval::new(2.0, 3.0), 5.0),
+            IntervalSample::new(Interval::new(3.0, 4.0), 2.0),
+        ];
+        let base = HistogramItem::new("h", samples).with_color(Color::rgb(10, 20, 30));
+        assert_eq!(base.style(), HistogramStyle::Columns);
+
+        let columns = commands(&base);
+        assert!(columns.iter().all(|c| c.starts_with("rect:")), "{columns:?}");
+
+        let mut outline_item = base;
+        outline_item.set_style(HistogramStyle::Outline);
+        assert_eq!(outline_item.style(), HistogramStyle::Outline);
+        let outline = commands(&outline_item);
+        assert_eq!(outline.len(), 3, "one closed outline per bin");
+        assert!(outline.iter().all(|c| c.starts_with("path:")), "{outline:?}");
+        assert_ne!(columns, outline);
+
+        let lines_item = HistogramItem::new("h", outline_item.samples().to_vec())
+            .with_style(HistogramStyle::Lines);
+        let lines = commands(&lines_item);
+        assert_eq!(lines.len(), 1, "one polyline through all bin tops");
+        assert!(lines[0].starts_with("path:"), "{lines:?}");
+        assert_ne!(columns, lines);
+
+        let single =
+            HistogramItem::new("one", vec![IntervalSample::new(Interval::new(1.0, 2.0), 3.0)])
+                .with_style(HistogramStyle::Lines);
+        assert_eq!(commands(&single).len(), 1, "a single bin draws one stem");
+    }
+
+    #[test]
+    fn horizontal_swaps_axes_for_draw_bounds_and_tooltip() {
+        let sample = IntervalSample::new(Interval::new(4.0, 6.0), 5.0);
+        let mut item = HistogramItem::new("h", vec![sample]);
+        let vertical = commands(&item);
+        let vertical_bounds = item.bounding_rect().expect("vertical bounds");
+
+        item.set_horizontal(true);
+        assert!(item.is_horizontal());
+        let horizontal = commands(&item);
+        assert_eq!(horizontal.len(), 1);
+        assert_ne!(vertical, horizontal);
+        let horizontal_bounds = item.bounding_rect().expect("horizontal bounds");
+        assert_eq!(vertical_bounds, (4.0, 0.0, 2.0, 5.0));
+        assert_eq!(horizontal_bounds, (0.0, 4.0, 5.0, 2.0));
+        // Horizontal tooltip queries use (value, interval coordinate).
+        assert_eq!(item.tooltip(2.5, 5.0).as_deref(), Some("h: [4, 6] = 5"));
+        assert!(item.tooltip(5.0, 2.5).is_none());
+
+        let built = HistogramItem::new("h", vec![sample]).with_horizontal(true);
+        assert!(built.is_horizontal());
+        assert!(!commands(&built).is_empty());
     }
 }

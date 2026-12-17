@@ -126,8 +126,13 @@ way an application uses it:
   editor features explicitly (`mobile,wasm,code-editor,markdown-editor,builtin-languages`)
   because the card list *is* the registry: a feature left off would silently remove a card.
   See its `README.md` for the `wasm-pack` command.
+- `demo/chart_examples` — composed chart scenes (line, scatter, bars, box, spectrogram, vector
+  field, trading, polar, multi-panel figure, multi-axis, 3D surface and enrichments, oscilloscope,
+  real-time rolling plot, dials/compass, axis interaction). Each scene shows its creation steps
+  beside the picture; run `cargo run --bin export_scenes` to write every scene as an SVG. See
+  its `README.md` for the step-by-step tutorial.
 
-Run one with `cd demo/control && cargo run`.
+Run one with `cd demo/control && cargo run` (or `cd demo/chart_examples && cargo run`).
 
 **`examples/` — focused, single-purpose programs.** These are small enough to read in
 one sitting and are what CI builds and runs:

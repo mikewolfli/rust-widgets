@@ -114,12 +114,41 @@ impl PlotScaleCache {
             y_key: PlotAxisKey::of(y_axis),
             x_scale: AxisScaleDraw::new()
                 .with_tick_count(x_axis.tick_count)
-                .with_axis_kind(x_axis.axis_kind),
+                .with_axis_kind(x_axis.axis_kind)
+                .with_nice_ticks(true),
             y_scale: AxisScaleDraw::new()
                 .with_tick_count(y_axis.tick_count)
-                .with_axis_kind(y_axis.axis_kind),
+                .with_axis_kind(y_axis.axis_kind)
+                .with_nice_ticks(true),
         }
     }
+}
+
+/// Measured advance width of one chart label, keyed by its text and font size.
+#[derive(Debug, Clone, PartialEq)]
+struct TextWidthCache {
+    text: String,
+    font_size_bits: u32,
+    width: f32,
+}
+
+/// Measures `text` at `font_size`, reusing the cached width while both stay unchanged.
+fn measure_text_cached(
+    ctx: &dyn ChartContext,
+    cache: &RefCell<Option<TextWidthCache>>,
+    text: &str,
+    font_size: f32,
+) -> f32 {
+    let bits = font_size.to_bits();
+    if let Some(cached) = cache.borrow().as_ref() {
+        if cached.font_size_bits == bits && cached.text == text {
+            return cached.width;
+        }
+    }
+    let width = ctx.measure_text(text, font_size);
+    *cache.borrow_mut() =
+        Some(TextWidthCache { text: text.to_string(), font_size_bits: bits, width });
+    width
 }
 
 /// Headless aggregate of plot items, axes, grid and legend.
@@ -136,6 +165,8 @@ pub struct Plot2D {
     show_title: bool,
     legend_item: Option<PlotLegendItem>,
     scale_cache: RefCell<Option<PlotScaleCache>>,
+    title_measure_cache: RefCell<Option<TextWidthCache>>,
+    x_label_measure_cache: RefCell<Option<TextWidthCache>>,
 }
 
 impl Default for Plot2D {
@@ -160,6 +191,8 @@ impl Plot2D {
             show_title: true,
             legend_item: None,
             scale_cache: RefCell::new(None),
+            title_measure_cache: RefCell::new(None),
+            x_label_measure_cache: RefCell::new(None),
         }
     }
 
@@ -220,11 +253,12 @@ impl Plot2D {
     pub fn add_item(&mut self, item: Box<dyn PlotItem>) -> usize {
         let index = self.items.len();
         let legend_label = item.legend_label().map(str::to_string);
+        let legend_color = item.legend_color();
         self.items.push(item);
         if let Some(label) = legend_label {
             if !label.is_empty() && !self.legend.entries().iter().any(|entry| entry.label == label)
             {
-                self.legend.add_entry(label, palette_color(index));
+                self.legend.add_entry(label, legend_color.unwrap_or_else(|| palette_color(index)));
                 self.sync_legend_item_entries();
             }
         }
@@ -503,9 +537,9 @@ impl Plot2D {
         let (surface, ink) = rust_widgets::style::palette_shared()
             .map(|colors| (colors.background, colors.foreground))
             .unwrap_or((Color::WHITE, Color::BLACK));
-        let grid_color = axis_chrome_color(0.16);
-        let axis_color = axis_chrome_color(0.45);
-        let label_color = axis_chrome_color(0.70);
+        let grid_color = axis_chrome_color(0.18);
+        let axis_color = axis_chrome_color(0.62);
+        let label_color = axis_chrome_color(0.85);
 
         if bounds.width > 0 && bounds.height > 0 {
             ctx.draw_rect(bounds, surface);
@@ -513,11 +547,11 @@ impl Plot2D {
 
         // Title centered in the title band (through the shared top-left line box primitive).
         if layout.title.height > 0 && !self.title.is_empty() {
-            let font_size = 14.0_f32;
-            let width = ctx.measure_text(&self.title, font_size);
+            let font_size = 15.0_f32;
+            let width = measure_text_cached(ctx, &self.title_measure_cache, &self.title, font_size);
             let x = layout.title.x as f32 + (layout.title.width as f32 - width).max(0.0) * 0.5;
             let line = ctx.text_line(layout.title, font_size);
-            ctx.draw_text(&self.title, Point::from_f32(x, line.y as f32), font_size, ink);
+            ctx.draw_text_bold(&self.title, Point::from_f32(x, line.y as f32), font_size, ink);
         }
 
         let mapper = PointMapper::with_transforms(
@@ -594,18 +628,34 @@ impl Plot2D {
 
             if !self.x_axis.label.is_empty() && layout.axis.height > 0 {
                 let font_size = 11.0_f32;
-                let width = ctx.measure_text(&self.x_axis.label, font_size);
+                let width = measure_text_cached(
+                    ctx,
+                    &self.x_label_measure_cache,
+                    &self.x_axis.label,
+                    font_size,
+                );
                 let x = layout.axis.x as f32 + (layout.axis.width as f32 - width).max(0.0) * 0.5;
                 let y = layout.axis.y as f32 + layout.axis.height.saturating_sub(14) as f32;
-                ctx.draw_text(&self.x_axis.label, Point::from_f32(x, y), font_size, label_color);
+                ctx.draw_text_bold(
+                    &self.x_axis.label,
+                    Point::from_f32(x, y),
+                    font_size,
+                    label_color,
+                );
             }
             if !self.y_axis.label.is_empty() {
-                // Place the y caption above the axis's top-left corner instead of
-                // beside the top tick label, where it collided with the `10` label.
+                // The y caption is drawn vertically along the left edge, centred on the axis.
                 let font_size = 11.0_f32;
-                let x = canvas.x as f32;
-                let y = (canvas.y as f32 - 15.0).max(layout.bounds.y as f32 + 2.0);
-                ctx.draw_text(&self.y_axis.label, Point::from_f32(x, y), font_size, label_color);
+                let width = ctx.measure_text(&self.y_axis.label, font_size);
+                let anchor_x = canvas.x as f32 - layout.axis_gaps.left as f32 + 12.0;
+                let anchor_y = canvas.y as f32 + canvas.height as f32 * 0.5 + width * 0.5;
+                ctx.draw_text_rotated(
+                    &self.y_axis.label,
+                    Point::from_f32(anchor_x, anchor_y - font_size * 0.8),
+                    -90.0,
+                    font_size,
+                    label_color,
+                );
             }
         }
 
@@ -626,31 +676,7 @@ impl Plot2D {
                 layout.legend.height.saturating_sub(inset.saturating_mul(2)),
             );
             if legend_area.width > 0 && legend_area.height > 0 {
-                ctx.draw_rect(legend_area, surface.with_alpha(235));
-                let border = axis_chrome_color(0.16);
-                let left = legend_area.x as f32;
-                let top = legend_area.y as f32;
-                let right = left + legend_area.width as f32;
-                let bottom = top + legend_area.height as f32;
-                ctx.draw_line(Point::from_f32(left, top), Point::from_f32(right, top), 1.0, border);
-                ctx.draw_line(
-                    Point::from_f32(left, bottom),
-                    Point::from_f32(right, bottom),
-                    1.0,
-                    border,
-                );
-                ctx.draw_line(
-                    Point::from_f32(left, top),
-                    Point::from_f32(left, bottom),
-                    1.0,
-                    border,
-                );
-                ctx.draw_line(
-                    Point::from_f32(right, top),
-                    Point::from_f32(right, bottom),
-                    1.0,
-                    border,
-                );
+                // Legends are unframed: swatch plus label on the plot background.
                 if let Some(item) = self.legend_item.as_ref() {
                     item.draw_in_area(ctx, bounds, legend_area);
                 } else {
@@ -761,6 +787,105 @@ mod tests {
         plot.add_item(Box::new(series_b));
         plot.add_item(Box::new(series_c));
         plot
+    }
+
+    /// A context that records each `measure_text` request while delegating its commands.
+    struct CountingTextContext {
+        inner: MemoryChartContext,
+        measurements: RefCell<Vec<(String, f32)>>,
+    }
+
+    impl CountingTextContext {
+        fn new() -> Self {
+            Self { inner: MemoryChartContext::default(), measurements: RefCell::new(Vec::new()) }
+        }
+
+        fn measure_count(&self, text: &str, font_size: f32) -> usize {
+            self.measurements
+                .borrow()
+                .iter()
+                .filter(|(measured, size)| measured == text && *size == font_size)
+                .count()
+        }
+    }
+
+    impl ChartContext for CountingTextContext {
+        fn draw_line(&mut self, from: Point, to: Point, width: f32, color: Color) {
+            self.inner.draw_line(from, to, width, color);
+        }
+        fn draw_rect(&mut self, rect: Rect, color: Color) {
+            self.inner.draw_rect(rect, color);
+        }
+        fn draw_text(&mut self, text: &str, pos: Point, font_size: f32, color: Color) {
+            self.inner.draw_text(text, pos, font_size, color);
+        }
+        fn measure_text(&self, text: &str, font_size: f32) -> f32 {
+            self.measurements.borrow_mut().push((text.to_string(), font_size));
+            self.inner.measure_text(text, font_size)
+        }
+        fn text_line(&self, band: Rect, font_size: f32) -> Rect {
+            self.inner.text_line(band, font_size)
+        }
+        fn draw_circle(&mut self, center: Point, radius: f32, color: Color) {
+            self.inner.draw_circle(center, radius, color);
+        }
+        fn draw_polygon(&mut self, points: &[Point], color: Color) {
+            self.inner.draw_polygon(points, color);
+        }
+        fn draw_path_segment(&mut self, start: Point, end: Point, width: f32, color: Color) {
+            self.inner.draw_path_segment(start, end, width, color);
+        }
+        fn draw_arc(
+            &mut self,
+            center: Point,
+            radius: f32,
+            start_angle: f64,
+            end_angle: f64,
+            color: Color,
+        ) {
+            self.inner.draw_arc(center, radius, start_angle, end_angle, color);
+        }
+        fn draw_path(&mut self, points: &[Point], width: f32, color: Color) {
+            self.inner.draw_path(points, width, color);
+        }
+        fn draw_ellipse(&mut self, center: Point, radius_x: f32, radius_y: f32, color: Color) {
+            self.inner.draw_ellipse(center, radius_x, radius_y, color);
+        }
+        fn set_fill_color(&mut self, color: Color) {
+            self.inner.set_fill_color(color);
+        }
+        fn set_stroke_color(&mut self, color: Color) {
+            self.inner.set_stroke_color(color);
+        }
+    }
+
+    #[test]
+    fn title_and_x_label_widths_are_cached_until_their_text_changes() {
+        let mut plot = sample_plot();
+        let bounds = Rect::new(0, 0, 640, 400);
+        let mut ctx = CountingTextContext::new();
+        plot.draw(&mut ctx, bounds);
+        // The gallery title face is 15 px bold.
+        assert_eq!(ctx.measure_count("Aggregate Plot", 15.0), 1);
+        assert_eq!(ctx.measure_count("X", 11.0), 1);
+
+        plot.draw(&mut ctx, bounds);
+        assert_eq!(
+            ctx.measure_count("Aggregate Plot", 15.0),
+            1,
+            "unchanged title is not remeasured"
+        );
+        assert_eq!(ctx.measure_count("X", 11.0), 1, "unchanged x label is not remeasured");
+
+        plot.set_title("Renamed Plot");
+        plot.draw(&mut ctx, bounds);
+        assert_eq!(ctx.measure_count("Renamed Plot", 15.0), 1);
+        assert_eq!(ctx.measure_count("Aggregate Plot", 15.0), 1);
+
+        plot.x_axis_mut().label = "Time".to_string();
+        plot.draw(&mut ctx, bounds);
+        assert_eq!(ctx.measure_count("Time", 11.0), 1);
+        assert_eq!(ctx.measure_count("X", 11.0), 1);
     }
 
     #[test]

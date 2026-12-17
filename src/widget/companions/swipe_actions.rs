@@ -10,7 +10,7 @@
 //! release landed on.
 
 use crate::compat::{String, ToString, Vec};
-use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
+use crate::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::render::RenderContext;
 use crate::signal::Signal1;
@@ -105,6 +105,72 @@ pub const SWIPE_ACTION_SCHEMA: RecordSchema = RecordSchema {
     ids_unique: false,
     ids_required: false,
 };
+
+/// Horizontal/vertical padding inside one action cell, in logical pixels.
+const ACTION_PADDING: u32 = 4;
+/// Gap between an action's icon and its label, in logical pixels.
+const ACTION_ICON_GAP: u32 = 4;
+/// Minimum vertical breathing room for a stacked icon+label block.
+const ACTION_STACK_PADDING: u32 = 4;
+
+/// The ink painted over an action cell filled with `fill`.
+///
+/// Swipe action cells are saturated chips: white is what the action's own glyph reads as on
+/// every platform's swipe row, and black is kept only for pale fills where white would wash
+/// out below a 3:1 contrast ratio.
+pub(crate) fn action_ink(fill: Color) -> Color {
+    if fill.contrast_ratio(Color::WHITE) >= 3.0 {
+        Color::WHITE
+    } else {
+        fill.contrast_color()
+    }
+}
+
+/// The icon and label boxes inside one action cell.
+///
+/// Returns `(icon_rect, label_rect)`. When an icon is present and the cell is tall enough the
+/// icon sits above the label; a short cell falls back to a side-by-side layout. Both boxes are
+/// clamped to `rect`, so no content leaves the revealed band.
+fn action_content_rects(
+    rect: Rect,
+    icon_side: Option<u32>,
+    line_height: u32,
+) -> (Option<Rect>, Rect) {
+    let line_height = line_height.max(1);
+    let Some(side) = icon_side.filter(|side| *side > 0) else {
+        let y = rect.y + (rect.height.saturating_sub(line_height) / 2) as i32;
+        let label = Rect::new(
+            rect.x + ACTION_PADDING as i32,
+            y,
+            rect.width.saturating_sub(ACTION_PADDING * 2),
+            line_height,
+        );
+        return (None, label);
+    };
+    let side = side.min(rect.width).min(rect.height).max(1);
+    let stack = side.saturating_add(ACTION_ICON_GAP).saturating_add(line_height);
+    if rect.height >= stack.saturating_add(ACTION_STACK_PADDING) {
+        let top = rect.y + (rect.height.saturating_sub(stack) / 2) as i32;
+        let icon =
+            Rect::new(rect.x + (rect.width.saturating_sub(side) / 2) as i32, top, side, side);
+        let label = Rect::new(
+            rect.x + ACTION_PADDING as i32,
+            top + side as i32 + ACTION_ICON_GAP as i32,
+            rect.width.saturating_sub(ACTION_PADDING * 2),
+            line_height,
+        );
+        (Some(icon), label)
+    } else {
+        let icon_x = rect.x + ACTION_PADDING as i32;
+        let icon_y = rect.y + (rect.height.saturating_sub(side) / 2) as i32;
+        let icon = Rect::new(icon_x, icon_y, side, side);
+        let label_x = icon_x + side as i32 + ACTION_ICON_GAP as i32;
+        let label_end = rect.x + rect.width as i32 - ACTION_PADDING as i32;
+        let label_width = (label_end - label_x).max(0) as u32;
+        let label_y = rect.y + (rect.height.saturating_sub(line_height) / 2) as i32;
+        (Some(icon), Rect::new(label_x, label_y, label_width, line_height))
+    }
+}
 
 /// The multi-action background painted behind a swiped row.
 pub struct SwipeActions {
@@ -306,6 +372,45 @@ impl SwipeActions {
         action.fill.unwrap_or(default_fill)
     }
 
+    /// Paints one action's icon and label inside its revealed cell.
+    fn draw_action_content(
+        &self,
+        context: &mut RenderContext,
+        rect: Rect,
+        action: &SwipeAction,
+        fill: Color,
+        font: &Font,
+    ) {
+        let ink = action_ink(fill);
+        let line = context.text_line(rect, font);
+        let icon_side = action.icon.as_ref().map(|_| self.icon_side);
+        let (icon_rect, label_rect) = action_content_rects(rect, icon_side, line.height);
+        if let (Some(icon), Some(icon_rect)) = (action.icon.as_deref(), icon_rect) {
+            if icon_rect.width > 0
+                && icon_rect.height > 0
+                && !crate::widget::draw_icon_named(context, icon_rect, ink, icon)
+            {
+                let icon_line = context.text_line(icon_rect, font);
+                context.draw_text_fitted_ellipsis(
+                    Rect::new(icon_rect.x, icon_line.y, icon_rect.width, icon_line.height.max(1)),
+                    icon,
+                    font,
+                    ink,
+                    HorizontalAlignment::Center,
+                );
+            }
+        }
+        if label_rect.width > 0 && label_rect.height > 0 && !action.text.is_empty() {
+            context.draw_text_fitted_ellipsis(
+                label_rect,
+                &action.text,
+                font,
+                ink,
+                HorizontalAlignment::Center,
+            );
+        }
+    }
+
     /// Paints one side's revealed actions.
     fn draw_side(&self, context: &mut RenderContext, side: SwipeSide) {
         let actions = self.actions_for(side);
@@ -315,40 +420,39 @@ impl SwipeActions {
         // Resolve the destructive default once per side rather than per action field (W10-15).
         let default_fill = crate::style::semantic_color(crate::style::SemanticColor::Error)
             .unwrap_or(Color::rgba(255, 59, 48, 255));
-        let font = role_font(self.base.style(), 14.0);
+        let style = self.base.style();
+        let font = role_font(style, 14.0);
+        let corner = style.resolved_corner_radii();
+        // The band sits behind the row, so its outer edge shares the row's corner radius while
+        // its inner edge stays square where the action cells meet.
+        let outer = match side {
+            SwipeSide::Leading => [corner.top_left, 0, 0, corner.bottom_left],
+            SwipeSide::Trailing => [0, corner.top_right, corner.bottom_right, 0],
+        };
         for (index, action) in actions.iter().enumerate() {
             let Some(rect) = self.action_rect(side, index) else {
                 continue;
             };
-            let fill = self.fill_of(action, default_fill);
-            context.fill_rect(rect, fill);
-            if let Some(icon) = action.icon.as_deref() {
-                let side_px = self.icon_side.min(rect.width).min(rect.height).max(1);
-                let icon_rect = Rect::new(
-                    rect.x + (rect.width.saturating_sub(side_px) / 2) as i32,
-                    rect.y + (rect.height.saturating_sub(side_px) / 2) as i32,
-                    side_px,
-                    side_px,
-                );
-                if !crate::widget::draw_icon_named(context, icon_rect, fill.contrast_color(), icon)
-                {
-                    context.draw_text(
-                        Point::new(icon_rect.x, icon_rect.y),
-                        icon,
-                        &font,
-                        fill.contrast_color(),
-                        HorizontalAlignment::Left,
-                    );
-                }
+            if rect.width == 0 || rect.height == 0 {
+                continue;
             }
-            let line = context.text_line(rect, &font);
-            context.draw_text_fitted_ellipsis(
-                Rect::new(rect.x + 4, line.y, rect.width.saturating_sub(8), line.height.max(1)),
-                &action.text,
-                &font,
-                fill.contrast_color(),
-                HorizontalAlignment::Center,
-            );
+            let fill = self.fill_of(action, default_fill);
+            context.fill_rounded_rect_corners(rect, if index == 0 { outer } else { [0; 4] }, fill);
+            // A hairline between adjacent actions keeps two same-coloured cells apart without a
+            // second palette colour.
+            if index > 0 && rect.width > 1 {
+                let x = match side {
+                    SwipeSide::Leading => rect.x,
+                    SwipeSide::Trailing => rect.x + rect.width as i32 - 1,
+                };
+                let inset = (rect.height / 6).max(2);
+                let height = rect.height.saturating_sub(inset * 2).max(1);
+                context.fill_rect(
+                    Rect::new(x, rect.y + inset as i32, 1, height),
+                    fill.blend(&Color::BLACK, 0.18),
+                );
+            }
+            self.draw_action_content(context, rect, action, fill, &font);
         }
     }
 }
@@ -359,10 +463,34 @@ impl EventHandler for SwipeActions {
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button: 1, .. } = event {
-            if let Some((side, index)) = self.action_at(self.offset, *pos) {
-                self.action_triggered.emit((side, index));
+        match event {
+            Event::MousePress { pos, button: 1, .. } => {
+                if let Some((side, index)) = self.action_at(self.offset, *pos) {
+                    self.action_triggered.emit((side, index));
+                }
             }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                // Arm the contact only when it lands on an exposed action, mirroring the
+                // pressed tracking the touch family keeps in the base interaction state.
+                self.base.set_pressed(self.action_at(self.offset, *pos).is_some());
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                let armed = self.base.is_pressed();
+                self.base.set_pressed(false);
+                if armed {
+                    if let Some((side, index)) = self.action_at(self.offset, *pos) {
+                        self.action_triggered.emit((side, index));
+                    }
+                }
+            }
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => {
+                // A withdrawn contact clears the latch without triggering an action.
+                self.base.set_pressed(false);
+            }
+            _ => {}
         }
     }
 }
@@ -578,6 +706,79 @@ mod tests {
         actions.action_triggered.connect(move |value| sink.lock().unwrap().push(*value));
         actions.handle_event(&Event::MousePress { pos, button: 1, modifiers: 0 });
         assert_eq!(*fired.lock().unwrap(), vec![(SwipeSide::Trailing, 1)]);
+    }
+
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_touch_tap_reports_the_action_under_it() {
+        let mut actions = actions();
+        actions.set_offset(-200.0);
+        let rect = actions.action_rect(SwipeSide::Trailing, 1).expect("second action");
+        let pos = Point::new(rect.x + rect.width as i32 / 2, rect.y + 4);
+        let fired = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&fired);
+        actions.action_triggered.connect(move |value| sink.lock().unwrap().push(*value));
+        actions.handle_event(&Event::TouchBegin { pos, touch_id: 0 });
+        assert!(fired.lock().unwrap().is_empty(), "a touch reports on release, not press");
+        actions.handle_event(&Event::TouchEnd { pos, touch_id: 0 });
+        assert_eq!(*fired.lock().unwrap(), vec![(SwipeSide::Trailing, 1)]);
+        actions.handle_event(&Event::TouchEnd { pos, touch_id: 0 });
+        assert_eq!(fired.lock().unwrap().len(), 1, "a repeated end without a begin is ignored");
+    }
+
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_cancelled_touch_does_not_report_an_action() {
+        let mut actions = actions();
+        actions.set_offset(-200.0);
+        let rect = actions.action_rect(SwipeSide::Trailing, 0).expect("first action");
+        let pos = Point::new(rect.x + rect.width as i32 / 2, rect.y + 4);
+        let fired = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&fired);
+        actions.action_triggered.connect(move |value| sink.lock().unwrap().push(*value));
+        actions.handle_event(&Event::TouchBegin { pos, touch_id: 0 });
+        let cancel = crate::event::translator::touch_cancel(pos, 0);
+        actions.handle_event(&cancel);
+        actions.handle_event(&Event::TouchEnd { pos, touch_id: 0 });
+        assert!(fired.lock().unwrap().is_empty(), "a cancelled touch must not trigger an action");
+    }
+
+    #[test]
+    fn action_layout_stacks_the_icon_above_the_label_when_the_cell_is_tall_enough() {
+        let rect = Rect::new(10, 20, 80, 48);
+        let (icon, label) = action_content_rects(rect, Some(18), 14);
+        let icon = icon.expect("an action with an icon has an icon box");
+        assert!(icon.y + icon.height as i32 <= label.y, "the icon sits above the label");
+        assert!(label.x >= rect.x);
+        assert!(label.x + label.width as i32 <= rect.x + rect.width as i32);
+        assert!(icon.x >= rect.x && icon.x + icon.width as i32 <= rect.x + rect.width as i32);
+    }
+
+    #[test]
+    fn action_layout_falls_back_to_a_row_in_a_short_cell() {
+        let rect = Rect::new(0, 0, 90, 24);
+        let (icon, label) = action_content_rects(rect, Some(18), 14);
+        let icon = icon.expect("an action with an icon has an icon box");
+        assert!(icon.x + icon.width as i32 <= label.x, "the icon sits left of the label");
+        assert!(label.x + label.width as i32 <= rect.x + rect.width as i32);
+        assert!(label.y >= rect.y && label.y + label.height as i32 <= rect.y + rect.height as i32);
+    }
+
+    #[test]
+    fn action_layout_without_an_icon_uses_the_whole_cell() {
+        let rect = Rect::new(4, 6, 70, 40);
+        let (icon, label) = action_content_rects(rect, None, 14);
+        assert!(icon.is_none());
+        assert_eq!(label.x, rect.x + ACTION_PADDING as i32);
+        assert_eq!(label.width, rect.width - ACTION_PADDING * 2);
+    }
+
+    #[test]
+    fn action_ink_is_white_on_saturated_action_fills() {
+        let error = crate::style::semantic_color(crate::style::SemanticColor::Error)
+            .unwrap_or(Color::rgb(234, 57, 67));
+        assert_eq!(action_ink(error), Color::WHITE);
+        assert_eq!(action_ink(Color::rgb(250, 250, 220)), Color::BLACK);
     }
 
     #[test]

@@ -683,3 +683,41 @@ fn main() {
 | `CartesianLayout` | Plot area, margins, legend position computation |
 | `ChartLayout` | Widget layout for integrating charts into widget trees |
 | `render_chart_to_svg_file()` | One-shot SVG export function |
+
+## Composite chart scenes
+
+These scenes are rendered through the composed plot models (axes, ticks, grid, legend and data in one picture), following the classic chart-gallery layout. Sub-components such as `axis_picker`, `chart_crosshair`, `chart_reference_line`, `plot_legend`, `scale_widget` and `scale_display` are only shown inside their host controls.
+
+- `scene_simpleplot` — Line plot with axes, grid and legend
+- `scene_scatterplot` — Scatter plot
+- `scene_bar_chart_grouped` — Grouped bar chart
+- `scene_box_chart` — Box chart
+- `scene_spectrogram` — Spectrogram density field
+- `scene_vector_field` — Vector field
+- `scene_trading_chart` — Trading chart
+- `scene_polar_plot` — Polar plot with legend
+- `scene_figure_sheet` — Multi-subplot figure
+- `scene_surface_3d` — 3D ripple surface with colour map, boxed frame and axis labels
+- `scene_enrichments_3d` — 3D scene with surface, cone, box, arrow, dot, crosshair, helix and scatter ring
+- `scene_oscilloscope` — Oscilloscope trace (1000 samples, symbol overlay)
+- `scene_realtime` — Rolling real-time plot over a cyclic point buffer
+- `scene_multi_axes` — Shared plot canvas with parasite axes on all four sides
+- `scene_dials_compass` — Compass roses, dials and gauge board
+- `scene_interaction` — Plot with zoom/pan, crosshair and tooltip
+
+![scene_simpleplot](../images/scene_simpleplot.svg)
+![scene_scatterplot](../images/scene_scatterplot.svg)
+![scene_bar_chart_grouped](../images/scene_bar_chart_grouped.svg)
+![scene_box_chart](../images/scene_box_chart.svg)
+![scene_spectrogram](../images/scene_spectrogram.svg)
+![scene_vector_field](../images/scene_vector_field.svg)
+![scene_trading_chart](../images/scene_trading_chart.svg)
+![scene_polar_plot](../images/scene_polar_plot.svg)
+![scene_figure_sheet](../images/scene_figure_sheet.svg)
+![scene_surface_3d](../images/scene_surface_3d.svg)
+![scene_enrichments_3d](../images/scene_enrichments_3d.svg)
+![scene_oscilloscope](../images/scene_oscilloscope.svg)
+![scene_realtime](../images/scene_realtime.svg)
+![scene_multi_axes](../images/scene_multi_axes.svg)
+![scene_dials_compass](../images/scene_dials_compass.svg)
+![scene_interaction](../images/scene_interaction.svg)

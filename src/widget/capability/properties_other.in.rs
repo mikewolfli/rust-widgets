@@ -204,7 +204,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("dropped_count", PropertyValueKind::UInt, true, false),
         ];
 
-
         #[cfg(not(alloc_frugal))]
         pub(crate) const SPLIT_BUTTON_PROPERTIES: &[PropertySchema] = &[
             // The action list as records (BLUE26 B26.09): `add_action` takes an action the
@@ -579,8 +578,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
 
-
-
         pub(crate) const TAG_GROUP_PROPERTIES: &[PropertySchema] = &[
             // D2-001: the instance already served every one of these through `WidgetProperties`;
             // without a table the whole capability was unreachable (the control borrowed
@@ -622,7 +619,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
-
 
         pub(crate) const MINI_CANVAS_PROPERTIES: &[PropertySchema] = &[
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
@@ -1074,10 +1070,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
 
-
-
-
-
         #[cfg(not(alloc_frugal))]
         pub(crate) const BEZIER_CURVE_EDITOR_PROPERTIES: &[PropertySchema] = &[
             PropertySchema::new("snap_to_grid", PropertyValueKind::Bool, true, true),
@@ -1142,7 +1134,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
-
 
         // ── macOS (desktop) component set ───────────────────────────────
         //
@@ -1221,7 +1212,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("document_edited", PropertyValueKind::Bool, true, true),
             PropertySchema::new("focused", PropertyValueKind::Bool, true, true),
         ];
-
 
         /// A scrolling picker column (RW-100). Registered under `MobileDatePicker`, the control
         /// it is the building block of, with its own canonical name.
@@ -1582,7 +1572,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
 
-
         /// Map overview (COMP-A7). The overview mirrors an attached map, so `map_view_attached`
         /// reports that connection rather than being a setting.
         #[cfg(not(alloc_frugal))]
@@ -1879,6 +1868,8 @@ macro_rules! impl_properties_other {
             ),
             // The match cursor is the search's output; it is not a writable input.
             PropertySchema::new("current_match", PropertyValueKind::UInt, true, false),
+            // The total match count is the search's output; it is not a writable input.
+            PropertySchema::new("match_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("auto_scroll", PropertyValueKind::Bool, true, true),
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
@@ -1940,7 +1931,6 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
-
 
         /// Tabular view of a chart's series data (`COMP-27`).
         ///

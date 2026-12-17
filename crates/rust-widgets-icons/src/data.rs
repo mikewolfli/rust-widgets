@@ -39,7 +39,7 @@ use crate::IconData;
 /// Every icon's data, indexed by `IconName`'s declaration order. 4323 entries.
 ///
 /// `IconName::data` indexes this with the variant's discriminant, and
-/// `tests/icon_data_integrity_test.rs` asserts the names line up, so the order is checked
+/// `tests/integrity.rs` asserts the names line up, so the order is checked
 /// in every build rather than only asserted in a debug one.
 #[rustfmt::skip]
 pub(crate) static ICON_DATA: [IconData; 4323] = [

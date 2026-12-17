@@ -12,6 +12,13 @@ theme, so every picture shows the control with representative data (for example 
 `tools/check_plots_snapshots.sh` regenerates the set and requires a byte-for-byte match, and the
 **Plots controls** section of `control.md` embeds the same dark/light pairs.
 
+Composition parts (`axis_picker`, `chart_crosshair`, `chart_reference_line`, `plot_legend`,
+`scale_widget`, `scale_display`) are not exported as standalone pictures: they appear inside the
+host control that uses them. The `scene_*.svg` files are the gallery-style composite scenes shared
+with `examples/charts_gallery.rs`, listed in the **Composite scenes** section of `control.md`; the
+set covers 2D plots, a polar chart, a multi-plot figure, 3D surfaces and enrichments, an
+oscilloscope, a rolling real-time plot, parasite multi-axis, meters and axis interaction.
+
 ## Regenerating
 
 ```text

@@ -83,7 +83,21 @@ fn line_chart_capability() -> WidgetCapability {
         aliases: &["line_graph"],
         properties: LINE_CHART_PROPERTIES,
         events: EV_LINE_CHART,
-        commands: &["set_stroke_width"],
+        commands: &[
+            "set_data",
+            "set_stroke_width",
+            "set_title",
+            "set_x_axis_label",
+            "set_y_axis_label",
+            "set_show_grid",
+            "set_show_labels",
+            "set_show_legend",
+            "set_show_tooltip",
+            "set_zoom_enabled",
+            "set_fill_area",
+            "set_line_color",
+            "set_fill_color",
+        ],
     }
 }
 
@@ -94,7 +108,19 @@ fn bar_chart_capability() -> WidgetCapability {
         aliases: &["bar_graph"],
         properties: BAR_CHART_PROPERTIES,
         events: EV_BAR_CHART,
-        commands: &["set_bar_spacing"],
+        commands: &[
+            "set_data",
+            "set_bar_spacing",
+            "set_title",
+            "set_x_axis_label",
+            "set_y_axis_label",
+            "set_show_grid",
+            "set_show_values",
+            "set_show_legend",
+            "set_show_tooltip",
+            "set_zoom_enabled",
+            "set_bar_color",
+        ],
     }
 }
 
@@ -182,7 +208,15 @@ fn chart_capability() -> WidgetCapability {
         aliases: &["chart_widget", "chart_surface"],
         properties: CHART_PROPERTIES,
         events: EV_CHART,
-        commands: &["set_chart_type"],
+        commands: &[
+            "set_chart_type",
+            "set_data",
+            "set_labels",
+            "set_series_names",
+            "set_show_legend",
+            "set_show_tooltip",
+            "reset_zoom",
+        ],
     }
 }
 
@@ -329,6 +363,9 @@ fn dial_capability() -> WidgetCapability {
             "set_notches_visible",
             "set_page_step",
             "set_single_step",
+            "set_origin",
+            "set_scale_start",
+            "set_scale_end",
         ],
     }
 }
@@ -341,7 +378,7 @@ fn scale_slider_capability() -> WidgetCapability {
         aliases: &["scale_slider_widget"],
         properties: SCALE_SLIDER_PROPERTIES,
         events: EV_SCALE_SLIDER,
-        commands: &["set_value", "set_range", "set_step", "set_inverted"],
+        commands: &["set_value", "set_range", "set_step", "set_inverted", "set_groove"],
     }
 }
 
@@ -353,7 +390,14 @@ fn rotary_wheel_capability() -> WidgetCapability {
         aliases: &["rotary_wheel_widget"],
         properties: ROTARY_WHEEL_PROPERTIES,
         events: EV_ROTARY_WHEEL,
-        commands: &["set_value", "set_range", "set_step", "set_wrapping"],
+        commands: &[
+            "set_value",
+            "set_range",
+            "set_step",
+            "set_wrapping",
+            "set_total_angle",
+            "set_mass",
+        ],
     }
 }
 
@@ -365,7 +409,14 @@ fn knob_capability() -> WidgetCapability {
         aliases: &["plot_knob"],
         properties: KNOB_PROPERTIES,
         events: EV_KNOB,
-        commands: &["set_value", "set_range", "set_step", "set_ticks_visible"],
+        commands: &[
+            "set_value",
+            "set_range",
+            "set_step",
+            "set_ticks_visible",
+            "set_total_angle",
+            "set_marker_style",
+        ],
     }
 }
 
@@ -377,7 +428,13 @@ fn counter_capability() -> WidgetCapability {
         aliases: &["plot_counter"],
         properties: COUNTER_PROPERTIES,
         events: EV_COUNTER,
-        commands: &["set_value", "set_range", "set_step"],
+        commands: &[
+            "set_value",
+            "set_range",
+            "set_step",
+            "set_decrement_step",
+            "set_increment_step",
+        ],
     }
 }
 
@@ -389,7 +446,15 @@ fn thermometer_capability() -> WidgetCapability {
         aliases: &["temperature_gauge"],
         properties: THERMOMETER_PROPERTIES,
         events: EV_THERMOMETER,
-        commands: &["set_value", "set_range", "set_warning_level", "set_unit"],
+        commands: &[
+            "set_value",
+            "set_range",
+            "set_warning_level",
+            "set_unit",
+            "set_pipe_width",
+            "set_border_width",
+            "set_alarm_color",
+        ],
     }
 }
 
@@ -400,7 +465,29 @@ fn plot2d_capability() -> WidgetCapability {
         aliases: &["plot_2d"],
         properties: PLOT2D_PROPERTIES,
         events: EV_PLOT2D,
-        commands: &["set_title"],
+        commands: &[
+            "set_title",
+            "set_grid_enabled",
+            "set_show_axes",
+            "set_legend_visible",
+            "set_x_label",
+            "set_y_label",
+            "set_x_min",
+            "set_x_max",
+            "set_y_min",
+            "set_y_max",
+            "set_x_tick_count",
+            "set_y_tick_count",
+            "set_x_axis_kind",
+            "set_y_axis_kind",
+            "zoom_in",
+            "zoom_out",
+            "pan_left",
+            "pan_right",
+            "pan_up",
+            "pan_down",
+            "reset_view",
+        ],
     }
 }
 
@@ -411,8 +498,17 @@ fn polar_chart_capability() -> WidgetCapability {
         canonical_name: "polar_chart",
         aliases: &["polar_chart_widget"],
         properties: POLAR_CHART_PROPERTIES,
-        events: &[],
-        commands: &["set_title"],
+        events: EV_POLAR_CHART,
+        commands: &[
+            "set_title",
+            "set_radial_min",
+            "set_radial_max",
+            "set_angular_min",
+            "set_angular_max",
+            "set_radial_ticks",
+            "set_angular_ticks",
+            "set_margin",
+        ],
     }
 }
 
@@ -424,7 +520,7 @@ fn plot_figure_capability() -> WidgetCapability {
         aliases: &["figure"],
         properties: PLOT_FIGURE_PROPERTIES,
         events: EV_PLOT_FIGURE,
-        commands: &["set_title"],
+        commands: &["set_title", "set_row_ratios", "set_column_ratios", "align_axes"],
     }
 }
 
@@ -436,7 +532,7 @@ fn parasite_plot_capability() -> WidgetCapability {
         aliases: &["parasite"],
         properties: PARASITE_PLOT_PROPERTIES,
         events: EV_PARASITE_PLOT,
-        commands: &[],
+        commands: &["set_title", "clear_axes"],
     }
 }
 
@@ -448,7 +544,7 @@ fn chart3d_capability() -> WidgetCapability {
         aliases: &["chart_3d"],
         properties: CHART3D_PROPERTIES,
         events: EV_CHART3D,
-        commands: &[],
+        commands: &["set_title", "clear_camera_controller"],
     }
 }
 
@@ -845,9 +941,24 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
         ("line_chart", "data") | ("bar_chart", "data") | ("sparkline", "data") => {
             Some(CapabilityValue::Tuple(Vec::new()))
         }
+        ("chart", "data") | ("chart", "labels") | ("chart", "series_names") => {
+            Some(CapabilityValue::Tuple(Vec::new()))
+        }
+        ("chart", "show_legend") => Some(CapabilityValue::Bool(false)),
+        ("chart", "show_tooltip") => Some(CapabilityValue::Bool(false)),
         ("line_chart", "stroke_width") => Some(CapabilityValue::Float(2.0)),
+        ("line_chart", "line_color") => Some(CapabilityValue::Color(Color::rgb(31, 119, 180))),
+        ("line_chart", "fill_color") => Some(CapabilityValue::Color(Color::rgba(31, 119, 180, 96))),
+        ("line_chart", "show_labels") | ("line_chart", "show_legend") => {
+            Some(CapabilityValue::Bool(true))
+        }
         ("sparkline", "stroke_width") => Some(CapabilityValue::Float(1.5)),
         ("bar_chart", "bar_spacing") => Some(CapabilityValue::Float(0.2)),
+        ("bar_chart", "bar_color") => Some(CapabilityValue::Color(Color::rgb(31, 119, 180))),
+        ("bar_chart", "show_grid") | ("bar_chart", "show_legend") => {
+            Some(CapabilityValue::Bool(true))
+        }
+        ("bar_chart", "show_values") => Some(CapabilityValue::Bool(false)),
         ("pie_chart", "values") | ("pie_chart", "labels") => {
             Some(CapabilityValue::Tuple(Vec::new()))
         }
@@ -871,9 +982,56 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
         ("dial", "minimum") => Some(CapabilityValue::Int(0)),
         ("dial", "maximum") => Some(CapabilityValue::Int(99)),
         ("dial", "value") => Some(CapabilityValue::Int(0)),
+        ("dial", "origin") | ("dial", "scale_start") => Some(CapabilityValue::Float(135.0)),
+        ("dial", "scale_end") => Some(CapabilityValue::Float(405.0)),
+        ("scale_slider", "groove") => Some(CapabilityValue::Bool(true)),
+        ("rotary_wheel", "total_angle") | ("knob", "total_angle") => {
+            Some(CapabilityValue::Float(std::f64::consts::PI * 1.5))
+        }
+        ("rotary_wheel", "mass") => Some(CapabilityValue::Float(0.0)),
+        ("knob", "marker_style") => Some(CapabilityValue::String("tick".to_string())),
+        ("counter", "decrement_step") | ("counter", "increment_step") => {
+            Some(CapabilityValue::UInt(1))
+        }
+        ("thermometer", "pipe_width") => Some(CapabilityValue::UInt(0)),
+        ("thermometer", "border_width") => Some(CapabilityValue::UInt(1)),
+        ("thermometer", "alarm_color") => Some(CapabilityValue::Null),
         ("plot2d", "title") | ("polar_chart", "title") | ("plot_figure", "title") => {
             Some(CapabilityValue::String("Plot".to_string()))
         }
+        ("line_chart", "title") | ("bar_chart", "title") => {
+            Some(CapabilityValue::String(String::new()))
+        }
+        ("line_chart", "x_axis_label") | ("line_chart", "y_axis_label") => {
+            Some(CapabilityValue::String(String::new()))
+        }
+        ("bar_chart", "x_axis_label") | ("bar_chart", "y_axis_label") => {
+            Some(CapabilityValue::String(String::new()))
+        }
+        ("plot2d", "x_label") => Some(CapabilityValue::String("x".to_string())),
+        ("plot2d", "y_label") => Some(CapabilityValue::String("y".to_string())),
+        ("plot2d", "show_axes") | ("plot2d", "legend_visible") => Some(CapabilityValue::Bool(true)),
+
+        ("plot2d", "x_min") => Some(CapabilityValue::Float(0.0)),
+        ("plot2d", "y_min") => Some(CapabilityValue::Float(0.0)),
+        ("plot2d", "x_max") | ("plot2d", "y_max") => Some(CapabilityValue::Float(1.0)),
+        ("plot2d", "x_tick_count") | ("plot2d", "y_tick_count") => Some(CapabilityValue::UInt(5)),
+        ("plot2d", "x_axis_kind") | ("plot2d", "y_axis_kind") => {
+            Some(CapabilityValue::String("linear".to_string()))
+        }
+        ("polar_chart", "radial_min") | ("polar_chart", "angular_min") => {
+            Some(CapabilityValue::Float(0.0))
+        }
+        ("polar_chart", "radial_max") => Some(CapabilityValue::Float(1.0)),
+        ("polar_chart", "angular_max") => Some(CapabilityValue::Float(std::f64::consts::PI * 2.0)),
+        ("polar_chart", "radial_ticks") => Some(CapabilityValue::UInt(4)),
+        ("polar_chart", "angular_ticks") => Some(CapabilityValue::UInt(8)),
+        ("polar_chart", "margin") => Some(CapabilityValue::Float(12.0)),
+        ("plot_figure", "row_ratios") | ("plot_figure", "column_ratios") => {
+            Some(CapabilityValue::Tuple(Vec::new()))
+        }
+        ("parasite_plot", "title") => Some(CapabilityValue::String(String::new())),
+        ("chart3d", "title") => Some(CapabilityValue::String(String::new())),
         ("range_gauge", "maximum") => Some(CapabilityValue::Float(100.0)),
         ("range_gauge", "value") | ("range_gauge", "minimum") => Some(CapabilityValue::Float(0.0)),
         ("compass_rose", "style") => Some(CapabilityValue::String("circle".to_string())),
@@ -894,7 +1052,7 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
             Some(CapabilityValue::Float(0.0))
         }
         ("scale_widget", "tick_count") => Some(CapabilityValue::UInt(5)),
-        ("chart3d", "item_count") => Some(CapabilityValue::UInt(0)),
+        ("chart3d", "item_count") | ("chart3d", "frame_count") => Some(CapabilityValue::UInt(0)),
         (_, "enabled") => Some(CapabilityValue::Bool(true)),
         (_, "visible") => Some(CapabilityValue::Bool(true)),
         _ => None,
@@ -992,6 +1150,15 @@ pub fn event_schemas(canonical_name: &str) -> Option<&'static [EventSchema]> {
         "radar_chart" => Some(EV_RADAR_CHART),
         "heatmap" => Some(EV_HEATMAP),
         "mini_chart" => Some(EV_MINI_CHART),
+        #[cfg(feature = "polar")]
+        "polar_chart" => Some(EV_POLAR_CHART),
+        #[cfg(feature = "figure")]
+        "plot_figure" => Some(EV_PLOT_FIGURE),
+        #[cfg(feature = "figure")]
+        "parasite_plot" => Some(EV_PARASITE_PLOT),
+        #[cfg(feature = "spatial3d")]
+        "chart3d" => Some(EV_CHART3D),
+        "plot2d" => Some(EV_PLOT2D),
         "chart" => Some(EV_CHART),
         "chart_crosshair" => Some(EV_CHART_CROSSHAIR),
         "chart_reference_line" => Some(EV_CHART_REFERENCE_LINE),

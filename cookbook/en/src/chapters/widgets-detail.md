@@ -2909,8 +2909,6 @@ A scene that hosts, selects and orders shapes, with add/modify/remove/select sig
 
 ### KanbanCardView (`kanban_card_view`)
 
-![kanban_card_view (dark)](../images/kanban_card_view.svg)
-
 A real card control for a kanban column: title, description, tags, assignee, done state and in-place editing. Use it when a card must be an actual editable control; the `KanbanBoard` owns placement and drag state, and this control owns one card's content and edit lifecycle.
 
 **Properties.** 7 published beyond the shared set: `title`: String · `description`: String · `done`: Bool · `tags`: StringList · `assignee`: String · `draggable`: Bool · `editing`: Bool (read-only) — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -2924,8 +2922,6 @@ A real card control for a kanban column: title, description, tags, assignee, don
 **Aliases.** `kanban_card_control`
 
 ### KanbanColumnHeader (`kanban_column_header`)
-
-![kanban_column_header (dark)](../images/kanban_column_header.svg)
 
 A real column header for a kanban board: title, card count, WIP limit, collapse and inline rename. Use it above a `KanbanBoard` column; the header owns its own rename and collapse state and reports `column_renamed`, `column_collapsed_changed` and `add_card_requested`.
 
@@ -2941,8 +2937,6 @@ A real column header for a kanban board: title, card count, WIP limit, collapse 
 
 ### DiffFileList (`diff_file_list`)
 
-![diff_file_list (dark)](../images/diff_file_list.svg)
-
 The multi-file selector beside a diff viewer: a list of paths with a selection mode and activate/select signals. The view owns the comparison; this control only chooses which path the view should show.
 
 **Properties.** 4 published beyond the shared set: `files`: StringList · `file_count`: UInt (read-only) · `selected_path`: String (read-only) · `selection_mode`: Enum (`single` | `multi` | `extended` | `none`) — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -2956,8 +2950,6 @@ The multi-file selector beside a diff viewer: a list of paths with a selection m
 **Aliases.** `diff_files`
 
 ### Swatch (`swatch`)
-
-![swatch (dark)](../images/swatch.svg)
 
 A selectable grid of colour cells shared by the colour controls, with a selected index and activated/selected signals. The dialog or picker owns the current colour; the swatch owns the palette and the selection, so wire `swatch_selected` into the owner's colour property.
 
@@ -2973,8 +2965,6 @@ A selectable grid of colour cells shared by the colour controls, with a selected
 
 ### FilterRow (`filter_row`)
 
-![filter_row (dark)](../images/filter_row.svg)
-
 One editor per column that publishes the row's filter conditions and a live flag. Use it beside a table for a compact multi-column filter; the table or grid owns the model, and the row only produces conditions.
 
 **Properties.** 4 published beyond the shared set: `columns`: StringList · `conditions`: StringList · `operator`: Enum (`contains` | `equals` | `starts_with` | `ends_with` | `not_contains` | `equals_number` | `greater_than` | `greater_or_equal` | `less_than` | `less_or_equal`) · `live`: Bool — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -2988,8 +2978,6 @@ One editor per column that publishes the row's filter conditions and a live flag
 **Aliases.** `filter_bar`
 
 ### Legend (`legend`)
-
-![legend (dark)](../images/legend.svg)
 
 A checkable series key for charts and canvas hosts: entries, orientation, position and click/toggle signals. The chart owns the series data; the legend owns which series are visible, so forward `series_toggled` to the chart's visibility state.
 
@@ -3005,8 +2993,6 @@ A checkable series key for charts and canvas hosts: entries, orientation, positi
 
 ### ChartTooltip (`chart_tooltip`)
 
-![chart_tooltip (dark)](../images/chart_tooltip.svg)
-
 A follow-pointer bubble carrying chart series values, with an anchor, an offset, a follow flag and content lines. The chart positions it through `show_at`; the tooltip owns only its text and visibility.
 
 **Properties.** 4 published beyond the shared set: `anchor`: NumberList · `offset`: NumberList · `follow_pointer`: Bool · `content`: StringList — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -3020,8 +3006,6 @@ A follow-pointer bubble carrying chart series values, with an anchor, an offset,
 **Aliases.** `tooltip_bubble`
 
 ### TooltipManager (`tooltip_manager`)
-
-![tooltip_manager (dark)](../images/tooltip_manager.svg)
 
 The host pipeline that turns hover into a delayed tooltip: delay, duration, follow-pointer and max width, with tooltip-shown/hidden indices. Use one manager for a subtree when many controls share tooltip timing; individual controls can still use their own `tooltip` property.
 
@@ -3037,8 +3021,6 @@ The host pipeline that turns hover into a delayed tooltip: delay, duration, foll
 
 ### ZoomPanController (`zoom_pan_controller`)
 
-![zoom_pan_controller (dark)](../images/zoom_pan_controller.svg)
-
 Zoom, pan and region-of-interest state for an image view, with a zoom mode, limits and change signals. Use it when several controls must share the same view transform; the image view paints, and the controller owns the transform.
 
 **Properties.** 6 published beyond the shared set: `zoom_level`: Float · `pan_offset`: NumberList · `zoom_mode`: Enum (`free` | `fit_width` | `fit_height` | `original`) · `min_zoom`: Float · `max_zoom`: Float · `roi`: Rect — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -3052,8 +3034,6 @@ Zoom, pan and region-of-interest state for an image view, with a zoom mode, limi
 **Aliases.** `zoom_pan`
 
 ### ToastHost (`toast_host`)
-
-![toast_host (dark)](../images/toast_host.svg)
 
 The bounded, expiring queue in front of a toast stack: max visible, max queued, default duration, anchor, stacking direction and an overflow policy. Use it when toast volume must be capped; the stack paints, and the host decides which toasts live long enough to reach it.
 
@@ -3069,8 +3049,6 @@ The bounded, expiring queue in front of a toast stack: max visible, max queued, 
 
 ### TileLoader (`tile_loader`)
 
-![tile_loader (dark)](../images/tile_loader.svg)
-
 Tile addressing, caching and load results for a map view: a URL template, zoom range, tile size, cache limit and tile-loaded/failed signals. The map view owns one and asks it for URLs; the host performs the request and calls `deliver_tile`.
 
 **Properties.** 6 published beyond the shared set: `url_template`: String · `min_zoom`: UInt · `max_zoom`: UInt · `tile_size`: UInt · `cache_limit`: UInt · `cache_size`: UInt (read-only) — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -3084,8 +3062,6 @@ Tile addressing, caching and load results for a map view: a URL template, zoom r
 **Aliases.** `map_tile_loader`
 
 ### ZoomControl (`zoom_control`)
-
-![zoom_control (dark)](../images/zoom_control.svg)
 
 The three-button zoom strip beside a map: zoom level, min/max and a `zoom_requested` signal. The map owns the strip and applies the request; do not let the strip mutate the map's zoom directly if the map also reports zoom changes.
 
@@ -3101,8 +3077,6 @@ The three-button zoom strip beside a map: zoom level, min/max and a `zoom_reques
 
 ### ScaleBar (`scale_bar`)
 
-![scale_bar (dark)](../images/scale_bar.svg)
-
 The metric or imperial distance legend for a map, computed from metres per pixel. The map owns it and updates the conversion; the bar only paints the legend.
 
 **Properties.** 3 published beyond the shared set: `meters_per_pixel`: Float · `units`: Enum (`metric` | `imperial`) · `style`: Enum (`plain` | `boxed`) — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -3116,8 +3090,6 @@ The metric or imperial distance legend for a map, computed from metres per pixel
 **Aliases.** `map_scale_bar`
 
 ### Compass (`compass`)
-
-![compass (dark)](../images/compass.svg)
 
 A clickable bearing dial that requests north-up when clicked, reporting its bearing. Use it over a rotatable map; the map owns the bearing and answers `reset_north_requested`.
 
@@ -3133,8 +3105,6 @@ A clickable bearing dial that requests north-up when clicked, reporting its bear
 
 ### TimelineAxis (`timeline_axis`)
 
-![timeline_axis (dark)](../images/timeline_axis.svg)
-
 A date/value axis with pixel conversion, tick density, zoom and scale-change reporting. The Gantt chart owns one and uses `pixel_to_date`/`date_to_pixel`; a host may place another beside a chart to share the same mapping.
 
 **Properties.** 6 published beyond the shared set: `tick_density`: UInt · `date_format`: Enum (`numeric` | `iso`) · `zoom_level`: Float · `range`: NumberList (read-only) · `range_start`: Int · `range_end`: Int — plus the five shared properties `enabled`, `visible`, `tooltip`, `geometry` and `a11y_role`.
@@ -3148,8 +3118,6 @@ A date/value axis with pixel conversion, tick density, zoom and scale-change rep
 **Aliases.** `gantt_timeline_axis`
 
 ### DependencyEditor (`dependency_editor`)
-
-![dependency_editor (dark)](../images/dependency_editor.svg)
 
 Editable predecessor/successor edges for a Gantt chart, with add/remove/select signals, hit testing and link geometry. The Gantt owns one and can sync dependencies from its tasks; the editor owns the edge list and validation.
 

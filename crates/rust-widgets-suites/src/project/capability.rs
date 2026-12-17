@@ -194,6 +194,7 @@ const KANBAN_BOARD_EVENTS: &[EventSchema] = &[
     EventSchema { name: "card_hovered", payload: Some(K::String), shape: Some(S::OptionalScalar) },
     EventSchema { name: "card_moved", payload: Some(K::String), shape: Some(S::Tuple2) },
     EventSchema { name: "cards_moved", payload: Some(K::String), shape: Some(S::ListScalar) },
+    EventSchema { name: "card_done_toggled", payload: Some(K::Bool), shape: Some(S::Scalar) },
     EventSchema { name: "selection_changed", payload: Some(K::String), shape: Some(S::ListScalar) },
 ];
 

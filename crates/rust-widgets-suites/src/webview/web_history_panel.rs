@@ -760,6 +760,11 @@ impl Draw for WebHistoryPanel {
         let ink = style.text_color.unwrap_or(Color::rgba(40, 40, 40, 255));
         let surface = style.background_color.unwrap_or(Color::rgba(250, 250, 250, 255));
         let (title_font, secondary_font) = self.resolved_fonts();
+        // The faces do not change across rows within one paint, so measure each representative
+        // glyph once instead of once per header and twice per entry row.
+        let title_h = context.measure_text("M", &title_font).height.max(1);
+        let secondary_metrics = context.measure_text("M", &secondary_font);
+        let secondary_h = secondary_metrics.height.max(1);
 
         context.fill_rect(rect, surface);
         context.draw_rect(rect, ink.with_alpha(60));
@@ -769,18 +774,12 @@ impl Draw for WebHistoryPanel {
             match &row.kind {
                 RowKind::Header(label) => {
                     context.fill_rect(row.rect, ink.with_alpha(12));
-                    let metrics = context.measure_text("M", &secondary_font);
-                    let top =
-                        row.rect.y + ((row.rect.height as i32 - metrics.height as i32) / 2).max(0);
+                    let top = row.rect.y
+                        + ((row.rect.height as i32 - secondary_metrics.height as i32) / 2).max(0);
                     let width = row.rect.width.saturating_sub(PANEL_INSET * 2);
                     if width > 0 {
                         context.draw_text_fitted_ellipsis(
-                            Rect::new(
-                                row.rect.x + PANEL_INSET as i32,
-                                top,
-                                width,
-                                metrics.height.max(1),
-                            ),
+                            Rect::new(row.rect.x + PANEL_INSET as i32, top, width, secondary_h),
                             label,
                             &secondary_font,
                             ink.with_alpha(150),
@@ -795,9 +794,6 @@ impl Draw for WebHistoryPanel {
                     } else {
                         record.entry.title.as_str()
                     };
-                    let title_metrics = context.measure_text("M", &title_font);
-                    let secondary_metrics = context.measure_text("M", &secondary_font);
-                    let title_h = title_metrics.height.max(1);
                     let timestamp_room = if self.show_timestamps { TIMESTAMP_WIDTH } else { 0 };
                     let text_width =
                         row.rect.width.saturating_sub(PANEL_INSET * 2 + timestamp_room);
@@ -814,7 +810,7 @@ impl Draw for WebHistoryPanel {
                         // left below the title, so a short row clips the URL instead of
                         // painting it over the next row.
                         let url_top = top + title_h as i32;
-                        let url_h = secondary_metrics.height.max(1);
+                        let url_h = secondary_h;
                         let url_room = (row.rect.y + row.rect.height as i32 - ROW_INSET as i32)
                             .saturating_sub(url_top)
                             .max(0) as u32;
@@ -860,16 +856,26 @@ impl Draw for WebHistoryPanel {
     }
 }
 
+impl WebHistoryPanel {
+    /// Activates the history row under `pos`, shared by mouse press and touch tap.
+    fn press_at(&mut self, pos: Point) {
+        if let Some(index) = self.entry_at(pos) {
+            self.activate_entry(index);
+        }
+    }
+}
+
 impl EventHandler for WebHistoryPanel {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button: 1, .. } = event {
-            if let Some(index) = self.entry_at(*pos) {
-                self.activate_entry(index);
-            }
+        match event {
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
+            _ => {}
         }
     }
 }
@@ -923,6 +929,10 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_widgets::render::{
+        PaintBackend, RenderCommand, ShapedText, SoftwarePaintBackend, TextMetrics,
+    };
+    use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
     /// One engine history entry with the fields a row paints.
@@ -971,6 +981,29 @@ mod tests {
             modifiers: 0,
         });
         assert_eq!(activated.lock().unwrap().len(), 1);
+    }
+
+    /// A tap on a history row emits that row's URL, matching the mouse path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_history_row_tap_emits_its_url() {
+        let mut panel = three_entries();
+        let activated = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&activated);
+        panel.entry_activated.connect(move |url: Arc<String>| {
+            sink.lock().unwrap().push((*url).clone());
+        });
+        let pos = Point::new(20, 40 + DEFAULT_ROW_HEIGHT as i32 + 20);
+        panel.handle_event(&Event::Tap { pos });
+        assert_eq!(activated.lock().unwrap().as_slice(), [String::from("https://b.example/")]);
+        panel.handle_event(&Event::Tap {
+            pos: Point::new(20, 40 + (DEFAULT_ROW_HEIGHT * 5) as i32),
+        });
+        assert_eq!(
+            activated.lock().unwrap().len(),
+            1,
+            "a tap below the last row activates nothing"
+        );
     }
 
     /// The prefix filter narrows the list, ignoring ASCII case, and clears with an empty prefix.
@@ -1168,5 +1201,62 @@ mod tests {
         let mut panel = WebHistoryPanel::new(Rect::new(0, 0, 200, 120));
         panel.attach_web_view(&mut view);
         assert_eq!(panel.geometry().width, 800, "the panel follows the resized bar");
+    }
+
+    /// Counts the representative glyph (`"M"`) measurements made by one draw.
+    struct CountingBackend<'a> {
+        inner: &'a SoftwarePaintBackend,
+        m_measures: std::cell::Cell<usize>,
+    }
+
+    impl PaintBackend for CountingBackend<'_> {
+        fn begin_frame(&mut self, _clear: Color) {}
+        fn end_frame(&mut self) {}
+        fn execute_command(&mut self, _command: &RenderCommand) {}
+        fn size(&self) -> Size {
+            self.inner.size()
+        }
+        fn set_size(&mut self, _size: Size) {}
+        fn dpi_scale(&self) -> f32 {
+            self.inner.dpi_scale()
+        }
+        fn set_dpi_scale(&mut self, _dpi_scale: f32) {}
+        fn measure_text(&self, text: &str, font: &Font) -> TextMetrics {
+            if text == "M" {
+                self.m_measures.set(self.m_measures.get() + 1);
+            }
+            self.inner.measure_text(text, font)
+        }
+        fn shape_text(&self, text: &str, font: &Font) -> Rc<ShapedText> {
+            self.inner.shape_text(text, font)
+        }
+        fn frame_rgba(&self) -> &[u8] {
+            self.inner.frame_rgba()
+        }
+    }
+
+    /// The row loop reuses one measurement per face instead of measuring `"M"` on every row.
+    #[test]
+    fn the_representative_glyph_is_measured_once_per_paint() {
+        let mut panel = WebHistoryPanel::new(Rect::new(0, 0, 300, 240));
+        panel.set_records(&[
+            WebHistoryRecord::visited_at(entry("https://a.example/", "A"), 0),
+            WebHistoryRecord::visited_at(entry("https://b.example/", "B"), 60_000),
+            WebHistoryRecord::visited_at(entry("https://c.example/", "C"), 86_400_000),
+        ]);
+        panel.set_group_by_day(true);
+        panel.set_show_timestamps(true);
+
+        let inner = SoftwarePaintBackend::new(Size::new(300, 240), 1.0);
+        let mut counter = CountingBackend { inner: &inner, m_measures: std::cell::Cell::new(0) };
+        {
+            let mut context = RenderContext::new(&mut counter);
+            panel.draw(&mut context);
+        }
+        assert_eq!(
+            counter.m_measures.get(),
+            2,
+            "each of the two faces is measured once for the whole paint"
+        );
     }
 }

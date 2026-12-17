@@ -587,16 +587,10 @@ impl WidgetProperties for MapAttributionOverlay {
     }
 }
 
-impl EventHandler for MapAttributionOverlay {
-    fn handle_event(&mut self, event: &Event) {
-        self.base.handle_event(event);
-        if !self.base.is_enabled() {
-            return;
-        }
-        let Event::MousePress { pos, button: 1, .. } = event else {
-            return;
-        };
-        let Some(index) = self.entry_at(*pos) else {
+impl MapAttributionOverlay {
+    /// Activates the entry under `pos`, shared by the mouse press and touch tap paths.
+    fn activate_at(&mut self, pos: Point) {
+        let Some(index) = self.entry_at(pos) else {
             return;
         };
         let Some(entry) = self.entries.get(index) else {
@@ -605,6 +599,21 @@ impl EventHandler for MapAttributionOverlay {
         let payload = entry.url.clone().unwrap_or_else(|| entry.text.clone());
         if !payload.is_empty() {
             self.entry_activated.emit(payload);
+        }
+    }
+}
+
+impl EventHandler for MapAttributionOverlay {
+    fn handle_event(&mut self, event: &Event) {
+        self.base.handle_event(event);
+        if !self.base.is_enabled() {
+            return;
+        }
+        match event {
+            Event::MousePress { pos, button: 1, .. } => self.activate_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.activate_at(*pos),
+            _ => {}
         }
     }
 }
@@ -710,6 +719,27 @@ mod tests {
         assert_eq!(
             click(&mut overlay, Point::new(rects[1].x + 1, rects[1].y + 1)),
             vec!["Local data".to_string()]
+        );
+    }
+
+    /// A tap activates the entry under the finger, matching the mouse press path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_activates_the_entry_under_the_finger() {
+        let mut overlay = MapAttributionOverlay::new(Rect::new(0, 0, 300, 120));
+        overlay.add_entry("OpenStreetMap", Some("https://www.openstreetmap.org/copyright"));
+        let returned = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = returned.clone();
+        overlay.entry_activated.connect(move |payload| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(payload.as_ref().clone());
+            }
+        });
+        let rect = overlay.entry_rect(0).expect("a visible row");
+        overlay.handle_event(&Event::tap(rect.x + 1, rect.y + 1));
+        assert_eq!(
+            returned.lock().map(|guard| guard.clone()).unwrap_or_default(),
+            vec!["https://www.openstreetmap.org/copyright".to_string()]
         );
     }
 

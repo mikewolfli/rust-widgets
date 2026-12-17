@@ -183,6 +183,10 @@ impl PlotItem for MarkerItem {
         }
     }
 
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.color)
+    }
+
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
         let finite = self.finite_markers();
         if finite.is_empty() {

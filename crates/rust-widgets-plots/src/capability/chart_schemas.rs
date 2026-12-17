@@ -33,6 +33,16 @@ pub(crate) const CHART_PROPERTIES: &[PropertySchema] = &[
     PropertySchema::new("point_count", PropertyValueKind::UInt, true, false),
     PropertySchema::new("label_count", PropertyValueKind::UInt, true, false),
     PropertySchema::new("series_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("labels", PropertyValueKind::StringList, true, true),
+    PropertySchema::new("series_names", PropertyValueKind::StringList, true, true),
+    PropertySchema::new("show_legend", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_tooltip", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("legend_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("tooltip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("data_table_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("zoom_strip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("axis_picker_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("binding_attached", PropertyValueKind::Bool, true, false),
     PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
     PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
     PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
@@ -111,6 +121,22 @@ pub(crate) const MINI_CHART_PROPERTIES: &[PropertySchema] = &[
 ];
 
 pub(crate) const LINE_CHART_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("x_axis_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("y_axis_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("show_grid", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_labels", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_legend", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_tooltip", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("zoom_enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("fill_area", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("line_color", PropertyValueKind::Color, true, true),
+    PropertySchema::new("fill_color", PropertyValueKind::Color, true, true),
+    PropertySchema::new("series_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("data_table_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("zoom_strip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("axis_picker_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("tooltip_attached", PropertyValueKind::Bool, true, false),
     // RW-67: the primary series' points, flattened as `[x0, y0, x1, y1, ...]` because the
     // property API has no pair-list carrier. Multi-series data is not expressible here;
     // `LineChart::set_series` remains the Rust-only route for it.
@@ -140,6 +166,20 @@ pub(crate) const SPARKLINE_PROPERTIES: &[PropertySchema] = &[
 ];
 
 pub(crate) const BAR_CHART_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("x_axis_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("y_axis_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("show_grid", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_values", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_legend", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_tooltip", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("zoom_enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("bar_color", PropertyValueKind::Color, true, true),
+    PropertySchema::new("series_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("data_table_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("zoom_strip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("axis_picker_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("tooltip_attached", PropertyValueKind::Bool, true, false),
     // RW-67: the single-series bar values. Category labels are not part of this carrier;
     // a write preserves existing labels by position and leaves new positions unlabelled.
     // Multi-series data is `BarChart::set_series`, which needs its own labels vector and

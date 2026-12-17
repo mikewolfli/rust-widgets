@@ -17,6 +17,7 @@ use rust_widgets::widget::metrics::effective_font;
 use rust_widgets::widget::view_widgets::rtl_columns::{is_rtl, leading_alignment, mirror_span};
 use rust_widgets::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use rust_widgets::{impl_widget_property_hooks, property_names_of};
+use std::cell::RefCell;
 use std::fmt::Write as _;
 
 /// How one file of a multi-file comparison changed.
@@ -162,6 +163,8 @@ pub struct DiffFileList {
     counts_cache: Vec<FileCountsCache>,
     /// The font the cached widths were measured with, so a font or size change re-measures them.
     counts_font: Option<Font>,
+    /// Reused buffer for the elided file path painted on the current row.
+    path_scratch: RefCell<String>,
     /// Emitted when the selection moves, with the newly selected path.
     pub file_selected: Signal1<String>,
     /// Emitted when a file is activated by Enter or a double-click, with its path.
@@ -181,6 +184,7 @@ impl DiffFileList {
             first_visible: 0,
             counts_cache: Vec::new(),
             counts_font: None,
+            path_scratch: RefCell::new(String::new()),
             file_selected: Signal1::new(),
             file_activated: Signal1::new(),
         }
@@ -673,6 +677,22 @@ impl EventHandler for DiffFileList {
                     self.drag_selecting = extended;
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                if let Some(index) = self.row_at(*pos) {
+                    self.select_index(index);
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                if let Some(index) = self.row_at(*pos) {
+                    let extended = self.selection_mode
+                        == rust_widgets::widget::view_widgets::list_view::SelectionMode::Extended;
+                    self.select_index(index);
+                    // A contact on a row starts the same range-growing drag as a press.
+                    self.drag_selecting = extended;
+                }
+            }
             Event::MouseMove { pos } => {
                 if self.drag_selecting
                     && self.selection_mode
@@ -686,7 +706,21 @@ impl EventHandler for DiffFileList {
                     }
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if self.drag_selecting
+                    && self.selection_mode
+                        == rust_widgets::widget::view_widgets::list_view::SelectionMode::Extended
+                {
+                    self.autoscroll_drag(*pos);
+                    if let Some(index) = self.drag_row_at(*pos) {
+                        self.extend_selection_to(index);
+                    }
+                }
+            }
             Event::MouseRelease { .. } => self.drag_selecting = false,
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.drag_selecting = false,
             Event::MouseLeave { .. } => {
                 // A release outside the control is not delivered to it, so leaving is the last
                 // signal that the drag ended.
@@ -697,6 +731,17 @@ impl EventHandler for DiffFileList {
                 if let Some(index) = self.row_at(*pos) {
                     self.activate_index(index);
                 }
+            }
+            #[cfg(feature = "touch")]
+            Event::DoubleTap { pos } => {
+                if let Some(index) = self.row_at(*pos) {
+                    self.activate_index(index);
+                }
+            }
+            // A withdrawn contact abandons the drag latch without extending the selection.
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
+                self.drag_selecting = false;
             }
             Event::KeyPress { key, modifiers, .. } => {
                 let extend = Self::shift_held(*modifiers)
@@ -898,13 +943,21 @@ impl Draw for DiffFileList {
                 leading,
             );
             let path_band = (row.width as i32 - 12 - entry.width - 8).max(24);
-            let path = rust_widgets::widget::text_utils::elide_end(
+            let mut path = self.path_scratch.borrow_mut();
+            rust_widgets::widget::text_utils::elide_end_into(
                 &file.path,
                 (path_band / char_advance).max(1) as usize,
+                &mut path,
             );
             // The path follows the marker, so it keeps the same 22 px leading inset.
             let path_x = if rtl { row.x + row.width as i32 - 22 } else { row.x + 22 };
-            context.draw_text(Point::new(path_x, row.y + 5), &path, font, text_color, leading);
+            context.draw_text(
+                Point::new(path_x, row.y + 5),
+                path.as_str(),
+                font,
+                text_color,
+                leading,
+            );
             // The counts are the row's trailing item, so they are the leading item once the row
             // is reflected: the span moves without changing its measured width.
             let counts_x = row.x + row.width as i32 - entry.width - 6;
@@ -986,5 +1039,72 @@ mod tests {
                 "run {actual:?} is not the mirror of {expected:?}"
             );
         }
+    }
+
+    /// A touch tap selects the file row under the contact.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_selects_a_file_row() {
+        let mut widget = DiffFileList::new(Rect::new(0, 0, 320, 120));
+        widget.set_files(vec![
+            FileDiffEntry::new("src/a.rs", FileDiffStatus::Modified),
+            FileDiffEntry::new("src/b.rs", FileDiffStatus::Removed),
+        ]);
+        let y = FILE_TOP + FILE_ROW_HEIGHT + FILE_ROW_HEIGHT / 2;
+        widget.handle_event(&Event::tap(20, y));
+        assert_eq!(widget.selected_path(), Some("src/b.rs"));
+    }
+
+    /// A touch drag extends an extended selection and a withdrawn contact clears the latch.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_drag_extends_an_extended_selection_and_cancel_clears_the_latch() {
+        let mut widget = DiffFileList::new(Rect::new(0, 0, 320, 140));
+        widget.set_selection_mode(
+            rust_widgets::widget::view_widgets::list_view::SelectionMode::Extended,
+        );
+        widget.set_files(vec![
+            FileDiffEntry::new("src/a.rs", FileDiffStatus::Modified),
+            FileDiffEntry::new("src/b.rs", FileDiffStatus::Modified),
+            FileDiffEntry::new("src/c.rs", FileDiffStatus::Modified),
+        ]);
+        let row_y = |index: i32| FILE_TOP + index * FILE_ROW_HEIGHT + FILE_ROW_HEIGHT / 2;
+        widget.handle_event(&Event::touch_begin(20, row_y(0), 1));
+        widget.handle_event(&Event::touch_move(20, row_y(2), 1));
+        assert_eq!(widget.selected_paths(), vec!["src/a.rs", "src/b.rs", "src/c.rs"]);
+        widget.handle_event(&Event::touch_end(20, row_y(2), 1));
+        assert!(!widget.drag_selecting);
+
+        widget.handle_event(&Event::touch_begin(20, row_y(0), 2));
+        widget.handle_event(&rust_widgets::event::translator::touch_cancel(
+            Point::new(20, row_y(0)),
+            2,
+        ));
+        assert!(!widget.drag_selecting, "a cancelled contact releases the drag latch");
+        widget.handle_event(&Event::touch_move(20, row_y(2), 2));
+        assert_eq!(widget.selected_paths(), vec!["src/a.rs"], "and does not extend the range");
+    }
+
+    /// An elided path reuses one buffer across frames and paints identically.
+    #[test]
+    fn the_elided_path_buffer_is_reused_between_frames() {
+        let geometry = Rect::new(0, 0, 320, 60);
+        let mut widget = DiffFileList::new(geometry);
+        let long_path = format!("src/{}.rs", "long_component_".repeat(6));
+        widget.set_files(vec![
+            FileDiffEntry::new(long_path, FileDiffStatus::Modified).with_counts(1, 2)
+        ]);
+
+        let first = ink_boxes(&mut widget, geometry);
+        let buffer = widget.path_scratch.borrow().as_ptr();
+        let capacity = widget.path_scratch.borrow().capacity();
+        let second = ink_boxes(&mut widget, geometry);
+        assert_eq!(first, second, "repeated paint produces the same output");
+        assert_eq!(widget.path_scratch.borrow().as_ptr(), buffer, "the path buffer is reused");
+        assert_eq!(widget.path_scratch.borrow().capacity(), capacity, "its capacity is reused");
+        assert!(
+            widget.path_scratch.borrow().ends_with('\u{2026}'),
+            "the long path was elided into the reused buffer"
+        );
     }
 }

@@ -14,6 +14,7 @@ use crate::widget::capability::coercion::{expect_bool, expect_usize};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::companions::ListStateHost;
 use crate::widget::metrics::{effective_font, ControlMetrics};
 use crate::widget::save_state::SaveState;
 use crate::widget::view_widgets::collection_state::{
@@ -373,6 +374,12 @@ struct TreeFindBarBinding {
     _scope: ConnectionScope,
 }
 
+/// The live link between a [`TreeView`] and a [`ListStateHost`].
+struct ListStateBinding {
+    /// The state surface kept in step with the tree's visible row count.
+    host: ListStateHost,
+}
+
 /// A snapshot of a tree's visible row labels, implementing [`TreeSearchSource`](crate::widget::companions::TreeSearchSource).
 struct VisibleTreeRows {
     rows: Arc<Vec<String>>,
@@ -594,6 +601,8 @@ pub struct TreeView {
     placeholder: CollectionPlaceholder,
     /// The attached breadcrumb trail, when one was attached (W5-11c).
     path_bar: Option<PathBarBinding>,
+    /// The attached idle/loading/empty/error surface, when one was attached.
+    list_state: Option<ListStateBinding>,
 }
 impl TreeView {
     /// Creates an empty tree view.
@@ -604,6 +613,7 @@ impl TreeView {
             model_connection_scope: ConnectionScope::new(),
             tree_find_bar: None,
             path_bar: None,
+            list_state: None,
             selected_node: None,
             selected_nodes: std::collections::BTreeSet::new(),
             selection_mode: SelectionMode::Single,
@@ -697,6 +707,54 @@ impl TreeView {
     /// Returns the bound tree model, if present.
     pub fn model_ref(&self) -> Option<&Arc<dyn TreeModel>> {
         self.model.as_ref()
+    }
+
+    /// Follows a [`ListStateHost`] with this tree's visible row count.
+    ///
+    /// A tree with no bound model is [`ListState::Idle`]; a bound tree with no visible rows is
+    /// [`ListState::Empty`]; a bound tree with rows is [`ListState::Idle`]. `Loading` and `Error`
+    /// are loader-owned and never overwritten. Attaching adopts the current row count
+    /// immediately; [`Self::poll_list_state_host`] repeats the comparison on paint and event.
+    pub fn attach_list_state_host(&mut self, mut host: ListStateHost) {
+        let rows = self.visible_row_count();
+        let bound = self.has_model();
+        host.sync_row_state(rows, bound);
+        self.list_state = Some(ListStateBinding { host });
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached state surface and returns it.
+    pub fn detach_list_state_host(&mut self) -> Option<ListStateHost> {
+        let binding = self.list_state.take()?;
+        self.base.request_redraw();
+        Some(binding.host)
+    }
+
+    /// Whether a [`ListStateHost`] is attached.
+    pub fn is_list_state_host_attached(&self) -> bool {
+        self.list_state.is_some()
+    }
+
+    /// The attached state surface, if any.
+    pub fn list_state_host(&self) -> Option<&ListStateHost> {
+        self.list_state.as_ref().map(|binding| &binding.host)
+    }
+
+    /// The attached state surface for editing, if any.
+    pub fn list_state_host_mut(&mut self) -> Option<&mut ListStateHost> {
+        self.list_state.as_mut().map(|binding| &mut binding.host)
+    }
+
+    /// Applies the state implied by the current visible row count to the attached host.
+    ///
+    /// Returns whether the host's state changed.
+    pub fn poll_list_state_host(&mut self) -> bool {
+        let rows = self.visible_row_count();
+        let bound = self.has_model();
+        let Some(binding) = self.list_state.as_mut() else {
+            return false;
+        };
+        binding.host.sync_row_state(rows, bound)
     }
 
     /// The **model** indices of the rows currently shown, in display order.
@@ -2979,6 +3037,7 @@ impl Draw for TreeView {
         // A match the attached find bar reported moves the selection before the frame is painted,
         // so the highlight and the scroll position land in the same frame (W5-09).
         self.poll_tree_find_bar();
+        let _ = self.poll_list_state_host();
         // A crumb click and the trail it republishes apply before the frame too (W5-11c).
         self.poll_path_bar();
         let rect = self.base.geometry();
@@ -3434,6 +3493,7 @@ impl Draw for TreeView {
 impl crate::event::EventHandler for TreeView {
     fn handle_event(&mut self, event: &crate::event::Event) {
         self.poll_tree_find_bar();
+        let _ = self.poll_list_state_host();
         // The same trail poll as `draw`, so a crumb click is applied by the interaction that
         // produced it rather than by a later frame (W5-11c).
         self.poll_path_bar();
@@ -4667,5 +4727,46 @@ mod tests {
         bar.close();
         assert!(!view.poll_tree_find_bar(), "closing the bar clears the queued match");
         assert_eq!(view.selected_node(), Some(1), "the earlier selection stays");
+    }
+
+    struct EmptyTreeModel;
+
+    impl TreeModel for EmptyTreeModel {
+        fn node_count(&self) -> usize {
+            0
+        }
+
+        fn node_path(&self, _index: usize) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn the_list_state_host_follows_a_tree_row_count() {
+        use crate::widget::companions::ListState;
+
+        let mut view = TreeView::new(Rect::new(0, 0, 320, 120));
+        view.attach_list_state_host(ListStateHost::new(Rect::new(0, 0, 320, 120)));
+        assert!(view.is_list_state_host_attached());
+        assert_eq!(
+            view.list_state_host().expect("attached").state(),
+            ListState::Idle,
+            "no model is idle, not empty"
+        );
+        view.set_model(Arc::new(EmptyTreeModel));
+        assert!(view.poll_list_state_host(), "a bound empty tree is empty");
+        assert_eq!(view.list_state_host().expect("attached").state(), ListState::Empty);
+        assert!(!view.poll_list_state_host(), "an unchanged row count is not re-applied");
+
+        view.set_model(Arc::new(StaticTreeModel));
+        assert!(view.poll_list_state_host(), "rows leave the empty state");
+        assert_eq!(view.list_state_host().expect("attached").state(), ListState::Idle);
+
+        view.list_state_host_mut().expect("attached").set_state(ListState::Loading);
+        assert!(!view.poll_list_state_host(), "loading is not overwritten by a row count");
+        assert_eq!(view.list_state_host().expect("attached").state(), ListState::Loading);
+        assert!(view.detach_list_state_host().is_some());
+        assert!(!view.is_list_state_host_attached());
+        assert!(!view.poll_list_state_host(), "a detached host is not polled");
     }
 }

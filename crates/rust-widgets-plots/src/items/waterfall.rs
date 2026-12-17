@@ -3,6 +3,8 @@
 
 //! Waterfall chart item: cumulative positive/negative increments with connectors.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::engine::item::PlotItem;
@@ -12,6 +14,17 @@ use crate::engine::types::ChartContext;
 use super::util::{
     category_half_width, draw_filled_polygon, format_number, BoundsAccumulator, DirtyFlag,
 };
+
+/// Cached cumulative steps and category spacing for the current revision.
+#[derive(Default)]
+struct WaterfallCache {
+    revision: Option<u64>,
+    steps: Vec<(f64, f64, f64)>,
+    positions: Vec<f64>,
+    bar_half: f64,
+    #[cfg(test)]
+    rebuilds: usize,
+}
 
 /// A floating-bar waterfall item built from `(category x, delta)` pairs.
 ///
@@ -30,6 +43,9 @@ pub struct WaterfallItem {
     connector_width: f32,
     show_connectors: bool,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw or bounds paths.
+    revision: u64,
+    cache: RefCell<WaterfallCache>,
 }
 
 impl WaterfallItem {
@@ -47,6 +63,45 @@ impl WaterfallItem {
             connector_width: 1.0,
             show_connectors: true,
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(WaterfallCache::default()),
+        }
+    }
+
+    /// Marks the item dirty and advances the cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
+    }
+
+    /// Ensures the cached steps and category spacing are current.
+    fn ensure_cache(&self) {
+        let mut guard = self.cache.borrow_mut();
+        let cache = &mut *guard;
+        if cache.revision == Some(self.revision) {
+            return;
+        }
+        cache.steps.clear();
+        cache.positions.clear();
+        let mut running = self.baseline;
+        for &(x, delta) in &self.points {
+            if !x.is_finite() || !delta.is_finite() {
+                continue;
+            }
+            let start = running;
+            let end = running + delta;
+            if !end.is_finite() {
+                continue;
+            }
+            cache.steps.push((x, start, end));
+            cache.positions.push(x);
+            running = end;
+        }
+        cache.bar_half = category_half_width(&cache.positions, self.bar_width);
+        cache.revision = Some(self.revision);
+        #[cfg(test)]
+        {
+            cache.rebuilds += 1;
         }
     }
 
@@ -65,7 +120,7 @@ impl WaterfallItem {
     /// Replaces the points.
     pub fn set_points(&mut self, points: Vec<(f64, f64)>) {
         self.points = points;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The starting cumulative level.
@@ -76,7 +131,7 @@ impl WaterfallItem {
     /// Sets the starting cumulative level.
     pub fn set_baseline(&mut self, baseline: f64) {
         self.baseline = if baseline.is_finite() { baseline } else { 0.0 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper setting the starting cumulative level.
@@ -88,14 +143,14 @@ impl WaterfallItem {
     /// Sets the bar width fraction of category spacing (`0.05..=1.0`).
     pub fn set_bar_width(&mut self, fraction: f64) {
         self.bar_width = if fraction.is_finite() { fraction.clamp(0.05, 1.0) } else { 0.7 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the positive and negative bar colours.
     pub fn set_colors(&mut self, positive: Color, negative: Color) {
         self.positive_color = positive;
         self.negative_color = negative;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper setting the positive and negative bar colours.
@@ -107,7 +162,7 @@ impl WaterfallItem {
     /// Enables or disables the cumulative connector lines.
     pub fn set_show_connectors(&mut self, show: bool) {
         self.show_connectors = show;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper enabling or disabling connectors.
@@ -116,22 +171,10 @@ impl WaterfallItem {
         self
     }
 
+    #[cfg(test)]
     fn finite_steps(&self) -> Vec<(f64, f64, f64)> {
-        let mut running = self.baseline;
-        let mut steps = Vec::new();
-        for &(x, delta) in &self.points {
-            if !x.is_finite() || !delta.is_finite() {
-                continue;
-            }
-            let start = running;
-            let end = running + delta;
-            if !end.is_finite() {
-                continue;
-            }
-            steps.push((x, start, end));
-            running = end;
-        }
-        steps
+        self.ensure_cache();
+        self.cache.borrow().steps.clone()
     }
 }
 
@@ -146,18 +189,19 @@ impl PlotItem for WaterfallItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let steps = self.finite_steps();
-        if steps.is_empty() {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        if cache.steps.is_empty() {
             return None;
         }
-        let positions: Vec<f64> = steps.iter().map(|(x, _, _)| *x).collect();
-        let half = category_half_width(&positions, self.bar_width);
+        let half = cache.bar_half;
         let mut bounds = BoundsAccumulator::new();
-        for (x, start, end) in steps {
+        for &(x, start, end) in &cache.steps {
             bounds.add_rect(x - half, start.min(end), (half * 2.0).max(0.0), (end - start).abs());
         }
         bounds.finish()
@@ -171,10 +215,11 @@ impl PlotItem for WaterfallItem {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let steps = self.finite_steps();
-        let positions: Vec<f64> = steps.iter().map(|(px, _, _)| *px).collect();
-        let half = category_half_width(&positions, self.bar_width);
-        for (px, start, end) in steps {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        let half = cache.bar_half;
+        for &(px, start, end) in &cache.steps {
             let low = start.min(end);
             let high = start.max(end);
             if x >= px - half && x <= px + half && y >= low && y <= high {
@@ -193,15 +238,16 @@ impl PlotItem for WaterfallItem {
         if !self.visible {
             return;
         }
-        let steps = self.finite_steps();
-        if steps.is_empty() {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        if cache.steps.is_empty() {
             self.dirty.clear();
             return;
         }
-        let positions: Vec<f64> = steps.iter().map(|(x, _, _)| *x).collect();
-        let half = category_half_width(&positions, self.bar_width);
+        let half = cache.bar_half;
         let mut previous: Option<(f64, f64)> = None;
-        for (x, start, end) in steps {
+        for &(x, start, end) in &cache.steps {
             if self.show_connectors {
                 if let Some((prev_x, prev_end)) = previous {
                     if let Some((p0, p1)) =
@@ -272,6 +318,37 @@ mod tests {
         assert!(!item.dirty_notify());
         assert!(item.tooltip(0.0, 2.0).unwrap().contains("1 → 6"));
         assert!(item.tooltip(1.0, 10.0).is_none());
+    }
+
+    #[test]
+    fn cache_reuses_steps_and_invalidates_on_setters() {
+        let mut item = WaterfallItem::from_values("flow", vec![5.0, -2.0, 4.0]).with_baseline(1.0);
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+        let steps = item.finite_steps();
+        assert!(item.bounding_rect().is_some());
+        assert!(item.tooltip(0.0, 2.0).is_some());
+        assert_eq!(item.cache.borrow().rebuilds, 1, "draw, bounds and tooltip share cache");
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(first.commands, second.commands);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+
+        item.set_baseline(2.0);
+        let updated = item.finite_steps();
+        assert_eq!(item.cache.borrow().rebuilds, 2);
+        assert_ne!(updated, steps);
+        assert_eq!(updated[0], (0.0, 2.0, 7.0));
+        item.set_bar_width(0.4);
+        let _ = item.bounding_rect();
+        assert_eq!(item.cache.borrow().rebuilds, 3);
+        item.set_points(vec![(0.0, 3.0), (1.0, -1.0)]);
+        let mut third = MemoryChartContext::default();
+        item.draw(&map, &mut third);
+        assert_eq!(item.cache.borrow().rebuilds, 4);
+        assert_ne!(third.commands, first.commands);
     }
 
     #[test]

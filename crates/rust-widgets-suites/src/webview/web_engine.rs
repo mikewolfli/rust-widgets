@@ -2455,6 +2455,7 @@ impl WidgetProperties for WebEngineView {
             "cookie_persistence_enabled" => {
                 Ok(CapabilityValue::Bool(self.cookie_persistence_enabled()))
             }
+            "zoom_factor" => Ok(CapabilityValue::Float(f64::from(self.zoom_factor()))),
             _ => base_property_get(self, name),
         }
     }
@@ -2494,6 +2495,14 @@ impl WidgetProperties for WebEngineView {
                 self.set_cookie_persistence_enabled(enabled);
                 Ok(())
             }
+            "zoom_factor" => {
+                let factor = match value {
+                    CapabilityValue::Float(value) => value as f32,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_zoom_factor(factor);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2508,6 +2517,7 @@ impl WidgetProperties for WebEngineView {
             "user_agent",
             "background_transparent",
             "cookie_persistence_enabled",
+            "zoom_factor",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -2552,6 +2562,41 @@ impl WidgetProperties for WebEngineView {
 use rust_widgets::render::RenderContext;
 use rust_widgets::widget::Draw;
 
+impl WebEngineView {
+    /// Resolves a primary press at `pos` against the address bar, zoom controls and page.
+    fn press_at(&mut self, pos: Point) {
+        if !self.geometry().contains_point(pos) {
+            return;
+        }
+        // The address bar is editable: a press on it takes focus, and a press elsewhere
+        // while editing commits the pending address first (MW-012).
+        let bar = self.url_bar_rect.unwrap_or_else(|| {
+            ControlMetrics::top_band(self.geometry(), dimensions::WEB_URL_BAR_HEIGHT)
+        });
+        if self.url_edit.is_some() {
+            if !bar.contains_point(pos) {
+                self.commit_url_edit();
+            }
+            return;
+        }
+        if bar.contains_point(pos) {
+            self.begin_url_edit();
+            return;
+        }
+        // The zoom controls are part of the page chrome, so they take the click before
+        // it is reported as a page activation (MW-10).
+        if self.zoom_in_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.set_zoom_factor(self.zoom_factor + 0.1);
+            return;
+        }
+        if self.zoom_out_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.set_zoom_factor(self.zoom_factor - 0.1);
+            return;
+        }
+        self.base.clicked.emit();
+    }
+}
+
 impl EventHandler for WebEngineView {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -2574,34 +2619,23 @@ impl EventHandler for WebEngineView {
             Event::MousePress { pos, button, .. }
                 if *button == 1 && self.geometry().contains_point(*pos) =>
             {
-                // The address bar is editable: a press on it takes focus, and a press elsewhere
-                // while editing commits the pending address first (MW-012).
-                let bar = self.url_bar_rect.unwrap_or_else(|| {
-                    ControlMetrics::top_band(self.geometry(), dimensions::WEB_URL_BAR_HEIGHT)
-                });
-                if self.url_edit.is_some() {
-                    if !bar.contains_point(*pos) {
-                        self.commit_url_edit();
+                self.press_at(*pos);
+            }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
+            Event::Wheel { delta, modifiers } => {
+                let ctrl = rust_widgets::shortcut::Modifiers::from_event_bits(*modifiers)
+                    .contains(rust_widgets::shortcut::Modifiers::CTRL);
+                if ctrl {
+                    // Ctrl+wheel zooms the page instead of scrolling it, matching the chrome's
+                    // own zoom buttons. A wheel along the other axis is not a zoom gesture.
+                    if delta.y < 0 {
+                        self.set_zoom_factor(self.zoom_factor + 0.1);
+                    } else if delta.y > 0 {
+                        self.set_zoom_factor(self.zoom_factor - 0.1);
                     }
                     return;
                 }
-                if bar.contains_point(*pos) {
-                    self.begin_url_edit();
-                    return;
-                }
-                // The zoom controls are part of the page chrome, so they take the click before
-                // it is reported as a page activation (MW-10).
-                if self.zoom_in_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.set_zoom_factor(self.zoom_factor + 0.1);
-                    return;
-                }
-                if self.zoom_out_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.set_zoom_factor(self.zoom_factor - 0.1);
-                    return;
-                }
-                self.base.clicked.emit();
-            }
-            Event::Wheel { delta, .. } => {
                 // One notch scrolls roughly three text lines; the page clamps the offset to
                 // the height its last frame measured. Both operations saturate because `delta`
                 // is event-supplied and a huge synthetic notch must not overflow before the
@@ -2638,7 +2672,17 @@ impl EventHandler for WebEngineView {
                     }
                     return;
                 }
+                let ctrl = rust_widgets::shortcut::Modifiers::from_event_bits(*modifiers)
+                    .contains(rust_widgets::shortcut::Modifiers::CTRL);
                 match *key {
+                    // Ctrl+= / Ctrl+- zoom the page, accepting both the ASCII and the
+                    // platform/keypad codes the event layer delivers for those keys.
+                    187 | 107 | 61 | 43 if ctrl => {
+                        self.set_zoom_factor(self.zoom_factor + 0.1);
+                    }
+                    189 | 109 | 45 if ctrl => {
+                        self.set_zoom_factor(self.zoom_factor - 0.1);
+                    }
                     key_codes::LEFT => {
                         // Left arrow — go back
                         self.go_back();
@@ -3480,6 +3524,19 @@ mod tests {
         assert_eq!(view.url(), "https://example.com/next");
     }
 
+    /// A tap on the address bar opens the editor, matching a mouse press.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_url_bar_begins_editing() {
+        let mut view = WebEngineView::new(Rect::new(0, 0, 300, 200));
+        view.load_html("<p>page</p>");
+        let _ = rust_widgets::widget::svg::render_to_svg(&mut view);
+        let bar = view.url_bar_rect.expect("the bar was painted");
+        view.handle_event(&Event::Tap { pos: bar.center() });
+        assert!(view.is_editing_url());
+        assert_eq!(view.url_edit_text(), Some("data:text/html"));
+    }
+
     /// Text accumulated before an opening anchor is not part of the link.
     ///
     /// The parser only flushed the buffer at a block boundary, so `<p>See <a>here</a></p>`
@@ -3870,4 +3927,36 @@ fn loading_cookies_drops_expired_entries() {
     assert_eq!(view.cookies().len(), 1);
     assert_eq!(view.cookies()[0].name, "live");
     assert!(view.get_cookie("dead").is_none());
+}
+
+/// Ctrl+wheel zooms and leaves the page's scroll offset alone; a plain wheel still scrolls.
+#[test]
+fn ctrl_wheel_zooms_instead_of_scrolling() {
+    let mut view = WebEngineView::new(Rect::new(0, 0, 300, 200));
+    let tall: String = (0..100).map(|index| format!("<p>line {index}</p>")).collect();
+    view.load_html(&tall);
+    let _ = rust_widgets::widget::svg::render_to_svg(&mut view);
+
+    // Event bit 2 is Control (`Modifiers::CTRL`).
+    view.handle_event(&Event::wheel(0, -1, 2));
+    assert!((view.zoom_factor() - 1.1).abs() < 1e-4, "wheel up zooms in by one step");
+    assert_eq!(view.scroll_offset(), 0, "a zoom gesture must not scroll the page");
+
+    view.handle_event(&Event::wheel(0, -1, 0));
+    assert!(view.scroll_offset() > 0, "a plain wheel still scrolls");
+
+    view.handle_event(&Event::wheel(0, 1, 2));
+    assert!((view.zoom_factor() - 1.0).abs() < 1e-4, "wheel down zooms back out");
+}
+
+/// Ctrl+= and Ctrl+- zoom the page while the address bar is not editing.
+#[test]
+fn keyboard_ctrl_equals_and_minus_zoom_the_page() {
+    let mut view = WebEngineView::new(Rect::new(0, 0, 300, 200));
+    view.handle_event(&Event::KeyPress { key: 187, modifiers: 2 });
+    assert!((view.zoom_factor() - 1.1).abs() < 1e-4, "Ctrl+= zooms in");
+    view.handle_event(&Event::KeyPress { key: 189, modifiers: 2 });
+    assert!((view.zoom_factor() - 1.0).abs() < 1e-4, "Ctrl+- zooms out");
+    view.handle_event(&Event::KeyPress { key: 187, modifiers: 0 });
+    assert!((view.zoom_factor() - 1.0).abs() < 1e-4, "the zoom keys need Control");
 }

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use rust_widgets::core::{Color, Point, Rect};
 
+use crate::base::scale::DateInterval;
 use crate::base::{format_date_tick, DateAxis, Interval};
 use crate::engine::types::ChartContext;
 
@@ -72,6 +73,8 @@ struct AxisLabelKey {
     max_bits: u64,
     tick_count: usize,
     axis_kind: AxisKind,
+    interval_hint: DateInterval,
+    nice_ticks: bool,
     /// Identity of the installed formatter, or `None` for the default formatter.
     formatter: Option<usize>,
 }
@@ -89,6 +92,8 @@ pub struct AxisScaleDraw {
     tick_count: usize,
     formatter: Option<LabelFormatter>,
     axis_kind: AxisKind,
+    interval_hint: DateInterval,
+    nice_ticks: bool,
     /// The tick values and labels, rebuilt only when the key changes.
     tick_label_cache: RefCell<Option<AxisLabelCache>>,
 }
@@ -106,6 +111,8 @@ impl AxisScaleDraw {
             tick_count: 5,
             formatter: None,
             axis_kind: AxisKind::Linear,
+            interval_hint: DateInterval::Auto,
+            nice_ticks: false,
             tick_label_cache: RefCell::new(None),
         }
     }
@@ -132,6 +139,24 @@ impl AxisScaleDraw {
         self.axis_kind
     }
 
+    /// Builder helper selecting the calendar interval hint for date axes.
+    pub fn with_interval_hint(mut self, interval_hint: DateInterval) -> Self {
+        self.interval_hint = interval_hint;
+        self.invalidate_tick_label_cache();
+        self
+    }
+
+    /// Selects the calendar interval hint for date axes.
+    pub fn set_interval_hint(&mut self, interval_hint: DateInterval) {
+        self.interval_hint = interval_hint;
+        self.invalidate_tick_label_cache();
+    }
+
+    /// The selected calendar interval hint for date axes.
+    pub fn interval_hint(&self) -> DateInterval {
+        self.interval_hint
+    }
+
     /// Sets the number of tick intervals (at least one).
     pub fn with_tick_count(mut self, tick_count: usize) -> Self {
         self.tick_count = tick_count.max(1);
@@ -148,6 +173,24 @@ impl AxisScaleDraw {
     /// The number of tick intervals.
     pub fn tick_count(&self) -> usize {
         self.tick_count.max(1)
+    }
+
+    /// Builder helper selecting 1-2-5 rounded major ticks (classic gallery style).
+    pub fn with_nice_ticks(mut self, nice_ticks: bool) -> Self {
+        self.nice_ticks = nice_ticks;
+        self.invalidate_tick_label_cache();
+        self
+    }
+
+    /// Enables or disables 1-2-5 rounded major ticks.
+    pub fn set_nice_ticks(&mut self, nice_ticks: bool) {
+        self.nice_ticks = nice_ticks;
+        self.invalidate_tick_label_cache();
+    }
+
+    /// Whether major ticks round to a 1-2-5 step.
+    pub fn nice_ticks(&self) -> bool {
+        self.nice_ticks
     }
 
     /// Installs a custom label formatter.
@@ -200,6 +243,7 @@ impl AxisScaleDraw {
         }
         let intervals = self.tick_count.max(1);
         match self.axis_kind {
+            AxisKind::Linear if self.nice_ticks => nice_linear_ticks(interval, intervals),
             AxisKind::Linear => {
                 let span = interval.max - interval.min;
                 (0..=intervals)
@@ -220,7 +264,9 @@ impl AxisScaleDraw {
                     .collect()
             }
             AxisKind::Date => {
-                let ticks = DateAxis::new().divide(&interval, intervals);
+                let ticks = DateAxis::new()
+                    .with_interval_hint(self.interval_hint)
+                    .divide(&interval, intervals);
                 if ticks.is_empty() {
                     vec![interval.min, interval.max]
                 } else {
@@ -237,6 +283,8 @@ impl AxisScaleDraw {
             max_bits: interval.max.to_bits(),
             tick_count: self.tick_count(),
             axis_kind: self.axis_kind,
+            interval_hint: self.interval_hint,
+            nice_ticks: self.nice_ticks,
             formatter: self.formatter.as_ref().map(|f| Arc::as_ptr(f) as *const () as usize),
         };
         let needs_rebuild =
@@ -329,20 +377,30 @@ impl AxisScaleDraw {
                     1.0,
                     color,
                 );
+                for (value, _) in self.minor_tick_values(interval) {
+                    let fraction = self.tick_fraction(interval, value);
+                    let x = left + canvas.width as f32 * fraction as f32;
+                    ctx.draw_line(
+                        Point::from_f32(x, baseline as f32),
+                        Point::from_f32(x, baseline as f32 + 2.5),
+                        1.0,
+                        color,
+                    );
+                }
                 for (value, label) in labels {
                     let value = *value;
                     let fraction = self.tick_fraction(interval, value);
                     let x = left + canvas.width as f32 * fraction as f32;
                     ctx.draw_line(
-                        Point::from_f32(x, baseline as f32 - 4.0),
                         Point::from_f32(x, baseline as f32),
+                        Point::from_f32(x, baseline as f32 + 4.0),
                         1.0,
                         color,
                     );
                     let width = ctx.measure_text(label, font_size);
                     ctx.draw_text(
                         label,
-                        Point::from_f32(x - width * 0.5, baseline as f32 + 2.0),
+                        Point::from_f32(x - width * 0.5, baseline as f32 + 6.0),
                         font_size,
                         color,
                     );
@@ -358,6 +416,16 @@ impl AxisScaleDraw {
                     1.0,
                     color,
                 );
+                for (value, _) in self.minor_tick_values(interval) {
+                    let fraction = self.tick_fraction(interval, value);
+                    let y = bottom - canvas.height as f32 * fraction as f32;
+                    ctx.draw_line(
+                        Point::from_f32(baseline as f32 - 2.5, y),
+                        Point::from_f32(baseline as f32, y),
+                        1.0,
+                        color,
+                    );
+                }
                 for (value, label) in labels {
                     let value = *value;
                     let fraction = self.tick_fraction(interval, value);
@@ -371,7 +439,7 @@ impl AxisScaleDraw {
                     let width = ctx.measure_text(label, font_size);
                     ctx.draw_text(
                         label,
-                        Point::from_f32(baseline as f32 - 4.0 - width, y - font_size * 0.5),
+                        Point::from_f32(baseline as f32 - 6.0 - width, y - font_size * 0.5),
                         font_size,
                         color,
                     );
@@ -379,6 +447,89 @@ impl AxisScaleDraw {
             }
         }
     }
+
+    /// Minor tick values between the major ticks (not drawn for log or date axes).
+    pub fn minor_tick_values(&self, interval: Interval) -> Vec<(f64, String)> {
+        if self.axis_kind != AxisKind::Linear {
+            return Vec::new();
+        }
+        let cached = self.cached_tick_labels(interval);
+        if cached.labels.len() < 2 {
+            return Vec::new();
+        }
+        let step = cached.labels[1].0 - cached.labels[0].0;
+        let Some(minor_step) = minor_tick_step(step) else {
+            return Vec::new();
+        };
+        let mut minor = Vec::new();
+        for pair in cached.labels.windows(2) {
+            let (start, end) = (pair[0].0, pair[1].0);
+            let mut value = start + minor_step;
+            let mut guard = 0usize;
+            while value < end - minor_step * 1e-6 && guard < 64 {
+                minor.push((value, String::new()));
+                value += minor_step;
+                guard += 1;
+            }
+        }
+        minor
+    }
+}
+
+/// Computes a 1-2-5 major tick step for a span and target interval count.
+fn nice_linear_step(span: f64, target_intervals: usize) -> f64 {
+    if !span.is_finite() || span <= 0.0 {
+        return 1.0;
+    }
+    let target = target_intervals.max(1) as f64;
+    let raw = span / target;
+    let magnitude = 10.0_f64.powf(raw.log10().floor());
+    let normalized = raw / magnitude;
+    let nice = if normalized <= 1.0 {
+        1.0
+    } else if normalized <= 2.0 {
+        2.0
+    } else if normalized <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    nice * magnitude
+}
+
+/// Major ticks snapped to a 1-2-5 step inside `interval`.
+fn nice_linear_ticks(interval: Interval, target_intervals: usize) -> Vec<f64> {
+    let step = nice_linear_step(interval.max - interval.min, target_intervals);
+    let first = (interval.min / step - 1e-9).ceil() * step;
+    let mut values = Vec::new();
+    let mut value = first;
+    while value <= interval.max + step * 1e-9 && values.len() < 256 {
+        let cleaned = if value.abs() < step * 1e-9 { 0.0 } else { value };
+        values.push(cleaned);
+        value += step;
+    }
+    if values.is_empty() {
+        values.push(interval.min);
+    }
+    values
+}
+
+/// Subdivision step for minor ticks: half a 2-step, a fifth of a 1- or 5-step.
+pub fn minor_tick_step(step: f64) -> Option<f64> {
+    if !step.is_finite() || step <= 0.0 {
+        return None;
+    }
+    let magnitude = 10.0_f64.powf(step.log10().floor());
+    let mantissa = step / magnitude;
+    let subdivisions = if mantissa < 1.5 {
+        5.0
+    } else if mantissa < 3.5 {
+        2.0
+    } else {
+        5.0
+    };
+    let minor = step / subdivisions;
+    (minor.is_finite() && minor > 0.0).then_some(minor)
 }
 
 /// One tick of a [`RoundScaleDraw`], with inner/outer geometry and a label.
@@ -714,6 +865,39 @@ mod tests {
         assert!(labels.contains(&"2024-02-02".to_string()), "{labels:?}");
         assert!(labels.contains(&"2024-02-05".to_string()), "{labels:?}");
         assert!(!draw.tick_values(Interval::new(0.0, 10.0)).is_empty());
+    }
+
+    #[test]
+    fn axis_scale_draw_date_interval_hint_aligns_and_invalidates_cache() {
+        use crate::base::scale::DateInterval;
+
+        // 2024-01-03 .. 2024-01-13 (10 days): Auto chooses weekly ticks.
+        let interval = Interval::new(1_704_240_000.0, 1_705_104_000.0);
+        let mut draw = AxisScaleDraw::new().with_axis_kind(AxisKind::Date).with_tick_count(10);
+        assert_eq!(draw.interval_hint(), DateInterval::Auto);
+        let auto_labels = draw.tick_labels(interval);
+        assert_eq!(auto_labels.len(), 1);
+        assert_eq!(auto_labels[0].1, "2024-01-08");
+
+        draw.set_interval_hint(DateInterval::Day);
+        assert_eq!(draw.interval_hint(), DateInterval::Day);
+        let day_labels = draw.tick_labels(interval);
+        assert_eq!(day_labels.len(), 11);
+        assert_eq!(day_labels[0].1, "2024-01-03");
+        assert_eq!(day_labels[10].1, "2024-01-13");
+
+        let weekly = AxisScaleDraw::new()
+            .with_axis_kind(AxisKind::Date)
+            .with_tick_count(10)
+            .with_interval_hint(DateInterval::Week);
+        assert_eq!(weekly.interval_hint(), DateInterval::Week);
+        assert_eq!(weekly.tick_labels(interval), auto_labels);
+
+        draw.set_interval_hint(DateInterval::Month);
+        let month_labels = draw.tick_labels(interval);
+        assert_eq!(month_labels.len(), 2);
+        assert_eq!(month_labels[0].1, "2024-01-03");
+        assert_eq!(month_labels[1].1, "2024-01-13");
     }
 
     #[test]

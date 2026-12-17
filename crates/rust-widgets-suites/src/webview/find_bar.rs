@@ -17,7 +17,7 @@
 
 use crate::webview::web_engine::{WebEngineView, WebFindRequest};
 use rust_widgets::compat::{lock, Arc, Mutex};
-use rust_widgets::core::{Color, HorizontalAlignment, Rect, Size};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
@@ -490,6 +490,24 @@ impl Draw for WebFindBar {
     }
 }
 
+impl WebFindBar {
+    /// Resolves a press or tap at `pos` against the trailing controls.
+    fn press_at(&mut self, pos: Point) {
+        if !self.geometry().contains_point(pos) {
+            return;
+        }
+        // The trailing controls mirror the painted icons: previous, next, case.
+        let right = self.geometry().right();
+        if pos.x >= right - 24 {
+            self.set_case_sensitive(!self.case_sensitive);
+        } else if pos.x >= right - 48 {
+            self.next_match();
+        } else if pos.x >= right - 72 {
+            self.previous_match();
+        }
+    }
+}
+
 impl EventHandler for WebFindBar {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -523,20 +541,9 @@ impl EventHandler for WebFindBar {
                 self.base.request_redraw();
                 self.search_requested.emit((query, self.case_sensitive));
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if !self.geometry().contains_point(*pos) {
-                    return;
-                }
-                // The trailing controls mirror the painted icons: previous, next, case.
-                let right = self.geometry().right();
-                if pos.x >= right - 24 {
-                    self.set_case_sensitive(!self.case_sensitive);
-                } else if pos.x >= right - 48 {
-                    self.next_match();
-                } else if pos.x >= right - 72 {
-                    self.previous_match();
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
             _ => {}
         }
     }
@@ -557,6 +564,23 @@ mod tests {
         assert_eq!(bar.match_progress(), (3, 3));
         bar.close();
         assert!(!bar.is_open());
+    }
+
+    /// A tap on the trailing controls matches the mouse press path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_trailing_controls_reaches_them() {
+        let mut bar = WebFindBar::new(Rect::new(0, 0, 320, 36));
+        bar.open();
+        let nexts = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let n = nexts.clone();
+        bar.next_requested.connect(move || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        bar.handle_event(&Event::Tap { pos: Point::new(320 - 40, 18) });
+        assert_eq!(nexts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        bar.handle_event(&Event::Tap { pos: Point::new(320 - 10, 18) });
+        assert!(bar.case_sensitive());
     }
 
     #[test]

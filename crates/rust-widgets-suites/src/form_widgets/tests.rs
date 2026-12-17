@@ -1952,3 +1952,33 @@ fn form_set_refresh_publishes_a_page_edit() {
         "refresh publishes the aggregate edge a page edit produced"
     );
 }
+
+/// A touch tap reaches the same form action box a primary press does.
+#[cfg(feature = "touch")]
+#[test]
+fn touch_tap_activates_the_form_buttons_like_a_press() {
+    let mut form = Form::new(Rect::new(0, 0, 320, 240));
+    form.set_cancel_label("Cancel");
+    let cancels = Arc::new(Mutex::new(0usize));
+    let sink = Arc::clone(&cancels);
+    form.cancel_requested.connect(move || *sink.lock().unwrap() += 1);
+    let cancel = form.cancel_rect().expect("the cancel button is visible");
+    form.handle_event(&Event::tap(cancel.x + 1, cancel.y + 1));
+    assert_eq!(*cancels.lock().unwrap(), 1, "a tap reaches the cancel action");
+}
+
+/// A touch tap selects a form-set page tab and activates its navigation button.
+#[cfg(feature = "touch")]
+#[test]
+fn touch_tap_switches_the_form_set_page_and_navigates() {
+    let mut set = FormSet::new(Rect::new(0, 0, 480, 360));
+    for key in ["a", "b", "c"] {
+        assert!(set.add_page(FormPage::new(key, key)));
+    }
+    let second = set.header_item_rect(1).expect("the second tab is visible");
+    set.handle_event(&Event::tap(second.x + 1, second.y + 1));
+    assert_eq!(set.current_index(), 1, "a tap selects the tapped tab");
+    let next = set.next_rect();
+    set.handle_event(&Event::tap(next.x + 1, next.y + 1));
+    assert_eq!(set.current_index(), 2, "a tap on next advances the page");
+}

@@ -19,6 +19,8 @@ pub(super) struct LaneLayout {
     pub(super) card_lane: Vec<Vec<usize>>,
     /// For each column, each card's ordinal inside its lane.
     pub(super) card_ordinal: Vec<Vec<usize>>,
+    /// For each column and lane, the card indices in that lane in ordinal order.
+    pub(super) lane_cards: Vec<Vec<Vec<usize>>>,
 }
 
 impl KanbanBoard {
@@ -179,18 +181,25 @@ impl KanbanBoard {
         let lane_count = self.lanes.len();
         let mut card_lane: Vec<Vec<usize>> = vec![Vec::new(); self.columns.len()];
         let mut card_ordinal: Vec<Vec<usize>> = vec![Vec::new(); self.columns.len()];
+        let mut lane_cards: Vec<Vec<Vec<usize>>> =
+            (0..self.columns.len()).map(|_| vec![Vec::new(); lane_count]).collect();
         let mut rows: Vec<usize> = vec![0; lane_count];
         for (column_index, column) in self.columns.iter().enumerate() {
             let mut seen: Vec<usize> = vec![0; lane_count];
             // A collapsed column paints no cards, so they must not reserve rows in the lane bands
             // either; the slots stay index-aligned for the paint path that will skip them.
             let hidden = column.collapsed;
-            for card in &column.cards {
+            for (card_index, card) in column.cards.iter().enumerate() {
                 let lane =
                     self.card_lane_index(&card.id).unwrap_or(0).min(lane_count.saturating_sub(1));
                 card_lane[column_index].push(lane);
                 let ordinal = seen.get(lane).copied().unwrap_or(0);
                 card_ordinal[column_index].push(ordinal);
+                if let Some(slots) =
+                    lane_cards.get_mut(column_index).and_then(|lanes| lanes.get_mut(lane))
+                {
+                    slots.push(card_index);
+                }
                 if hidden {
                     continue;
                 }
@@ -221,7 +230,14 @@ impl KanbanBoard {
             heights.push(height);
             y += height + LANE_GAP;
         }
-        LaneLayout { revision: self.layout_revision, heights, tops, card_lane, card_ordinal }
+        LaneLayout {
+            revision: self.layout_revision,
+            heights,
+            tops,
+            card_lane,
+            card_ordinal,
+            lane_cards,
+        }
     }
 
     /// The lane and in-lane ordinal a card is painted at.

@@ -34,6 +34,8 @@ pub struct KanbanCardView {
     assignee: String,
     /// The in-progress title edit, when the card is being renamed.
     edit_buffer: Option<String>,
+    /// Reused buffer for the elided labels painted on this card.
+    elide_scratch: String,
     /// Emitted when the card body is clicked (not its done box).
     pub card_clicked: GenericSignal,
     /// Emitted with the committed title after an edit.
@@ -53,6 +55,7 @@ impl KanbanCardView {
             tags: Vec::new(),
             assignee: String::new(),
             edit_buffer: None,
+            elide_scratch: String::new(),
             card_clicked: GenericSignal::new(),
             card_edited: Signal1::new(),
             card_done_toggled: Signal1::new(),
@@ -277,6 +280,17 @@ impl WidgetProperties for KanbanCardView {
     }
 }
 
+impl KanbanCardView {
+    /// Resolves a press or tap at `pos` against the done box and the card body.
+    fn press_at(&mut self, pos: Point) {
+        if self.done_box_rect().contains_point(pos) {
+            self.set_done(!self.done);
+        } else if self.base.geometry().contains_point(pos) {
+            self.card_clicked.emit();
+        }
+    }
+}
+
 impl EventHandler for KanbanCardView {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -324,13 +338,9 @@ impl EventHandler for KanbanCardView {
             Event::KeyPress { key, .. } if self.base.focus_reason().is_some() && *key == SPACE => {
                 self.set_done(!self.done);
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.done_box_rect().contains_point(*pos) {
-                    self.set_done(!self.done);
-                } else if self.base.geometry().contains_point(*pos) {
-                    self.card_clicked.emit();
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
             Event::MouseDoubleClick { pos, button: 1, .. }
                 if self.base.geometry().contains_point(*pos) =>
             {
@@ -380,19 +390,20 @@ impl Draw for KanbanCardView {
             None => self.title.as_str(),
         };
         let strike = if self.done { ink.blend(&surface, 0.45) } else { ink };
-        let fitted = rust_widgets::widget::text_utils::elide_end(
+        rust_widgets::widget::text_utils::elide_end_into(
             title,
             ((rect.width as i32 - (text_x - rect.x) - CARD_INSET) / 7).max(1) as usize,
+            &mut self.elide_scratch,
         );
         context.draw_text(
             Point::new(text_x, rect.y + CARD_INSET),
-            &fitted,
+            &self.elide_scratch,
             &font,
             strike,
             HorizontalAlignment::Left,
         );
         if self.done {
-            let width = context.measure_text(&fitted, &font).width as i32;
+            let width = context.measure_text(&self.elide_scratch, &font).width as i32;
             context.draw_line(
                 Point::new(text_x, rect.y + CARD_INSET + 7),
                 Point::new(text_x + width, rect.y + CARD_INSET + 7),
@@ -402,13 +413,14 @@ impl Draw for KanbanCardView {
 
         let mut y = rect.y + CARD_INSET + 18;
         if !self.description.is_empty() {
-            let description = rust_widgets::widget::text_utils::elide_end(
+            rust_widgets::widget::text_utils::elide_end_into(
                 &self.description,
                 ((rect.width as i32 - CARD_INSET * 2) / 6).max(1) as usize,
+                &mut self.elide_scratch,
             );
             context.draw_text(
                 Point::new(rect.x + CARD_INSET, y),
-                &description,
+                &self.elide_scratch,
                 &small,
                 ink.blend(&surface, 0.30),
                 HorizontalAlignment::Left,
@@ -418,11 +430,12 @@ impl Draw for KanbanCardView {
         if !self.tags.is_empty() {
             let mut x = rect.x + CARD_INSET;
             for tag in &self.tags {
-                let label = rust_widgets::widget::text_utils::elide_end(
+                rust_widgets::widget::text_utils::elide_end_into(
                     tag,
                     (rect.width as usize / 7).max(2),
+                    &mut self.elide_scratch,
                 );
-                let width = context.measure_text(&label, &small).width + 10;
+                let width = context.measure_text(&self.elide_scratch, &small).width + 10;
                 if x + width as i32 > rect.x + rect.width as i32 - CARD_INSET {
                     break;
                 }
@@ -430,7 +443,7 @@ impl Draw for KanbanCardView {
                 context.fill_rounded_rect(chip, 4, surface.blend(&accent, 0.22));
                 context.draw_text(
                     Point::new(x + 4, y + 1),
-                    &label,
+                    &self.elide_scratch,
                     &small,
                     ink,
                     HorizontalAlignment::Left,
@@ -439,14 +452,18 @@ impl Draw for KanbanCardView {
             }
         }
         if !self.assignee.is_empty() {
-            let label = rust_widgets::widget::text_utils::elide_end(&self.assignee, 12);
-            let width = context.measure_text(&label, &small).width as i32;
+            rust_widgets::widget::text_utils::elide_end_into(
+                &self.assignee,
+                12,
+                &mut self.elide_scratch,
+            );
+            let width = context.measure_text(&self.elide_scratch, &small).width as i32;
             context.draw_text(
                 Point::new(
                     rect.x + rect.width as i32 - width - CARD_INSET,
                     rect.y + rect.height as i32 - 18,
                 ),
-                &label,
+                &self.elide_scratch,
                 &small,
                 ink.blend(&surface, 0.30),
                 HorizontalAlignment::Left,
@@ -487,6 +504,23 @@ mod tests {
         assert_eq!(card.title(), "Original");
     }
 
+    /// A tap on the done box toggles it, and a tap on the body reports a click.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn card_view_tap_toggles_done_and_clicks() {
+        let mut card = KanbanCardView::new(Rect::new(0, 0, 220, 72), "Write spec");
+        let clicked = Arc::new(Mutex::new(0usize));
+        let sink = Arc::clone(&clicked);
+        card.card_clicked.connect(move || {
+            *sink.lock().expect("click sink") += 1;
+        });
+        let done = card.done_box_rect();
+        card.handle_event(&Event::Tap { pos: Point::new(done.x + 2, done.y + 2) });
+        assert!(card.is_done());
+        card.handle_event(&Event::Tap { pos: Point::new(100, 50) });
+        assert_eq!(*clicked.lock().expect("click sink"), 1);
+    }
+
     #[test]
     fn card_view_done_box_is_inset_from_the_card_edge() {
         let card = KanbanCardView::new(Rect::new(30, 40, 220, 72), "Card");
@@ -495,5 +529,25 @@ mod tests {
         assert_eq!(done.y, 48);
         assert_eq!(done.width, 14);
         assert_eq!(done.height, 14);
+    }
+
+    /// Every elided label on the card reuses one buffer, and repeated paint is identical.
+    #[test]
+    fn card_view_reuses_one_elide_buffer_across_labels() {
+        let mut card = KanbanCardView::new(
+            Rect::new(0, 0, 220, 72),
+            "A very long title that must be elided on the card",
+        );
+        card.set_description("A long description that is also elided by the card");
+        card.set_tags(vec!["long-tag-one".to_string(), "long-tag-two".to_string()]);
+        card.set_assignee("a-long-assignee-name");
+        let first = rust_widgets::widget::svg::render_to_svg(&mut card);
+        let buffer = card.elide_scratch.as_ptr();
+        let capacity = card.elide_scratch.capacity();
+        let second = rust_widgets::widget::svg::render_to_svg(&mut card);
+        assert_eq!(first, second, "repeated paint produces the same output");
+        assert_eq!(card.elide_scratch.as_ptr(), buffer, "the elide buffer is reused");
+        assert_eq!(card.elide_scratch.capacity(), capacity, "its capacity is reused");
+        assert!(!card.elide_scratch.is_empty());
     }
 }

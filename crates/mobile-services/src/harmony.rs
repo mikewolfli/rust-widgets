@@ -427,10 +427,15 @@ impl MobileServices for HarmonyServices {
     }
 
     fn notify(&self, request: &NotificationRequest) -> Result<(), ServiceError> {
+        if request.title.trim().is_empty() && request.body.trim().is_empty() {
+            // Invalid caller input, not a refusal: `Denied` would send the caller down a
+            // permission-recovery path that cannot help.
+            return Err(ServiceError::InvalidInput);
+        }
         let Some(host) = host() else { return Err(ServiceError::Unsupported) };
         let Some(call) = host.notify else { return Err(ServiceError::Unsupported) };
-        let title = CString::new(request.title.as_str()).map_err(|_| ServiceError::Denied)?;
-        let body = CString::new(request.body.as_str()).map_err(|_| ServiceError::Denied)?;
+        let title = CString::new(request.title.as_str()).map_err(|_| ServiceError::InvalidInput)?;
+        let body = CString::new(request.body.as_str()).map_err(|_| ServiceError::InvalidInput)?;
         from_code(call(
             request.id,
             title.as_ptr(),
@@ -440,29 +445,31 @@ impl MobileServices for HarmonyServices {
     }
 
     fn share(&self, request: &ShareRequest) -> Result<(), ServiceError> {
+        if request.text.trim().is_empty() && request.url.is_none() {
+            // Invalid caller input, not a refusal: `Denied` would send the caller down a
+            // permission-recovery path that cannot help.
+            return Err(ServiceError::InvalidInput);
+        }
         let Some(host) = host() else { return Err(ServiceError::Unsupported) };
         let Some(call) = host.share else { return Err(ServiceError::Unsupported) };
-        if request.text.is_empty() && request.url.is_none() {
-            return Err(ServiceError::Denied);
-        }
         if let Some(url) = request.url.as_deref() {
             if !validate_url(url) {
                 return Err(ServiceError::Denied);
             }
         }
-        let text = CString::new(request.text.as_str()).map_err(|_| ServiceError::Denied)?;
+        let text = CString::new(request.text.as_str()).map_err(|_| ServiceError::InvalidInput)?;
         let url = request
             .url
             .as_deref()
             .map(CString::new)
             .transpose()
-            .map_err(|_| ServiceError::Denied)?;
+            .map_err(|_| ServiceError::InvalidInput)?;
         let title = request
             .title
             .as_deref()
             .map(CString::new)
             .transpose()
-            .map_err(|_| ServiceError::Denied)?;
+            .map_err(|_| ServiceError::InvalidInput)?;
         from_code(call(
             text.as_ptr(),
             url.as_ref().map_or(std::ptr::null(), |value| value.as_ptr()),
@@ -612,6 +619,26 @@ mod tests {
         assert_eq!(services.availability(Service::KeepAwake), Status::Unsupported);
         assert_eq!(services.keep_screen_on(true), Err(ServiceError::Unsupported));
         assert_eq!(services.sensors(), Err(ServiceError::Unsupported));
+    }
+
+    #[test]
+    fn empty_and_whitespace_inputs_are_invalid_not_denied() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        detach();
+        let services = HarmonyServices;
+        assert_eq!(
+            services.notify(&NotificationRequest {
+                id: 1,
+                title: "  ".into(),
+                body: "".into(),
+                icon_resource: None,
+            }),
+            Err(ServiceError::InvalidInput)
+        );
+        assert_eq!(
+            services.share(&ShareRequest { text: "   ".into(), url: None, title: None }),
+            Err(ServiceError::InvalidInput)
+        );
     }
 
     #[test]

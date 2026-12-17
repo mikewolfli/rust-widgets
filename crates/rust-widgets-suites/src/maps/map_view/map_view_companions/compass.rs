@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: MIT
 //!
 //! The `Compass` bearing dial.
+//!
+//! # Bearing ownership contract
+//!
+//! The host owns the camera bearing. It feeds the current bearing into the compass through
+//! [`Compass::set_bearing`], and the compass never rotates the map camera itself. A dial click
+//! only emits [`Compass::reset_north_requested`]; the host decides how to apply that request.
 
 use super::common::companion_palette;
 use rust_widgets::core::{HorizontalAlignment, Point, Rect};
@@ -48,7 +54,9 @@ impl Compass {
 
     /// Sets the displayed bearing, normalised into `0 .. 360`.
     ///
-    /// Non-finite values are ignored; `-90` becomes `270` and `450` becomes `90`.
+    /// This is the host-fed entry point: the host owns the bearing and mirrors it here, while
+    /// the compass leaves camera rotation untouched. Non-finite values are ignored; `-90`
+    /// becomes `270` and `450` becomes `90`.
     pub fn set_bearing(&mut self, bearing_deg: f32) {
         if !bearing_deg.is_finite() {
             return;
@@ -169,17 +177,27 @@ impl WidgetProperties for Compass {
     }
 }
 
+impl Compass {
+    /// Requests a reset to north when `pos` lands on the clickable dial.
+    fn activate_at(&mut self, pos: Point) {
+        if self.clickable && self.hit_dial(pos) {
+            self.reset_north_requested.emit();
+            self.base.request_redraw();
+        }
+    }
+}
+
 impl EventHandler for Compass {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button: 1, .. } = event {
-            if self.clickable && self.hit_dial(*pos) {
-                self.reset_north_requested.emit();
-                self.base.request_redraw();
-            }
+        match event {
+            Event::MousePress { pos, button: 1, .. } => self.activate_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.activate_at(*pos),
+            _ => {}
         }
     }
 }
@@ -330,6 +348,22 @@ mod tests {
         controller.set_zoom_level(8.0);
         assert!(!strip.poll_zoom_pan(), "a detached controller reports nothing");
         assert!((strip.zoom_level() - fitted).abs() < 1e-5, "the last applied level stays");
+    }
+
+    /// A tap on the dial emits the same reset request as a mouse press.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_dial_requests_a_reset() {
+        let mut compass = Compass::new(Rect::new(0, 0, 48, 48));
+        let resets = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+        let sink = std::sync::Arc::clone(&resets);
+        compass.reset_north_requested.connect(move || {
+            if let Ok(mut guard) = sink.lock() {
+                *guard += 1;
+            }
+        });
+        compass.handle_event(&Event::Tap { pos: Point::new(24, 24) });
+        assert_eq!(*resets.lock().expect("reset sink"), 1);
     }
 
     /// A pointer far outside the widget is outside the dial, and the distance test cannot

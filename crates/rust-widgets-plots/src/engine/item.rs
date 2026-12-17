@@ -35,6 +35,11 @@ pub trait PlotItem {
         None
     }
 
+    /// Swatch colour used for this item's legend entry.
+    fn legend_color(&self) -> Option<rust_widgets::core::Color> {
+        None
+    }
+
     /// Optional tooltip text for a data-space position.
     fn tooltip(&self, _x: f64, _y: f64) -> Option<String> {
         None

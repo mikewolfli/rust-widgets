@@ -670,3 +670,41 @@ fn main() {
 | `CartesianLayout` | 绘图区域、边距、图例位置计算 |
 | `ChartLayout` | 将图表集成到窗口部件树中的窗口部件布局 |
 | `render_chart_to_svg_file()` | 一次性 SVG 导出函数 |
+
+## 组合场景效果图
+
+以下场景通过组合后的绘图模型渲染（坐标轴、刻度、网格、图例与数据同图），采用经典桌面图表库的多图布局。`axis_picker`、`chart_crosshair`、`chart_reference_line`、`plot_legend`、`scale_widget`、`scale_display` 等子组件不单独列图，只出现在宿主控件的组合画面中。
+
+- `scene_simpleplot` — 折线图 + 坐标轴 + 网格 + 图例
+- `scene_scatterplot` — 散点图
+- `scene_bar_chart_grouped` — 分组柱状图
+- `scene_box_chart` — 箱线图
+- `scene_spectrogram` — 频谱密度场
+- `scene_vector_field` — 向量场
+- `scene_trading_chart` — K 线图
+- `scene_polar_plot` — 极坐标图与图例
+- `scene_figure_sheet` — 多子图 Figure
+- `scene_surface_3d` — 3D 波纹曲面 + 色带 + 包围盒 + 坐标标签
+- `scene_enrichments_3d` — 3D 增强场景（曲面/圆锥/立方体/箭头/圆点/十字准星/螺旋线/散点环）
+- `scene_oscilloscope` — 示波器波形（1000 采样点 + 符号叠加）
+- `scene_realtime` — 实时滚动绘图（环形采样缓冲）
+- `scene_multi_axes` — 四边寄生轴共享画布多轴图
+- `scene_dials_compass` — 罗盘、表盘与进度表组合
+- `scene_interaction` — 坐标轴交互（缩放/平移 + 十字准星 + 提示框）
+
+![scene_simpleplot](../images/scene_simpleplot.svg)
+![scene_scatterplot](../images/scene_scatterplot.svg)
+![scene_bar_chart_grouped](../images/scene_bar_chart_grouped.svg)
+![scene_box_chart](../images/scene_box_chart.svg)
+![scene_spectrogram](../images/scene_spectrogram.svg)
+![scene_vector_field](../images/scene_vector_field.svg)
+![scene_trading_chart](../images/scene_trading_chart.svg)
+![scene_polar_plot](../images/scene_polar_plot.svg)
+![scene_figure_sheet](../images/scene_figure_sheet.svg)
+![scene_surface_3d](../images/scene_surface_3d.svg)
+![scene_enrichments_3d](../images/scene_enrichments_3d.svg)
+![scene_oscilloscope](../images/scene_oscilloscope.svg)
+![scene_realtime](../images/scene_realtime.svg)
+![scene_multi_axes](../images/scene_multi_axes.svg)
+![scene_dials_compass](../images/scene_dials_compass.svg)
+![scene_interaction](../images/scene_interaction.svg)

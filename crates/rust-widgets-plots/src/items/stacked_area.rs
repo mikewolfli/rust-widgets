@@ -38,6 +38,13 @@ struct StackedCache {
     levels: Vec<Vec<f64>>,
 }
 
+/// Reusable draw buffers kept across frames to avoid per-series allocations.
+#[derive(Default)]
+struct StackedScratch {
+    polygon: Vec<(f64, f64)>,
+    top: Vec<rust_widgets::core::Point>,
+}
+
 pub struct StackedAreaItem {
     title: String,
     visible: bool,
@@ -50,6 +57,8 @@ pub struct StackedAreaItem {
     data_revision: u64,
     /// Cached x positions and stack levels, rebuilt only when `data_revision` changes.
     cache: RefCell<Option<StackedCache>>,
+    /// Member buffers reused by `draw` via `clear()` and `extend`.
+    scratch: RefCell<StackedScratch>,
 }
 
 impl StackedAreaItem {
@@ -64,6 +73,7 @@ impl StackedAreaItem {
             dirty: DirtyFlag::new(),
             data_revision: 0,
             cache: RefCell::new(None),
+            scratch: RefCell::new(StackedScratch::default()),
         }
     }
     pub fn from_series(title: impl Into<String>, series: Vec<StackedSeries>) -> Self {
@@ -238,8 +248,8 @@ impl PlotItem for StackedAreaItem {
                 return;
             }
             let xs = &cache.xs;
-            let mut polygon = Vec::with_capacity(xs.len() * 2);
-            let mut top: Vec<rust_widgets::core::Point> = Vec::with_capacity(xs.len());
+            let mut scratch = self.scratch.borrow_mut();
+            let StackedScratch { polygon, top } = &mut *scratch;
             for (series_index, (series, level)) in
                 self.series.iter().zip(cache.levels.iter()).enumerate()
             {
@@ -257,7 +267,7 @@ impl PlotItem for StackedAreaItem {
                 for (x, y) in xs.iter().zip(level.iter()).rev() {
                     polygon.push((*x, *y));
                 }
-                let clipped = mapper.clip_polygon(&polygon);
+                let clipped = mapper.clip_polygon(polygon);
                 if clipped.len() >= 3 {
                     draw_filled_polygon(ctx, &clipped, with_alpha(series.color, self.fill_alpha));
                 }
@@ -269,7 +279,7 @@ impl PlotItem for StackedAreaItem {
                         .map(to_core_point),
                 );
                 if top.len() >= 2 {
-                    ctx.draw_path(&top, self.line_width, series.color);
+                    ctx.draw_path(top.as_slice(), self.line_width, series.color);
                 }
             }
         });
@@ -315,6 +325,29 @@ mod tests {
         assert_eq!(ctx.commands.iter().filter(|c| c.starts_with("polygon:")).count(), 2);
         assert_eq!(ctx.commands.iter().filter(|c| c.starts_with("path:")).count(), 2);
         assert!(!item.dirty_notify());
+    }
+
+    #[test]
+    fn stacked_area_reuses_member_draw_buffers() {
+        let a = StackedSeries::new("a", vec![(0.0, 2.0), (1.0, 4.0), (2.0, 3.0), (3.0, 5.0)]);
+        let b = StackedSeries::new("b", vec![(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (3.0, 1.0)]);
+        let item = StackedAreaItem::from_series("area", vec![a, b]);
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        let (polygon_ptr, top_ptr) = {
+            let scratch = item.scratch.borrow();
+            (scratch.polygon.as_ptr(), scratch.top.as_ptr())
+        };
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(first.commands, second.commands);
+        let (polygon_ptr_after, top_ptr_after) = {
+            let scratch = item.scratch.borrow();
+            (scratch.polygon.as_ptr(), scratch.top.as_ptr())
+        };
+        assert_eq!(polygon_ptr_after, polygon_ptr, "polygon buffer is reused across draws");
+        assert_eq!(top_ptr_after, top_ptr, "top path buffer is reused across draws");
     }
 
     #[test]

@@ -2105,6 +2105,26 @@ impl WidgetProperties for LineChart {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "stroke_width" => Ok(CapabilityValue::Float(self.stroke_width() as f64)),
+            "title" => Ok(CapabilityValue::String(self.title().unwrap_or("").to_string())),
+            "x_axis_label" => {
+                Ok(CapabilityValue::String(self.x_axis_label().unwrap_or("").to_string()))
+            }
+            "y_axis_label" => {
+                Ok(CapabilityValue::String(self.y_axis_label().unwrap_or("").to_string()))
+            }
+            "show_grid" => Ok(CapabilityValue::Bool(self.show_grid())),
+            "show_labels" => Ok(CapabilityValue::Bool(self.show_labels())),
+            "show_legend" => Ok(CapabilityValue::Bool(self.show_legend())),
+            "show_tooltip" => Ok(CapabilityValue::Bool(self.show_tooltip())),
+            "zoom_enabled" => Ok(CapabilityValue::Bool(self.is_zoom_enabled())),
+            "fill_area" => Ok(CapabilityValue::Bool(self.is_fill_area())),
+            "line_color" => Ok(CapabilityValue::Color(self.line_color())),
+            "fill_color" => Ok(CapabilityValue::Color(self.fill_color())),
+            "series_count" => Ok(CapabilityValue::UInt(self.series.len() as u64)),
+            "data_table_attached" => Ok(CapabilityValue::Bool(self.is_chart_data_table_attached())),
+            "zoom_strip_attached" => Ok(CapabilityValue::Bool(self.is_zoom_strip_attached())),
+            "axis_picker_attached" => Ok(CapabilityValue::Bool(self.is_axis_picker_attached())),
+            "tooltip_attached" => Ok(CapabilityValue::Bool(self.is_tooltip_attached())),
             // RW-67: `[x0, y0, x1, y1, ...]`. A pair list has no nested carrier, so the points are
             // flattened in order. Multi-series data is not reachable through this property: the
             // carrier has no series identity, and `set_series` remains the Rust-only route for it.
@@ -2124,6 +2144,88 @@ impl WidgetProperties for LineChart {
                 self.set_stroke_width(expect_f32(value)?);
                 Ok(())
             }
+            "title" => {
+                let CapabilityValue::String(title) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_title(title);
+                Ok(())
+            }
+            "x_axis_label" => {
+                let CapabilityValue::String(label) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_x_axis_label(label);
+                Ok(())
+            }
+            "y_axis_label" => {
+                let CapabilityValue::String(label) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_y_axis_label(label);
+                Ok(())
+            }
+            "show_grid" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_grid(show);
+                Ok(())
+            }
+            "show_labels" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_labels(show);
+                Ok(())
+            }
+            "show_legend" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_legend(show);
+                Ok(())
+            }
+            "show_tooltip" => {
+                let CapabilityValue::Bool(show) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_show_tooltip(show);
+                Ok(())
+            }
+            "zoom_enabled" => {
+                let CapabilityValue::Bool(enabled) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_zoom_enabled(enabled);
+                Ok(())
+            }
+            "fill_area" => {
+                let CapabilityValue::Bool(fill) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_fill_area(fill);
+                Ok(())
+            }
+            "line_color" => {
+                let CapabilityValue::Color(color) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_line_color(color);
+                Ok(())
+            }
+            "fill_color" => {
+                let CapabilityValue::Color(color) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_fill_color(color);
+                Ok(())
+            }
+            "series_count"
+            | "data_table_attached"
+            | "zoom_strip_attached"
+            | "axis_picker_attached"
+            | "tooltip_attached" => Err(CapabilityAccessError::ReadOnlyProperty),
             "data" => {
                 let flat = rust_widgets::widget::capability::coercion::expect_number_list(value)?;
                 if flat.len() % 2 != 0 {
@@ -2143,7 +2245,27 @@ impl WidgetProperties for LineChart {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["data", "stroke_width", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "data",
+            "stroke_width",
+            "title",
+            "x_axis_label",
+            "y_axis_label",
+            "show_grid",
+            "show_labels",
+            "show_legend",
+            "show_tooltip",
+            "zoom_enabled",
+            "fill_area",
+            "line_color",
+            "fill_color",
+            "series_count",
+            "data_table_attached",
+            "zoom_strip_attached",
+            "axis_picker_attached",
+            "tooltip_attached",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 

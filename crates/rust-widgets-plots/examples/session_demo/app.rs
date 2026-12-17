@@ -8,10 +8,11 @@
 use std::fs;
 use std::path::Path;
 
+use rust_widgets_plots::engine::legend::{LegendModel, PlotLegendItem};
 use rust_widgets_plots::engine::session::PlotSession;
 
-/// Builds the scripted demo SVG.
-pub fn render_frame() -> String {
+/// Builds the scripted session with its interactive legend item attached.
+pub fn build_session() -> PlotSession {
     let mut session = PlotSession::new();
     session.set_title("Scripted session");
     session.set_grid_enabled(true);
@@ -29,7 +30,16 @@ pub fn render_frame() -> String {
         vec![(1.57, 1.0), (4.71, -1.0), (7.85, 1.0)],
         "orange * size=6",
     );
-    session.render_svg(560, 300)
+    let mut legend = PlotLegendItem::new(LegendModel::new());
+    legend.set_interactive(true);
+    legend.set_draggable(true);
+    session.current_axes_mut().attach_legend_item(legend);
+    session
+}
+
+/// Builds the scripted demo SVG.
+pub fn render_frame() -> String {
+    build_session().render_svg(560, 300)
 }
 
 pub fn run() {
@@ -53,5 +63,16 @@ mod tests {
         assert!(svg.contains("sine"));
         assert!(svg.contains("<path"));
         assert!(svg.contains("<rect"));
+    }
+
+    #[test]
+    fn session_demo_attaches_the_interactive_legend_item() {
+        let session = build_session();
+        let axes = session.current_axes();
+        assert!(axes.is_legend_item_attached());
+        let legend = axes.legend_item().expect("the legend item stays attached");
+        assert!(legend.is_interactive());
+        assert!(legend.is_draggable());
+        assert!(!legend.entries().is_empty());
     }
 }

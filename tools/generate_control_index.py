@@ -451,7 +451,9 @@ def main() -> int:
     extras = extra_appearances()
     pairs = pair_appearances()
     suite_controls = pair_names(SUITE_SNAPSHOTS)
-    plot_controls = pair_names(PLOT_CONTROL_SNAPSHOTS)
+    plot_entries = pair_names(PLOT_CONTROL_SNAPSHOTS)
+    plot_controls = [name for name in plot_entries if not name.startswith("scene_")]
+    plot_scenes = [name for name in plot_entries if name.startswith("scene_")]
     if not names:
         print(f"error: no snapshots found in {SNAPSHOTS}", file=sys.stderr)
         return 1
@@ -472,8 +474,11 @@ def main() -> int:
     out.append("")
     out.append("# 控件图像总览 / Control gallery")
     out.append("")
+    total_controls = len(set(alias_names().values()))
     out.append(
-        f"本页共 **{len(names)}** 个控件（深/浅各一张，共 **{len(names) * 2}** 张 SVG）。\n"
+        f"本页共 **{total_controls}** 个控件（其中 **{len(names)}** 个控件有独立快照，"
+        f"深/浅各一张，共 **{len(names) * 2}** 张 SVG；其余配套子组件不单独列图，"
+        "只以组合场景的效果图出现）。\n"
         f"另有 **{len(pairs)}** 组伴随合影（**{len(pairs) * 2}** 张）、"
         f"**{len(extras)}** 种状态快照（各深浅两张，共 **{len(extras) * 2}** 张）"
         f"以及 **2** 张图标雪碧图，核心目录磁盘合计 **{len(list(SNAPSHOTS.glob('*.svg')))}** 张 SVG。\n"
@@ -594,11 +599,6 @@ def main() -> int:
             )
         out.append("")
 
-    plot_snapshots = (
-        sorted(path.name for path in PLOT_SNAPSHOTS.glob("*.svg"))
-        if PLOT_SNAPSHOTS.is_dir()
-        else []
-    )
     if suite_controls:
         out.append(f"## Suites controls（crates/rust-widgets-suites） ({len(suite_controls)})")
         out.append("")
@@ -620,9 +620,11 @@ def main() -> int:
         out.append(f"## Plots controls（crates/rust-widgets-plots） ({len(plot_controls)})")
         out.append("")
         out.append(
-            "以下为 `crates/rust-widgets-plots` 注册的控件，由 "
+            "以下为 `crates/rust-widgets-plots` 注册的组合控件，由 "
             "`examples/export_plots_svgs.rs` 应用 `sample::apply` 的数据后导出，"
             "并由 `tools/check_plots_snapshots.sh` 门禁校验字节一致。"
+            "`axis_picker`、`chart_crosshair`、`chart_reference_line`、`plot_legend`、"
+            "`scale_widget`、`scale_display` 这类子组件不单独列图，出现在宿主控件的组合画面里。"
         )
         out.append("")
         out.append("| 控件 | 深色 | 浅色 |")
@@ -633,23 +635,22 @@ def main() -> int:
                 f"| ![{name} (light)](snapshots/plots-svg/{name}.light.svg) |"
             )
         out.append("")
-    if plot_snapshots:
-        out.append(f"## 图表快照 / Plot snapshots ({len(plot_snapshots)})")
+    if plot_scenes:
+        out.append(f"## 组合场景效果图 / Composite scenes ({len(plot_scenes)})")
         out.append("")
         out.append(
-            "以下为 `crates/rust-widgets-plots` 的图表 SVG 快照（item / polar / figure / 3D），"
-            "由 plots 测试套件生成并由 `UPDATE_SNAPSHOTS=1` 更新。"
+            "以下为经典图表库风格的组合场景（坐标轴 + 刻度 + 网格 + 图例 + 数据同图），"
+            "由 `composite_scenes` 共享场景定义生成，并由 `tools/check_plots_snapshots.sh` 校验字节一致。"
         )
         out.append("")
-        out.append("| 图表快照 | 预览 |")
-        out.append("|---|---|")
-        for name in plot_snapshots:
-            stem = name[:-4]
+        out.append("| 场景 | 深色 | 浅色 |")
+        out.append("|---|---|---|")
+        for name in plot_scenes:
             out.append(
-                f"| `{stem}` | ![plot {stem}](crates/rust-widgets-plots/tests/snapshots/plots/{name}) |"
+                f"| `{name}` | ![{name} (dark)](snapshots/plots-svg/{name}.svg) "
+                f"| ![{name} (light)](snapshots/plots-svg/{name}.light.svg) |"
             )
         out.append("")
-
     output = DEFAULT_OUTPUT
     # `newline=""` is what keeps this byte-stable across hosts.
     #

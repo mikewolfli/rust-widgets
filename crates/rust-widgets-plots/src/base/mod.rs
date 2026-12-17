@@ -39,8 +39,8 @@ pub use raster::{GridField, GridRaster, MatrixRaster, RasterData};
 pub use realtime::{SamplingState, SamplingThread};
 pub use samples::{BoxSample, BoxStats, IntervalSample, SetSample, VectorSample};
 pub use scale::{
-    format_date_tick, DateAxis, DateScaleEngine, DateTickUnit, LinearScaleEngine, LogScaleEngine,
-    ScaleDivision, ScaleEngine, ScaleMapping, ScaleTransform,
+    format_date_tick, DateAxis, DateInterval, DateScaleEngine, DateTickUnit, LinearScaleEngine,
+    LogScaleEngine, ScaleDivision, ScaleEngine, ScaleMapping, ScaleTransform,
 };
 pub use series::{
     CyclicPointSeries, IntervalSeries, PointSeries, SampleSeries, SeriesData, SetSeries,

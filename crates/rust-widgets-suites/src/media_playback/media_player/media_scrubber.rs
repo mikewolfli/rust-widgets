@@ -13,7 +13,7 @@ use core::fmt::Write as _;
 
 use rust_widgets::compat::String;
 use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::{EventSignalRef, Signal1};
@@ -158,6 +158,18 @@ impl MediaScrubber {
         Rect::new(rect.x + 8, rect.y + rect.height as i32 / 2 - 2, rect.width.saturating_sub(16), 4)
     }
 
+    /// The fraction one keyboard step moves, mirroring the 60 s snapping reference used by
+    /// [`Self::fraction_at`]. With snapping disabled a one-percent step keeps the keys useful.
+    fn key_step_fraction(&self) -> f64 {
+        if self.step_ms > 0 {
+            // The caller's timeline is unknown here, so snapping is expressed on a 60 s
+            // reference; a host that needs exact timeline snapping applies it to the signal.
+            (self.step_ms as f64 / 60_000.0).clamp(0.0001, 1.0)
+        } else {
+            0.01
+        }
+    }
+
     /// Maps an x position to a snapped fraction.
     fn fraction_at(&self, x: i32) -> f64 {
         let track = self.track();
@@ -166,9 +178,7 @@ impl MediaScrubber {
         }
         let mut value = ((x - track.x) as f64 / track.width as f64).clamp(0.0, 1.0);
         if self.step_ms > 0 {
-            // The caller's timeline is unknown here, so snapping is expressed on a 60 s
-            // reference; a host that needs exact timeline snapping applies it to the signal.
-            let step = (self.step_ms as f64 / 60_000.0).clamp(0.0001, 1.0);
+            let step = self.key_step_fraction();
             value = (value / step).round() * step;
             value = value.clamp(0.0, 1.0);
         }
@@ -181,6 +191,19 @@ impl MediaScrubber {
         self.scrubbing.emit((true, value));
         self.base.request_redraw();
     }
+
+    /// Moves the handle to a discrete keyboard target and reports it as a completed jump.
+    fn jump_to(&mut self, value: f64) {
+        let value = value.clamp(0.0, 1.0);
+        if (self.value - value).abs() < f64::EPSILON {
+            return;
+        }
+        self.value = value;
+        self.scrubbing.emit((true, value));
+        self.scrubbing.emit((false, value));
+        self.committed.emit(value);
+        self.base.request_redraw();
+    }
 }
 
 impl Widget for MediaScrubber {
@@ -189,6 +212,11 @@ impl Widget for MediaScrubber {
     }
     fn capability_name(&self) -> Option<&'static str> {
         Some("media_scrubber")
+    }
+    /// The scrubber has keyboard handling (arrow stepping and Home/End), so the router must be
+    /// able to focus it. Its kind is `Slider`, which is not in `wants_keyboard_focus`.
+    fn is_focusable(&self) -> bool {
+        true
     }
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -361,6 +389,34 @@ impl Draw for MediaScrubber {
     }
 }
 
+impl MediaScrubber {
+    /// Starts a drag when the press lands inside the scrubber.
+    fn press_at(&mut self, pos: Point) {
+        if self.geometry().contains_point(pos) {
+            self.dragging = true;
+            let value = self.fraction_at(pos.x);
+            self.scrub_to(value);
+        }
+    }
+
+    /// Updates the drag sample while a pointer drag is active.
+    fn drag_to(&mut self, pos: Point) {
+        if self.dragging {
+            let value = self.fraction_at(pos.x);
+            self.scrub_to(value);
+        }
+    }
+
+    /// Commits the drag's last sample and clears the latch.
+    fn finish_drag(&mut self) {
+        if self.dragging {
+            self.dragging = false;
+            self.scrubbing.emit((false, self.value));
+            self.committed.emit(self.value);
+        }
+    }
+}
+
 impl EventHandler for MediaScrubber {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -368,31 +424,39 @@ impl EventHandler for MediaScrubber {
             return;
         }
         match event {
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.geometry().contains_point(*pos) {
-                    self.dragging = true;
-                    let value = self.fraction_at(pos.x);
-                    self.scrub_to(value);
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                let step = self.key_step_fraction();
+                match *key {
+                    key_codes::LEFT => self.jump_to(self.value - step),
+                    key_codes::RIGHT => self.jump_to(self.value + step),
+                    key_codes::HOME => self.jump_to(0.0),
+                    key_codes::END => self.jump_to(1.0),
+                    _ => { /* Other keys are not relevant */ }
                 }
             }
-            Event::Drag { pos, .. } if self.dragging => {
-                let value = self.fraction_at(pos.x);
-                self.scrub_to(value);
-            }
-            Event::MouseRelease { button: 1, .. } if self.dragging => {
-                self.dragging = false;
-                self.scrubbing.emit((false, self.value));
-                self.committed.emit(self.value);
-            }
+            Event::Drag { pos, .. } if self.dragging => self.drag_to(*pos),
+            Event::MouseRelease { button: 1, .. } if self.dragging => self.finish_drag(),
             // A release outside the control is not delivered to it, and a window can
             // lose focus mid-drag. Either way the latch must drop: keeping it made the
             // next pointer report scrub a bar nobody is holding. The handle stays at the
             // drag's last sample, so that value is committed rather than left as a preview
             // the player's clock never adopts.
-            Event::MouseLeave { .. } | Event::FocusLost if self.dragging => {
+            Event::MouseLeave { .. } | Event::FocusLost if self.dragging => self.finish_drag(),
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.drag_to(*pos);
+                self.finish_drag();
+            }
+            // A withdrawn contact drops the latch without committing the previewed sample.
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) && self.dragging => {
                 self.dragging = false;
                 self.scrubbing.emit((false, self.value));
-                self.committed.emit(self.value);
             }
             _ => {}
         }
@@ -490,6 +554,50 @@ mod tests {
         assert!(scrubber.value() > 0.4);
     }
 
+    /// A touch drag reports intermediate values and commits on lift-off.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_touch_drag_reports_and_commits() {
+        let mut scrubber = MediaScrubber::new(Rect::new(0, 0, 200, 24));
+        let committed = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+        let sink = committed.clone();
+        scrubber.committed.connect(move |_| {
+            if let Ok(mut guard) = sink.lock() {
+                *guard += 1;
+            }
+        });
+        scrubber.handle_event(&Event::TouchBegin { pos: Point::new(8, 12), touch_id: 1 });
+        assert!(scrubber.is_dragging());
+        scrubber.handle_event(&Event::TouchMove { pos: Point::new(108, 12), touch_id: 1 });
+        scrubber.handle_event(&Event::TouchEnd { pos: Point::new(108, 12), touch_id: 1 });
+        assert!(!scrubber.is_dragging());
+        assert!(scrubber.value() > 0.4);
+        assert_eq!(*committed.lock().expect("commit sink"), 1);
+    }
+
+    /// A cancelled touch clears the drag latch without committing.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_cancelled_touch_drag_drops_the_latch() {
+        let mut scrubber = MediaScrubber::new(Rect::new(0, 0, 200, 24));
+        let committed = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+        let sink = committed.clone();
+        scrubber.committed.connect(move |_| {
+            if let Ok(mut guard) = sink.lock() {
+                *guard += 1;
+            }
+        });
+        scrubber.handle_event(&Event::TouchBegin { pos: Point::new(8, 12), touch_id: 1 });
+        scrubber.handle_event(&Event::TouchMove { pos: Point::new(108, 12), touch_id: 1 });
+        scrubber
+            .handle_event(&rust_widgets::event::translator::touch_cancel(Point::new(108, 12), 1));
+        assert!(!scrubber.is_dragging());
+        assert_eq!(*committed.lock().expect("commit sink"), 0);
+        let held = scrubber.value();
+        scrubber.handle_event(&Event::TouchMove { pos: Point::new(180, 12), touch_id: 1 });
+        assert_eq!(scrubber.value(), held, "a move after cancellation is ignored");
+    }
+
     #[test]
     fn losing_focus_or_leaving_drops_the_drag_latch() {
         let mut scrubber = MediaScrubber::new(Rect::new(0, 0, 200, 24));
@@ -506,5 +614,36 @@ mod tests {
             delta: Point::new(172, 0),
         });
         assert_eq!(scrubber.value(), pressed, "a drag after focus loss must be ignored");
+    }
+
+    /// Arrow keys step one seek grain and Home/End jump to the ends, but only while focused.
+    #[test]
+    fn keyboard_stepping_and_home_end_jump_the_scrubber() {
+        use rust_widgets::event::{key_codes, FocusReason};
+        let mut scrubber = MediaScrubber::new(Rect::new(0, 0, 200, 24));
+        assert!(scrubber.is_focusable(), "the scrubber must be keyboard reachable");
+        scrubber.set_value(0.5);
+        // 6 s on the 60 s snapping reference is a 10% step.
+        scrubber.set_step_ms(6_000);
+
+        // An unfocused scrubber ignores the keys.
+        scrubber.handle_event(&Event::key_press(key_codes::RIGHT, 0));
+        assert_eq!(scrubber.value(), 0.5);
+
+        let committed = std::sync::Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
+        let sink = committed.clone();
+        scrubber.committed.connect(move |value: std::sync::Arc<f64>| {
+            sink.lock().unwrap().push(*value);
+        });
+        scrubber.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        scrubber.handle_event(&Event::key_press(key_codes::RIGHT, 0));
+        assert!((scrubber.value() - 0.6).abs() < 1e-9, "right steps one grain forward");
+        scrubber.handle_event(&Event::key_press(key_codes::LEFT, 0));
+        assert!((scrubber.value() - 0.5).abs() < 1e-9, "left steps one grain back");
+        scrubber.handle_event(&Event::key_press(key_codes::HOME, 0));
+        assert_eq!(scrubber.value(), 0.0);
+        scrubber.handle_event(&Event::key_press(key_codes::END, 0));
+        assert_eq!(scrubber.value(), 1.0);
+        assert_eq!(committed.lock().unwrap().len(), 4, "each jump commits once");
     }
 }

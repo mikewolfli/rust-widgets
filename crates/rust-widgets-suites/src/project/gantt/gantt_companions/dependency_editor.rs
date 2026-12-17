@@ -4,7 +4,7 @@
 //! Dependency edges and the `DependencyEditor` control.
 
 use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::coercion::expect_bool;
@@ -411,23 +411,51 @@ impl WidgetProperties for DependencyEditor {
     }
 }
 
+impl DependencyEditor {
+    /// Selects the dependency row under `pos`, shared by mouse press and touch tap.
+    fn press_at(&mut self, pos: Point) {
+        if !self.editable {
+            return;
+        }
+        if let Some(index) = self.hit_link(pos) {
+            self.selected = Some(index);
+            if let Some(dependency) = self.dependencies.get(index) {
+                self.link_selected.emit(dependency.clone());
+            }
+            self.base.request_redraw();
+        }
+    }
+
+    /// Removes the selected edge, reported through the existing `dependency_removed` signal.
+    fn delete_selected(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(dependency) = self.dependencies.get(index).cloned() else {
+            self.selected = None;
+            return;
+        };
+        self.remove_dependency(&dependency);
+    }
+}
+
 impl EventHandler for DependencyEditor {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button: 1, .. } = event {
-            if !self.editable {
-                return;
+        match event {
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            Event::KeyPress { key, .. }
+                if matches!(*key, key_codes::DELETE | key_codes::DELETE_ASCII)
+                    && self.selected.is_some() =>
+            {
+                self.delete_selected();
             }
-            if let Some(index) = self.hit_link(*pos) {
-                self.selected = Some(index);
-                if let Some(dependency) = self.dependencies.get(index) {
-                    self.link_selected.emit(dependency.clone());
-                }
-                self.base.request_redraw();
-            }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
+            _ => {}
         }
     }
 }
@@ -547,7 +575,11 @@ mod tests {
         assert!(!editor.add_dependency(Dependency::new("c", "c")));
         assert_eq!(*added.lock().unwrap(), vec![Dependency::new("a", "b")]);
 
-        assert!(editor.remove_dependency(&Dependency::with_kind("a", "b", DependencyKind::StartToStart)));
+        assert!(editor.remove_dependency(&Dependency::with_kind(
+            "a",
+            "b",
+            DependencyKind::StartToStart
+        )));
         assert!(!editor.remove_dependency(&Dependency::new("a", "b")));
         // The removed payload names the edge that existed, not the kind the caller asked about.
         assert_eq!(*removed.lock().unwrap(), vec![Dependency::new("a", "b")]);
@@ -579,6 +611,57 @@ mod tests {
         assert_eq!(selected.lock().unwrap().len(), 1);
     }
 
+    /// A tap selects the dependency row under the finger and respects editability.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_selects_the_dependency_row() {
+        let mut editor = DependencyEditor::new(Rect::new(0, 0, 200, 120));
+        editor.set_dependencies(vec![Dependency::new("a", "b")]);
+        let selected = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let sink = selected.clone();
+        editor.link_selected.connect(move |edge| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(edge.as_ref().clone());
+            }
+        });
+        let row = editor.link_geometry(0).expect("first row has geometry");
+        editor.handle_event(&Event::Tap { pos: Point::new(row.0.x, row.0.y) });
+        assert_eq!(*selected.lock().unwrap(), vec![Dependency::new("a", "b")]);
+
+        editor.set_editable(false);
+        editor.handle_event(&Event::Tap { pos: Point::new(row.0.x, row.0.y) });
+        assert_eq!(selected.lock().unwrap().len(), 1, "selection needs editability");
+    }
+
+    /// Delete removes the selected edge and reports it through `dependency_removed`.
+    #[test]
+    fn delete_key_removes_the_selected_dependency() {
+        use rust_widgets::event::key_codes;
+        let mut editor = editor();
+        editor.set_dependencies(vec![Dependency::new("a", "b"), Dependency::new("b", "c")]);
+        let removed = Arc::new(Mutex::new(Vec::<Dependency>::new()));
+        let sink = removed.clone();
+        editor.dependency_removed.connect(move |edge| {
+            if let Ok(mut guard) = sink.lock() {
+                guard.push(edge.as_ref().clone());
+            }
+        });
+
+        // Delete with nothing selected is a no-op.
+        editor.handle_event(&Event::key_press(key_codes::DELETE, 0));
+        assert_eq!(editor.dependencies().len(), 2);
+
+        let row = editor.link_geometry(1).expect("second row has geometry");
+        editor.handle_event(&Event::mouse_press(row.0.x, row.0.y, 1));
+        editor.handle_event(&Event::key_press(key_codes::DELETE, 0));
+        assert_eq!(editor.dependencies(), &[Dependency::new("a", "b")]);
+        assert_eq!(*removed.lock().unwrap(), vec![Dependency::new("b", "c")]);
+
+        // The selection was cleared with the removed row, so a second Delete does nothing.
+        editor.handle_event(&Event::key_press(key_codes::DELETE, 0));
+        assert_eq!(editor.dependencies().len(), 1);
+    }
+
     #[test]
     fn rows_that_do_not_fit_have_no_geometry() {
         let mut editor = DependencyEditor::new(Rect::new(0, 0, 200, 40));
@@ -592,10 +675,7 @@ mod tests {
         let mut editor = editor();
         let list = RecordList::from_items(
             &DEPENDENCY_SCHEMA,
-            vec![
-                record("a", "b", Some("sts")),
-                record("b", "c", None),
-            ],
+            vec![record("a", "b", Some("sts")), record("b", "c", None)],
         );
         editor.set("dependency_edges", CapabilityValue::Records(list)).unwrap();
         assert_eq!(editor.dependencies().len(), 2);
@@ -606,16 +686,14 @@ mod tests {
             editor.set("dependency_edges", CapabilityValue::UInt(2)),
             Err(CapabilityAccessError::TypeMismatch)
         ));
-        let bad_kind = RecordList::from_items(&DEPENDENCY_SCHEMA, vec![record("a", "b", Some("sideways"))]);
+        let bad_kind =
+            RecordList::from_items(&DEPENDENCY_SCHEMA, vec![record("a", "b", Some("sideways"))]);
         assert!(matches!(
             editor.set("dependency_edges", CapabilityValue::Records(bad_kind)),
             Err(CapabilityAccessError::ConstraintViolation { .. })
         ));
         // The count property is a read-only summary of the list.
-        assert_eq!(
-            editor.get("dependencies").unwrap(),
-            CapabilityValue::UInt(2)
-        );
+        assert_eq!(editor.get("dependencies").unwrap(), CapabilityValue::UInt(2));
         assert!(matches!(
             editor.set("dependencies", CapabilityValue::UInt(0)),
             Err(CapabilityAccessError::ReadOnlyProperty)

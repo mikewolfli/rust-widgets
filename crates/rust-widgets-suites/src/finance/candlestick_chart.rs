@@ -1978,6 +1978,23 @@ impl EventHandler for CandlestickChart {
                     }
                 }
             }
+            Event::MouseDoubleClick { .. } => self.set_view_range(None),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is the touch equivalent of a primary press on a bar.
+                let area = self.plot_area();
+                let (start, end) = self.view_bounds();
+                let index_axis = area.index_axis(end.saturating_sub(start));
+                if area.contains_y(pos.y) {
+                    if let Some(index) = index_axis
+                        .index_at(pos.x)
+                        .map(|index| start + index)
+                        .filter(|index| *index < end)
+                    {
+                        self.bar_clicked.emit(index);
+                    }
+                }
+            }
             _ => {}
         }
         self.base.handle_event(event);
@@ -2739,6 +2756,17 @@ mod tests {
         assert_eq!(format_fixed(chart.series().bars()[1].close, chart.inferred_decimals), "100.25");
     }
 
+    /// A double-click restores the fitted view, matching the wheel zoom-out spelling.
+    #[test]
+    fn a_double_click_resets_the_zoomed_view() {
+        let mut chart = CandlestickChart::new(Rect::new(0, 0, 640, 360));
+        chart.set_series(fixtures::sample_series(20));
+        chart.set_view_range(Some((5, 15)));
+
+        chart.handle_event(&rust_widgets::event::Event::mouse_double_click(320, 180, 1, 0));
+        assert_eq!(chart.view_range(), None, "a double-click restores the full-series view");
+    }
+
     /// Zooming all the way out restores the unzoomed spelling of the view.
     #[test]
     fn zooming_out_to_the_whole_series_restores_the_unzoomed_view() {
@@ -2757,5 +2785,20 @@ mod tests {
             None,
             "a full zoom-out is the same state `reset_view` produces"
         );
+    }
+
+    /// A touch tap emits the bar index under the contact.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_clicks_a_bar_like_a_press() {
+        let mut chart = CandlestickChart::new(Rect::new(0, 0, 640, 360));
+        chart.set_series(fixtures::sample_series(20));
+        let seen = Arc::new(AtomicUsize::new(usize::MAX));
+        let sink = Arc::clone(&seen);
+        chart.bar_clicked.connect(move |index| sink.store(*index, Ordering::SeqCst));
+        chart.handle_event(&rust_widgets::event::Event::tap(70, 100));
+        let index = seen.load(Ordering::SeqCst);
+        assert_ne!(index, usize::MAX, "a tap inside the plot emits a bar index");
+        assert!(index < 20, "and the index is within the series");
     }
 }

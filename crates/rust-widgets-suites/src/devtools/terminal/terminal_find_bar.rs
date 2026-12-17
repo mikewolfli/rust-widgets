@@ -24,7 +24,7 @@
 
 use crate::devtools::terminal::terminal_view::TerminalView;
 use rust_widgets::core::{Color, HorizontalAlignment, Rect, Size};
-use rust_widgets::event::key_codes::{BACKSPACE, ESCAPE};
+use rust_widgets::event::key_codes::{BACKSPACE, ENTER, ESCAPE};
 use rust_widgets::event::{Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::impl_widget_property_hooks;
@@ -168,6 +168,7 @@ impl TerminalFindBar {
             return;
         }
         self.visible = true;
+        self.base.show();
         self.base.request_redraw();
     }
 
@@ -180,6 +181,7 @@ impl TerminalFindBar {
             return;
         }
         self.visible = false;
+        self.base.hide();
         self.base.request_redraw();
     }
 
@@ -400,6 +402,34 @@ impl TerminalFindBar {
         self.select(previous)
     }
 
+    /// Advances the cursor over the cached match set for the keyboard Enter path.
+    ///
+    /// The handler cannot rescan a terminal it does not hold, so this walks the snapshot
+    /// captured by [`Self::attach`], honouring [`Self::wrap_search`]. Returns whether the
+    /// cursor moved.
+    fn step_cached(&mut self, forward: bool) -> bool {
+        let total = self.matches.len();
+        if total == 0 {
+            return false;
+        }
+        let next = if forward {
+            match self.current_match {
+                Some(index) if index + 1 < total => index + 1,
+                Some(_) if self.wrap_search => 0,
+                Some(_) => return false,
+                None => 0,
+            }
+        } else {
+            match self.current_match {
+                Some(0) if self.wrap_search => total - 1,
+                Some(0) => return false,
+                Some(index) => index - 1,
+                None => total - 1,
+            }
+        };
+        self.select(next).is_some()
+    }
+
     /// The rectangle the query text occupies.
     pub fn query_rect(&self) -> Rect {
         let rect = self.geometry();
@@ -499,6 +529,14 @@ impl Widget for TerminalFindBar {
     }
     fn capability_name(&self) -> Option<&'static str> {
         Some("terminal_find_bar")
+    }
+    /// A closed bar paints nothing, so it must not accept a press over its rectangle.
+    fn contains_point(&self, point: rust_widgets::core::Point) -> bool {
+        self.visible && self.base.contains_point_with_touch_expansion(point)
+    }
+    /// A find bar owns the keyboard while it is open, so Tab must be able to reach it.
+    fn is_focusable(&self) -> bool {
+        true
     }
 
     fn base_mut(&mut self) -> &mut BaseWidget {
@@ -617,6 +655,12 @@ impl EventHandler for TerminalFindBar {
         }
         match event {
             Event::KeyPress { key: ESCAPE, .. } => self.close(),
+            Event::KeyPress { key: ENTER, modifiers } => {
+                // Enter advances and Shift+Enter goes back, mirroring `GridFindBar`.
+                let shift = rust_widgets::shortcut::Modifiers::from_event_bits(*modifiers)
+                    .contains(rust_widgets::shortcut::Modifiers::SHIFT);
+                self.step_cached(!shift);
+            }
             Event::TextInput { text } => {
                 if text.is_empty() {
                     return;
@@ -944,6 +988,65 @@ mod tests {
         );
     }
 
+    /// Enter steps forward through the cached matches and Shift+Enter steps back.
+    #[test]
+    fn enter_steps_through_cached_matches_and_shift_enter_goes_back() {
+        let mut terminal = terminal_with(&["a a", "a"]);
+        let mut bar = TerminalFindBar::new(Rect::new(0, 0, 320, 30));
+        bar.set_query("a");
+        bar.attach(&mut terminal);
+        bar.open();
+        let emitted = reports(&mut bar);
+
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(0));
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(1));
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(2));
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(0), "Enter wraps at the end");
+
+        let shift = rust_widgets::shortcut::Modifiers::SHIFT.bits() as u32;
+        bar.handle_event(&Event::key_press(ENTER, shift));
+        assert_eq!(bar.current_match(), Some(2), "Shift+Enter wraps backwards");
+        assert_eq!(
+            emitted.lock().ok().map(|guard| guard.clone()).unwrap_or_default(),
+            vec![(3, 0), (3, 1), (3, 2), (3, 0), (3, 2)],
+            "each step reports the new cursor"
+        );
+    }
+
+    /// With wrapping off, Enter and Shift+Enter stop at the ends of the match set.
+    #[test]
+    fn enter_navigation_stops_at_the_ends_without_wrapping() {
+        let mut terminal = terminal_with(&["a", "a"]);
+        let mut bar = TerminalFindBar::new(Rect::new(0, 0, 320, 30));
+        bar.set_query("a");
+        bar.set_wrap_search(false);
+        bar.attach(&mut terminal);
+        bar.open();
+        let emitted = reports(&mut bar);
+
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(0));
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(1));
+        bar.handle_event(&Event::key_press(ENTER, 0));
+        assert_eq!(bar.current_match(), Some(1), "the last match cannot advance");
+
+        let shift = rust_widgets::shortcut::Modifiers::SHIFT.bits() as u32;
+        bar.handle_event(&Event::key_press(ENTER, shift));
+        assert_eq!(bar.current_match(), Some(0));
+        bar.handle_event(&Event::key_press(ENTER, shift));
+        assert_eq!(bar.current_match(), Some(0), "the first match cannot retreat");
+        assert_eq!(
+            emitted.lock().ok().map(|guard| guard.clone()).unwrap_or_default(),
+            vec![(2, 0), (2, 1), (2, 0)],
+            "a refused step emits nothing"
+        );
+    }
+
     /// Escape closes an open bar, and text input edits the query in place.
     #[test]
     fn keyboard_input_edits_the_query_and_escape_closes() {
@@ -971,6 +1074,21 @@ mod tests {
             vec![(4, 1)],
             "the counter a host mirrors is kept in step"
         );
+    }
+
+    /// A closed bar paints nothing, so it must not swallow a press over its rectangle.
+    #[test]
+    fn a_closed_bar_does_not_accept_a_press_and_an_open_one_does() {
+        use rust_widgets::widget::Widget as _;
+        let mut bar = TerminalFindBar::new(Rect::new(10, 20, 320, 30));
+        let point = rust_widgets::core::Point::new(40, 32);
+        assert!(!bar.contains_point(point), "closed bars are not hit targets");
+        bar.open();
+        assert!(bar.contains_point(point), "the open bar accepts presses");
+        assert!(bar.base().is_visible());
+        bar.close();
+        assert!(!bar.contains_point(point));
+        assert!(!bar.base().is_visible());
     }
 
     /// Changing the query clears the published count and reports the reset.

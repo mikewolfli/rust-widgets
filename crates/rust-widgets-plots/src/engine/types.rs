@@ -240,8 +240,49 @@ pub trait ChartContext {
     fn draw_line(&mut self, from: Point, to: Point, width: f32, color: Color);
     /// Draw rectangle
     fn draw_rect(&mut self, rect: Rect, color: Color);
+    /// Draw an unfilled rectangle outline with the given stroke width.
+    ///
+    /// [`Self::draw_rect`] fills; callers that want a frame (empty figure cells, parasite
+    /// canvases, selection rings) use this instead so they never cover what is already painted.
+    /// The default implementation traces the closed four-edge path through [`Self::draw_path`],
+    /// so every context keeps the same non-filling contract without a per-backend override.
+    fn draw_rect_outline(&mut self, rect: Rect, width: f32, color: Color) {
+        if rect.width == 0 || rect.height == 0 {
+            return;
+        }
+        let right = rect.x.saturating_add(rect.width as i32);
+        let bottom = rect.y.saturating_add(rect.height as i32);
+        let points = [
+            Point::new(rect.x, rect.y),
+            Point::new(right, rect.y),
+            Point::new(right, bottom),
+            Point::new(rect.x, bottom),
+            Point::new(rect.x, rect.y),
+        ];
+        self.draw_path(&points, width, color);
+    }
     /// Draw text
     fn draw_text(&mut self, text: &str, pos: Point, font_size: f32, color: Color);
+    /// Draw bold text.
+    ///
+    /// Backends that cannot select a bold face fall back to [`Self::draw_text`], so the
+    /// contract stays implementable by every existing context.
+    fn draw_text_bold(&mut self, text: &str, pos: Point, font_size: f32, color: Color) {
+        self.draw_text(text, pos, font_size, color);
+    }
+    /// Draw text rotated clockwise by `angle_degrees` around its anchor.
+    ///
+    /// Backends without rotation support fall back to [`Self::draw_text`].
+    fn draw_text_rotated(
+        &mut self,
+        text: &str,
+        pos: Point,
+        _angle_degrees: f32,
+        font_size: f32,
+        color: Color,
+    ) {
+        self.draw_text(text, pos, font_size, color);
+    }
     /// The advance width of `text` at `font_size`, in chart units.
     ///
     /// A backend that can measure its font overrides this. The default is the same `0.6 em`

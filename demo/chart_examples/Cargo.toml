@@ -1,0 +1,15 @@
+[package]
+name = "chart-examples-demo"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rust_widgets = { path = "../..", features = ["runtime-fonts"] }
+rust-widgets-plots = { path = "../../crates/rust-widgets-plots", features = [
+    "polar",
+    "meter",
+    "figure",
+    "spatial3d",
+] }
+preview-common = { path = "../preview_common" }

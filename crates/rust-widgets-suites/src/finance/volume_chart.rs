@@ -511,6 +511,24 @@ impl EventHandler for VolumeChart {
                     }
                 }
             }
+            Event::MouseDoubleClick { .. } => self.set_view_range(None),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is the touch equivalent of a primary press on a bar.
+                let area = self.plot_area();
+                let (start, end) = self.view_bounds();
+                let visible = end.saturating_sub(start);
+                let index_axis = area.index_axis(visible);
+                if area.contains_y(pos.y) {
+                    if let Some(index) = index_axis
+                        .index_at(pos.x)
+                        .map(|index| start + index)
+                        .filter(|index| *index < end)
+                    {
+                        self.bar_clicked.emit(index);
+                    }
+                }
+            }
             _ => {}
         }
         self.base.handle_event(event);
@@ -932,6 +950,21 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), vec![(2, 4), (0, 5)]);
     }
 
+    /// A double-click restores the full-series view, the same state Fit produces.
+    #[test]
+    fn a_double_click_resets_the_zoomed_view() {
+        let mut chart = VolumeChart::new(Rect::new(0, 0, 240, 80));
+        let mut series = PriceSeries::new();
+        for value in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            series.push(Bar::flat(0.0, value));
+        }
+        chart.set_series(series);
+        chart.set_view_range(Some((2, 4)));
+
+        chart.handle_event(&rust_widgets::event::Event::mouse_double_click(120, 40, 1, 0));
+        assert_eq!(chart.view_range(), None, "a double-click restores the full-series view");
+    }
+
     /// Replacing the series with a shorter one re-clamps the window *and* reports it.
     ///
     /// `set_series` assigned the clamped view directly, so a host mirroring `view_changed`
@@ -1164,5 +1197,22 @@ mod tests {
             });
         }
         assert_eq!(chart.view_range(), None, "a full zoom-out is `reset_view`'s spelling");
+    }
+
+    /// A touch tap emits the bar index inside the plot and ignores the axis.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_clicks_a_volume_bar_inside_the_plot() {
+        let mut chart = VolumeChart::new(Rect::new(0, 0, 480, 160));
+        chart.set_series(fixtures::sample_series(20));
+        let count = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&count);
+        chart.bar_clicked.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+        chart.handle_event(&rust_widgets::event::Event::tap(300, 80));
+        assert_eq!(count.load(Ordering::SeqCst), 1, "a tap inside the plot emits once");
+        chart.handle_event(&rust_widgets::event::Event::tap(2, 80));
+        assert_eq!(count.load(Ordering::SeqCst), 1, "a tap on the axis emits nothing");
     }
 }

@@ -10,14 +10,14 @@
 use core::cell::RefCell;
 
 use rust_widgets::compat::String;
-use rust_widgets::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::key_codes;
 use rust_widgets::event::{Event, EventHandler, WheelScroll};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::coercion::{
-    confirm_stored_int, expect_i32_in_range, expect_string,
+    confirm_stored_int, confirm_stored_uint, expect_i32_in_range, expect_string, expect_u32,
 };
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
@@ -36,6 +36,8 @@ pub struct Counter {
     minimum: i32,
     maximum: i32,
     step: i32,
+    /// Optional per-button `(decrement, increment)` step overrides; `None` uses `step`.
+    button_steps: Option<(usize, usize)>,
     label: String,
     dragging: bool,
     drag_origin_x: i32,
@@ -58,6 +60,7 @@ impl Counter {
             minimum: 0,
             maximum: 100,
             step: 1,
+            button_steps: None,
             label: String::new(),
             dragging: false,
             drag_origin_x: 0,
@@ -161,15 +164,45 @@ impl Counter {
         self.base.request_redraw();
     }
 
-    /// Increments by one step, clamped.
+    /// The effective `(decrement, increment)` steps used by the two buttons and by
+    /// keyboard/wheel stepping. Without an override both equal [`Self::step`].
+    pub fn button_steps(&self) -> (usize, usize) {
+        self.button_steps.unwrap_or_else(|| (self.step.max(1) as usize, self.step.max(1) as usize))
+    }
+
+    /// Sets separate steps for the decrement and increment buttons.
+    ///
+    /// Each step is floored at one so a click always moves the value. The same directional
+    /// steps drive arrow keys and wheel notches; drag stepping keeps using [`Self::step`].
+    pub fn set_button_steps(&mut self, decrement_step: usize, increment_step: usize) {
+        let next = (decrement_step.max(1), increment_step.max(1));
+        if self.button_steps == Some(next) {
+            return;
+        }
+        self.button_steps = Some(next);
+        self.base.request_redraw();
+    }
+
+    /// Converts a `usize` step into a saturating `i64` delta.
+    fn step_delta(step: usize) -> i64 {
+        i64::try_from(step).unwrap_or(i64::MAX)
+    }
+
+    /// Increments by the increment button step, clamped.
     pub fn increment(&mut self) {
-        let next = (self.value as i64 + self.step as i64).clamp(i64::MIN, i64::MAX) as i32;
+        let (_, increment) = self.button_steps();
+        let next = (self.value as i64)
+            .saturating_add(Self::step_delta(increment))
+            .clamp(i32::MIN as i64, i32::MAX as i64) as i32;
         self.set_value(next);
     }
 
-    /// Decrements by one step, clamped.
+    /// Decrements by the decrement button step, clamped.
     pub fn decrement(&mut self) {
-        let next = (self.value as i64 - self.step as i64).clamp(i64::MIN, i64::MAX) as i32;
+        let (decrement, _) = self.button_steps();
+        let next = (self.value as i64)
+            .saturating_sub(Self::step_delta(decrement))
+            .clamp(i32::MIN as i64, i32::MAX as i64) as i32;
         self.set_value(next);
     }
 
@@ -240,6 +273,8 @@ impl WidgetProperties for Counter {
             "maximum" => Ok(CapabilityValue::Int(self.maximum() as i64)),
             "step" => Ok(CapabilityValue::Int(self.step() as i64)),
             "label" => Ok(CapabilityValue::String(self.label().into())),
+            "decrement_step" => Ok(CapabilityValue::UInt(self.button_steps().0 as u64)),
+            "increment_step" => Ok(CapabilityValue::UInt(self.button_steps().1 as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -273,12 +308,31 @@ impl WidgetProperties for Counter {
                 self.set_label(expect_string(value)?);
                 Ok(())
             }
+            "decrement_step" | "increment_step" => {
+                let requested = expect_u32(value)? as usize;
+                let (decrement, increment) = self.button_steps();
+                if name == "decrement_step" {
+                    self.set_button_steps(requested, increment);
+                } else {
+                    self.set_button_steps(decrement, requested);
+                }
+                confirm_stored_uint(self.get(name)?, requested.max(1) as u32)
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["value", "minimum", "maximum", "step", "label", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "value",
+            "minimum",
+            "maximum",
+            "step",
+            "label",
+            "decrement_step",
+            "increment_step",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 
@@ -330,12 +384,20 @@ impl EventHandler for Counter {
                 key_codes::LEFT | key_codes::DOWN => self.decrement(),
                 key_codes::RIGHT | key_codes::UP => self.increment(),
                 key_codes::PAGE_UP => {
-                    let next = (self.value as i64 - self.step as i64 * 10).clamp(i64::MIN, i64::MAX)
+                    let (decrement, _) = self.button_steps();
+                    let delta = Self::step_delta(decrement).saturating_mul(10);
+                    let next = (self.value as i64)
+                        .saturating_sub(delta)
+                        .clamp(i32::MIN as i64, i32::MAX as i64)
                         as i32;
                     self.set_value(next);
                 }
                 key_codes::PAGE_DOWN => {
-                    let next = (self.value as i64 + self.step as i64 * 10).clamp(i64::MIN, i64::MAX)
+                    let (_, increment) = self.button_steps();
+                    let delta = Self::step_delta(increment).saturating_mul(10);
+                    let next = (self.value as i64)
+                        .saturating_add(delta)
+                        .clamp(i32::MIN as i64, i32::MAX as i64)
                         as i32;
                     self.set_value(next);
                 }
@@ -415,7 +477,7 @@ impl Draw for Counter {
             *cache = Some((key, self.value.to_string()));
         }
         let text = cache.as_ref().map(|(_, text)| text.as_str()).unwrap_or("");
-        let font = style.font.clone().unwrap_or_else(|| Font::simple("Arial", 12.0));
+        let font = rust_widgets::widget::metrics::role_font(style, 12.0);
         let value_rect = self.value_rect();
         let text_rect = Rect::new(value_rect.x, value_rect.y, value_rect.width, value_rect.height);
         context.draw_text_line_ellipsis(text_rect, text, &font, ink, HorizontalAlignment::Center);
@@ -515,5 +577,75 @@ mod tests {
             let svg = rust_widgets::widget::svg::render_to_svg(&mut counter);
             assert!(svg.starts_with("<svg"));
         }
+    }
+
+    #[test]
+    fn readout_font_uses_the_theme_chain_instead_of_a_platform_hardcode() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let banned_family = concat!("ar", "ial");
+        assert!(
+            !include_str!("counter.rs").to_ascii_lowercase().contains(banned_family),
+            "the counter must not hardcode a platform font fallback"
+        );
+        let mut counter = Counter::new(Rect::new(0, 0, 120, 32));
+        counter.set_value(7);
+        counter.set_label("n");
+        let default_svg = rust_widgets::widget::svg::render_to_svg(&mut counter);
+        let default_boxes = rust_widgets::widget::svg::text_ink_boxes(&default_svg);
+        assert_eq!(default_boxes.len(), 2, "value and label are both painted");
+        counter.set_font(Some(rust_widgets::core::Font::simple("ThemeProbe", 28.0)));
+        let themed_svg = rust_widgets::widget::svg::render_to_svg(&mut counter);
+        let themed_boxes = rust_widgets::widget::svg::text_ink_boxes(&themed_svg);
+        assert_eq!(themed_boxes.len(), 2);
+        let default_height = default_boxes[0].3 - default_boxes[0].1;
+        let themed_height = themed_boxes[0].3 - themed_boxes[0].1;
+        assert!(themed_height > default_height, "the style font reaches the readout");
+    }
+
+    #[test]
+    fn button_steps_drive_buttons_wheel_and_keyboard_per_direction() {
+        use rust_widgets::event::FocusReason;
+
+        let mut counter = Counter::new(Rect::new(0, 0, 120, 32));
+        counter.set_range(0, 100);
+        counter.set_step(1);
+        assert_eq!(counter.button_steps(), (1, 1), "default follows step");
+
+        counter.set_button_steps(2, 5);
+        assert_eq!(counter.button_steps(), (2, 5));
+
+        // Plus button uses the increment step, minus button the decrement step.
+        counter.handle_event(&Event::mouse_press(110, 16, 1));
+        assert_eq!(counter.value(), 5);
+        counter.handle_event(&Event::mouse_press(10, 16, 1));
+        assert_eq!(counter.value(), 3);
+
+        // Wheel up increments, wheel down decrements.
+        counter.handle_event(&Event::Wheel { delta: Point::new(0, -1), modifiers: 0 });
+        assert_eq!(counter.value(), 8);
+        counter.handle_event(&Event::Wheel { delta: Point::new(0, 1), modifiers: 0 });
+        assert_eq!(counter.value(), 6);
+
+        // Arrow keys use the directional step too, and Page keys scale that step by ten.
+        counter.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        counter.handle_event(&Event::KeyPress { key: key_codes::RIGHT, modifiers: 0 });
+        assert_eq!(counter.value(), 11);
+        counter.handle_event(&Event::KeyPress { key: key_codes::LEFT, modifiers: 0 });
+        assert_eq!(counter.value(), 9);
+        counter.handle_event(&Event::KeyPress { key: key_codes::PAGE_DOWN, modifiers: 0 });
+        assert_eq!(counter.value(), 59);
+        counter.handle_event(&Event::KeyPress { key: key_codes::PAGE_UP, modifiers: 0 });
+        assert_eq!(counter.value(), 39);
+
+        // Drag keeps the general step rather than either button override.
+        counter.set_value(0);
+        counter.handle_event(&Event::mouse_press(50, 16, 1));
+        counter.handle_event(&Event::mouse_move(58, 16));
+        assert_eq!(counter.value(), 1);
+        counter.handle_event(&Event::mouse_release(58, 16, 1, 0));
+
+        // Zero is floored at one, matching set_step.
+        counter.set_button_steps(0, 0);
+        assert_eq!(counter.button_steps(), (1, 1));
     }
 }

@@ -25,7 +25,7 @@ use crate::widget::capability::properties_trait::{base_property_get, base_proper
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
 #[cfg(full_widgets)]
-use crate::widget::companions::ZoomPanController;
+use crate::widget::companions::{ZoomPanController, ZoomStrip};
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
 
@@ -437,6 +437,25 @@ struct ZoomPanBinding {
     _scope: ConnectionScope,
 }
 
+/// The live link between an [`ImageView`] and a [`ZoomStrip`].
+///
+/// The strip owns the zoom affordance and reports user intent through `zoom_requested` /
+/// `fit_requested`; those requests park in shared cells that [`ImageView::poll_zoom_strip`]
+/// drains, and the view mirrors its current zoom back through the strip's write end.
+#[cfg(full_widgets)]
+struct ZoomStripBinding {
+    /// The latest level the strip requested, or `None` when nothing is pending.
+    requests: Arc<Mutex<Option<f32>>>,
+    /// Whether the strip's Fit button was activated since the last poll.
+    fit_requests: Arc<Mutex<bool>>,
+    /// Write end mirrored into the strip's own readout queue.
+    mirrors: Arc<Mutex<Option<f32>>>,
+    /// The level last mirrored into the strip, so an unchanged view is not re-pushed.
+    last_pushed: f32,
+    /// The subscriptions, dropped with the binding so a detached view leaves no slot behind.
+    _scope: ConnectionScope,
+}
+
 /// Widget that displays an Image.
 pub struct ImageView {
     base: BaseWidget,
@@ -482,6 +501,9 @@ pub struct ImageView {
     /// The zoom/pan controller this view follows, when one is attached (chapter 3, gap 12).
     #[cfg(full_widgets)]
     zoom_pan: Option<ZoomPanBinding>,
+    /// The zoom strip this view follows, when one is attached.
+    #[cfg(full_widgets)]
+    zoom_strip: Option<ZoomStripBinding>,
     /// Emitted whenever [`ImageView::zoom_level`] or [`ImageView::pan_offset`] changes.
     ///
     /// The payload is the same `(f32, Point)` pair a `ZoomPanController` produces, so the two can
@@ -519,6 +541,8 @@ impl ImageView {
             pan_offset: Point::new(0, 0),
             #[cfg(full_widgets)]
             zoom_pan: None,
+            #[cfg(full_widgets)]
+            zoom_strip: None,
             view_changed: Signal1::new(),
             image_changed: GenericSignal::new(),
             load_failed: Signal1::new(),
@@ -730,6 +754,87 @@ impl ImageView {
     fn apply_controller_view(&mut self, zoom: f32, pan: Point) {
         self.set_zoom_level(zoom);
         self.set_pan_offset(pan);
+    }
+
+    /// Follows a [`ZoomStrip`]'s zoom and fit requests.
+    ///
+    /// `zoom_requested` becomes [`Self::set_zoom_level`]; `fit_requested` fits the oriented image
+    /// into the control's content box and returns the pan to the origin. The view mirrors its
+    /// current level back into the strip through [`ZoomStrip::accept_zoom_updates`], so a view
+    /// gesture and the strip's readout never disagree.
+    #[cfg(full_widgets)]
+    pub fn attach_zoom_strip(&mut self, strip: &mut ZoomStrip) {
+        let requests = Arc::new(Mutex::new(None));
+        let fit_requests = Arc::new(Mutex::new(false));
+        let mirrors = Arc::new(Mutex::new(None));
+        let level = self.zoom_level;
+        strip.set_zoom(level);
+        strip.accept_zoom_updates(Arc::clone(&mirrors));
+        let scope = ConnectionScope::new();
+        let redraw = self.base.redraw_requested_signal().clone();
+        let request_sink = Arc::clone(&requests);
+        let request_redraw = redraw.clone();
+        strip.zoom_requested.connect_scoped(&scope, move |zoom| {
+            *lock(&request_sink) = Some(*zoom);
+            request_redraw.emit();
+        });
+        let fit_sink = Arc::clone(&fit_requests);
+        strip.fit_requested.connect_scoped(&scope, move |_mode| {
+            *lock(&fit_sink) = true;
+            redraw.emit();
+        });
+        self.zoom_strip = Some(ZoomStripBinding {
+            requests,
+            fit_requests,
+            mirrors,
+            last_pushed: level,
+            _scope: scope,
+        });
+    }
+
+    /// Stops following the attached zoom strip; the last applied transform stays.
+    #[cfg(full_widgets)]
+    pub fn detach_zoom_strip(&mut self) {
+        if self.zoom_strip.take().is_some() {
+            self.base.request_redraw();
+        }
+    }
+
+    /// Whether a [`ZoomStrip`] is attached.
+    #[cfg(full_widgets)]
+    pub fn is_zoom_strip_attached(&self) -> bool {
+        self.zoom_strip.is_some()
+    }
+
+    /// Applies the requests the attached strip reported since the last poll.
+    ///
+    /// Called from `draw` and `handle_event`, so a strip click is reflected by the next frame.
+    #[cfg(full_widgets)]
+    pub fn poll_zoom_strip(&mut self) -> bool {
+        let (request, fit) = {
+            let Some(binding) = self.zoom_strip.as_ref() else {
+                return false;
+            };
+            let request = lock(&binding.requests).take();
+            let fit = core::mem::replace(&mut *lock(&binding.fit_requests), false);
+            (request, fit)
+        };
+        let applied = request.is_some() || fit;
+        if fit {
+            let zoom = self.fit_zoom();
+            self.set_zoom_level(zoom);
+            self.set_pan_offset(Point::new(0, 0));
+        } else if let Some(zoom) = request {
+            self.set_zoom_level(zoom);
+        }
+        if let Some(binding) = self.zoom_strip.as_mut() {
+            let level = self.zoom_level;
+            if (binding.last_pushed - level).abs() > f32::EPSILON {
+                binding.last_pushed = level;
+                *lock(&binding.mirrors) = Some(level);
+            }
+        }
+        applied
     }
 
     /// The zoom that fits the oriented image inside the control's content box.
@@ -1368,6 +1473,8 @@ impl EventHandler for ImageView {
         // that follows already shows the transform the controller reported (chapter 3, gap 12).
         #[cfg(full_widgets)]
         self.poll_zoom_pan();
+        #[cfg(full_widgets)]
+        let _ = self.poll_zoom_strip();
         self.base.handle_event(event);
         // A double click is the gesture a host uses to open a viewer or replace the picture. It
         // is reported only when it lands on the control and the control is enabled. It is also
@@ -1460,6 +1567,8 @@ impl Draw for ImageView {
         // controller is in rather than the one from before its gesture (chapter 3, gap 12).
         #[cfg(full_widgets)]
         self.poll_zoom_pan();
+        #[cfg(full_widgets)]
+        let _ = self.poll_zoom_strip();
         let rect = self.geometry();
         if rect.width == 0 || rect.height == 0 {
             return;
@@ -2013,6 +2122,42 @@ mod tests {
         // A move after the release must not keep panning.
         view.handle_event(&Event::mouse_move(90, 90));
         assert_eq!(view.pan_offset(), Point::new(10, 5));
+    }
+
+    /// The zoom strip drives the view and the view mirrors its level back into the strip.
+    #[cfg(full_widgets)]
+    #[test]
+    fn the_zoom_strip_drives_and_mirrors_the_image_zoom() {
+        use crate::widget::companions::{ZoomMode, ZoomStrip};
+
+        let image = Image::try_from_rgba(vec![90; 20 * 20 * 4], 20, 20).expect("valid fixture");
+        let mut view = ImageView::new(image, Rect::new(0, 0, 100, 100));
+        view.set_aspect(ImageAspect::Stretch);
+        view.set_scaled(true);
+        let mut strip = ZoomStrip::new(Rect::new(0, 0, 220, 28));
+        view.attach_zoom_strip(&mut strip);
+        assert!(view.is_zoom_strip_attached());
+        assert_eq!(strip.zoom_level(), 1.0, "attaching mirrors the current zoom");
+
+        strip.set_zoom(2.0);
+        assert!(view.poll_zoom_strip(), "the strip request is drained");
+        assert_eq!(view.zoom_level(), 2.0);
+        assert!(!view.poll_zoom_strip(), "a drained slot reports nothing on the next poll");
+
+        view.set_zoom_level(3.0);
+        let _ = view.poll_zoom_strip();
+        assert!(strip.sync_zoom_updates(), "the view change is mirrored to the strip");
+        assert_eq!(strip.zoom_level(), 3.0);
+
+        view.set_pan_offset(Point::new(12, 8));
+        strip.fit_requested.emit(ZoomMode::FitWidth);
+        assert!(view.poll_zoom_strip(), "the fit request is drained");
+        assert!((view.zoom_level() - view.fit_zoom()).abs() < 1e-6);
+        assert_eq!(view.pan_offset(), Point::new(0, 0));
+
+        view.detach_zoom_strip();
+        assert!(!view.is_zoom_strip_attached());
+        assert!(!view.poll_zoom_strip(), "a detached strip reports nothing");
     }
 
     /// A wheel notch zooms in and out around the current level.

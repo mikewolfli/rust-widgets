@@ -7,31 +7,85 @@ use rust_widgets::widget::capability::{
     EventPayloadShape as S, EventSchema, PropertySchema, PropertyValueKind, PropertyValueKind as K,
 };
 
-macro_rules! container_properties {
-    ($name:ident, $count:literal $(, $extra:literal)*) => {
-        pub(crate) const $name: &[PropertySchema] = &[
-            PropertySchema::new("title", PropertyValueKind::String, true, true),
-            PropertySchema::new($count, PropertyValueKind::UInt, true, false),
-            $(
-                PropertySchema::new($extra, PropertyValueKind::UInt, true, false),
-            )*
-            PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
-            PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
-            PropertySchema::new("geometry", PropertyValueKind::String, false, false),
-        ];
-    };
-}
-
-container_properties!(PLOT2D_PROPERTIES, "item_count");
+pub(crate) const PLOT2D_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("grid_enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("show_axes", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("legend_visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("x_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("y_label", PropertyValueKind::String, true, true),
+    PropertySchema::new("x_min", PropertyValueKind::Float, true, true),
+    PropertySchema::new("x_max", PropertyValueKind::Float, true, true),
+    PropertySchema::new("y_min", PropertyValueKind::Float, true, true),
+    PropertySchema::new("y_max", PropertyValueKind::Float, true, true),
+    PropertySchema::new("x_tick_count", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("y_tick_count", PropertyValueKind::UInt, true, true),
+    PropertySchema::enumerated("x_axis_kind", true, true, &["linear", "log", "date"]),
+    PropertySchema::enumerated("y_axis_kind", true, true, &["linear", "log", "date"]),
+    PropertySchema::new("legend_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("crosshair_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("tooltip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("data_table_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("zoom_strip_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("axis_picker_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("binding_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("interactions_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
 #[cfg(feature = "polar")]
-container_properties!(POLAR_CHART_PROPERTIES, "item_count");
+pub(crate) const POLAR_CHART_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("radial_min", PropertyValueKind::Float, true, true),
+    PropertySchema::new("radial_max", PropertyValueKind::Float, true, true),
+    PropertySchema::new("angular_min", PropertyValueKind::Float, true, true),
+    PropertySchema::new("angular_max", PropertyValueKind::Float, true, true),
+    PropertySchema::new("radial_ticks", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("angular_ticks", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("margin", PropertyValueKind::Float, true, true),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
 #[cfg(feature = "figure")]
-container_properties!(PLOT_FIGURE_PROPERTIES, "chart_count");
+pub(crate) const PLOT_FIGURE_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("chart_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("row_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("column_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("row_ratios", PropertyValueKind::NumberList, true, true),
+    PropertySchema::new("column_ratios", PropertyValueKind::NumberList, true, true),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
 #[cfg(feature = "figure")]
-container_properties!(PARASITE_PLOT_PROPERTIES, "axis_count");
+pub(crate) const PARASITE_PLOT_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("axis_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("has_hovered_axis", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("dragging_axis", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("gutter_width", PropertyValueKind::UInt, true, true),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];
 
 pub(crate) const EV_PLOT2D: &[EventSchema] = &[
+    EventSchema { name: "view_changed", payload: Some(K::Float), shape: Some(S::Tuple4) },
+    EventSchema { name: "item_hovered", payload: Some(K::UInt), shape: Some(S::Scalar) },
+    EventSchema { name: "item_clicked", payload: Some(K::UInt), shape: Some(S::Scalar) },
+];
+
+#[cfg(feature = "polar")]
+pub(crate) const EV_POLAR_CHART: &[EventSchema] = &[
     EventSchema { name: "view_changed", payload: Some(K::Float), shape: Some(S::Tuple4) },
     EventSchema { name: "item_hovered", payload: Some(K::UInt), shape: Some(S::Scalar) },
     EventSchema { name: "item_clicked", payload: Some(K::UInt), shape: Some(S::Scalar) },
@@ -44,6 +98,7 @@ pub(crate) const EV_PLOT_FIGURE: &[EventSchema] =
 pub(crate) const EV_PARASITE_PLOT: &[EventSchema] = &[
     EventSchema { name: "axis_attached", payload: Some(K::UInt), shape: Some(S::Scalar) },
     EventSchema { name: "axis_removed", payload: Some(K::UInt), shape: Some(S::Scalar) },
+    EventSchema { name: "axis_range_changed", payload: Some(K::String), shape: Some(S::Mixed) },
 ];
 
 pub(crate) const PLOT_LEGEND_PROPERTIES: &[PropertySchema] = &[
@@ -100,4 +155,13 @@ pub(crate) const EV_CHART3D: &[EventSchema] = &[
 ];
 
 #[cfg(feature = "spatial3d")]
-container_properties!(CHART3D_PROPERTIES, "item_count", "frame_count");
+pub(crate) const CHART3D_PROPERTIES: &[PropertySchema] = &[
+    PropertySchema::new("title", PropertyValueKind::String, true, true),
+    PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("frame_count", PropertyValueKind::UInt, true, false),
+    PropertySchema::new("controller_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+    PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+    PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+];

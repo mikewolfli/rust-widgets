@@ -29,7 +29,7 @@ fails the gate in between.
 generated automatically — this list is derived from the registry, never typed.
 3. Run `bash tools/check_svg_snapshots.sh`.
 
-## Companion pairings (18)
+## Companion pairings (40)
 
 Each `pair_<name>.svg` (dark) and `pair_<name>.light.svg` (light) depicts a primary
 control together with the companion that belongs beside it. `<name>` is the primary's
@@ -55,8 +55,30 @@ registry name, so the pair can be found from the control it extends.
 | 16 | `pair_dialog` | `dialog` | `ModalHost` | `pair_dialog.svg` | `pair_dialog.light.svg` |
 | 17 | `pair_tag` | `tag` | `TagGroup` | `pair_tag.svg` | `pair_tag.light.svg` |
 | 18 | `pair_image_gallery` | `image_gallery` | `ColumnChooser` | `pair_image_gallery.svg` | `pair_image_gallery.light.svg` |
+| 19 | `pair_calendar_marks` | `calendar` | `CalendarMarkLayer` | `pair_calendar_marks.svg` | `pair_calendar_marks.light.svg` |
+| 20 | `pair_chart_data_table` | `data_grid` | `ChartDataTable` | `pair_chart_data_table.svg` | `pair_chart_data_table.light.svg` |
+| 21 | `pair_chart_tooltip` | `canvas` | `ChartTooltip` | `pair_chart_tooltip.svg` | `pair_chart_tooltip.light.svg` |
+| 22 | `pair_command_palette_host` | `text_edit` | `CommandPaletteHost` | `pair_command_palette_host.svg` | `pair_command_palette_host.light.svg` |
+| 23 | `pair_drag_ghost_layer` | `canvas` | `DragGhostLayer` | `pair_drag_ghost_layer.svg` | `pair_drag_ghost_layer.light.svg` |
+| 24 | `pair_drop_down_popup_host` | `dropdown` | `DropDownPopupHost` | `pair_drop_down_popup_host.svg` | `pair_drop_down_popup_host.light.svg` |
+| 25 | `pair_filter_row` | `data_grid` | `FilterRow` | `pair_filter_row.svg` | `pair_filter_row.light.svg` |
+| 26 | `pair_find_replace_bar` | `text_edit` | `FindReplaceBar` | `pair_find_replace_bar.svg` | `pair_find_replace_bar.light.svg` |
+| 27 | `pair_grid_status_bar` | `data_grid` | `GridStatusBar` | `pair_grid_status_bar.svg` | `pair_grid_status_bar.light.svg` |
+| 28 | `pair_header_menu` | `data_grid` | `HeaderMenu` | `pair_header_menu.svg` | `pair_header_menu.light.svg` |
+| 29 | `pair_legend` | `canvas` | `Legend` | `pair_legend.svg` | `pair_legend.light.svg` |
+| 30 | `pair_line_number_gutter` | `code_editor` | `LineNumberGutter` | `pair_line_number_gutter.svg` | `pair_line_number_gutter.light.svg` |
+| 31 | `pair_list_state_host` | `list_view` | `ListStateHost` | `pair_list_state_host.svg` | `pair_list_state_host.light.svg` |
+| 32 | `pair_playlist_panel` | `panel` | `PlaylistPanel` | `pair_playlist_panel.svg` | `pair_playlist_panel.light.svg` |
+| 33 | `pair_step_strip` | `wizard_dialog` | `StepStrip` | `pair_step_strip.svg` | `pair_step_strip.light.svg` |
+| 34 | `pair_summary_row` | `data_grid` | `SummaryRow` | `pair_summary_row.svg` | `pair_summary_row.light.svg` |
+| 35 | `pair_swatch` | `color_picker` | `Swatch` | `pair_swatch.svg` | `pair_swatch.light.svg` |
+| 36 | `pair_toast_host` | `window` | `ToastHost` | `pair_toast_host.svg` | `pair_toast_host.light.svg` |
+| 37 | `pair_tooltip_manager` | `button` | `TooltipManager` | `pair_tooltip_manager.svg` | `pair_tooltip_manager.light.svg` |
+| 38 | `pair_tree_find_bar` | `tree_view` | `TreeFindBar` | `pair_tree_find_bar.svg` | `pair_tree_find_bar.light.svg` |
+| 39 | `pair_zoom_pan_controller` | `image_view` | `ZoomPanController` | `pair_zoom_pan_controller.svg` | `pair_zoom_pan_controller.light.svg` |
+| 40 | `pair_zoom_strip` | `image_view` | `ZoomStrip` | `pair_zoom_strip.svg` | `pair_zoom_strip.light.svg` |
 
-## Controls (230)
+## Controls (203)
 
 | # | Control | Dark | Light |
 |---|---|---|---|
@@ -134,159 +156,132 @@ registry name, so the pair can be found from the control it extends.
 | 72 | `segmented_control` | `segmented_control.svg` | `segmented_control.light.svg` |
 | 73 | `chip` | `chip.svg` | `chip.light.svg` |
 | 74 | `chip_input` | `chip_input.svg` | `chip_input.light.svg` |
-| 75 | `grid_status_bar` | `grid_status_bar.svg` | `grid_status_bar.light.svg` |
-| 76 | `group_avatar` | `group_avatar.svg` | `group_avatar.light.svg` |
-| 77 | `drop_down_popup_host` | `drop_down_popup_host.svg` | `drop_down_popup_host.light.svg` |
-| 78 | `command_palette_host` | `command_palette_host.svg` | `command_palette_host.light.svg` |
-| 79 | `header_menu` | `header_menu.svg` | `header_menu.light.svg` |
-| 80 | `grid` | `grid.svg` | `grid.light.svg` |
-| 81 | `timeline_widget` | `timeline_widget.svg` | `timeline_widget.light.svg` |
-| 82 | `command_palette` | `command_palette.svg` | `command_palette.light.svg` |
-| 83 | `notification_center` | `notification_center.svg` | `notification_center.light.svg` |
-| 84 | `markdown_editor` | `markdown_editor.svg` | `markdown_editor.light.svg` |
-| 85 | `markdown_toolbar` | `markdown_toolbar.svg` | `markdown_toolbar.light.svg` |
-| 86 | `toast_stack` | `toast_stack.svg` | `toast_stack.light.svg` |
-| 87 | `grid_table` | `grid_table.svg` | `grid_table.light.svg` |
-| 88 | `number_picker` | `number_picker.svg` | `number_picker.light.svg` |
-| 89 | `otp_input` | `otp_input.svg` | `otp_input.light.svg` |
-| 90 | `banner` | `banner.svg` | `banner.light.svg` |
-| 91 | `pagination` | `pagination.svg` | `pagination.light.svg` |
-| 92 | `toast` | `toast.svg` | `toast.light.svg` |
-| 93 | `splash_screen` | `splash_screen.svg` | `splash_screen.light.svg` |
-| 94 | `progress_dialog` | `progress_dialog.svg` | `progress_dialog.light.svg` |
-| 95 | `popup_window` | `popup_window.svg` | `popup_window.light.svg` |
-| 96 | `dialog` | `dialog.svg` | `dialog.light.svg` |
-| 97 | `scroll_area` | `scroll_area.svg` | `scroll_area.light.svg` |
-| 98 | `tab_widget` | `tab_widget.svg` | `tab_widget.light.svg` |
-| 99 | `stacked_widget` | `stacked_widget.svg` | `stacked_widget.light.svg` |
-| 100 | `collapsible_pane` | `collapsible_pane.svg` | `collapsible_pane.light.svg` |
-| 101 | `dock_widget` | `dock_widget.svg` | `dock_widget.light.svg` |
-| 102 | `dock_area` | `dock_area.svg` | `dock_area.light.svg` |
-| 103 | `mdi_area` | `mdi_area.svg` | `mdi_area.light.svg` |
-| 104 | `text_edit` | `text_edit.svg` | `text_edit.light.svg` |
-| 105 | `pie_menu` | `pie_menu.svg` | `pie_menu.light.svg` |
-| 106 | `date_time_edit` | `date_time_edit.svg` | `date_time_edit.light.svg` |
-| 107 | `canvas` | `canvas.svg` | `canvas.light.svg` |
-| 108 | `search_box` | `search_box.svg` | `search_box.light.svg` |
-| 109 | `badge` | `badge.svg` | `badge.light.svg` |
-| 110 | `skeleton_loader` | `skeleton_loader.svg` | `skeleton_loader.light.svg` |
-| 111 | `fab` | `fab.svg` | `fab.light.svg` |
-| 112 | `bottom_sheet` | `bottom_sheet.svg` | `bottom_sheet.light.svg` |
-| 113 | `bottom_navigation_bar` | `bottom_navigation_bar.svg` | `bottom_navigation_bar.light.svg` |
-| 114 | `navigation_drawer` | `navigation_drawer.svg` | `navigation_drawer.light.svg` |
-| 115 | `app_bar` | `app_bar.svg` | `app_bar.light.svg` |
-| 116 | `mobile_date_picker` | `mobile_date_picker.svg` | `mobile_date_picker.light.svg` |
-| 117 | `divider` | `divider.svg` | `divider.light.svg` |
-| 118 | `stepper` | `stepper.svg` | `stepper.light.svg` |
-| 119 | `rating` | `rating.svg` | `rating.light.svg` |
-| 120 | `avatar` | `avatar.svg` | `avatar.light.svg` |
-| 121 | `empty_state` | `empty_state.svg` | `empty_state.light.svg` |
-| 122 | `color_history` | `color_history.svg` | `color_history.light.svg` |
-| 123 | `color_well` | `color_well.svg` | `color_well.light.svg` |
-| 124 | `tag_input` | `tag_input.svg` | `tag_input.light.svg` |
-| 125 | `ime_preedit` | `ime_preedit.svg` | `ime_preedit.light.svg` |
-| 126 | `inplace_editor` | `inplace_editor.svg` | `inplace_editor.light.svg` |
-| 127 | `qr_code` | `qr_code.svg` | `qr_code.light.svg` |
-| 128 | `masonry_layout` | `masonry_layout.svg` | `masonry_layout.light.svg` |
-| 129 | `material_snackbar` | `material_snackbar.svg` | `material_snackbar.light.svg` |
-| 130 | `adaptive_scaffold` | `adaptive_scaffold.svg` | `adaptive_scaffold.light.svg` |
-| 131 | `wizard_dialog` | `wizard_dialog.svg` | `wizard_dialog.light.svg` |
-| 132 | `safe_area` | `safe_area.svg` | `safe_area.light.svg` |
-| 133 | `spacer` | `spacer.svg` | `spacer.light.svg` |
-| 134 | `center` | `center.svg` | `center.light.svg` |
-| 135 | `align` | `align.svg` | `align.light.svg` |
-| 136 | `sized_box` | `sized_box.svg` | `sized_box.light.svg` |
-| 137 | `padding` | `padding.svg` | `padding.light.svg` |
-| 138 | `expanded` | `expanded.svg` | `expanded.light.svg` |
-| 139 | `flexible` | `flexible.svg` | `flexible.light.svg` |
-| 140 | `intrinsic_width` | `intrinsic_width.svg` | `intrinsic_width.light.svg` |
-| 141 | `aspect_ratio` | `aspect_ratio.svg` | `aspect_ratio.light.svg` |
-| 142 | `flex` | `flex.svg` | `flex.light.svg` |
-| 143 | `flow_layout` | `flow_layout.svg` | `flow_layout.light.svg` |
-| 144 | `wrap_layout` | `wrap_layout.svg` | `wrap_layout.light.svg` |
-| 145 | `split_layout` | `split_layout.svg` | `split_layout.light.svg` |
-| 146 | `accordion` | `accordion.svg` | `accordion.light.svg` |
-| 147 | `tag` | `tag.svg` | `tag.light.svg` |
-| 148 | `tag_group` | `tag_group.svg` | `tag_group.light.svg` |
-| 149 | `clock` | `clock.svg` | `clock.light.svg` |
-| 150 | `context_menu` | `context_menu.svg` | `context_menu.light.svg` |
-| 151 | `alert_dialog` | `alert_dialog.svg` | `alert_dialog.light.svg` |
-| 152 | `confirm_dialog` | `confirm_dialog.svg` | `confirm_dialog.light.svg` |
-| 153 | `about_dialog` | `about_dialog.svg` | `about_dialog.light.svg` |
-| 154 | `time_picker` | `time_picker.svg` | `time_picker.light.svg` |
-| 155 | `cupertino_alert_dialog` | `cupertino_alert_dialog.svg` | `cupertino_alert_dialog.light.svg` |
-| 156 | `cupertino_slider` | `cupertino_slider.svg` | `cupertino_slider.light.svg` |
-| 157 | `tooltip` | `tooltip.svg` | `tooltip.light.svg` |
-| 158 | `segmented_button` | `segmented_button.svg` | `segmented_button.light.svg` |
-| 159 | `navigation_stack` | `navigation_stack.svg` | `navigation_stack.light.svg` |
-| 160 | `progress_circle` | `progress_circle.svg` | `progress_circle.light.svg` |
-| 161 | `icon` | `icon.svg` | `icon.light.svg` |
-| 162 | `dropdown_menu` | `dropdown_menu.svg` | `dropdown_menu.light.svg` |
-| 163 | `masked_edit` | `masked_edit.svg` | `masked_edit.light.svg` |
-| 164 | `menu_button` | `menu_button.svg` | `menu_button.light.svg` |
-| 165 | `popover` | `popover.svg` | `popover.light.svg` |
-| 166 | `auto_complete_edit` | `auto_complete_edit.svg` | `auto_complete_edit.light.svg` |
-| 167 | `multi_select_combo_box` | `multi_select_combo_box.svg` | `multi_select_combo_box.light.svg` |
-| 168 | `range_slider` | `range_slider.svg` | `range_slider.light.svg` |
-| 169 | `floating_label` | `floating_label.svg` | `floating_label.light.svg` |
-| 170 | `font_preview` | `font_preview.svg` | `font_preview.light.svg` |
-| 171 | `cupertino_navigation_bar` | `cupertino_navigation_bar.svg` | `cupertino_navigation_bar.light.svg` |
-| 172 | `cupertino_segmented_control` | `cupertino_segmented_control.svg` | `cupertino_segmented_control.light.svg` |
-| 173 | `refresh_control` | `refresh_control.svg` | `refresh_control.light.svg` |
-| 174 | `modal_bottom_sheet` | `modal_bottom_sheet.svg` | `modal_bottom_sheet.light.svg` |
-| 175 | `find_replace_dialog` | `find_replace_dialog.svg` | `find_replace_dialog.light.svg` |
-| 176 | `properties_panel` | `properties_panel.svg` | `properties_panel.light.svg` |
-| 177 | `cupertino_date_picker` | `cupertino_date_picker.svg` | `cupertino_date_picker.light.svg` |
-| 178 | `editable_combo_box` | `editable_combo_box.svg` | `editable_combo_box.light.svg` |
-| 179 | `date_range_picker` | `date_range_picker.svg` | `date_range_picker.light.svg` |
-| 180 | `mac_segmented_control` | `mac_segmented_control.svg` | `mac_segmented_control.light.svg` |
-| 181 | `mac_stepper` | `mac_stepper.svg` | `mac_stepper.light.svg` |
-| 182 | `mac_toolbar` | `mac_toolbar.svg` | `mac_toolbar.light.svg` |
-| 183 | `mac_source_list` | `mac_source_list.svg` | `mac_source_list.light.svg` |
-| 184 | `mac_window_chrome` | `mac_window_chrome.svg` | `mac_window_chrome.light.svg` |
-| 185 | `rich_edit` | `rich_edit.svg` | `rich_edit.light.svg` |
-| 186 | `carousel` | `carousel.svg` | `carousel.light.svg` |
-| 187 | `material_navigation_rail` | `material_navigation_rail.svg` | `material_navigation_rail.light.svg` |
-| 188 | `tab_view` | `tab_view.svg` | `tab_view.light.svg` |
-| 189 | `search_bar` | `search_bar.svg` | `search_bar.light.svg` |
-| 190 | `shortcut_editor` | `shortcut_editor.svg` | `shortcut_editor.light.svg` |
-| 191 | `key_sequence_editor` | `key_sequence_editor.svg` | `key_sequence_editor.light.svg` |
-| 192 | `swipe_to_dismiss` | `swipe_to_dismiss.svg` | `swipe_to_dismiss.light.svg` |
-| 193 | `animated_image` | `animated_image.svg` | `animated_image.light.svg` |
-| 194 | `hero_animation` | `hero_animation.svg` | `hero_animation.light.svg` |
-| 195 | `bezier_curve_editor` | `bezier_curve_editor.svg` | `bezier_curve_editor.light.svg` |
-| 196 | `image_gallery` | `image_gallery.svg` | `image_gallery.light.svg` |
-| 197 | `barcode_scanner` | `barcode_scanner.svg` | `barcode_scanner.light.svg` |
-| 198 | `tool_button` | `tool_button.svg` | `tool_button.light.svg` |
-| 199 | `status_bar` | `status_bar.svg` | `status_bar.light.svg` |
-| 200 | `property_grid` | `property_grid.svg` | `property_grid.light.svg` |
-| 201 | `swatch` | `swatch.svg` | `swatch.light.svg` |
-| 202 | `filter_row` | `filter_row.svg` | `filter_row.light.svg` |
-| 203 | `legend` | `legend.svg` | `legend.light.svg` |
-| 204 | `chart_tooltip` | `chart_tooltip.svg` | `chart_tooltip.light.svg` |
-| 205 | `tooltip_manager` | `tooltip_manager.svg` | `tooltip_manager.light.svg` |
-| 206 | `zoom_pan_controller` | `zoom_pan_controller.svg` | `zoom_pan_controller.light.svg` |
-| 207 | `toast_host` | `toast_host.svg` | `toast_host.light.svg` |
-| 208 | `markdown_outline_panel` | `markdown_outline_panel.svg` | `markdown_outline_panel.light.svg` |
-| 209 | `find_bar` | `find_bar.svg` | `find_bar.light.svg` |
-| 210 | `menu_panel` | `menu_panel.svg` | `menu_panel.light.svg` |
-| 211 | `speed_dial` | `speed_dial.svg` | `speed_dial.light.svg` |
-| 212 | `swipe_actions` | `swipe_actions.svg` | `swipe_actions.light.svg` |
-| 213 | `drawer_section_header` | `drawer_section_header.svg` | `drawer_section_header.light.svg` |
-| 214 | `step_strip` | `step_strip.svg` | `step_strip.light.svg` |
-| 215 | `layer_panel` | `layer_panel.svg` | `layer_panel.light.svg` |
-| 216 | `playlist_panel` | `playlist_panel.svg` | `playlist_panel.light.svg` |
-| 217 | `shape_canvas` | `shape_canvas.svg` | `shape_canvas.light.svg` |
-| 218 | `range_preset_bar` | `range_preset_bar.svg` | `range_preset_bar.light.svg` |
-| 219 | `grid_view_header` | `grid_view_header.svg` | `grid_view_header.light.svg` |
-| 220 | `line_number_gutter` | `line_number_gutter.svg` | `line_number_gutter.light.svg` |
-| 221 | `find_replace_bar` | `find_replace_bar.svg` | `find_replace_bar.light.svg` |
-| 222 | `tree_find_bar` | `tree_find_bar.svg` | `tree_find_bar.light.svg` |
-| 223 | `list_state_host` | `list_state_host.svg` | `list_state_host.light.svg` |
-| 224 | `summary_row` | `summary_row.svg` | `summary_row.light.svg` |
-| 225 | `zoom_strip` | `zoom_strip.svg` | `zoom_strip.light.svg` |
-| 226 | `chart_data_table` | `chart_data_table.svg` | `chart_data_table.light.svg` |
-| 227 | `calendar_mark_layer` | `calendar_mark_layer.svg` | `calendar_mark_layer.light.svg` |
-| 228 | `drag_ghost_layer` | `drag_ghost_layer.svg` | `drag_ghost_layer.light.svg` |
-| 229 | `drum_column` | `drum_column.svg` | `drum_column.light.svg` |
-| 230 | `preset_chip_bar` | `preset_chip_bar.svg` | `preset_chip_bar.light.svg` |
+| 75 | `group_avatar` | `group_avatar.svg` | `group_avatar.light.svg` |
+| 76 | `grid` | `grid.svg` | `grid.light.svg` |
+| 77 | `timeline_widget` | `timeline_widget.svg` | `timeline_widget.light.svg` |
+| 78 | `command_palette` | `command_palette.svg` | `command_palette.light.svg` |
+| 79 | `notification_center` | `notification_center.svg` | `notification_center.light.svg` |
+| 80 | `markdown_editor` | `markdown_editor.svg` | `markdown_editor.light.svg` |
+| 81 | `markdown_toolbar` | `markdown_toolbar.svg` | `markdown_toolbar.light.svg` |
+| 82 | `toast_stack` | `toast_stack.svg` | `toast_stack.light.svg` |
+| 83 | `grid_table` | `grid_table.svg` | `grid_table.light.svg` |
+| 84 | `number_picker` | `number_picker.svg` | `number_picker.light.svg` |
+| 85 | `otp_input` | `otp_input.svg` | `otp_input.light.svg` |
+| 86 | `banner` | `banner.svg` | `banner.light.svg` |
+| 87 | `pagination` | `pagination.svg` | `pagination.light.svg` |
+| 88 | `toast` | `toast.svg` | `toast.light.svg` |
+| 89 | `splash_screen` | `splash_screen.svg` | `splash_screen.light.svg` |
+| 90 | `progress_dialog` | `progress_dialog.svg` | `progress_dialog.light.svg` |
+| 91 | `popup_window` | `popup_window.svg` | `popup_window.light.svg` |
+| 92 | `dialog` | `dialog.svg` | `dialog.light.svg` |
+| 93 | `scroll_area` | `scroll_area.svg` | `scroll_area.light.svg` |
+| 94 | `tab_widget` | `tab_widget.svg` | `tab_widget.light.svg` |
+| 95 | `stacked_widget` | `stacked_widget.svg` | `stacked_widget.light.svg` |
+| 96 | `collapsible_pane` | `collapsible_pane.svg` | `collapsible_pane.light.svg` |
+| 97 | `dock_widget` | `dock_widget.svg` | `dock_widget.light.svg` |
+| 98 | `dock_area` | `dock_area.svg` | `dock_area.light.svg` |
+| 99 | `mdi_area` | `mdi_area.svg` | `mdi_area.light.svg` |
+| 100 | `text_edit` | `text_edit.svg` | `text_edit.light.svg` |
+| 101 | `pie_menu` | `pie_menu.svg` | `pie_menu.light.svg` |
+| 102 | `date_time_edit` | `date_time_edit.svg` | `date_time_edit.light.svg` |
+| 103 | `canvas` | `canvas.svg` | `canvas.light.svg` |
+| 104 | `search_box` | `search_box.svg` | `search_box.light.svg` |
+| 105 | `badge` | `badge.svg` | `badge.light.svg` |
+| 106 | `skeleton_loader` | `skeleton_loader.svg` | `skeleton_loader.light.svg` |
+| 107 | `fab` | `fab.svg` | `fab.light.svg` |
+| 108 | `bottom_sheet` | `bottom_sheet.svg` | `bottom_sheet.light.svg` |
+| 109 | `bottom_navigation_bar` | `bottom_navigation_bar.svg` | `bottom_navigation_bar.light.svg` |
+| 110 | `navigation_drawer` | `navigation_drawer.svg` | `navigation_drawer.light.svg` |
+| 111 | `app_bar` | `app_bar.svg` | `app_bar.light.svg` |
+| 112 | `mobile_date_picker` | `mobile_date_picker.svg` | `mobile_date_picker.light.svg` |
+| 113 | `divider` | `divider.svg` | `divider.light.svg` |
+| 114 | `stepper` | `stepper.svg` | `stepper.light.svg` |
+| 115 | `rating` | `rating.svg` | `rating.light.svg` |
+| 116 | `avatar` | `avatar.svg` | `avatar.light.svg` |
+| 117 | `empty_state` | `empty_state.svg` | `empty_state.light.svg` |
+| 118 | `color_history` | `color_history.svg` | `color_history.light.svg` |
+| 119 | `color_well` | `color_well.svg` | `color_well.light.svg` |
+| 120 | `tag_input` | `tag_input.svg` | `tag_input.light.svg` |
+| 121 | `ime_preedit` | `ime_preedit.svg` | `ime_preedit.light.svg` |
+| 122 | `inplace_editor` | `inplace_editor.svg` | `inplace_editor.light.svg` |
+| 123 | `qr_code` | `qr_code.svg` | `qr_code.light.svg` |
+| 124 | `masonry_layout` | `masonry_layout.svg` | `masonry_layout.light.svg` |
+| 125 | `material_snackbar` | `material_snackbar.svg` | `material_snackbar.light.svg` |
+| 126 | `adaptive_scaffold` | `adaptive_scaffold.svg` | `adaptive_scaffold.light.svg` |
+| 127 | `wizard_dialog` | `wizard_dialog.svg` | `wizard_dialog.light.svg` |
+| 128 | `safe_area` | `safe_area.svg` | `safe_area.light.svg` |
+| 129 | `spacer` | `spacer.svg` | `spacer.light.svg` |
+| 130 | `center` | `center.svg` | `center.light.svg` |
+| 131 | `align` | `align.svg` | `align.light.svg` |
+| 132 | `sized_box` | `sized_box.svg` | `sized_box.light.svg` |
+| 133 | `padding` | `padding.svg` | `padding.light.svg` |
+| 134 | `expanded` | `expanded.svg` | `expanded.light.svg` |
+| 135 | `flexible` | `flexible.svg` | `flexible.light.svg` |
+| 136 | `intrinsic_width` | `intrinsic_width.svg` | `intrinsic_width.light.svg` |
+| 137 | `aspect_ratio` | `aspect_ratio.svg` | `aspect_ratio.light.svg` |
+| 138 | `flex` | `flex.svg` | `flex.light.svg` |
+| 139 | `flow_layout` | `flow_layout.svg` | `flow_layout.light.svg` |
+| 140 | `wrap_layout` | `wrap_layout.svg` | `wrap_layout.light.svg` |
+| 141 | `split_layout` | `split_layout.svg` | `split_layout.light.svg` |
+| 142 | `accordion` | `accordion.svg` | `accordion.light.svg` |
+| 143 | `tag` | `tag.svg` | `tag.light.svg` |
+| 144 | `tag_group` | `tag_group.svg` | `tag_group.light.svg` |
+| 145 | `clock` | `clock.svg` | `clock.light.svg` |
+| 146 | `context_menu` | `context_menu.svg` | `context_menu.light.svg` |
+| 147 | `alert_dialog` | `alert_dialog.svg` | `alert_dialog.light.svg` |
+| 148 | `confirm_dialog` | `confirm_dialog.svg` | `confirm_dialog.light.svg` |
+| 149 | `about_dialog` | `about_dialog.svg` | `about_dialog.light.svg` |
+| 150 | `time_picker` | `time_picker.svg` | `time_picker.light.svg` |
+| 151 | `cupertino_alert_dialog` | `cupertino_alert_dialog.svg` | `cupertino_alert_dialog.light.svg` |
+| 152 | `cupertino_slider` | `cupertino_slider.svg` | `cupertino_slider.light.svg` |
+| 153 | `tooltip` | `tooltip.svg` | `tooltip.light.svg` |
+| 154 | `segmented_button` | `segmented_button.svg` | `segmented_button.light.svg` |
+| 155 | `navigation_stack` | `navigation_stack.svg` | `navigation_stack.light.svg` |
+| 156 | `progress_circle` | `progress_circle.svg` | `progress_circle.light.svg` |
+| 157 | `icon` | `icon.svg` | `icon.light.svg` |
+| 158 | `dropdown_menu` | `dropdown_menu.svg` | `dropdown_menu.light.svg` |
+| 159 | `masked_edit` | `masked_edit.svg` | `masked_edit.light.svg` |
+| 160 | `menu_button` | `menu_button.svg` | `menu_button.light.svg` |
+| 161 | `popover` | `popover.svg` | `popover.light.svg` |
+| 162 | `auto_complete_edit` | `auto_complete_edit.svg` | `auto_complete_edit.light.svg` |
+| 163 | `multi_select_combo_box` | `multi_select_combo_box.svg` | `multi_select_combo_box.light.svg` |
+| 164 | `range_slider` | `range_slider.svg` | `range_slider.light.svg` |
+| 165 | `floating_label` | `floating_label.svg` | `floating_label.light.svg` |
+| 166 | `font_preview` | `font_preview.svg` | `font_preview.light.svg` |
+| 167 | `cupertino_navigation_bar` | `cupertino_navigation_bar.svg` | `cupertino_navigation_bar.light.svg` |
+| 168 | `cupertino_segmented_control` | `cupertino_segmented_control.svg` | `cupertino_segmented_control.light.svg` |
+| 169 | `refresh_control` | `refresh_control.svg` | `refresh_control.light.svg` |
+| 170 | `modal_bottom_sheet` | `modal_bottom_sheet.svg` | `modal_bottom_sheet.light.svg` |
+| 171 | `find_replace_dialog` | `find_replace_dialog.svg` | `find_replace_dialog.light.svg` |
+| 172 | `properties_panel` | `properties_panel.svg` | `properties_panel.light.svg` |
+| 173 | `cupertino_date_picker` | `cupertino_date_picker.svg` | `cupertino_date_picker.light.svg` |
+| 174 | `editable_combo_box` | `editable_combo_box.svg` | `editable_combo_box.light.svg` |
+| 175 | `date_range_picker` | `date_range_picker.svg` | `date_range_picker.light.svg` |
+| 176 | `mac_segmented_control` | `mac_segmented_control.svg` | `mac_segmented_control.light.svg` |
+| 177 | `mac_stepper` | `mac_stepper.svg` | `mac_stepper.light.svg` |
+| 178 | `mac_toolbar` | `mac_toolbar.svg` | `mac_toolbar.light.svg` |
+| 179 | `mac_source_list` | `mac_source_list.svg` | `mac_source_list.light.svg` |
+| 180 | `mac_window_chrome` | `mac_window_chrome.svg` | `mac_window_chrome.light.svg` |
+| 181 | `rich_edit` | `rich_edit.svg` | `rich_edit.light.svg` |
+| 182 | `carousel` | `carousel.svg` | `carousel.light.svg` |
+| 183 | `material_navigation_rail` | `material_navigation_rail.svg` | `material_navigation_rail.light.svg` |
+| 184 | `tab_view` | `tab_view.svg` | `tab_view.light.svg` |
+| 185 | `search_bar` | `search_bar.svg` | `search_bar.light.svg` |
+| 186 | `shortcut_editor` | `shortcut_editor.svg` | `shortcut_editor.light.svg` |
+| 187 | `key_sequence_editor` | `key_sequence_editor.svg` | `key_sequence_editor.light.svg` |
+| 188 | `swipe_to_dismiss` | `swipe_to_dismiss.svg` | `swipe_to_dismiss.light.svg` |
+| 189 | `animated_image` | `animated_image.svg` | `animated_image.light.svg` |
+| 190 | `hero_animation` | `hero_animation.svg` | `hero_animation.light.svg` |
+| 191 | `bezier_curve_editor` | `bezier_curve_editor.svg` | `bezier_curve_editor.light.svg` |
+| 192 | `image_gallery` | `image_gallery.svg` | `image_gallery.light.svg` |
+| 193 | `barcode_scanner` | `barcode_scanner.svg` | `barcode_scanner.light.svg` |
+| 194 | `tool_button` | `tool_button.svg` | `tool_button.light.svg` |
+| 195 | `status_bar` | `status_bar.svg` | `status_bar.light.svg` |
+| 196 | `property_grid` | `property_grid.svg` | `property_grid.light.svg` |
+| 197 | `markdown_outline_panel` | `markdown_outline_panel.svg` | `markdown_outline_panel.light.svg` |
+| 198 | `find_bar` | `find_bar.svg` | `find_bar.light.svg` |
+| 199 | `shape_canvas` | `shape_canvas.svg` | `shape_canvas.light.svg` |
+| 200 | `range_preset_bar` | `range_preset_bar.svg` | `range_preset_bar.light.svg` |
+| 201 | `grid_view_header` | `grid_view_header.svg` | `grid_view_header.light.svg` |
+| 202 | `drum_column` | `drum_column.svg` | `drum_column.light.svg` |
+| 203 | `preset_chip_bar` | `preset_chip_bar.svg` | `preset_chip_bar.light.svg` |

@@ -83,12 +83,40 @@ impl ChartTooltip {
     }
 
     /// Shows the bubble at `anchor` with `content`.
+    ///
+    /// The bubble only requests a repaint when its visibility, anchor or lines actually
+    /// changed, so a pointer move that stays on the same datum does not repaint the frame.
     pub fn show_at(&mut self, anchor: Point, content: Vec<TooltipLine>) {
+        let was_visible = self.visible;
+        let unchanged = was_visible && self.anchor == anchor && self.content == content;
         self.anchor = anchor;
         self.content = content;
-        let was_visible = self.visible;
         self.visible = true;
-        self.base.request_redraw();
+        if !unchanged {
+            self.base.request_redraw();
+        }
+        if !was_visible {
+            self.shown.emit();
+        }
+    }
+
+    /// Shows the bubble at `anchor` from borrowed `content`.
+    ///
+    /// The chart paths reuse one line buffer, so this form compares the borrowed slice and
+    /// only copies its lines when the content changed; repeated hovers allocate nothing.
+    pub fn show_lines(&mut self, anchor: Point, content: &[TooltipLine]) {
+        let was_visible = self.visible;
+        let anchor_changed = self.anchor != anchor;
+        let content_changed = self.content.as_slice() != content;
+        self.anchor = anchor;
+        if content_changed {
+            self.content.clear();
+            self.content.extend_from_slice(content);
+        }
+        self.visible = true;
+        if !was_visible || anchor_changed || content_changed {
+            self.base.request_redraw();
+        }
         if !was_visible {
             self.shown.emit();
         }
@@ -158,13 +186,14 @@ impl ChartTooltip {
 
     /// The bubble's rectangle, derived from measured text.
     fn bubble_rect(&self, context: &RenderContext, font: &crate::core::Font) -> Rect {
-        let mut width = 40;
+        let mut max_line_width = 0u32;
         let mut height = 8;
         for line in &self.content {
             let metrics = context.measure_text(&line.text, font);
-            width = width.max(metrics.width + 16);
+            max_line_width = max_line_width.max(metrics.width);
             height += metrics.height.max(1) + 2;
         }
+        let width = tooltip_bubble_width(max_line_width);
         let rect = self.geometry();
         let origin = self.anchor + (self.offset.x, self.offset.y);
         let max_x = rect.x + rect.width as i32 - width as i32;
@@ -176,6 +205,15 @@ impl ChartTooltip {
             height,
         )
     }
+}
+
+/// The bubble width for the widest measured line.
+///
+/// `8` px of padding sits on each side of the row, and `draw_text_fitted_ellipsis` reserves
+/// `TEXT_FIT_MARGIN` at both ends on top of that; the bubble must carry the sum, or every
+/// line is elided by six pixels no matter how short it is.
+fn tooltip_bubble_width(max_line_width: u32) -> u32 {
+    40.max(max_line_width.saturating_add(16).saturating_add(2 * crate::render::TEXT_FIT_MARGIN))
 }
 
 impl EventHandler for ChartTooltip {
@@ -314,6 +352,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bubble_width_reserves_the_fitted_text_inset() {
+        assert_eq!(
+            tooltip_bubble_width(100),
+            100 + 16 + 2 * crate::render::TEXT_FIT_MARGIN,
+            "the bubble must leave room for the fit inset on both sides"
+        );
+        assert_eq!(tooltip_bubble_width(0), 40);
+    }
+
+    #[test]
     fn showing_a_bubble_publishes_it_and_hiding_clears_it() {
         let mut tooltip = ChartTooltip::new(Rect::new(0, 0, 240, 160));
         assert!(!tooltip.is_visible());
@@ -327,5 +375,68 @@ mod tests {
         assert_eq!(tooltip.content()[0].text, "AAPL 182.10");
         tooltip.hide();
         assert!(!tooltip.is_visible());
+    }
+
+    #[test]
+    fn repeated_identical_show_at_does_not_request_redraw() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut tooltip = ChartTooltip::new(Rect::new(0, 0, 240, 160));
+        let redraws = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&redraws);
+        tooltip.base.redraw_requested.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+        let shown = Arc::new(AtomicUsize::new(0));
+        let shown_sink = Arc::clone(&shown);
+        tooltip.shown.connect(move || {
+            shown_sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        let anchor = Point::new(20, 30);
+        tooltip.show_at(anchor, crate::compat::Vec::from([TooltipLine::new("AAPL 182.10")]));
+        assert_eq!(redraws.load(Ordering::SeqCst), 1);
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+
+        tooltip.show_at(anchor, crate::compat::Vec::from([TooltipLine::new("AAPL 182.10")]));
+        assert_eq!(redraws.load(Ordering::SeqCst), 1, "same anchor and content must not redraw");
+        assert_eq!(shown.load(Ordering::SeqCst), 1, "shown fires only on the first show");
+
+        tooltip.show_at(anchor, crate::compat::Vec::from([TooltipLine::new("AAPL 183.20")]));
+        assert_eq!(redraws.load(Ordering::SeqCst), 2, "changed content redraws");
+
+        tooltip.show_at(
+            Point::new(24, 30),
+            crate::compat::Vec::from([TooltipLine::new("AAPL 183.20")]),
+        );
+        assert_eq!(redraws.load(Ordering::SeqCst), 3, "changed anchor redraws");
+    }
+
+    #[test]
+    fn show_lines_compares_borrowed_content_without_redrawing_when_equal() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut tooltip = ChartTooltip::new(Rect::new(0, 0, 240, 160));
+        let redraws = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&redraws);
+        tooltip.base.redraw_requested.connect(move || {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+
+        let anchor = Point::new(12, 18);
+        let lines = [TooltipLine::new("x: 1.00, y: 2.00")];
+        tooltip.show_lines(anchor, &lines);
+        assert_eq!(redraws.load(Ordering::SeqCst), 1);
+        assert_eq!(tooltip.content(), lines.as_slice());
+
+        tooltip.show_lines(anchor, &lines);
+        assert_eq!(redraws.load(Ordering::SeqCst), 1, "equal borrowed content must not redraw");
+
+        let changed = [TooltipLine::new("x: 2.00, y: 3.00")];
+        tooltip.show_lines(anchor, &changed);
+        assert_eq!(redraws.load(Ordering::SeqCst), 2);
+        assert_eq!(tooltip.content(), changed.as_slice());
     }
 }

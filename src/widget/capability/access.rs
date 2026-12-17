@@ -326,6 +326,7 @@ pub fn default_named_property_value(
         ("tree_find_bar", "case_sensitive") => Some(CapabilityValue::Bool(false)),
         ("tree_find_bar", "match_mode") => Some(CapabilityValue::String("contains".to_string())),
         ("tree_find_bar", "current_match") => Some(CapabilityValue::UInt(0)),
+        ("tree_find_bar", "match_count") => Some(CapabilityValue::UInt(0)),
         ("tree_find_bar", "auto_scroll") => Some(CapabilityValue::Bool(true)),
         ("thumbnail_cache", "max_entries") => Some(CapabilityValue::UInt(256)),
         ("thumbnail_cache", "target_width") => Some(CapabilityValue::UInt(96)),
@@ -711,7 +712,7 @@ pub fn default_widget_property_default_value(
             "alignment" => CapabilityValue::String("left".to_string()),
             _ => return None,
         },
-                WidgetKind::Window => match property_name {
+        WidgetKind::Window => match property_name {
             "title" => CapabilityValue::String("Window".to_string()),
             "title_bar_height" => CapabilityValue::UInt(32),
             "close_button_size" => CapabilityValue::UInt(14),
@@ -1661,7 +1662,7 @@ pub fn default_widget_property_default_value(
             "interactive" => CapabilityValue::Bool(false),
             _ => return None,
         },
-                        WidgetKind::Cascader => match property_name {
+        WidgetKind::Cascader => match property_name {
             // Nothing is selected on a fresh control; the empty index sequence is what a dropped
             // binding resets to.
             "selected_path" => CapabilityValue::Tuple(crate::compat::Vec::new()),
@@ -1738,7 +1739,7 @@ pub fn default_widget_property_default_value(
             "row_height" => CapabilityValue::UInt(24),
             _ => return None,
         },
-                WidgetKind::ImageView => match property_name {
+        WidgetKind::ImageView => match property_name {
             "scaled" => CapabilityValue::Bool(false),
             "aspect" => CapabilityValue::String("stretch".to_string()),
             "image_alignment" => CapabilityValue::String("center".to_string()),
@@ -2507,7 +2508,7 @@ pub fn default_widget_property_default_value(
         },
 
         // ── New widgets (chart) ─────────────────────────────────────
-                                
+
         // ── New widgets (media/animation) ───────────────────────────
         WidgetKind::AnimatedImage => match property_name {
             "playing" => CapabilityValue::Bool(false),
@@ -2734,7 +2735,7 @@ pub fn default_widget_property_default_value(
             "utc_offset" => CapabilityValue::Null,
             _ => return None,
         },
-        
+
         // ── Menus and modal notices ────────────────────────────────
         WidgetKind::ContextMenu => match property_name {
             "item_count" => CapabilityValue::UInt(0),

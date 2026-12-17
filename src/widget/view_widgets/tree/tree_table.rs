@@ -15,6 +15,7 @@ use crate::widget::capability::coercion::{expect_bool, expect_usize};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::companions::ListStateHost;
 use crate::widget::metrics::effective_font;
 use crate::widget::view_widgets::table_widget::ItemDelegate;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
@@ -384,6 +385,8 @@ pub struct TreeTable {
     summary_row: Option<SummaryRowBinding>,
     /// The attached breadcrumb trail, when one was attached (W5-11c).
     path_bar: Option<PathBarBinding>,
+    /// The attached idle/loading/empty/error surface, when one was attached.
+    list_state: Option<ListStateBinding>,
 }
 
 /// The shared slot and subscription an attached tree find bar reports through.
@@ -396,6 +399,12 @@ struct TreeFindBarBinding {
         >,
     >,
     _scope: ConnectionScope,
+}
+
+/// The live link between a [`TreeTable`] and a [`ListStateHost`].
+struct ListStateBinding {
+    /// The state surface kept in step with the table's visible row count.
+    host: ListStateHost,
 }
 
 /// A snapshot of a tree table's visible first-column labels.
@@ -1231,6 +1240,7 @@ impl TreeTable {
             grid_status_bar: None,
             summary_row: None,
             path_bar: None,
+            list_state: None,
         }
     }
 
@@ -1303,6 +1313,50 @@ impl TreeTable {
     /// Returns visible row count.
     pub fn row_count(&self) -> usize {
         self.visible_rows.len()
+    }
+
+    /// Follows a [`ListStateHost`] with this table's visible row count.
+    ///
+    /// A table with no bound model is idle; a bound table with no visible rows is empty; a bound
+    /// table with rows is idle. `Loading` and `Error` are loader-owned and never overwritten.
+    pub fn attach_list_state_host(&mut self, mut host: ListStateHost) {
+        let rows = self.row_count();
+        let bound = self.has_model();
+        host.sync_row_state(rows, bound);
+        self.list_state = Some(ListStateBinding { host });
+        self.base.request_redraw();
+    }
+
+    /// Stops following the attached state surface and returns it.
+    pub fn detach_list_state_host(&mut self) -> Option<ListStateHost> {
+        let binding = self.list_state.take()?;
+        self.base.request_redraw();
+        Some(binding.host)
+    }
+
+    /// Whether a [`ListStateHost`] is attached.
+    pub fn is_list_state_host_attached(&self) -> bool {
+        self.list_state.is_some()
+    }
+
+    /// The attached state surface, if any.
+    pub fn list_state_host(&self) -> Option<&ListStateHost> {
+        self.list_state.as_ref().map(|binding| &binding.host)
+    }
+
+    /// The attached state surface for editing, if any.
+    pub fn list_state_host_mut(&mut self) -> Option<&mut ListStateHost> {
+        self.list_state.as_mut().map(|binding| &mut binding.host)
+    }
+
+    /// Applies the state implied by the current visible row count to the attached host.
+    pub fn poll_list_state_host(&mut self) -> bool {
+        let rows = self.row_count();
+        let bound = self.has_model();
+        let Some(binding) = self.list_state.as_mut() else {
+            return false;
+        };
+        binding.host.sync_row_state(rows, bound)
     }
 
     /// Returns model column count.
@@ -2891,6 +2945,7 @@ impl Draw for TreeTable {
         // Apply an attached find bar's match before the frame is painted, so the selection
         // highlight and the scroll position land together (W5-09).
         self.poll_tree_find_bar();
+        let _ = self.poll_list_state_host();
         // Companion edits apply before the frame is painted too, so a chooser click, a crumb
         // click and the count/aggregate pushes all land in the picture being drawn (W5-11b/c).
         self.poll_column_chooser();
@@ -3207,6 +3262,7 @@ impl Draw for TreeTable {
 impl crate::event::EventHandler for TreeTable {
     fn handle_event(&mut self, event: &Event) {
         self.poll_tree_find_bar();
+        let _ = self.poll_list_state_host();
         // The same companion polls as `draw`, so a click on a bound strip, chooser or crumb is
         // applied by the interaction that produced it rather than by a later frame (W5-11b/c).
         self.poll_column_chooser();
@@ -4494,5 +4550,47 @@ mod tests {
         bar.close();
         assert!(!table.poll_tree_find_bar(), "closing the bar clears the queued match");
         assert_eq!(table.selected_row(), Some(1), "the earlier selection stays");
+    }
+
+    struct EmptyTreeTableModel;
+
+    impl TreeTableModel for EmptyTreeTableModel {
+        fn root_count(&self) -> usize {
+            0
+        }
+
+        fn child_count(&self, _path: &[usize]) -> usize {
+            0
+        }
+
+        fn column_count(&self) -> usize {
+            1
+        }
+
+        fn data(&self, _path: &[usize], _column: usize) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn the_list_state_host_follows_a_tree_table_row_count() {
+        use crate::widget::companions::ListState;
+
+        let mut table = TreeTable::new(Rect::new(0, 0, 320, 120));
+        table.attach_list_state_host(ListStateHost::new(Rect::new(0, 0, 320, 120)));
+        assert!(table.is_list_state_host_attached());
+        assert_eq!(table.list_state_host().expect("attached").state(), ListState::Idle);
+        table.set_model(Arc::new(EmptyTreeTableModel));
+        assert!(table.poll_list_state_host(), "a bound empty table is empty");
+        assert_eq!(table.list_state_host().expect("attached").state(), ListState::Empty);
+        assert!(!table.poll_list_state_host(), "an unchanged row count is not re-applied");
+
+        table.set_model(Arc::new(SampleTreeTableModel));
+        assert!(table.poll_list_state_host(), "rows leave the empty state");
+        assert_eq!(table.list_state_host().expect("attached").state(), ListState::Idle);
+        table.list_state_host_mut().expect("attached").set_state(ListState::Loading);
+        assert!(!table.poll_list_state_host(), "loading is not overwritten by a row count");
+        assert!(table.detach_list_state_host().is_some());
+        assert!(!table.is_list_state_host_attached());
     }
 }

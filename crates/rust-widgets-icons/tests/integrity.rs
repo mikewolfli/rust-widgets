@@ -40,8 +40,10 @@ fn the_fallback_table_covers_every_variant_densely() {
         assert!(fallback[index].grid > 0);
     }
     // The curated prefix is exactly the part that carries polygons; the catalogue tail is empty.
-    assert!(FALLBACK_GEOMETRY_ENTRIES <= IconName::ALL.len());
-    assert!(IconName::CURATED_TOKENS <= FALLBACK_GEOMETRY_ENTRIES);
+    const {
+        assert!(FALLBACK_GEOMETRY_ENTRIES <= IconName::ALL.len());
+        assert!(IconName::CURATED_TOKENS <= FALLBACK_GEOMETRY_ENTRIES);
+    }
     for entry in &fallback[..FALLBACK_GEOMETRY_ENTRIES] {
         assert!(!entry.contours.is_empty(), "{} has no fallback polygon", entry.name);
     }

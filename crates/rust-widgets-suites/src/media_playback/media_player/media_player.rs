@@ -14,7 +14,7 @@ use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::{GenericSignal, Signal1};
 use rust_widgets::widget::capability::coercion::{
-    expect_bool, expect_string, expect_u8_saturating, expect_usize,
+    expect_bool, expect_f32, expect_string, expect_u8_saturating, expect_usize,
 };
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
@@ -1144,6 +1144,8 @@ impl WidgetProperties for MediaPlayer {
                 None => Ok(CapabilityValue::Null),
             },
             "track_count" => Ok(CapabilityValue::UInt(self.playlist.len() as u64)),
+            "playback_rate" => Ok(CapabilityValue::Float(self.playback_rate() as f64)),
+            "repeat_mode" => Ok(CapabilityValue::String(self.repeat_mode().token().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1204,6 +1206,17 @@ impl WidgetProperties for MediaPlayer {
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
             "track_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "playback_rate" => {
+                self.set_playback_rate(expect_f32(value)?);
+                Ok(())
+            }
+            "repeat_mode" => {
+                let token = expect_string(value)?;
+                let mode =
+                    RepeatMode::from_token(&token).ok_or(CapabilityAccessError::TypeMismatch)?;
+                self.set_repeat_mode(mode);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1219,6 +1232,8 @@ impl WidgetProperties for MediaPlayer {
             "fullscreen",
             "playlist_index",
             "track_count",
+            "playback_rate",
+            "repeat_mode",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1270,6 +1285,54 @@ impl WidgetProperties for MediaPlayer {
     }
 }
 
+impl MediaPlayer {
+    /// Resolves a primary press at `pos` against the transport buttons and the two rails.
+    fn press_at(&mut self, pos: Point) {
+        if self.play_rect().contains_point(pos) {
+            let _ = self.toggle_playback();
+            return;
+        }
+        if self.mute_rect().contains_point(pos) {
+            self.toggle_mute();
+            return;
+        }
+        if let Some(index) = self.chapter_at(pos) {
+            if let Some((position, _)) = self.chapters.get(index) {
+                let position = *position;
+                self.seek_to(position);
+                self.chapter_selected.emit(index);
+            }
+            return;
+        }
+        let volume_rail = self.volume_rect();
+        if volume_rail.contains_point(pos) {
+            self.adjusting_volume = true;
+            self.volume_from_point(pos);
+            return;
+        }
+        let bar_rect = self.progress_rect();
+        if bar_rect.contains_point(pos) {
+            self.scrubbing = true;
+            self.seek_from_point(pos);
+        }
+    }
+
+    /// Follows a pointer drag on the progress bar or the volume rail.
+    fn drag_to(&mut self, pos: Point) {
+        if self.scrubbing {
+            self.seek_from_point(pos);
+        } else if self.adjusting_volume {
+            self.volume_from_point(pos);
+        }
+    }
+
+    /// Ends the slider latches, committing the last pointer sample.
+    fn end_drag(&mut self) {
+        self.scrubbing = false;
+        self.adjusting_volume = false;
+    }
+}
+
 impl EventHandler for MediaPlayer {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -1296,40 +1359,10 @@ impl EventHandler for MediaPlayer {
                     _ => {}
                 }
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if self.play_rect().contains_point(*pos) {
-                    let _ = self.toggle_playback();
-                    return;
-                }
-                if self.mute_rect().contains_point(*pos) {
-                    self.toggle_mute();
-                    return;
-                }
-                if let Some(index) = self.chapter_at(*pos) {
-                    if let Some((position, _)) = self.chapters.get(index) {
-                        let position = *position;
-                        self.seek_to(position);
-                        self.chapter_selected.emit(index);
-                    }
-                    return;
-                }
-                let volume_rail = self.volume_rect();
-                if volume_rail.contains_point(*pos) {
-                    self.adjusting_volume = true;
-                    self.volume_from_point(*pos);
-                    return;
-                }
-                let bar_rect = self.progress_rect();
-                if bar_rect.contains_point(*pos) {
-                    self.scrubbing = true;
-                    self.seek_from_point(*pos);
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
             Event::MouseMove { pos } => {
-                if self.scrubbing {
-                    self.seek_from_point(*pos);
-                } else if self.adjusting_volume {
-                    self.volume_from_point(*pos);
+                if self.scrubbing || self.adjusting_volume {
+                    self.drag_to(*pos);
                 } else {
                     let preview = if self.progress_rect().contains_point(*pos) {
                         self.position_from_point(*pos)
@@ -1339,20 +1372,27 @@ impl EventHandler for MediaPlayer {
                     self.update_seek_preview(preview);
                 }
             }
-            Event::MouseRelease { .. } => {
-                self.scrubbing = false;
-                self.adjusting_volume = false;
-            }
+            Event::MouseRelease { .. } => self.end_drag(),
             Event::MouseLeave { .. } => {
-                self.scrubbing = false;
-                self.adjusting_volume = false;
+                self.end_drag();
                 self.update_seek_preview(None);
             }
             // Focus can move mid-drag; without this the drag latches stayed set and the next
             // pointer move moved the timeline nobody was holding.
-            Event::FocusLost => {
-                self.scrubbing = false;
-                self.adjusting_volume = false;
+            Event::FocusLost => self.end_drag(),
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                self.drag_to(*pos);
+                self.end_drag();
+            }
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
+                self.end_drag();
+                self.update_seek_preview(None);
             }
             // Other events are not relevant for this widget
             _ => {}
@@ -1992,6 +2032,37 @@ mod tests {
         assert_eq!(player.position_ms(), 50_000);
     }
 
+    /// Touch presses activate the buttons and drag the progress rail like the mouse path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_presses_and_scrub_match_the_mouse_path() {
+        let mut player = MediaPlayer::new(Rect::new(0, 0, 320, 200));
+        player.set_source("clip.mp4", 10_000);
+        let play = player.play_rect();
+        player.handle_event(&Event::TouchBegin {
+            pos: Point::new(play.x + 2, play.y + 2),
+            touch_id: 1,
+        });
+        assert!(player.is_playing(), "a touch on play starts playback");
+
+        let bar = player.progress_rect();
+        player.handle_event(&Event::TouchBegin {
+            pos: Point::new(bar.x + 2, bar.y + 1),
+            touch_id: 2,
+        });
+        assert!(player.scrubbing);
+        player.handle_event(&Event::TouchMove {
+            pos: Point::new(bar.x + bar.width as i32 / 2, bar.y + 1),
+            touch_id: 2,
+        });
+        assert!(player.position_ms() >= 4_000, "the touch drag seeks the timeline");
+        player.handle_event(&Event::TouchEnd {
+            pos: Point::new(bar.x + bar.width as i32 / 2, bar.y + 1),
+            touch_id: 2,
+        });
+        assert!(!player.scrubbing, "lift-off clears the scrub latch");
+    }
+
     /// The mute button has a hit region of its own; a blank panel press no longer toggles play.
     #[test]
     fn the_mute_button_toggles_and_blank_clicks_do_not_play() {
@@ -2432,5 +2503,28 @@ mod tests {
                 "width {width}: rail {rail:?} must stay inside rule {rule:?}"
             );
         }
+    }
+
+    /// The rate and repeat mode are part of the capability contract, not methods only.
+    #[test]
+    fn capability_exposes_playback_rate_and_repeat_mode() {
+        use rust_widgets::widget::capability::WidgetProperties;
+        let mut player = MediaPlayer::new(Rect::new(0, 0, 320, 200));
+        assert!(player.property_names().contains(&"playback_rate"));
+        assert!(player.property_names().contains(&"repeat_mode"));
+        assert_eq!(player.get("playback_rate"), Ok(CapabilityValue::Float(1.0)));
+        assert_eq!(player.get("repeat_mode"), Ok(CapabilityValue::String("off".to_string())));
+
+        player.set("playback_rate", CapabilityValue::Float(2.0)).expect("rate is writable");
+        assert!((player.playback_rate() - 2.0).abs() < f32::EPSILON);
+        player
+            .set("repeat_mode", CapabilityValue::String("all".to_string()))
+            .expect("repeat_mode is writable");
+        assert_eq!(player.repeat_mode(), RepeatMode::All);
+        assert_eq!(player.get("repeat_mode"), Ok(CapabilityValue::String("all".to_string())));
+        assert_eq!(
+            player.set("repeat_mode", CapabilityValue::String("sideways".to_string())),
+            Err(CapabilityAccessError::TypeMismatch)
+        );
     }
 }

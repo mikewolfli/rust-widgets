@@ -96,6 +96,7 @@ fn install_registers_every_accepted_control_and_constructs_it() {
     }
     let mut expected = vec![
         "axis_picker",
+        "chart",
         "chart_crosshair",
         "chart_reference_line",
         "dial",
@@ -197,6 +198,113 @@ fn properties_round_trip_through_the_capability_contract() {
     assert_eq!(title, CapabilityValue::String("Plot2D".to_string()));
     let count = factory.read_property(plot.as_ref(), "item_count").expect("item_count readable");
     assert_eq!(count, CapabilityValue::UInt(0));
+}
+
+#[cfg(feature = "meter")]
+#[test]
+fn meter_visual_properties_round_trip_through_the_capability_contract() {
+    let factory = extended_factory();
+    let rect = Rect::new(0, 0, 160, 160);
+
+    let mut dial = factory.create("dial", rect, "").expect("dial");
+    for (name, value) in [
+        ("origin", CapabilityValue::Float(150.0)),
+        ("scale_start", CapabilityValue::Float(150.0)),
+        ("scale_end", CapabilityValue::Float(390.0)),
+    ] {
+        factory.write_property(dial.as_mut(), name, value.clone()).expect("dial write");
+        assert_eq!(factory.read_property(dial.as_ref(), name), Ok(value));
+    }
+
+    let mut knob = factory.create("knob", rect, "").expect("knob");
+    factory
+        .write_property(
+            knob.as_mut(),
+            "total_angle",
+            CapabilityValue::Float(std::f64::consts::PI * 1.25),
+        )
+        .expect("knob total_angle");
+    assert_eq!(
+        factory.read_property(knob.as_ref(), "total_angle"),
+        Ok(CapabilityValue::Float(std::f64::consts::PI * 1.25))
+    );
+    factory
+        .write_property(knob.as_mut(), "marker_style", CapabilityValue::String("triangle".into()))
+        .expect("knob marker_style");
+    assert_eq!(
+        factory.read_property(knob.as_ref(), "marker_style"),
+        Ok(CapabilityValue::String("triangle".into()))
+    );
+    assert!(factory
+        .write_property(knob.as_mut(), "marker_style", CapabilityValue::String("bogus".into()))
+        .is_err());
+
+    let mut slider = factory.create("scale_slider", rect, "").expect("scale_slider");
+    factory
+        .write_property(slider.as_mut(), "groove", CapabilityValue::Bool(false))
+        .expect("scale_slider groove");
+    assert_eq!(factory.read_property(slider.as_ref(), "groove"), Ok(CapabilityValue::Bool(false)));
+
+    let mut wheel = factory.create("rotary_wheel", rect, "").expect("rotary_wheel");
+    factory
+        .write_property(wheel.as_mut(), "total_angle", CapabilityValue::Float(std::f64::consts::PI))
+        .expect("wheel total_angle");
+    assert_eq!(
+        factory.read_property(wheel.as_ref(), "total_angle"),
+        Ok(CapabilityValue::Float(std::f64::consts::PI))
+    );
+    factory
+        .write_property(wheel.as_mut(), "mass", CapabilityValue::Float(0.5))
+        .expect("wheel mass");
+    assert_eq!(factory.read_property(wheel.as_ref(), "mass"), Ok(CapabilityValue::Float(0.5)));
+    assert!(factory.write_property(wheel.as_mut(), "mass", CapabilityValue::Float(500.0)).is_err());
+
+    let mut counter = factory.create("counter", rect, "").expect("counter");
+    factory
+        .write_property(counter.as_mut(), "decrement_step", CapabilityValue::UInt(2))
+        .expect("counter decrement_step");
+    factory
+        .write_property(counter.as_mut(), "increment_step", CapabilityValue::UInt(5))
+        .expect("counter increment_step");
+    assert_eq!(
+        factory.read_property(counter.as_ref(), "decrement_step"),
+        Ok(CapabilityValue::UInt(2))
+    );
+    assert_eq!(
+        factory.read_property(counter.as_ref(), "increment_step"),
+        Ok(CapabilityValue::UInt(5))
+    );
+
+    let mut thermometer = factory.create("thermometer", rect, "").expect("thermometer");
+    factory
+        .write_property(thermometer.as_mut(), "pipe_width", CapabilityValue::UInt(12))
+        .expect("thermometer pipe_width");
+    factory
+        .write_property(thermometer.as_mut(), "border_width", CapabilityValue::UInt(2))
+        .expect("thermometer border_width");
+    assert_eq!(
+        factory.read_property(thermometer.as_ref(), "pipe_width"),
+        Ok(CapabilityValue::UInt(12))
+    );
+    assert_eq!(
+        factory.read_property(thermometer.as_ref(), "border_width"),
+        Ok(CapabilityValue::UInt(2))
+    );
+    let alarm = rust_widgets::core::Color::rgb(255, 128, 0);
+    factory
+        .write_property(thermometer.as_mut(), "alarm_color", CapabilityValue::Color(alarm))
+        .expect("thermometer alarm_color");
+    assert_eq!(
+        factory.read_property(thermometer.as_ref(), "alarm_color"),
+        Ok(CapabilityValue::Color(alarm))
+    );
+    factory
+        .write_property(thermometer.as_mut(), "alarm_color", CapabilityValue::Null)
+        .expect("thermometer alarm_color clear");
+    assert_eq!(
+        factory.read_property(thermometer.as_ref(), "alarm_color"),
+        Ok(CapabilityValue::Null)
+    );
 }
 
 #[test]

@@ -665,6 +665,15 @@ impl WidgetProperties for ChapterListPanel {
     }
 }
 
+impl ChapterListPanel {
+    /// Selects the chapter row under `pos`, shared by mouse press and touch tap.
+    fn select_at(&mut self, pos: Point) {
+        if let Some(index) = self.hit_chapter(pos) {
+            self.select_chapter(index);
+        }
+    }
+}
+
 impl EventHandler for ChapterListPanel {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -672,11 +681,9 @@ impl EventHandler for ChapterListPanel {
             return;
         }
         match event {
-            Event::MousePress { pos, button: 1, .. } => {
-                if let Some(index) = self.hit_chapter(*pos) {
-                    self.select_chapter(index);
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.select_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.select_at(*pos),
             Event::Wheel { delta, .. } if delta.y != 0 => {
                 self.scroll_by(if delta.y > 0 { -1 } else { 1 });
             }
@@ -793,6 +800,17 @@ mod tests {
 
         assert_eq!(panel.active_chapter(), Some(1));
         assert_eq!(seen.lock().map(|guard| guard.clone()).unwrap_or_default(), alloc::vec![1usize]);
+    }
+
+    /// A tap maps to the chapter row under the finger and reports its index.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_maps_to_the_chapter_row() {
+        let mut panel = ChapterListPanel::new(Rect::new(0, 0, 240, 120));
+        panel.set_row_height(30);
+        panel.set_chapters(chapters());
+        panel.handle_event(&Event::Tap { pos: Point::new(20, 35) });
+        assert_eq!(panel.active_chapter(), Some(1));
     }
 
     /// A panel shorter than one row paints nothing, so it has no hit target either.

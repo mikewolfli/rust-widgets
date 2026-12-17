@@ -242,6 +242,10 @@ impl PlotItem for BoxPlotItem {
         }
     }
 
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.fill_color)
+    }
+
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
         if !x.is_finite() || !y.is_finite() {
             return None;

@@ -32,8 +32,8 @@
 //! * [`js_engine`] — an engine-neutral JavaScript subset ([`JsValue`], [`JsContext`]), the
 //!   dependency-free [`SimpleJsEngine`], and [`BoaJsEngine`] when `js-engine` is enabled.
 //! * [`history`] / [`navigation`] — [`history::HistoryEntry`], [`BrowserHistory`],
-//!   [`SessionHistory`], [`history::PageSnapshot`], [`NavigationHistory`], [`LoadStatus`],
-//!   [`WebSettings`].
+//!   [`SessionHistory`], [`history::PageSnapshot`], the parity-surface [`NavigationHistory`],
+//!   [`LoadStatus`], [`WebSettings`].
 //! * [`privacy`] — [`PrivacySettings`], [`CookieJar`], [`TrackingProtection`].
 //! * [`plugins`] — [`PluginManager`] and the [`Plugin`] trait.
 //! * [`web_engine`] / [`web_view`] / [`web_history_panel`] / [`find_bar`] — the controls.
@@ -75,11 +75,14 @@ pub use web_core::WebViewCore;
 // `history::HistoryEntry`. The same collision, and the same fix, applies to the two `Cookie`
 // types noted in the tests below.
 pub use web_engine::{
-    Cookie, CookieSameSite, HistoryEntry, WebEngineContextMenuRequest, WebEngineCookieStore,
-    WebEngineDownloadItem, WebEngineFindTextResult, WebEngineNotification, WebEnginePage,
-    WebEngineScriptDialog, WebEngineSettings, WebEngineView, WebEngineWebChannel,
-    DEFAULT_USER_AGENT,
+    Cookie, CookieSameSite, HistoryEntry, WebEngineCookieStore, WebEngineDownloadItem,
+    WebEngineFindTextResult, WebEnginePage, WebEngineSettings, WebEngineView, DEFAULT_USER_AGENT,
 };
+// Parity-surface placeholder facades (`WebEngineWebChannel`, `WebEngineNotification`,
+// `WebEngineScriptDialog`, `WebEngineContextMenuRequest`) stay `#[doc(hidden)]` in `web_engine`
+// and are intentionally not re-exported at the root: they wrap `WebEngineView` with no independent
+// semantics, and their earlier "render pipeline symbol registration" consumer does not exist in
+// this repository. Reach them as `webview::web_engine::<Name>` if a bridge needs the name.
 
 // # The three history models: division of labour (principle #101, T3-25)
 //
@@ -90,8 +93,9 @@ pub use web_engine::{
 //   address-bar suggestion reads, and it survives sessions.
 // * [`history::SessionHistory`] — the **per-tab navigation stack** with document snapshots, so
 //   Back/Forward can restore the page state rather than refetching it.
-// * [`navigation::NavigationHistory`] — the **engine's index-based navigation log** used while a
-//   page is being driven; it records a linear sequence and a current index.
+// * [`navigation::NavigationHistory`] — a **parity-surface** index-based log retained so the
+//   pre-move `rust_widgets::web` names still resolve; the live engine view keeps its own
+//   `WebEngineView` history entries (which also carry a scroll position).
 // * [`web_engine::HistoryEntry`] (re-exported as the root `HistoryEntry`) — the **live engine
 //   view's** URL/title/scroll entry, the value a running `WebEngineView` reports.
 //

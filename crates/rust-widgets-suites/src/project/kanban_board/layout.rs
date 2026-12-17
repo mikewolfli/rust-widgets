@@ -193,17 +193,34 @@ impl KanbanBoard {
         if entries.collapsed {
             return None;
         }
-        // Lane mode paints each card at the ordinal the cached layout gave it, so there is no
-        // closed-form slot to invert; the column is still bounded, and the lane cache makes each
-        // probe constant-time.
+        // Lane mode reverses the same arithmetic grid inside the lane band, using the cached
+        // lane/card slots: the band and ordinal name one card in O(1) instead of walking every
+        // card in the column on each pointer move.
         if self.lanes_active() {
-            for index in 0..entries.cards.len() {
-                let position = CardPosition { column, card: index };
-                if self.card_rect(position).is_some_and(|rect| rect.contains_point(pos)) {
-                    return Some(position);
-                }
+            let rect = self.column_rect(column)?;
+            let lane = self.lane_at(pos)?;
+            if self.lanes.get(lane).is_some_and(|lane| self.is_lane_collapsed(&lane.id)) {
+                return None;
             }
-            return None;
+            let band = self.lane_band_rect(lane)?;
+            let first_y = band.y + LANE_HEADER_HEIGHT;
+            if pos.y < first_y {
+                return None;
+            }
+            let stride = CARD_HEIGHT as i32 + CARD_GAP;
+            let ordinal = ((pos.y - first_y) / stride) as usize;
+            let cache = self.lane_cache();
+            let card = cache
+                .lane_cards
+                .get(column)
+                .and_then(|lanes| lanes.get(lane))
+                .and_then(|cards| cards.get(ordinal))
+                .copied()?;
+            let position = CardPosition { column, card };
+            return self
+                .card_rect_in(rect, position)
+                .filter(|rect| rect.contains_point(pos))
+                .map(|_| position);
         }
         // The flat layout is an arithmetic grid: the slot under the pointer is its y offset from
         // the first row divided by the row pitch, offset by the column's scroll. Looking the card
@@ -275,21 +292,13 @@ impl KanbanBoard {
         };
         if self.lanes_active() {
             let lane = self.lane_at(pos).unwrap_or(0);
-            let lane_indices: Vec<usize> = {
-                let cache = self.lane_cache();
-                cache
-                    .card_lane
-                    .get(column)
-                    .map(|slots| {
-                        slots
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, slot)| **slot == lane)
-                            .map(|(index, _)| index)
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            };
+            let cache = self.lane_cache();
+            let lane_indices = cache
+                .lane_cards
+                .get(column)
+                .and_then(|lanes| lanes.get(lane))
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             if lane_indices.is_empty() {
                 // The lane has no card in this column, so appending keeps the other lanes' order
                 // intact and puts the new card at the end of its own band.
@@ -441,5 +450,39 @@ mod tests {
         board.scroll_column(0, 3);
         assert_eq!(board.visible_card_range(0), (3, 5));
         assert_eq!(board.visible_card_range(9), (0, 0), "an unknown column paints nothing");
+    }
+
+    /// Lane mode's inverse grid finds every painted card and keeps the drop index order.
+    #[test]
+    fn lane_card_hit_test_and_insert_index_match_the_lane_slots() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 600, 500));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_lane(KanbanLane::new("fast", "Fast"));
+        board.add_lane(KanbanLane::new("slow", "Slow"));
+        for index in 0..4 {
+            board.add_card(0, KanbanCard::new(format!("c{index}"), "Card"));
+        }
+        assert!(board.set_card_lane("c0", "fast"));
+        assert!(board.set_card_lane("c1", "slow"));
+        assert!(board.set_card_lane("c2", "fast"));
+        assert!(board.set_card_lane("c3", "slow"));
+        board.set_lane_mode(KanbanLaneMode::Lanes);
+
+        for card in 0..4 {
+            let position = CardPosition { column: 0, card };
+            let rect = board.card_rect(position).expect("lane card laid out");
+            let center =
+                Point::new(rect.x + rect.width as i32 / 2, rect.y + rect.height as i32 / 2);
+            assert_eq!(board.card_at(center), Some(position), "card {card} is found at its centre");
+        }
+
+        let slow = board.lane_band_rect(1).expect("slow band");
+        let column = board.column_rect(0).expect("column");
+        let first_y = slow.y + LANE_HEADER_HEIGHT;
+        let stride = CARD_HEIGHT as i32 + CARD_GAP;
+        let first_slow = Point::new(column.x + 10, first_y + 24);
+        let second_slow = Point::new(column.x + 10, first_y + stride + 24);
+        assert_eq!(board.insert_index_at(0, first_slow), 1, "first slot of the slow lane");
+        assert_eq!(board.insert_index_at(0, second_slow), 3, "second slot of the slow lane");
     }
 }

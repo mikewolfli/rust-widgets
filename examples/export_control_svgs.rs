@@ -52,7 +52,7 @@
 
 #![cfg(all(not(feature = "mini"), not(target_arch = "wasm32")))]
 
-use rust_widgets::core::{Color, ObjectId, Rect, Size};
+use rust_widgets::core::{Color, ObjectId, Point, Rect, Size};
 use rust_widgets::render::{PaintBackend, RenderContext, SvgPaintBackend};
 use rust_widgets::theme::{theme_test_guard, AppearanceMode};
 use rust_widgets::widget::census::{install_preset_appearances, CENSUS_RECT, CENSUS_TEXT};
@@ -176,6 +176,42 @@ const EXTRA_APPEARANCES: &[(&str, &str, &str)] = &[
 /// cares about — which pairs exist, and which primary each depicts — cannot disagree, and so
 /// `tools/check_svg_snapshots.sh` and `tools/generate_control_index.py` can derive their own
 /// pair counts from the same source.
+/// Companion controls that are never exported as standalone pictures.
+///
+/// A companion is a sub-component of a host control: it has no meaningful standalone
+/// appearance, so the gallery shows it only composed into a `pair_*` scene. Keeping
+/// the list here lets the snapshot gate derive its expected file count from the same
+/// fact the exporter uses.
+const COMPANION_CONTROLS: &[&str] = &[
+    "calendar_mark_layer",
+    "chart_data_table",
+    "chart_tooltip",
+    "command_palette_host",
+    "drag_ghost_layer",
+    "drawer_section_header",
+    "drop_down_popup_host",
+    "filter_row",
+    "find_replace_bar",
+    "grid_status_bar",
+    "header_menu",
+    "layer_panel",
+    "legend",
+    "line_number_gutter",
+    "list_state_host",
+    "menu_panel",
+    "playlist_panel",
+    "speed_dial",
+    "step_strip",
+    "summary_row",
+    "swatch",
+    "swipe_actions",
+    "toast_host",
+    "tooltip_manager",
+    "tree_find_bar",
+    "zoom_pan_controller",
+    "zoom_strip",
+];
+
 const PAIRS: &[(&str, &str, &str)] = &[
     ("combo_box", "combo_box", "SuggestionPopup"),
     ("line_edit", "line_edit", "ValidationBubble"),
@@ -195,6 +231,28 @@ const PAIRS: &[(&str, &str, &str)] = &[
     ("dialog", "dialog", "ModalHost"),
     ("tag", "tag", "TagGroup"),
     ("image_gallery", "image_gallery", "ColumnChooser"),
+    ("calendar_marks", "calendar", "CalendarMarkLayer"),
+    ("chart_data_table", "data_grid", "ChartDataTable"),
+    ("chart_tooltip", "canvas", "ChartTooltip"),
+    ("command_palette_host", "text_edit", "CommandPaletteHost"),
+    ("drag_ghost_layer", "canvas", "DragGhostLayer"),
+    ("drop_down_popup_host", "dropdown", "DropDownPopupHost"),
+    ("filter_row", "data_grid", "FilterRow"),
+    ("find_replace_bar", "text_edit", "FindReplaceBar"),
+    ("grid_status_bar", "data_grid", "GridStatusBar"),
+    ("header_menu", "data_grid", "HeaderMenu"),
+    ("legend", "canvas", "Legend"),
+    ("line_number_gutter", "code_editor", "LineNumberGutter"),
+    ("list_state_host", "list_view", "ListStateHost"),
+    ("playlist_panel", "panel", "PlaylistPanel"),
+    ("step_strip", "wizard_dialog", "StepStrip"),
+    ("summary_row", "data_grid", "SummaryRow"),
+    ("swatch", "color_picker", "Swatch"),
+    ("toast_host", "window", "ToastHost"),
+    ("tooltip_manager", "button", "TooltipManager"),
+    ("tree_find_bar", "tree_view", "TreeFindBar"),
+    ("zoom_pan_controller", "image_view", "ZoomPanController"),
+    ("zoom_strip", "image_view", "ZoomStrip"),
 ];
 
 /// Applies the state an extra appearance depicts. Returns `false` when the control does not have
@@ -319,6 +377,12 @@ fn apply_extra_state(
 enum Companion {
     Widget(Box<dyn Widget>),
     Painted(Box<dyn Draw>),
+    /// The companion is composed into the primary's own slot and painted by the primary.
+    ///
+    /// A `SwipeActions` background attached to a `SwipeToDismiss` row is one: the host owns
+    /// the offset, paints the band behind its child and forwards a release to the action, so
+    /// drawing a second copy beside the row would be a lookalike rather than the control.
+    Attached,
 }
 
 impl Companion {
@@ -344,6 +408,7 @@ impl Companion {
                 }
             }
             Companion::Painted(drawable) => drawable.draw(context),
+            Companion::Attached => {}
         }
     }
 }
@@ -368,8 +433,8 @@ impl PairScene {
 /// Every arm uses the companion's own public constructor and the geometry it documents (an
 /// anchor for a popup, a track for a scrollbar, a bounds for a stepper pair), so the picture
 /// and the control's real hit geometry are one thing rather than two.
-fn build_pair_scene(factory: &WidgetFactory, stem: &str) -> Option<PairScene> {
-    let create = |rect: Rect| factory.create(stem, rect, CENSUS_TEXT);
+fn build_pair_scene(factory: &WidgetFactory, stem: &str, primary_name: &str) -> Option<PairScene> {
+    let create = |rect: Rect| factory.create(primary_name, rect, CENSUS_TEXT);
     match stem {
         "combo_box" => {
             use rust_widgets::widget::input_widgets::suggestion_popup::SuggestionPopup;
@@ -435,20 +500,37 @@ fn build_pair_scene(factory: &WidgetFactory, stem: &str) -> Option<PairScene> {
             Some(PairScene::new(primary, Companion::Widget(Box::new(dial)), false))
         }
         "swipe_to_dismiss" => {
+            use rust_widgets::event::{Event, EventHandler};
+            use rust_widgets::theme::{semantic_color, SemanticColor};
             use rust_widgets::widget::companions::{SwipeAction, SwipeActions};
-            // The row is narrower than the action background on purpose: the companion paints
-            // the revealed trailing band, which is the part a partial swipe uncovers.
-            let row = Rect::new(8, 36, 160, 48);
-            let primary = create(row)?;
+            use rust_widgets::widget::overlay_widgets::SwipeToDismiss;
+            let row = Rect::new(8, 36, 224, 48);
+            let mut swipe = SwipeToDismiss::new(row);
+            swipe.set_action_text("Delete");
+            // A long threshold keeps the held-open drag below the damping and commit points, so
+            // the snapshot shows the reveal band at full width rather than a resisted offset.
+            swipe.set_dismiss_threshold(160.0);
             let mut actions = SwipeActions::new();
-            actions.set_geometry(Rect::new(8, 36, 224, 48));
-            actions.set_max_reveal_width(160);
+            actions.set_max_reveal_width(144);
+            let archive_fill = semantic_color(SemanticColor::Info)
+                .unwrap_or(Color::rgb(66, 133, 244))
+                .blend(&Color::BLACK, 0.28);
             actions.set_trailing_actions(vec![
-                SwipeAction::new("Archive"),
-                SwipeAction::new("Delete"),
+                SwipeAction::new("Delete").with_icon("delete"),
+                SwipeAction::new("Archive").with_icon("archive").with_fill(archive_fill),
             ]);
-            actions.set_offset(-64.0);
-            Some(PairScene::new(primary, Companion::Widget(Box::new(actions)), true))
+            // Attach the multi-action band through the host's own slot, then hold the row open
+            // with the same pointer path a user drags, so the row face and band agree.
+            swipe.set_actions_background(Some(actions));
+            let y = row.y + row.height as i32 / 2;
+            let start_x = row.x + row.width as i32 - 12;
+            swipe.handle_event(&Event::MousePress {
+                pos: Point::new(start_x, y),
+                button: 1,
+                modifiers: 0,
+            });
+            swipe.handle_event(&Event::MouseMove { pos: Point::new(start_x - 144, y) });
+            Some(PairScene::new(Box::new(swipe), Companion::Attached, false))
         }
         "navigation_drawer" => {
             use rust_widgets::widget::companions::DrawerSectionHeader;
@@ -589,6 +671,230 @@ fn build_pair_scene(factory: &WidgetFactory, stem: &str) -> Option<PairScene> {
             chooser.set_column_visible(&hidden, false);
             Some(PairScene::new(primary, Companion::Widget(Box::new(chooser)), false))
         }
+        "calendar_marks" => {
+            use rust_widgets::widget::companions::{
+                CalendarMark, CalendarMarkLayer, CalendarMarkShape,
+            };
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut layer = CalendarMarkLayer::new(Rect::new(8, 8, 224, 104));
+            layer.set_month(2026, 1);
+            layer.set_mark(
+                2026,
+                1,
+                12,
+                CalendarMark::new(Color::rgb(33, 150, 243), CalendarMarkShape::Dot),
+            );
+            layer.set_mark(
+                2026,
+                1,
+                18,
+                CalendarMark::new(Color::rgb(255, 152, 0), CalendarMarkShape::Ring),
+            );
+            Some(PairScene::new(primary, Companion::Widget(Box::new(layer)), false))
+        }
+        "chart_data_table" => {
+            use rust_widgets::widget::companions::ChartDataTable;
+            let primary = create(Rect::new(8, 8, 120, 104))?;
+            let mut table = ChartDataTable::new(Rect::new(132, 8, 100, 104));
+            table.set_from_series(&[(
+                "Signal".to_string(),
+                vec![(0.0, 1.0), (1.0, 3.0), (2.0, 2.0)],
+            )]);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(table)), false))
+        }
+        "chart_tooltip" => {
+            use rust_widgets::widget::companions::{ChartTooltip, TooltipLine};
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut tip = ChartTooltip::new(Rect::new(8, 8, 224, 104));
+            tip.show_lines(Point::new(120, 58), &[TooltipLine::new("x: 1.00, y: 3.00")]);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(tip)), false))
+        }
+        "command_palette_host" => {
+            use rust_widgets::widget::companions::{CommandPaletteHost, PaletteEntryRef};
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut palette = CommandPaletteHost::new(Rect::new(8, 8, 224, 104));
+            palette.set_entries(vec![
+                PaletteEntryRef::new("open", "Open File").with_hint("Ctrl+O"),
+                PaletteEntryRef::new("save", "Save File").with_hint("Ctrl+S"),
+                PaletteEntryRef::new("close", "Close Tab").with_hint("Ctrl+W"),
+            ]);
+            palette.open();
+            Some(PairScene::new(primary, Companion::Widget(Box::new(palette)), false))
+        }
+        "drag_ghost_layer" => {
+            use rust_widgets::widget::companions::DragGhostLayer;
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut ghost = DragGhostLayer::new(Rect::new(8, 8, 224, 104));
+            ghost.begin(Rect::new(24, 30, 90, 28), "Task card");
+            ghost.follow(Point::new(136, 70));
+            Some(PairScene::new(primary, Companion::Widget(Box::new(ghost)), false))
+        }
+        "drop_down_popup_host" => {
+            use rust_widgets::widget::companions::{DropDownPopupHost, PopupItem};
+            let primary = create(Rect::new(8, 8, 224, 28))?;
+            let mut popup = DropDownPopupHost::new(Rect::new(8, 36, 224, 80));
+            popup.open_at(Rect::new(8, 8, 224, 28));
+            popup.set_items(vec![
+                PopupItem::new("a", "Alpha"),
+                PopupItem::new("b", "Beta"),
+                PopupItem::new("c", "Gamma"),
+            ]);
+            popup.set_highlighted_index(Some(0));
+            Some(PairScene::new(primary, Companion::Widget(Box::new(popup)), false))
+        }
+        "filter_row" => {
+            use rust_widgets::widget::companions::FilterRow;
+            let primary = create(Rect::new(8, 40, 224, 72))?;
+            let mut row = FilterRow::new(Rect::new(8, 8, 224, 28));
+            row.set_columns(vec!["Name".to_string(), "Status".to_string()]);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(row)), false))
+        }
+        "find_replace_bar" => {
+            use rust_widgets::widget::companions::FindReplaceBar;
+            let primary = create(Rect::new(8, 40, 224, 72))?;
+            let mut bar = FindReplaceBar::new(Rect::new(8, 8, 224, 28));
+            bar.open();
+            bar.set_query("needle");
+            bar.set_replacement("pin");
+            bar.set_match_count(3, 1);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(bar)), false))
+        }
+        "grid_status_bar" => {
+            use rust_widgets::widget::companions::GridStatusBar;
+            let primary = create(Rect::new(8, 8, 224, 88))?;
+            let mut bar = GridStatusBar::new(Rect::new(8, 96, 224, 18));
+            bar.set_counts(128, 4);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(bar)), false))
+        }
+        "header_menu" => {
+            use rust_widgets::widget::companions::{HeaderMenu, SortState};
+            let primary = create(Rect::new(8, 36, 224, 76))?;
+            let mut menu = HeaderMenu::new(Rect::new(140, 8, 92, 100));
+            menu.open_for("name", Rect::new(20, 8, 90, 24));
+            menu.set_sort_state(SortState::Asc);
+            menu.set_filter_text("alp");
+            Some(PairScene::new(primary, Companion::Widget(Box::new(menu)), false))
+        }
+        "legend" => {
+            use rust_widgets::widget::companions::{Legend as CompanionLegend, LegendEntry};
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut legend = CompanionLegend::new(Rect::new(140, 8, 92, 70));
+            legend.set_checkable(true);
+            legend.set_entries(vec![
+                LegendEntry::new("Alpha", Color::rgb(33, 150, 243)),
+                LegendEntry::new("Beta", Color::rgb(255, 152, 0)),
+                LegendEntry::new("Gamma", Color::rgb(76, 175, 80)),
+            ]);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(legend)), false))
+        }
+        "line_number_gutter" => {
+            use rust_widgets::widget::companions::LineNumberGutter;
+            let primary = create(Rect::new(40, 8, 192, 104))?;
+            let mut gutter = LineNumberGutter::new(Rect::new(8, 8, 32, 104));
+            gutter.set_range(1, 12);
+            gutter.set_visible_lines(1, 12);
+            gutter.set_current_line(3);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(gutter)), false))
+        }
+        "list_state_host" => {
+            use rust_widgets::widget::companions::{ListState, ListStateHost};
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut host = ListStateHost::new(Rect::new(8, 8, 224, 104));
+            host.set_empty_content(None, "No results", "Try another query");
+            host.set_state(ListState::Empty);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(host)), false))
+        }
+        "playlist_panel" => {
+            use rust_widgets::widget::companions::PlaylistPanel;
+            let primary = create(Rect::new(8, 8, 140, 104))?;
+            let mut panel = PlaylistPanel::new(Rect::new(156, 8, 76, 104));
+            panel.set_tracks(vec!["Intro".to_string(), "Main".to_string(), "Outro".to_string()]);
+            panel.set_current_index(Some(1));
+            Some(PairScene::new(primary, Companion::Widget(Box::new(panel)), false))
+        }
+        "step_strip" => {
+            use rust_widgets::widget::companions::{StepEntry, StepStrip};
+            let primary = create(Rect::new(8, 44, 224, 68))?;
+            let mut strip = StepStrip::new(Rect::new(8, 8, 224, 30));
+            strip.set_steps(vec![
+                StepEntry::new("Account"),
+                StepEntry::new("Details"),
+                StepEntry::new("Confirm"),
+            ]);
+            strip.set_current(1);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(strip)), false))
+        }
+        "summary_row" => {
+            use rust_widgets::widget::companions::{
+                ColumnAggregate, ColumnAggregateKind, SummaryRow,
+            };
+            let primary = create(Rect::new(8, 8, 224, 80))?;
+            let mut row = SummaryRow::new(Rect::new(8, 92, 224, 20));
+            row.set_aggregates(vec![
+                ColumnAggregate::new("amount", ColumnAggregateKind::Sum, "Sum"),
+                ColumnAggregate::new("count", ColumnAggregateKind::Count, "Count"),
+            ]);
+            let _ = row.set_value("amount", 1280.0);
+            let _ = row.set_value("count", 42.0);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(row)), false))
+        }
+        "swatch" => {
+            use rust_widgets::widget::companions::Swatch;
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut swatch = Swatch::new(Rect::new(24, 24, 120, 56));
+            swatch.set_colors(vec![
+                Color::rgb(244, 67, 54),
+                Color::rgb(33, 150, 243),
+                Color::rgb(76, 175, 80),
+                Color::rgb(255, 193, 7),
+                Color::rgb(156, 39, 176),
+                Color::rgb(0, 150, 136),
+            ]);
+            swatch.set_selected_index(1);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(swatch)), false))
+        }
+        "toast_host" => {
+            use rust_widgets::widget::companions::ToastHost;
+            use rust_widgets::widget::special_widgets::toast::Toast;
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut host = ToastHost::new(Rect::new(8, 8, 224, 104));
+            host.push_at(Toast::new(Rect::new(16, 72, 200, 28), "Changes saved"), 0);
+            host.set_default_duration_ms(4000);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(host)), false))
+        }
+        "tooltip_manager" => {
+            use rust_widgets::widget::companions::TooltipManager;
+            let primary = create(Rect::new(150, 44, 82, 28))?;
+            let id = primary.id();
+            let mut manager = TooltipManager::new(Rect::new(0, 0, 240, 120));
+            manager.register(id, "Save the document");
+            let _ = manager.show_now(id);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(manager)), false))
+        }
+        "tree_find_bar" => {
+            use rust_widgets::widget::companions::TreeFindBar;
+            let primary = create(Rect::new(8, 40, 224, 72))?;
+            let mut bar = TreeFindBar::new(Rect::new(8, 8, 224, 28));
+            bar.open();
+            bar.set_query("src");
+            Some(PairScene::new(primary, Companion::Widget(Box::new(bar)), false))
+        }
+        "zoom_pan_controller" => {
+            use rust_widgets::widget::companions::ZoomPanController;
+            let primary = create(Rect::new(8, 8, 224, 104))?;
+            let mut controller = ZoomPanController::new(Rect::new(8, 8, 224, 104));
+            controller.set_content_size(Size::new(640, 480));
+            controller.set_zoom_level(1.5);
+            controller.set_roi(Rect::new(60, 30, 100, 60));
+            Some(PairScene::new(primary, Companion::Widget(Box::new(controller)), false))
+        }
+        "zoom_strip" => {
+            use rust_widgets::widget::companions::ZoomStrip;
+            let primary = create(Rect::new(8, 8, 196, 104))?;
+            let mut strip = ZoomStrip::new(Rect::new(204, 8, 28, 104));
+            strip.set_zoom(1.5);
+            Some(PairScene::new(primary, Companion::Widget(Box::new(strip)), false))
+        }
         _ => None,
     }
 }
@@ -671,7 +977,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(dir)?;
 
     let factory = WidgetFactory::new_with_defaults();
-    let names = factory.widget_names();
+    let names: Vec<&'static str> = factory
+        .widget_names()
+        .into_iter()
+        .filter(|name| !COMPANION_CONTROLS.contains(name))
+        .collect();
 
     let mut written = 0usize;
     let mut failed: Vec<String> = Vec::new();
@@ -822,7 +1132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (appearance, suffix) in [(AppearanceMode::Dark, ""), (AppearanceMode::Light, ".light")]
         {
             rust_widgets::theme::global_theme_manager().set_appearance(appearance);
-            let Some(mut scene) = build_pair_scene(&factory, stem) else {
+            let Some(mut scene) = build_pair_scene(&factory, stem, primary_name) else {
                 failed.push(format!("pair_{stem}: the factory could not create `{primary_name}`"));
                 continue;
             };

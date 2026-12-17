@@ -1,6 +1,6 @@
 //! `ZoomPanController` — zoom, pan and ROI state for an image surface.
 
-use crate::compat::ToString;
+use crate::compat::{ToString, Vec};
 use crate::core::{Point, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::impl_draw_bridge;
@@ -12,6 +12,7 @@ use crate::widget::capability::coercion::expect_f32;
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::save_state::SaveState;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 
 use super::helpers::{
@@ -22,6 +23,11 @@ use super::helpers::{
 // ---------------------------------------------------------------------------
 // COMP-10 ZoomPanController
 // ---------------------------------------------------------------------------
+
+/// Version tag of the blob produced by [`ZoomPanController::save_state`].
+const ZOOM_PAN_STATE_VERSION: u8 = 1;
+/// Fixed blob length: version, zoom, mode, ROI flag and one ROI rectangle.
+const ZOOM_PAN_STATE_LEN: usize = 23;
 
 /// How a view fits its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -336,6 +342,75 @@ impl ZoomPanController {
         self.set_zoom_level(1.0);
     }
 
+    /// Serialises the zoom level, zoom mode and ROI for session restore (W14-07).
+    pub fn save_state(&self) -> Vec<u8> {
+        let mut state = Vec::with_capacity(ZOOM_PAN_STATE_LEN);
+        state.push(ZOOM_PAN_STATE_VERSION);
+        state.extend_from_slice(&self.zoom_level.to_le_bytes());
+        state.push(zoom_mode_to_tag(self.zoom_mode));
+        match self.roi {
+            Some(roi) => {
+                state.push(1);
+                state.extend_from_slice(&roi.x.to_le_bytes());
+                state.extend_from_slice(&roi.y.to_le_bytes());
+                state.extend_from_slice(&roi.width.to_le_bytes());
+                state.extend_from_slice(&roi.height.to_le_bytes());
+            }
+            None => {
+                state.push(0);
+                state.extend_from_slice(&[0u8; 16]);
+            }
+        }
+        state
+    }
+
+    /// Restores a blob produced by [`Self::save_state`].
+    ///
+    /// Returns `false` without changing the controller when the blob is malformed or has an
+    /// unsupported version. The restored zoom is clamped through `set_zoom_level`, so a blob
+    /// saved under a wider range still lands inside the live range.
+    pub fn restore_state(&mut self, state: &[u8]) -> bool {
+        if state.len() != ZOOM_PAN_STATE_LEN || state[0] != ZOOM_PAN_STATE_VERSION {
+            return false;
+        }
+        let zoom_level = f32::from_le_bytes([state[1], state[2], state[3], state[4]]);
+        if !zoom_level.is_finite() {
+            return false;
+        }
+        let Some(zoom_mode) = zoom_mode_from_tag(state[5]) else {
+            return false;
+        };
+        let roi = match state[6] {
+            0 => None,
+            1 => Some(Rect::new(
+                i32::from_le_bytes([state[7], state[8], state[9], state[10]]),
+                i32::from_le_bytes([state[11], state[12], state[13], state[14]]),
+                u32::from_le_bytes([state[15], state[16], state[17], state[18]]),
+                u32::from_le_bytes([state[19], state[20], state[21], state[22]]),
+            )),
+            _ => return false,
+        };
+        self.set_zoom_mode(zoom_mode);
+        self.set_zoom_level(zoom_level);
+        match roi {
+            Some(roi) => self.set_roi(roi),
+            None => self.clear_roi(),
+        }
+        true
+    }
+
+    /// Advances an in-progress drag to `pos` and remembers it as the next delta origin.
+    fn drag_to(&mut self, pos: Point) {
+        if let Some(last) = self.drag_last.take() {
+            let pan = Point::new(
+                self.pan_offset.x.saturating_add(pos.x.saturating_sub(last.x)),
+                self.pan_offset.y.saturating_add(pos.y.saturating_sub(last.y)),
+            );
+            self.set_pan_offset(pan);
+            self.drag_last = Some(pos);
+        }
+    }
+
     /// The transformed content rectangle inside the viewport.
     fn content_rect(&self) -> Rect {
         let viewport = self.geometry();
@@ -364,19 +439,22 @@ impl EventHandler for ZoomPanController {
         }
         match event {
             Event::MousePress { pos, button: 1, .. } => self.drag_last = Some(*pos),
-            Event::MouseMove { pos } | Event::PointerMove { pos, .. } => {
-                if let Some(last) = self.drag_last.take() {
-                    let pan = Point::new(
-                        self.pan_offset.x.saturating_add(pos.x.saturating_sub(last.x)),
-                        self.pan_offset.y.saturating_add(pos.y.saturating_sub(last.y)),
-                    );
-                    self.set_pan_offset(pan);
-                    self.drag_last = Some(*pos);
-                }
-            }
+            Event::MouseMove { pos } | Event::PointerMove { pos, .. } => self.drag_to(*pos),
             Event::MouseRelease { .. }
             | Event::PointerRelease { .. }
             | Event::MouseLeave { .. } => {
+                self.drag_last = None;
+            }
+            // Touch and mouse share the drag path: tablets and phones report touches while
+            // desktops report mouse, and the single-finger pan is identical (W14-03).
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.drag_last = Some(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.drag_to(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.drag_last = None,
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => {
                 self.drag_last = None;
             }
             Event::MouseDoubleClick { .. } => self.reset_view(),
@@ -416,6 +494,27 @@ impl EventHandler for ZoomPanController {
             }
             _ => {}
         }
+    }
+}
+
+/// Encodes a zoom mode as the one-byte tag stored in a saved-state blob.
+fn zoom_mode_to_tag(mode: ZoomMode) -> u8 {
+    match mode {
+        ZoomMode::Free => 0,
+        ZoomMode::FitWidth => 1,
+        ZoomMode::FitHeight => 2,
+        ZoomMode::Original => 3,
+    }
+}
+
+/// Decodes a saved-state tag back into a zoom mode.
+fn zoom_mode_from_tag(tag: u8) -> Option<ZoomMode> {
+    match tag {
+        0 => Some(ZoomMode::Free),
+        1 => Some(ZoomMode::FitWidth),
+        2 => Some(ZoomMode::FitHeight),
+        3 => Some(ZoomMode::Original),
+        _ => None,
     }
 }
 
@@ -515,6 +614,12 @@ impl Widget for ZoomPanController {
     }
     fn size_hint(&self) -> Size {
         Size::new(320, 240)
+    }
+    fn save_state_dyn(&self) -> Option<&dyn SaveState> {
+        Some(self)
+    }
+    fn save_state_dyn_mut(&mut self) -> Option<&mut dyn SaveState> {
+        Some(self)
     }
     impl_draw_bridge!();
     impl_widget_property_hooks!();
@@ -624,6 +729,20 @@ impl WidgetProperties for ZoomPanController {
             "content_height",
             BASE_PROPERTY_NAMES
         ]
+    }
+}
+
+impl SaveState for ZoomPanController {
+    fn state_version(&self) -> u16 {
+        u16::from(ZOOM_PAN_STATE_VERSION)
+    }
+
+    fn save_state(&self) -> Vec<u8> {
+        ZoomPanController::save_state(self)
+    }
+
+    fn restore_state(&mut self, state: &[u8]) -> bool {
+        ZoomPanController::restore_state(self, state)
     }
 }
 
@@ -770,5 +889,61 @@ mod tests {
         assert_eq!(controller.zoom_level(), 1.0);
         controller.handle_event(&Event::Wheel { delta: Point::new(0, -1), modifiers: 0 });
         assert_eq!(controller.zoom_level(), 2.0);
+    }
+
+    /// A single-finger touch drag pans the view and stops on release or cancellation (W14-03).
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_single_finger_drag_pans_the_view() {
+        let mut controller = ZoomPanController::new(Rect::new(0, 0, 200, 100));
+        controller.set_content_size(Size::new(400, 200));
+        controller.set_zoom_level(2.0);
+        controller.handle_event(&Event::TouchBegin { pos: Point::new(10, 10), touch_id: 0 });
+        controller.handle_event(&Event::TouchMove { pos: Point::new(30, 40), touch_id: 0 });
+        assert_eq!(controller.pan_offset(), Point::new(20, 30));
+        controller.handle_event(&Event::TouchEnd { pos: Point::new(30, 40), touch_id: 0 });
+        controller.handle_event(&Event::TouchMove { pos: Point::new(80, 90), touch_id: 0 });
+        assert_eq!(controller.pan_offset(), Point::new(20, 30), "a finished touch stops panning");
+
+        // A cancelled contact ends the drag too and must not pan on later moves.
+        controller.handle_event(&Event::TouchBegin { pos: Point::new(80, 90), touch_id: 1 });
+        let cancel = crate::event::translator::touch_cancel(Point::new(80, 90), 1);
+        controller.handle_event(&cancel);
+        controller.handle_event(&Event::TouchMove { pos: Point::new(120, 130), touch_id: 1 });
+        assert_eq!(controller.pan_offset(), Point::new(20, 30), "a cancelled touch stops panning");
+    }
+
+    /// The saved state round-trips the zoom level, zoom mode and ROI (W14-07).
+    #[test]
+    fn save_state_round_trips_zoom_mode_and_roi() {
+        let mut controller = ZoomPanController::new(Rect::new(0, 0, 320, 240));
+        controller.set_zoom_range(0.5, 4.0);
+        controller.set_zoom_level(2.5);
+        controller.set_zoom_mode(ZoomMode::FitWidth);
+        let roi = Rect::new(10, 20, 100, 50);
+        controller.set_roi(roi);
+        assert!(controller.save_state_dyn().is_some());
+
+        let saved = SaveState::save_state(&controller);
+        assert_eq!(SaveState::state_version(&controller), 1);
+
+        let mut restored = ZoomPanController::new(Rect::new(0, 0, 320, 240));
+        restored.set_zoom_range(0.5, 4.0);
+        assert!(SaveState::restore_state(&mut restored, &saved));
+        assert_eq!(restored.zoom_level(), 2.5);
+        assert_eq!(restored.zoom_mode(), ZoomMode::FitWidth);
+        assert_eq!(restored.roi(), Some(roi));
+
+        // A malformed blob leaves the control unchanged.
+        assert!(!SaveState::restore_state(&mut restored, &saved[..saved.len() - 1]));
+        assert_eq!(restored.zoom_level(), 2.5);
+        assert_eq!(restored.roi(), Some(roi));
+
+        // Clearing the ROI round-trips as `None` too.
+        controller.clear_roi();
+        let saved = SaveState::save_state(&controller);
+        let mut cleared = ZoomPanController::new(Rect::new(0, 0, 320, 240));
+        assert!(SaveState::restore_state(&mut cleared, &saved));
+        assert_eq!(cleared.roi(), None);
     }
 }

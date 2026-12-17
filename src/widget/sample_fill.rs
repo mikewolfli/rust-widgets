@@ -1359,8 +1359,8 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         },
         "swipe_actions" => match widget_as_mut::<SwipeActions>(widget) {
             Some(swipe) => {
-                swipe.set_leading_actions(vec![SwipeAction::new("Archive")]);
-                swipe.set_trailing_actions(vec![SwipeAction::new("Delete")]);
+                swipe.set_leading_actions(vec![SwipeAction::new("Archive").with_icon("archive")]);
+                swipe.set_trailing_actions(vec![SwipeAction::new("Delete").with_icon("delete")]);
                 swipe.set_offset(48.0);
                 true
             }
@@ -1398,10 +1398,9 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         },
         "swipe_to_dismiss" => match widget_as_mut::<SwipeToDismiss>(widget) {
             Some(swipe) => {
-                swipe.set_child(Box::new(Label::new(
-                    "Swipe me".to_string(),
-                    Rect::new(0, 0, 200, 44),
-                )));
+                let mut label = Label::new("Swipe me".to_string(), Rect::new(0, 0, 200, 44));
+                label.set_margin(16);
+                swipe.set_child(Box::new(label));
                 swipe.set_action_text("Delete");
                 swipe.set_dismiss_threshold(0.4);
                 true

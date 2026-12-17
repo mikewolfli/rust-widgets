@@ -975,6 +975,65 @@ impl Draw for MediaTransportBar {
     }
 }
 
+impl MediaTransportBar {
+    /// Handles a primary press at `pos`, shared by mouse press and touch begin.
+    fn press_at(&mut self, pos: Point) {
+        if !self.strip().contains_point(pos) {
+            return;
+        }
+        let was_visible = self.visible;
+        self.notify_pointer_activity();
+        // A hidden bar paints no controls, and its hit rectangles are only retired inside
+        // `draw`. A press between the hide and the repaint must reveal the bar, not act on
+        // a region it is not painting yet.
+        if !was_visible {
+            return;
+        }
+        if self.previous_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.previous_track_requested.emit();
+            return;
+        }
+        if self.next_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.next_track_requested.emit();
+            return;
+        }
+        if self.play_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            let playing = !self.current_playing();
+            self.set_playing(playing);
+            self.play_toggled.emit(playing);
+            self.base.request_redraw();
+            return;
+        }
+        if self.fullscreen_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.fullscreen_requested.emit();
+            return;
+        }
+        if self.volume_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            let muted = !self.current_muted();
+            self.muted = muted;
+            self.write_mirror(|state| state.muted = muted);
+            // MP-06: the mute request is `volume_changed(0.0)`, which the player applies,
+            // so `current_volume()` reads `0.0` by the time the same button is pressed
+            // again. Remember the value being muted and restore it on un-mute; only a bar
+            // with no remembered value falls back to the current volume.
+            let volume = if muted {
+                let current = self.current_volume();
+                self.pre_mute_volume = Some(current);
+                0.0
+            } else {
+                self.pre_mute_volume.take().unwrap_or_else(|| self.current_volume())
+            };
+            self.volume_changed.emit(volume);
+            self.base.request_redraw();
+            return;
+        }
+        if self.track_rect.is_some_and(|rect| rect.contains_point(pos)) {
+            self.scrubbing = true;
+            self.request_seek(self.fraction_at(pos.x));
+        }
+    }
+}
+
 impl EventHandler for MediaTransportBar {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -987,61 +1046,7 @@ impl EventHandler for MediaTransportBar {
                     self.notify_pointer_activity();
                 }
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                if !self.strip().contains_point(*pos) {
-                    return;
-                }
-                let was_visible = self.visible;
-                self.notify_pointer_activity();
-                // A hidden bar paints no controls, and its hit rectangles are only retired inside
-                // `draw`. A press between the hide and the repaint must reveal the bar, not act on
-                // a region it is not painting yet.
-                if !was_visible {
-                    return;
-                }
-                if self.previous_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.previous_track_requested.emit();
-                    return;
-                }
-                if self.next_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.next_track_requested.emit();
-                    return;
-                }
-                if self.play_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    let playing = !self.current_playing();
-                    self.set_playing(playing);
-                    self.play_toggled.emit(playing);
-                    self.base.request_redraw();
-                    return;
-                }
-                if self.fullscreen_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.fullscreen_requested.emit();
-                    return;
-                }
-                if self.volume_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    let muted = !self.current_muted();
-                    self.muted = muted;
-                    self.write_mirror(|state| state.muted = muted);
-                    // MP-06: the mute request is `volume_changed(0.0)`, which the player applies,
-                    // so `current_volume()` reads `0.0` by the time the same button is pressed
-                    // again. Remember the value being muted and restore it on un-mute; only a bar
-                    // with no remembered value falls back to the current volume.
-                    let volume = if muted {
-                        let current = self.current_volume();
-                        self.pre_mute_volume = Some(current);
-                        0.0
-                    } else {
-                        self.pre_mute_volume.take().unwrap_or_else(|| self.current_volume())
-                    };
-                    self.volume_changed.emit(volume);
-                    self.base.request_redraw();
-                    return;
-                }
-                if self.track_rect.is_some_and(|rect| rect.contains_point(*pos)) {
-                    self.scrubbing = true;
-                    self.request_seek(self.fraction_at(pos.x));
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
             Event::Drag { pos, .. } if self.scrubbing => {
                 self.request_seek(self.fraction_at(pos.x));
             }
@@ -1051,6 +1056,28 @@ impl EventHandler for MediaTransportBar {
             // A release can land outside the control, and focus can move mid-drag;
             // both leave the scrub latch set unless it is cleared here.
             Event::MouseLeave { .. } | Event::FocusLost if self.scrubbing => {
+                self.scrubbing = false;
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if self.strip().contains_point(*pos) {
+                    self.notify_pointer_activity();
+                }
+                if self.scrubbing {
+                    self.request_seek(self.fraction_at(pos.x));
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => {
+                if self.scrubbing {
+                    self.request_seek(self.fraction_at(pos.x));
+                    self.scrubbing = false;
+                }
+            }
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
                 self.scrubbing = false;
             }
             _ => {}
@@ -1140,6 +1167,46 @@ mod tests {
         });
         let last = *seen.lock().unwrap().last().expect("a seek was requested");
         assert!((last - 0.5).abs() < 0.05, "mid-track is half the timeline, got {last}");
+    }
+
+    /// A touch on the play button and a touch drag on the track match the mouse path.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_press_and_scrub_match_the_mouse_path() {
+        let mut bar = MediaTransportBar::new(Rect::new(0, 0, 320, 40));
+        bar.set_position(0, 10_000);
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        bar.seek_requested.connect(move |value: std::sync::Arc<f32>| {
+            sink.lock().unwrap().push(*value);
+        });
+        let mut backend = rust_widgets::render::SoftwarePaintBackend::new(Size::new(320, 40), 1.0);
+        backend.begin_frame(Color::BLACK);
+        bar.draw(&mut RenderContext::new(&mut backend));
+        backend.end_frame();
+        let play = bar.play_rect.expect("the play button was painted");
+        bar.handle_event(&Event::TouchBegin {
+            pos: Point::new(play.center().x, play.center().y),
+            touch_id: 1,
+        });
+        assert!(bar.is_playing(), "a touch on play starts playback");
+        let track = bar.track_rect.expect("the track was painted");
+        bar.handle_event(&Event::TouchBegin {
+            pos: Point::new(track.x + 2, track.center().y),
+            touch_id: 2,
+        });
+        assert!(bar.scrubbing);
+        bar.handle_event(&Event::TouchMove {
+            pos: Point::new(track.x + track.width as i32 / 2, track.center().y),
+            touch_id: 2,
+        });
+        let last = *seen.lock().unwrap().last().expect("a seek was requested");
+        assert!((last - 0.5).abs() < 0.05, "mid-track is half the timeline, got {last}");
+        bar.handle_event(&Event::TouchEnd {
+            pos: Point::new(track.x + track.width as i32 / 2, track.center().y),
+            touch_id: 2,
+        });
+        assert!(!bar.scrubbing, "lift-off clears the scrub latch");
     }
 
     /// MP-01: `auto_hide_ms` is published, so the tick must actually run the countdown.

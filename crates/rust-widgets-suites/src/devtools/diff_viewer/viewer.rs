@@ -1517,19 +1517,32 @@ impl EventHandler for DiffViewer {
             }
             match *key {
                 key_codes::UP => {
-                    if let Some(index) = self.selected_index {
-                        if index > 0 && self.select_index(index - 1) {
-                            // A row selected by the keyboard must be scrolled into view; without
-                            // this the caret moved past the painted window and the reader could no
-                            // longer see what was selected.
-                            self.reveal_line(index - 1);
+                    let target = match self.selected_index {
+                        Some(index) if index > 0 => Some(index - 1),
+                        Some(_) => None,
+                        // Match PAGE_DOWN's fallback: an unselected viewer still answers arrows.
+                        None => Some(0),
+                    };
+                    if let Some(index) = target {
+                        if self.select_index(index) {
+                            if let Some(selected) = self.selected_index {
+                                self.reveal_line(selected);
+                            }
                         }
                     }
                 }
                 key_codes::DOWN => {
-                    if let Some(index) = self.selected_index {
-                        if index + 1 < self.lines.len() && self.select_index(index + 1) {
-                            self.reveal_line(index + 1);
+                    let target = match self.selected_index {
+                        Some(index) if index + 1 < self.lines.len() => Some(index + 1),
+                        Some(_) => None,
+                        // Match PAGE_DOWN's fallback: an unselected viewer still answers arrows.
+                        None => Some(0),
+                    };
+                    if let Some(index) = target {
+                        if self.select_index(index) {
+                            if let Some(selected) = self.selected_index {
+                                self.reveal_line(selected);
+                            }
                         }
                     }
                 }
@@ -1562,6 +1575,31 @@ impl EventHandler for DiffViewer {
                 // area. Clamping the band's top (and the viewport's painted row count) keeps a
                 // click in the column headings or below the last row from selecting a row that is
                 // not on screen.
+                let top = pos.y - rect.y - (ROW_TOP - 10);
+                if top >= 0 {
+                    let row = (top / ROW_HEIGHT) as usize;
+                    if row < self.visible_line_count() {
+                        self.ensure_display_rows();
+                        let display_row = self.visible_start() + row;
+                        match self.display_rows.get(display_row).map(|row| row.source) {
+                            Some(RowSource::Fold { .. }) => {
+                                self.expand_hunk(display_row);
+                            }
+                            Some(RowSource::Line { index, .. }) => {
+                                let _ = self.select_index(index);
+                            }
+                            None => {}
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(feature = "touch")]
+        if let Event::Tap { pos } = event {
+            // A tap is the touch spelling of a primary-button click: the same row hit test
+            // selects the line or expands the fold marker under the contact.
+            let rect = self.geometry();
+            if rect.contains_point(*pos) {
                 let top = pos.y - rect.y - (ROW_TOP - 10);
                 if top >= 0 {
                     let row = (top / ROW_HEIGHT) as usize;
@@ -2014,5 +2052,45 @@ mod tests {
         assert!(viewer.select_index(1));
         let patch = viewer.selected_patch().expect("a changed row has a patch");
         assert!(patch.starts_with('-') && patch.contains('+'), "unexpected patch: {patch}");
+    }
+
+    /// UP and DOWN start from the first row when nothing is selected, like PAGE_DOWN.
+    #[test]
+    fn arrow_keys_recover_from_a_cleared_selection() {
+        let text: Vec<String> = (0..10).map(|n| format!("line{n}")).collect();
+        let joined = text.join("\n");
+        let focus = Event::FocusGained { reason: rust_widgets::event::FocusReason::Tab };
+
+        let mut up = DiffViewer::new(Rect::new(0, 0, 640, 300));
+        up.set_fold_threshold(2);
+        up.set_fold_unchanged(true);
+        up.set_texts(joined.clone(), joined.clone());
+        assert_eq!(up.selected_index(), None, "the whole document folded away");
+        up.set_fold_unchanged(false);
+        assert_eq!(up.selected_index(), None, "unfolding keeps the cleared selection");
+        up.handle_event(&focus);
+        up.handle_event(&Event::key_press(key_codes::UP, 0));
+        assert_eq!(up.selected_index(), Some(0), "UP with no selection lands on row 0");
+
+        let mut down = DiffViewer::new(Rect::new(0, 0, 640, 300));
+        down.set_fold_threshold(2);
+        down.set_fold_unchanged(true);
+        down.set_texts(joined.clone(), joined);
+        assert_eq!(down.selected_index(), None);
+        down.set_fold_unchanged(false);
+        down.handle_event(&focus);
+        down.handle_event(&Event::key_press(key_codes::DOWN, 0));
+        assert_eq!(down.selected_index(), Some(0), "DOWN with no selection lands on row 0");
+    }
+
+    /// A touch tap selects the diff row under the contact.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_selects_the_row_under_the_contact() {
+        let mut viewer = DiffViewer::new(Rect::new(0, 0, 640, 320));
+        viewer.set_texts("a\nb", "a\nc");
+        let y = ROW_TOP - 10 + ROW_HEIGHT + 2;
+        viewer.handle_event(&Event::tap(20, y));
+        assert_eq!(viewer.selected_index(), Some(1), "the tap selects row 1");
     }
 }

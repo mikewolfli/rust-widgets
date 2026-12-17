@@ -209,7 +209,7 @@ def render(rows: list[tuple[str, str, str]]) -> str:
     lines.append("        let table = crate::icon_data();")
     lines.append("        // Indexed by the enum's declaration order, which is also `icon_data()`'s order: both")
     lines.append("        // come from the same token list. The `debug_assert!` catches a reorder in a debug")
-    lines.append("        // build; `tests/icon_data_integrity_test.rs` checks the names in every build.")
+    lines.append("        // build; `tests/integrity.rs` checks the names in every build.")
     lines.append("        let index = self as usize;")
     lines.append("        debug_assert_eq!(")
     lines.append("            table[index].name,")

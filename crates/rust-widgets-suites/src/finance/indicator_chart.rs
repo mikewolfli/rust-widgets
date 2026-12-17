@@ -952,6 +952,23 @@ impl rust_widgets::event::EventHandler for IndicatorChart {
                     }
                 }
             }
+            Event::MouseDoubleClick { .. } => self.set_view_range(None),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is the touch equivalent of a primary press on a bar.
+                let area = self.plot_area();
+                let (start, end) = self.view_bounds();
+                let index_axis = area.index_axis(end.saturating_sub(start));
+                if area.contains_y(pos.y) {
+                    if let Some(index) = index_axis
+                        .index_at(pos.x)
+                        .map(|index| start + index)
+                        .filter(|index| *index < end)
+                    {
+                        self.bar_clicked.emit(index);
+                    }
+                }
+            }
             _ => {}
         }
         self.base.handle_event(event);
@@ -1224,6 +1241,17 @@ mod tests {
         assert_eq!(chart.compute()[0].len(), 5);
         chart.reset_view();
         assert_eq!(*seen.lock().unwrap(), vec![(1, 4), (0, 5)]);
+    }
+
+    /// A double-click restores the full-series view, the same state Fit produces.
+    #[test]
+    fn a_double_click_resets_the_zoomed_view() {
+        let mut chart = IndicatorChart::new(Rect::new(0, 0, 240, 80));
+        chart.set_series(fixtures::sample_series(10));
+        chart.set_view_range(Some((1, 4)));
+
+        chart.handle_event(&rust_widgets::event::Event::mouse_double_click(120, 40, 1, 0));
+        assert_eq!(chart.view_range(), None, "a double-click restores the full-series view");
     }
 
     /// Replacing the series with a shorter one re-clamps the window *and* reports it.
@@ -1577,5 +1605,24 @@ mod tests {
             pos: rust_widgets::core::Point { x: area.rect.x + 30, y: area.bottom() + 5 },
         });
         assert_eq!(chart.hovered_index(), None, "and it does not hover one either");
+    }
+
+    /// A touch tap emits the bar index inside the plot and ignores the axis.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_clicks_a_bar_inside_the_plot() {
+        let mut chart = IndicatorChart::new(Rect::new(0, 0, 480, 160));
+        chart.set_series(fixtures::sample_series(20));
+        let clicks = std::sync::Arc::new(std::sync::Mutex::new(Vec::<usize>::new()));
+        let sink = std::sync::Arc::clone(&clicks);
+        chart.bar_clicked.connect(move |index| sink.lock().unwrap().push(*index));
+        let area = chart.plot_area();
+        chart.handle_event(&rust_widgets::event::Event::tap(area.rect.x + 30, area.rect.y + 10));
+        assert_eq!(clicks.lock().unwrap().len(), 1, "a tap inside the plot emits a bar index");
+        chart.handle_event(&rust_widgets::event::Event::tap(
+            area.rect.x + 30,
+            area.bottom() + 5,
+        ));
+        assert_eq!(clicks.lock().unwrap().len(), 1, "the tick row is not a bar");
     }
 }

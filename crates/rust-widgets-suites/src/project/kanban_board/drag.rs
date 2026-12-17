@@ -96,11 +96,11 @@ impl KanbanBoard {
     /// origin, bounds or pointer moved. With no drag in progress the proxy is hidden once and
     /// later polls return `false`.
     pub fn poll_drag_ghost_layer(&mut self) -> bool {
-        let bounds = self.geometry();
-        let state = self.drag_ghost_state();
-        let Some(binding) = self.drag_ghost.as_mut() else {
+        let Some(mut binding) = self.drag_ghost.take() else {
             return false;
         };
+        let bounds = self.geometry();
+        let state = self.drag_ghost_state();
         let mut changed = false;
         if binding.layer.drop_bounds() != Some(bounds) {
             binding.layer.set_drop_bounds(bounds);
@@ -127,17 +127,18 @@ impl KanbanBoard {
                 }
             }
         }
+        self.drag_ghost = Some(binding);
         changed
     }
 
-    /// The board's drag session expressed as a proxy state: source card rectangle, card id and
-    /// pointer. `None` when no drag has crossed the activation threshold.
-    pub(super) fn drag_ghost_state(&self) -> Option<(Rect, String, Point)> {
+    /// The board's drag session expressed as a proxy state: source card rectangle, borrowed card
+    /// id and pointer. `None` when no drag has crossed the activation threshold.
+    pub(super) fn drag_ghost_state(&self) -> Option<(Rect, &str, Point)> {
         if !self.is_dragging_card() {
             return None;
         }
         let origin = self.card_rect(self.drag_origin?)?;
-        let title = self.dragged_card_id()?.to_string();
+        let title = self.dragged_card_id()?;
         let pointer = self.drag.as_ref()?.current();
         Some((origin, title, pointer))
     }
@@ -365,5 +366,22 @@ mod tests {
             HORIZONTAL_SCROLL_STEP,
             "a cancelled drag no longer advances the board"
         );
+    }
+
+    /// The ghost state borrows the card id instead of allocating a new `String` on every poll.
+    #[test]
+    fn drag_ghost_state_borrows_the_card_title() {
+        let mut board = KanbanBoard::new(Rect::new(0, 0, 400, 400));
+        board.add_column(KanbanColumn::new("todo", "To Do"));
+        board.add_card(0, KanbanCard::new("card-id", "Card"));
+        let start = board.card_rect(CardPosition { column: 0, card: 0 }).expect("card laid out");
+        let origin = Point::new(start.x + 10, start.y + 10);
+        board.begin_card_drag(CardPosition { column: 0, card: 0 }, origin);
+        board.update_card_drag(Point::new(origin.x + CARD_DRAG_THRESHOLD + 1, origin.y));
+
+        let (_, title, _) = board.drag_ghost_state().expect("an active drag has a title");
+        assert_eq!(title, "card-id");
+        let stored = board.dragged_card_id().expect("the drag payload names the card");
+        assert_eq!(title.as_ptr(), stored.as_ptr(), "the title must borrow the dragged id");
     }
 }

@@ -2301,6 +2301,22 @@ impl EventHandler for Form {
                 return;
             }
         }
+        #[cfg(feature = "touch")]
+        if let Event::Tap { pos } = event {
+            // A tap reaches the same action box the mouse press does.
+            if let Some(action) = self.action_at(*pos) {
+                match action {
+                    FormAction::Submit => {
+                        let _ = self.submit();
+                    }
+                    FormAction::Reset => {
+                        self.reset();
+                    }
+                    FormAction::Cancel => self.cancel(),
+                }
+                return;
+            }
+        }
         // Enter submits when the form itself receives the key. A text field that consumes Enter
         // first keeps its own behaviour, which is what a multi-line or dialog-driving field wants.
         if let Event::KeyPress { key, .. } = event {

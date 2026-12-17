@@ -149,6 +149,7 @@ pub use step_strip::{StepEntry, StepStrip, StepStripStyle, STEP_ENTRY_SCHEMA};
 pub(crate) use summary_row::SUMMARY_VALUE_SCHEMA;
 pub use summary_row::{ColumnAggregate, ColumnAggregateKind, SummaryRow};
 pub use swatch::Swatch;
+pub(crate) use swipe_actions::action_ink;
 pub use swipe_actions::{SwipeAction, SwipeActions, SwipeSide, SWIPE_ACTION_SCHEMA};
 pub use toast_host::{
     HostedToast, ToastAnchor, ToastHost, ToastOverflowPolicy, ToastStackingDirection,

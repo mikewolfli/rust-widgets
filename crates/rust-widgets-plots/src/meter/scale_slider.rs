@@ -50,6 +50,8 @@ pub struct ScaleSlider {
     inverted: bool,
     ticks: TickSpec,
     orientation: Orientation,
+    /// Whether the groove track and its filled portion are painted.
+    groove: bool,
     dragging: bool,
     /// Emitted with the new value whenever it actually changes.
     pub value_changed: Signal1<f64>,
@@ -70,6 +72,7 @@ impl ScaleSlider {
             inverted: false,
             ticks: TickSpec::default(),
             orientation: Orientation::Horizontal,
+            groove: true,
             dragging: false,
             value_changed: Signal1::new(),
             slider_pressed: GenericSignal::new(),
@@ -120,6 +123,21 @@ impl ScaleSlider {
     /// Whether a primary pointer drag is currently active.
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// Whether the groove track is painted. Defaults to `true`.
+    pub fn groove(&self) -> bool {
+        self.groove
+    }
+
+    /// Shows or hides the groove track (and its filled portion). The handle, ticks and pointer
+    /// mapping keep working when the groove is hidden.
+    pub fn set_groove(&mut self, groove: bool) {
+        if self.groove == groove {
+            return;
+        }
+        self.groove = groove;
+        self.base.request_redraw();
     }
 
     /// Updates the lower bound and re-clamps the current value.
@@ -388,6 +406,7 @@ impl WidgetProperties for ScaleSlider {
                 }
                 .into(),
             )),
+            "groove" => Ok(CapabilityValue::Bool(self.groove())),
             _ => base_property_get(self, name),
         }
     }
@@ -452,6 +471,10 @@ impl WidgetProperties for ScaleSlider {
                 self.set_orientation(orientation);
                 Ok(())
             }
+            "groove" => {
+                self.set_groove(expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -467,6 +490,7 @@ impl WidgetProperties for ScaleSlider {
             "minor_per_major",
             "show_minor",
             "orientation",
+            "groove",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -564,19 +588,20 @@ impl Draw for ScaleSlider {
         let groove = self.groove_rect();
 
         context.fill_rect(rect, surface);
-        context.fill_rounded_rect(groove, GROOVE_HALF, muted);
         let handle = self.handle_center();
-
-        // Filled portion from the low end to the handle.
-        let mut fill = groove;
-        if self.is_vertical() {
-            fill.y = handle.y;
-            fill.height = (groove.y + groove.height as i32 - handle.y).max(0) as u32;
-        } else {
-            fill.width = (handle.x - groove.x).max(0) as u32;
-        }
-        if fill.width > 0 && fill.height > 0 {
-            context.fill_rounded_rect(fill, GROOVE_HALF.min(fill.width / 2), accent);
+        if self.groove {
+            context.fill_rounded_rect(groove, GROOVE_HALF, muted);
+            // Filled portion from the low end to the handle.
+            let mut fill = groove;
+            if self.is_vertical() {
+                fill.y = handle.y;
+                fill.height = (groove.y + groove.height as i32 - handle.y).max(0) as u32;
+            } else {
+                fill.width = (handle.x - groove.x).max(0) as u32;
+            }
+            if fill.width > 0 && fill.height > 0 {
+                context.fill_rounded_rect(fill, GROOVE_HALF.min(fill.width / 2), accent);
+            }
         }
 
         // Ticks are placed with the same fraction-to-position mapping as the handle.
@@ -736,5 +761,39 @@ mod tests {
             let svg = rust_widgets::widget::svg::render_to_svg(&mut slider);
             assert!(svg.starts_with("<svg"));
         }
+    }
+
+    #[test]
+    fn groove_toggle_hides_the_track_but_keeps_the_handle_and_mapping() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut slider = ScaleSlider::new(Rect::new(0, 0, 200, 40));
+        slider.set_range(0.0, 100.0);
+        slider.set_value(40.0);
+        assert!(slider.groove(), "the groove is drawn by default");
+        let groove_rect = slider.groove_rect();
+        let handle = slider.handle_center();
+        let with_groove = rust_widgets::widget::svg::render_to_svg(&mut slider);
+
+        slider.set_groove(false);
+        assert!(!slider.groove());
+        assert_eq!(slider.groove_rect(), groove_rect, "the travel geometry is unchanged");
+        assert_eq!(slider.handle_center(), handle, "the handle position is unchanged");
+        let without_groove = rust_widgets::widget::svg::render_to_svg(&mut slider);
+        assert_ne!(with_groove, without_groove);
+        assert!(
+            without_groove.len() < with_groove.len(),
+            "hiding the groove removes its painted commands"
+        );
+        assert!(without_groove.contains("<circle"), "the handle is still painted");
+
+        // Pointer input still maps through the same geometry.
+        slider.set_value(0.0);
+        slider.handle_event(&Event::mouse_press(199, 20, 1));
+        assert_eq!(slider.value(), 100.0);
+
+        slider.set_groove(true);
+        assert!(slider.groove());
+        let restored = rust_widgets::widget::svg::render_to_svg(&mut slider);
+        assert!(restored.len() > without_groove.len());
     }
 }

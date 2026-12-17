@@ -23,6 +23,9 @@
 //! `tools/check_plots_snapshots.sh` runs exactly that and requires the committed files to match
 //! byte for byte.
 
+#[path = "common/composite_scenes.rs"]
+mod composite_scenes;
+
 use std::fs;
 use std::path::Path;
 
@@ -48,6 +51,20 @@ const SETTLE_TICK_MS: u32 = 16;
 /// The most settle ticks spent on one control (the same bound the other exporters use).
 const MAX_SETTLE_TICKS: usize = 64;
 
+/// Composition-part controls that are only meaningful inside a host control.
+///
+/// They are not exported as standalone pictures: their effect is shown by the host
+/// snapshot (`plot2d`, `chart`, `plot_figure`) they are attached to, matching the
+/// composite-only gallery contract.
+const PART_CONTROLS: &[&str] = &[
+    "axis_picker",
+    "chart_crosshair",
+    "chart_reference_line",
+    "plot_legend",
+    "scale_display",
+    "scale_widget",
+];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Serialises against any other test or probe that switches the process-wide theme.
     let _guard = theme_test_guard();
@@ -58,8 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let parent = WidgetFactory::new_with_defaults();
     let parent_names: std::collections::HashSet<&str> = parent.widget_names().into_iter().collect();
     let factory = WidgetFactory::new_with_extensions(&[rust_widgets_plots::install])?;
-    let mut names: Vec<&'static str> =
-        factory.widget_names().into_iter().filter(|name| !parent_names.contains(name)).collect();
+    let mut names: Vec<&'static str> = factory
+        .widget_names()
+        .into_iter()
+        .filter(|name| !parent_names.contains(name) && !PART_CONTROLS.contains(name))
+        .collect();
     names.sort_unstable();
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(OUTPUT_DIR_RELATIVE);
@@ -115,11 +135,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Gallery-style composite scenes: the gallery lists these as the combined effect images
+    // (axes + ticks + grid + legend + data in one picture) rather than standalone sub-items.
+    let mut scenes_written = 0usize;
+    for (appearance, suffix) in [(AppearanceMode::Dark, ""), (AppearanceMode::Light, ".light")] {
+        global_theme_manager().set_appearance(appearance);
+        for (name, body) in composite_scenes::render_all() {
+            let label = match appearance {
+                AppearanceMode::Dark => "dark",
+                AppearanceMode::Light => "light",
+            };
+            let scoped = format!("scene_{name}");
+            let document = format!(
+                "{GENERATED_MARKER}\n<!-- control: {scoped} | appearance: {label} -->\n{body}\n"
+            );
+            fs::write(dir.join(format!("{scoped}{suffix}.svg")), document)?;
+            scenes_written += 1;
+        }
+    }
+
     println!(
         "wrote {written} plot SVG snapshots for {} control(s) into {} (sample-filled={filled})",
         names.len(),
         dir.display()
     );
+    println!("wrote {scenes_written} composite scene snapshots");
     if !failed.is_empty() {
         for failure in &failed {
             eprintln!("error: {failure}");

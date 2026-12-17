@@ -55,6 +55,17 @@ EMBEDDED = re.compile(rb"data:image/([a-z]+);base64,([A-Za-z0-9+/=]+)")
 MIN_SIDE = 8
 MIN_PIXELS = 128
 
+# W13-04: the image-family snapshots must keep showing real embedded pictures. A missing raster
+# in any of these controls is the "blank screenshot" report coming back, so the gate requires a
+# raster in each by name rather than merely validating the rasters it happens to find.
+REQUIRED_RASTER_SNAPSHOTS = (
+    "image_view.svg",
+    "image_gallery.svg",
+    "animated_image.svg",
+    "avatar.svg",
+    "group_avatar.svg",
+)
+
 
 def raster_size(mime: bytes, payload: bytes) -> tuple[int, int] | None:
     """The raster's `(width, height)` from its own header, or `None` when unreadable."""
@@ -93,10 +104,13 @@ def main(argv: list[str]) -> int:
     findings: list[str] = []
     scanned = 0
     smallest: tuple[int, str] = (1 << 30, "")
+    embedded_by_file: dict[str, int] = {}
 
     for path in files:
         data = path.read_bytes()
-        for mime, payload in EMBEDDED.findall(data):
+        embedded = EMBEDDED.findall(data)
+        embedded_by_file[path.name] = len(embedded)
+        for mime, payload in embedded:
             scanned += 1
             size = raster_size(mime, payload)
             if size is None:
@@ -111,6 +125,12 @@ def main(argv: list[str]) -> int:
                 )
             if area < smallest[0]:
                 smallest = (area, f"{path.name} ({width}x{height})")
+
+    for name in REQUIRED_RASTER_SNAPSHOTS:
+        if embedded_by_file.get(name, 0) == 0:
+            findings.append(
+                f"{name}: no embedded raster; the image-family snapshot must show a picture (W13-04)"
+            )
 
     if scanned == 0:
         print(f"FAIL no embedded raster found under {directory}; the gate measured nothing")

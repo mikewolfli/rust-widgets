@@ -202,7 +202,7 @@ tab_view                        28800    224,218,227       46,46,48     yes     
 search_bar                      25356    180,180,180       69,69,69     yes      708
 shortcut_editor                 28796    180,180,180       69,69,69     yes     1508
 key_sequence_editor             28796    180,180,180       69,69,69     yes     1433
-swipe_to_dismiss                  358        31,0,31    229,198,229     yes      327
+swipe_to_dismiss                28788    243,237,247       30,30,33     yes     1074
 line_chart                       1831    202,202,202       51,51,51     yes     1124
 sparkline                        1116      254,1,254    160,150,162     yes     1072
 bar_chart                        3861     72,142,246     72,142,246      NO     1149
@@ -226,7 +226,7 @@ markdown_outline_panel          28798    243,237,247       30,30,33     yes     
 find_bar                        28796    243,237,247       30,30,33     yes     1327
 menu_panel                      28800    243,237,247       30,30,33     yes     1328
 speed_dial                       1702     33,150,243    100,181,246     yes      581
-swipe_actions                    5760      244,67,54      239,83,80     yes      133
+swipe_actions                    5758      244,67,54      239,83,80     yes      288
 drawer_section_header             410      229,0,229     252,23,252     yes      186
 step_strip                      28800    180,180,180       69,69,69     yes     2334
 layer_panel                     28800    243,237,247       30,30,33     yes     1862

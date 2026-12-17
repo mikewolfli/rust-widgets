@@ -19,7 +19,7 @@
 
 use crate::media_playback::video_player::{SubtitleCue, VideoPlayer};
 use rust_widgets::compat::{Arc, Mutex, Vec};
-use rust_widgets::core::{Color, HorizontalAlignment, Rect, Size};
+use rust_widgets::core::{Color, Font, HorizontalAlignment, Rect, Size};
 use rust_widgets::event::{Event, EventHandler};
 use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
@@ -52,6 +52,19 @@ pub struct SubtitleBar {
     pub text_changed: GenericSignal,
     /// The live binding to a player's clock, when one is followed.
     binding: Option<SubtitleBinding>,
+    /// Cached subtitle line ranges and the inputs they were wrapped for (MW-002).
+    subtitle_wrap: core::cell::RefCell<Option<SubtitleWrap>>,
+}
+
+/// One cached subtitle wrap, keyed by the caption and the band it was fitted to (MW-002).
+struct SubtitleWrap {
+    text: String,
+    width: u32,
+    line_height: u32,
+    font: Font,
+    font_scale_bits: u32,
+    max_lines: usize,
+    ranges: Vec<(usize, usize)>,
 }
 
 /// A continuous subscription to a player's clock.
@@ -80,6 +93,7 @@ impl SubtitleBar {
             position: SubtitlePosition::Bottom,
             text_changed: GenericSignal::new(),
             binding: None,
+            subtitle_wrap: core::cell::RefCell::new(None),
         }
     }
 
@@ -258,6 +272,56 @@ impl SubtitleBar {
             None => self.text.clone(),
         }
     }
+
+    /// The wrapped subtitle ranges for `text`, reusing the previous result while it still fits.
+    ///
+    /// Wrapping calls the text measurer once per candidate break, which is the expensive part of
+    /// painting a cue; doing it on every frame made a long caption re-wrap at frame rate (MW-002).
+    /// The cache is keyed by the caption, the band it is fitted to and the face it is painted
+    /// with, so a new cue, a resize, a font/scale/line-height change or a changed line cap
+    /// re-wraps exactly once.
+    #[allow(clippy::too_many_arguments)]
+    fn subtitle_lines<'a>(
+        &'a self,
+        text: &str,
+        width: u32,
+        line_height: u32,
+        font: &Font,
+        font_scale: f32,
+        max_lines: usize,
+        measure: &mut dyn FnMut(&str) -> u32,
+    ) -> core::cell::Ref<'a, Vec<(usize, usize)>> {
+        let font_scale_bits = font_scale.to_bits();
+        let stale = match &*self.subtitle_wrap.borrow() {
+            Some(cached) => {
+                cached.text != text
+                    || cached.width != width
+                    || cached.line_height != line_height
+                    || cached.font != *font
+                    || cached.font_scale_bits != font_scale_bits
+                    || cached.max_lines != max_lines
+            }
+            None => true,
+        };
+        if stale {
+            let ranges = rust_widgets::widget::text_utils::wrap_to_width(text, width, measure)
+                .into_iter()
+                .map(|range| (range.start, range.end))
+                .collect();
+            *self.subtitle_wrap.borrow_mut() = Some(SubtitleWrap {
+                text: text.to_string(),
+                width,
+                line_height,
+                font: font.clone(),
+                font_scale_bits,
+                max_lines,
+                ranges,
+            });
+        }
+        core::cell::Ref::map(self.subtitle_wrap.borrow(), |slot| {
+            &slot.as_ref().expect("the cache was filled above").ranges
+        })
+    }
 }
 
 impl Widget for SubtitleBar {
@@ -376,15 +440,19 @@ impl Draw for SubtitleBar {
             return;
         }
         let style = self.base.style();
-        let font = &role_font(style, 14.0 * self.font_scale);
-        let line_height = context.measure_text("M", font).height.max(1) + 2;
-        let ranges = rust_widgets::widget::text_utils::wrap_to_width(
+        let font = role_font(style, 14.0 * self.font_scale);
+        let line_height = context.measure_text("M", &font).height.max(1) + 2;
+        let ranges = self.subtitle_lines(
             text,
             rect.width.saturating_sub(16),
-            &mut |text: &str| context.measure_text(text, font).width,
+            line_height,
+            &font,
+            self.font_scale,
+            self.max_lines,
+            &mut |text: &str| context.measure_text(text, &font).width,
         );
-        let lines: Vec<_> = ranges.into_iter().take(self.max_lines).collect();
-        let height = (line_height * lines.len() as u32 + 8).min(rect.height.max(line_height));
+        let line_count = ranges.len().min(self.max_lines);
+        let height = (line_height * line_count as u32 + 8).min(rect.height.max(line_height));
         let band = match self.position {
             SubtitlePosition::Bottom => {
                 Rect::new(rect.x, rect.bottom() - height as i32, rect.width, height)
@@ -392,8 +460,8 @@ impl Draw for SubtitleBar {
             SubtitlePosition::Top => Rect::new(rect.x, rect.y, rect.width, height),
         };
         context.fill_rect(band, Color::rgba(0, 0, 0, self.background_opacity));
-        for (index, range) in lines.into_iter().enumerate() {
-            let Some(line) = text.get(range) else {
+        for (index, &(start, end)) in ranges.iter().take(self.max_lines).enumerate() {
+            let Some(line) = text.get(start..end) else {
                 continue;
             };
             context.draw_text_fitted_ellipsis(
@@ -404,7 +472,7 @@ impl Draw for SubtitleBar {
                     line_height,
                 ),
                 line,
-                font,
+                &font,
                 Color::WHITE,
                 HorizontalAlignment::Center,
             );
@@ -605,5 +673,60 @@ mod tests {
         // The player is no longer followed, so its clock cannot overwrite the explicit text.
         player.seek(3.5);
         assert_eq!(bar.current_caption(), "manual");
+    }
+
+    /// The wrapped subtitle ranges are reused until the caption, band or face changes (MW-002).
+    #[test]
+    fn the_subtitle_wrap_is_cached_until_the_caption_or_band_changes() {
+        let bar = SubtitleBar::new(Rect::new(0, 0, 320, 48));
+        let font = Font::default();
+        let measurements = std::cell::Cell::new(0usize);
+        let mut measure = |_: &str| {
+            measurements.set(measurements.get() + 1);
+            8
+        };
+        {
+            let ranges =
+                bar.subtitle_lines("a caption that wraps", 48, 14, &font, 1.0, 3, &mut measure);
+            assert!(!ranges.is_empty());
+        }
+        let after_first = measurements.get();
+        assert!(after_first > 0);
+        {
+            let _ = bar.subtitle_lines("a caption that wraps", 48, 14, &font, 1.0, 3, &mut measure);
+        }
+        assert_eq!(measurements.get(), after_first, "an unchanged caption must not re-wrap");
+        for (width, line_height, scale, max_lines, face) in [
+            (24, 14, 1.0, 3, font.clone()),
+            (48, 14, 1.5, 3, font.clone()),
+            (48, 14, 1.0, 2, font.clone()),
+            (48, 20, 1.0, 3, font.clone()),
+            (48, 14, 1.0, 3, font.clone().with_size(30.0)),
+        ] {
+            let before = measurements.get();
+            let _ = bar.subtitle_lines(
+                "a caption that wraps",
+                width,
+                line_height,
+                &face,
+                scale,
+                max_lines,
+                &mut measure,
+            );
+            assert!(measurements.get() > before, "a changed key must re-wrap");
+        }
+    }
+
+    /// Two paints of the same wrapped caption produce the same output and reuse the cache.
+    #[test]
+    fn drawing_a_wrapped_caption_is_stable_across_frames() {
+        let mut bar = SubtitleBar::new(Rect::new(0, 0, 240, 80));
+        bar.set_text("one long caption that must wrap across several painted lines");
+        bar.set_max_lines(2);
+        let first = rust_widgets::widget::svg::render_to_svg(&mut bar);
+        let second = rust_widgets::widget::svg::render_to_svg(&mut bar);
+        assert_eq!(first, second);
+        assert!(bar.subtitle_wrap.borrow().is_some(), "the wrap cache was populated");
+        assert!(!rust_widgets::widget::svg::text_ink_boxes(&first).is_empty());
     }
 }

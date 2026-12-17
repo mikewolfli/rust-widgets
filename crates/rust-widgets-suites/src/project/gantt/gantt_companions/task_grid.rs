@@ -631,6 +631,23 @@ impl WidgetProperties for GanttTaskGrid {
     }
 }
 
+impl GanttTaskGrid {
+    /// Resolves a press/tap at `pos` against the header and the task rows.
+    fn press_at(&mut self, pos: Point) {
+        if let Some(column) = self.hit_header(pos) {
+            self.header_clicked.emit(column);
+            return;
+        }
+        if let Some(index) = self.hit_task(pos) {
+            self.selected = Some(index);
+            if let Some(task) = self.tasks.get(index) {
+                self.task_selected.emit(task.id.clone());
+            }
+            self.base.request_redraw();
+        }
+    }
+}
+
 impl EventHandler for GanttTaskGrid {
     fn handle_event(&mut self, event: &Event) {
         self.base.handle_event(event);
@@ -638,19 +655,9 @@ impl EventHandler for GanttTaskGrid {
             return;
         }
         match event {
-            Event::MousePress { pos, button: 1, .. } => {
-                if let Some(column) = self.hit_header(*pos) {
-                    self.header_clicked.emit(column);
-                    return;
-                }
-                if let Some(index) = self.hit_task(*pos) {
-                    self.selected = Some(index);
-                    if let Some(task) = self.tasks.get(index) {
-                        self.task_selected.emit(task.id.clone());
-                    }
-                    self.base.request_redraw();
-                }
-            }
+            Event::MousePress { pos, button: 1, .. } => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
             Event::Wheel { delta, .. } if delta.y != 0 => {
                 // The chart owns the offset while bound: the binding only mirrors chart → grid, so
                 // scrolling the replica here moved the rows and left the chart's lanes where they
@@ -883,6 +890,21 @@ mod tests {
         assert_eq!(grid.selected_index(), Some(1));
         let seen = seen.lock().map(|guard| guard.clone()).unwrap_or_default();
         assert_eq!(seen, alloc::vec![String::from("b")]);
+    }
+
+    /// A tap selects the task row under the finger and reports its id.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_selects_the_task_under_the_finger() {
+        let mut grid = GanttTaskGrid::new(Rect::new(0, 0, 200, 160));
+        grid.set_columns(alloc::vec![TaskColumn::new("Task", 120, HorizontalAlignment::Left)]);
+        grid.set_row_height(20);
+        grid.set_tasks(&[
+            GanttTask::new("a", "Alpha", 0, 1, 0),
+            GanttTask::new("b", "Beta", 0, 1, 0),
+        ]);
+        grid.handle_event(&Event::Tap { pos: Point::new(10, 18 + 20 + 5) });
+        assert_eq!(grid.selected_index(), Some(1));
     }
 
     /// A press in the header reports the column index under the pointer.

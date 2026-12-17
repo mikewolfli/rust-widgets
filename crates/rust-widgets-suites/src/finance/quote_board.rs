@@ -1322,7 +1322,7 @@ impl Widget for QuoteBoard {
 
 impl rust_widgets::event::EventHandler for QuoteBoard {
     fn handle_event(&mut self, event: &rust_widgets::event::Event) {
-        use rust_widgets::event::Event;
+        use rust_widgets::event::{key_codes, Event};
         // A disabled board must not emit `quote_hovered`/`quote_clicked` or move its selection
         // for a picture that is drawn as disabled; the same guard the K-line and volume panes
         // carry (FIN-8).
@@ -1360,6 +1360,54 @@ impl rust_widgets::event::EventHandler for QuoteBoard {
                         }
                         self.select(Some(index));
                     }
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap sorts the header column or selects the quote row under the contact.
+                if !self.sort_header_at(*pos) {
+                    if let Some(index) = self.row_at(pos.y) {
+                        if let Some(quote) = self.quotes.get(index) {
+                            self.quote_clicked.emit(quote.symbol.clone());
+                        }
+                        self.select(Some(index));
+                    }
+                }
+            }
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                // Navigation keys belong to the focused board only, matching the list controls.
+                match *key {
+                    key_codes::UP => {
+                        if !self.quotes.is_empty() {
+                            let next = self.selected.map_or(0, |index| index.saturating_sub(1));
+                            self.select(Some(next));
+                        }
+                    }
+                    key_codes::DOWN => {
+                        if !self.quotes.is_empty() {
+                            let next = self
+                                .selected
+                                .map_or(0, |index| (index + 1).min(self.quotes.len() - 1));
+                            self.select(Some(next));
+                        }
+                    }
+                    key_codes::HOME => {
+                        if !self.quotes.is_empty() {
+                            self.select(Some(0));
+                        }
+                    }
+                    key_codes::END => {
+                        if !self.quotes.is_empty() {
+                            self.select(Some(self.quotes.len() - 1));
+                        }
+                    }
+                    key_codes::ENTER => {
+                        if let Some(quote) = self.selected.and_then(|index| self.quotes.get(index))
+                        {
+                            self.quote_clicked.emit(quote.symbol.clone());
+                        }
+                    }
+                    _ => {}
                 }
             }
             Event::Wheel { delta, .. } if delta.y != 0 => {
@@ -2391,6 +2439,44 @@ mod tests {
         assert_eq!(board.hovered_index(), None, "the pointer no longer names a visible row");
     }
 
+    /// Arrow keys, Home/End and Enter navigate and activate the selected quote.
+    #[test]
+    fn keyboard_navigation_selects_and_activates_rows() {
+        use rust_widgets::event::{key_codes, FocusReason};
+
+        let mut board = QuoteBoard::new(Rect::new(0, 0, 640, 240));
+        board.set_quotes(fixtures::sample_quotes(4));
+
+        // An unfocused board must not consume navigation keys meant for another control.
+        board.handle_event(&Event::key_press(key_codes::DOWN, 0));
+        assert_eq!(board.selected_index(), None, "an unfocused board ignores arrows");
+
+        board.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        board.handle_event(&Event::key_press(key_codes::DOWN, 0));
+        assert_eq!(board.selected_index(), Some(0), "down from no selection picks row 0");
+        board.handle_event(&Event::key_press(key_codes::DOWN, 0));
+        assert_eq!(board.selected_index(), Some(1));
+        board.handle_event(&Event::key_press(key_codes::UP, 0));
+        assert_eq!(board.selected_index(), Some(0));
+        board.handle_event(&Event::key_press(key_codes::UP, 0));
+        assert_eq!(board.selected_index(), Some(0), "up clamps at the first row");
+        board.handle_event(&Event::key_press(key_codes::END, 0));
+        assert_eq!(board.selected_index(), Some(3));
+        board.handle_event(&Event::key_press(key_codes::DOWN, 0));
+        assert_eq!(board.selected_index(), Some(3), "down clamps at the last row");
+        board.handle_event(&Event::key_press(key_codes::HOME, 0));
+        assert_eq!(board.selected_index(), Some(0));
+
+        let clicks = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&clicks);
+        board.quote_clicked.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+        board.handle_event(&Event::key_press(key_codes::ENTER, 0));
+        assert_eq!(clicks.load(Ordering::SeqCst), 1, "Enter activates the selected quote");
+        assert_eq!(board.selected_symbol(), Some("SYM0"));
+    }
+
     /// Selecting a row emits its symbol, and selecting again does nothing.
     #[test]
     fn selection_emits_and_is_idempotent() {
@@ -2872,5 +2958,28 @@ mod tests {
         assert_eq!(board.sort(), QuoteSort::SymbolAscending);
 
         rust_widgets::core::set_default_text_direction(previous);
+    }
+
+    /// A touch tap selects a quote row and sorts a header column.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_sorts_a_header_and_selects_a_row() {
+        let mut board = QuoteBoard::new(Rect::new(0, 0, 640, 240));
+        board.set_quotes(fixtures::sample_quotes(5));
+        board.set_sortable_headers(true);
+        let count = Arc::new(AtomicUsize::new(0));
+        let sink = Arc::clone(&count);
+        board.quote_clicked.connect(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+        let first_row = board.first_row_y();
+        board.handle_event(&Event::tap(100, first_row + 1));
+        assert_eq!(count.load(Ordering::SeqCst), 1, "a tap on a row emits its symbol");
+        assert_eq!(board.selected_index(), Some(0), "and selects it");
+
+        board.set_columns(alloc::vec![QuoteColumn::Symbol]);
+        let before = board.sort();
+        board.handle_event(&Event::tap(20, 10));
+        assert_ne!(board.sort(), before, "a tap on a header sorts its column");
     }
 }

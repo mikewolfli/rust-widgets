@@ -206,6 +206,11 @@ pub struct TerminalView {
     /// A host that owns the PTY needs this to resize the remote terminal; without it the control
     /// reflowed its own grid while the process behind it kept writing to the old width.
     pub resized: Signal1<(u32, u32)>,
+    /// Emitted when the user asks for the find surface (`Ctrl+F`).
+    ///
+    /// The terminal cannot own a companion find bar, so it announces the request and the host opens
+    /// its `TerminalFindBar` with `open`.
+    pub find_requested: Signal1<()>,
 }
 
 impl TerminalView {
@@ -257,6 +262,7 @@ impl TerminalView {
             output_received: Signal1::new(),
             selection_changed: Signal1::new(),
             resized: Signal1::new(),
+            find_requested: Signal1::new(),
         }
     }
 
@@ -1380,6 +1386,11 @@ impl Widget for TerminalView {
                     CapabilityValue::UInt(v.1 as u64),
                 ])
             })),
+            "find_requested" => {
+                Some(EventSignalRef::mapped("find_requested", &self.find_requested, |_v| {
+                    CapabilityValue::Null
+                }))
+            }
             _ => None,
         }
     }
@@ -1628,6 +1639,11 @@ impl EventHandler for TerminalView {
                             self.base.request_redraw();
                             return;
                         }
+                        Some(rust_widgets::shortcut::Key::F) => {
+                            // Ctrl+F asks the host to open the find bar attached to this terminal.
+                            self.find_requested.emit(());
+                            return;
+                        }
                         Some(rust_widgets::shortcut::Key::Left) => {
                             self.input_cursor = self.input_cursor.saturating_sub(1);
                             if !shift {
@@ -1726,6 +1742,13 @@ impl EventHandler for TerminalView {
                     _ => { /* Other keys are not relevant */ }
                 }
             }
+            Event::ContextMenu { pos } => {
+                // A context-menu request over the output copies the selected text through the
+                // existing copy path; a request elsewhere leaves the selection alone.
+                if self.output_selection.is_some() && self.output_line_at(*pos).is_some() {
+                    self.copy_output();
+                }
+            }
             Event::MousePress { pos, button: 1, modifiers, .. } => {
                 let rect = self.geometry();
                 let row_top = rect.y + rect.height as i32 - self.output_row_height.max(1) - 6;
@@ -1771,9 +1794,102 @@ impl EventHandler for TerminalView {
                     self.recompute_output_selection();
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => {
+                // A tap is a completed contact: the same hit tests place the input caret,
+                // jump the scrollbar, or select the output line under the finger.
+                let rect = self.geometry();
+                let row_top = rect.y + rect.height as i32 - self.output_row_height.max(1) - 6;
+                if pos.y >= row_top {
+                    let font = effective_font(self.base.style());
+                    let prefix_width = self.prompt_advance(font);
+                    let click_x = pos.x - rect.x - 8 - prefix_width;
+                    let mut offset = 0i32;
+                    self.input_cursor = 0;
+                    for ch in self.input_line.chars() {
+                        let width = self.char_advance(ch, font);
+                        if click_x < offset + width / 2 {
+                            break;
+                        }
+                        offset += width;
+                        self.input_cursor += 1;
+                    }
+                    self.input_cursor = self.input_cursor.min(self.input_line.chars().count());
+                    self.selection_anchor = None;
+                    self.clear_output_selection();
+                    self.base.request_redraw();
+                    return;
+                }
+                if self.show_scrollbar && self.scrollbar_track_contains(*pos) {
+                    self.scroll_to_track(pos.y);
+                    return;
+                }
+                if let Some((line, row)) = self.output_line_at(*pos) {
+                    let character = if self.selection_mode == OutputSelectionMode::Characters {
+                        self.output_char_at(row, pos.x - rect.x - 8)
+                    } else {
+                        0
+                    };
+                    self.output_anchor = Some((line, character));
+                    self.output_head = Some((line, character));
+                    self.selecting_output = false;
+                    self.recompute_output_selection();
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                let rect = self.geometry();
+                let row_top = rect.y + rect.height as i32 - self.output_row_height.max(1) - 6;
+                if pos.y >= row_top {
+                    let font = effective_font(self.base.style());
+                    let prefix_width = self.prompt_advance(font);
+                    let click_x = pos.x - rect.x - 8 - prefix_width;
+                    let mut offset = 0i32;
+                    self.input_cursor = 0;
+                    for ch in self.input_line.chars() {
+                        let width = self.char_advance(ch, font);
+                        if click_x < offset + width / 2 {
+                            break;
+                        }
+                        offset += width;
+                        self.input_cursor += 1;
+                    }
+                    self.input_cursor = self.input_cursor.min(self.input_line.chars().count());
+                    self.selection_anchor = None;
+                    self.clear_output_selection();
+                    self.base.request_redraw();
+                    return;
+                }
+                if self.show_scrollbar && self.scrollbar_track_contains(*pos) {
+                    self.scroll_to_track(pos.y);
+                    return;
+                }
+                if let Some((line, row)) = self.output_line_at(*pos) {
+                    let character = if self.selection_mode == OutputSelectionMode::Characters {
+                        self.output_char_at(row, pos.x - rect.x - 8)
+                    } else {
+                        0
+                    };
+                    self.output_anchor = Some((line, character));
+                    self.output_head = Some((line, character));
+                    self.selecting_output = true;
+                    self.recompute_output_selection();
+                }
+            }
             // Double-clicking an output row selects the whole row; dragging has no other way to
             // say "this row, not the one above it".
             Event::MouseDoubleClick { pos, button: 1, .. } => {
+                if let Some((line, _row)) = self.output_line_at(*pos) {
+                    let length =
+                        self.lines.get(line).map(|l| strip_ansi(l).chars().count()).unwrap_or(0);
+                    self.output_anchor = Some((line, 0));
+                    self.output_head = Some((line, length));
+                    self.selecting_output = false;
+                    self.apply_output_selection(Some((line, line)));
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::DoubleTap { pos } => {
                 if let Some((line, _row)) = self.output_line_at(*pos) {
                     let length =
                         self.lines.get(line).map(|l| strip_ansi(l).chars().count()).unwrap_or(0);
@@ -1797,7 +1913,30 @@ impl EventHandler for TerminalView {
                     }
                 }
             }
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if self.selecting_output {
+                    if let Some((line, row)) = self.output_line_at(*pos) {
+                        let rect = self.geometry();
+                        let character = if self.selection_mode == OutputSelectionMode::Characters {
+                            self.output_char_at(row, pos.x - rect.x - 8)
+                        } else {
+                            0
+                        };
+                        self.output_head = Some((line, character));
+                        self.recompute_output_selection();
+                    }
+                }
+            }
             Event::MouseRelease { .. } => {
+                self.selecting_output = false;
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => {
+                self.selecting_output = false;
+            }
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
                 self.selecting_output = false;
             }
             Event::FocusLost => {
@@ -3637,6 +3776,89 @@ mod tests {
 
         terminal.handle_event(&Event::mouse_release(40, 16 + OUTPUT_LINE_HEIGHT, 1, 0));
         assert!(terminal.copy_output());
+    }
+
+    /// Ctrl+F announces the find request, and only while the terminal holds the keyboard.
+    #[test]
+    fn ctrl_f_requests_the_find_bar_when_focused() {
+        let mut terminal = TerminalView::new(Rect::new(0, 0, 500, 260));
+        let hits = Arc::new(Mutex::new(0usize));
+        let sink = hits.clone();
+        terminal.find_requested.connect(move |_| {
+            if let Ok(mut guard) = sink.lock() {
+                *guard += 1;
+            }
+        });
+        let primary = rust_widgets::shortcut::Modifiers::META.bits() as u32;
+        let key = rust_widgets::event::key_codes::F;
+
+        terminal.handle_event(&Event::key_press(key, primary));
+        assert_eq!(*hits.lock().unwrap(), 0, "an unfocused terminal ignores Ctrl+F");
+
+        terminal
+            .handle_event(&Event::FocusGained { reason: rust_widgets::event::FocusReason::Tab });
+        terminal.handle_event(&Event::key_press(key, primary));
+        assert_eq!(*hits.lock().unwrap(), 1, "Ctrl+F asks for the find surface");
+    }
+
+    /// A context-menu request over selected output copies it, and one outside does not.
+    #[test]
+    fn context_menu_over_the_output_copies_the_selection() {
+        let mut terminal = TerminalView::new(Rect::new(0, 0, 500, 260));
+        terminal.append_output("first line");
+        terminal.append_output("second line");
+        terminal.handle_event(&Event::mouse_press(40, 16, 1));
+        terminal.handle_event(&Event::mouse_move(40, 16 + OUTPUT_LINE_HEIGHT));
+        terminal.handle_event(&Event::mouse_release(40, 16 + OUTPUT_LINE_HEIGHT, 1, 0));
+        assert_eq!(terminal.output_selection(), Some((0, 1)));
+
+        // Outside the output body the request leaves the clipboard untouched.
+        rust_widgets::clipboard::ClipboardManager::set_text("sentinel");
+        terminal.handle_event(&Event::context_menu(40, 4));
+        assert_eq!(rust_widgets::clipboard::ClipboardManager::text(), "sentinel");
+
+        terminal.handle_event(&Event::context_menu(40, 16));
+        assert_eq!(rust_widgets::clipboard::ClipboardManager::text(), "first line\nsecond line");
+    }
+
+    /// A touch tap selects the row it hits and a touch drag extends it like the mouse.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_tap_and_drag_select_output_rows() {
+        let mut touched = TerminalView::new(Rect::new(0, 0, 500, 260));
+        touched.append_output("red first");
+        touched.append_output("second");
+        touched.append_output("third");
+
+        touched.handle_event(&Event::tap(40, 16));
+        assert_eq!(touched.output_selection(), Some((0, 0)), "a tap selects the row it hits");
+
+        let mut pressed = TerminalView::new(Rect::new(0, 0, 500, 260));
+        pressed.append_output("red first");
+        pressed.append_output("second");
+        pressed.append_output("third");
+        pressed.handle_event(&Event::mouse_press(40, 16, 1));
+        assert_eq!(
+            touched.output_selection(),
+            pressed.output_selection(),
+            "the tap selects the same row as a press"
+        );
+
+        touched.handle_event(&Event::touch_begin(40, 16, 1));
+        touched.handle_event(&Event::touch_move(40, 16 + OUTPUT_LINE_HEIGHT, 1));
+        assert_eq!(touched.output_selection(), Some((0, 1)), "a touch drag extends the range");
+        touched.handle_event(&Event::touch_end(40, 16 + OUTPUT_LINE_HEIGHT, 1));
+        assert!(!touched.selecting_output);
+
+        touched.handle_event(&Event::touch_begin(40, 16, 2));
+        touched.handle_event(&rust_widgets::event::translator::touch_cancel(Point::new(40, 16), 2));
+        assert!(!touched.selecting_output, "a cancelled contact clears the drag latch");
+        touched.handle_event(&Event::touch_move(40, 16 + OUTPUT_LINE_HEIGHT, 2));
+        assert_eq!(
+            touched.output_selection(),
+            Some((0, 0)),
+            "a cancelled drag does not extend the selection"
+        );
     }
 
     /// A double-click selects one row, and clearing reports the presence change.

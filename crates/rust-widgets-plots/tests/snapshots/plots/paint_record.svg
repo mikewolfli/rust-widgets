@@ -3,5 +3,5 @@
 <line x1="0" y1="147" x2="142" y2="52" stroke="#D62728" stroke-opacity="1.000" stroke-width="2.37" />
 <circle cx="178" cy="100" r="28.44" fill="#2CA02C" fill-opacity="0.627" stroke="none" />
 <polygon points="225,64 320,88 273,147" fill="#FF7F0E" fill-opacity="0.471" stroke="none" />
-<text x="7" y="68.48" fill="#1E1E1E" fill-opacity="1.000" font-size="11.85" font-family="sans-serif">record</text>
+<text x="7" y="68.48" fill="#1E1E1E" fill-opacity="1.000" font-size="11.85" font-family="serif">record</text>
 </svg>

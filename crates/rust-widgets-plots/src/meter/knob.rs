@@ -11,7 +11,7 @@ use rust_widgets::impl_draw_bridge;
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::{GenericSignal, Signal1};
 use rust_widgets::widget::capability::coercion::{
-    confirm_stored_float, expect_bool, expect_f64, expect_u32,
+    confirm_stored_float, expect_bool, expect_f64, expect_u32, normalize_key,
 };
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
 use rust_widgets::widget::capability::types::{CapabilityAccessError, CapabilityValue};
@@ -26,6 +26,43 @@ const SWEEP: f64 = std::f64::consts::PI * 1.5;
 /// Radius of the centre hub painted over the pointer pivot.
 const HUB_RADIUS: u32 = 4;
 
+/// How a [`Knob`] paints its pointer marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KnobMarkerStyle {
+    /// A thin radial line ending in a small dot (the historical pointer).
+    #[default]
+    Tick,
+    /// A filled triangle tapering toward the reading.
+    Triangle,
+    /// A filled dot at the pointer tip.
+    Dot,
+    /// A short, thick radial bar near the rim.
+    Nub,
+}
+
+impl KnobMarkerStyle {
+    /// The token published by the `marker_style` property.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tick => "tick",
+            Self::Triangle => "triangle",
+            Self::Dot => "dot",
+            Self::Nub => "nub",
+        }
+    }
+
+    /// Parses a published token.
+    pub fn from_token(token: &str) -> Option<Self> {
+        match normalize_key(token).as_str() {
+            "tick" => Some(Self::Tick),
+            "triangle" => Some(Self::Triangle),
+            "dot" => Some(Self::Dot),
+            "nub" => Some(Self::Nub),
+            _ => None,
+        }
+    }
+}
+
 /// A rotary knob with a face, pointer indicator and optional tick ring.
 pub struct Knob {
     base: BaseWidget,
@@ -35,6 +72,8 @@ pub struct Knob {
     inverted: bool,
     ticks: TickSpec,
     ticks_visible: bool,
+    total_angle: f64,
+    marker_style: KnobMarkerStyle,
     dragging: bool,
     /// Emitted with the new value whenever it changes.
     pub value_changed: Signal1<f64>,
@@ -55,6 +94,8 @@ impl Knob {
             inverted: false,
             ticks: TickSpec::default(),
             ticks_visible: true,
+            total_angle: SWEEP,
+            marker_style: KnobMarkerStyle::Tick,
             dragging: false,
             value_changed: Signal1::new(),
             knob_pressed: GenericSignal::new(),
@@ -100,6 +141,41 @@ impl Knob {
     /// Whether a pointer drag is active.
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// The angular span of the knob's scale in radians. Defaults to 270 degrees.
+    pub fn total_angle(&self) -> f64 {
+        self.total_angle
+    }
+
+    /// Sets the angular span of the knob's scale in radians.
+    ///
+    /// Non-finite, non-positive and larger-than-full-turn values are ignored. The pointer, the
+    /// tick ring and the pointer hit test all read this span.
+    pub fn set_total_angle(&mut self, angle: f64) {
+        if !angle.is_finite()
+            || angle <= 0.0
+            || angle > 2.0 * std::f64::consts::PI
+            || self.total_angle == angle
+        {
+            return;
+        }
+        self.total_angle = angle;
+        self.base.request_redraw();
+    }
+
+    /// How the pointer marker is painted.
+    pub fn marker_style(&self) -> KnobMarkerStyle {
+        self.marker_style
+    }
+
+    /// Sets the pointer marker style.
+    pub fn set_marker_style(&mut self, style: KnobMarkerStyle) {
+        if self.marker_style == style {
+            return;
+        }
+        self.marker_style = style;
+        self.base.request_redraw();
     }
 
     /// Updates the lower bound and re-clamps the value.
@@ -222,8 +298,8 @@ impl Knob {
     fn pointer_for(&self, fraction: f64) -> Point {
         let center = self.center();
         let radius = self.radius() as f32;
-        let angle =
-            (SWEEP_START as f32 + fraction as f32 * SWEEP as f32).rem_euclid(std::f32::consts::TAU);
+        let angle = (SWEEP_START as f32 + fraction as f32 * self.total_angle as f32)
+            .rem_euclid(std::f32::consts::TAU);
         let length = (radius * 0.72).max(1.0);
         Point::new(
             center.x + (angle.cos() * length).round() as i32,
@@ -245,11 +321,15 @@ impl Knob {
             return self.value;
         }
         let angle = dy.atan2(dx);
+        let sweep = self.total_angle;
+        if sweep <= 0.0 {
+            return self.value;
+        }
         let progress = (angle - SWEEP_START).rem_euclid(2.0 * std::f64::consts::PI);
-        let fraction = if progress <= SWEEP {
-            progress / SWEEP
+        let fraction = if progress <= sweep {
+            progress / sweep
         } else {
-            let to_end = progress - SWEEP;
+            let to_end = progress - sweep;
             let to_start = 2.0 * std::f64::consts::PI - progress;
             if to_start < to_end {
                 0.0
@@ -339,6 +419,8 @@ impl WidgetProperties for Knob {
             "tick_spacing" => Ok(CapabilityValue::Float(self.ticks.spacing)),
             "minor_per_major" => Ok(CapabilityValue::UInt(u64::from(self.ticks.minor_per_major))),
             "ticks_visible" => Ok(CapabilityValue::Bool(self.ticks_visible())),
+            "total_angle" => Ok(CapabilityValue::Float(self.total_angle())),
+            "marker_style" => Ok(CapabilityValue::String(self.marker_style().as_str().into())),
             _ => base_property_get(self, name),
         }
     }
@@ -398,6 +480,24 @@ impl WidgetProperties for Knob {
                 self.set_ticks_visible(expect_bool(value)?);
                 Ok(())
             }
+            "total_angle" => {
+                let requested = expect_f64(value)?;
+                if !requested.is_finite() {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                self.set_total_angle(requested);
+                confirm_stored_float(self.get("total_angle")?, requested)
+            }
+            "marker_style" => {
+                let CapabilityValue::String(token) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                let Some(style) = KnobMarkerStyle::from_token(&token) else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_marker_style(style);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -412,6 +512,8 @@ impl WidgetProperties for Knob {
             "tick_spacing",
             "minor_per_major",
             "ticks_visible",
+            "total_angle",
+            "marker_style",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -524,7 +626,7 @@ impl Draw for Knob {
             let tick_len = (ring_outer - ring_inner).max(1.0);
             let draw_tick = |context: &mut RenderContext, value: f64, length: f64| {
                 let fraction = self.value_to_fraction(value).clamp(0.0, 1.0);
-                let angle = (SWEEP_START + fraction * SWEEP) as f32;
+                let angle = (SWEEP_START + fraction * self.total_angle) as f32;
                 let (sin, cos) = angle.sin_cos();
                 let outer = Point::new(
                     center.x + (cos * ring_outer as f32).round() as i32,
@@ -550,8 +652,41 @@ impl Draw for Knob {
         context.draw_circle(center, face_radius, ink);
 
         let tip = self.pointer_tip();
-        context.draw_line_stroke(center, tip, accent, 2);
-        context.fill_circle(tip, 2, accent);
+        let dx = (tip.x - center.x) as f32;
+        let dy = (tip.y - center.y) as f32;
+        let length = (dx * dx + dy * dy).sqrt();
+        let (ux, uy) = if length > 0.0 { (dx / length, dy / length) } else { (1.0, 0.0) };
+        match self.marker_style {
+            KnobMarkerStyle::Tick => {
+                context.draw_line_stroke(center, tip, accent, 2);
+                context.fill_circle(tip, 2, accent);
+            }
+            KnobMarkerStyle::Triangle => {
+                let base_x = center.x as f32 + ux * (radius as f32 * 0.45);
+                let base_y = center.y as f32 + uy * (radius as f32 * 0.45);
+                let half = (radius as f32 * 0.12).max(2.0);
+                let left = Point::new(
+                    (base_x - uy * half).round() as i32,
+                    (base_y + ux * half).round() as i32,
+                );
+                let right = Point::new(
+                    (base_x + uy * half).round() as i32,
+                    (base_y - ux * half).round() as i32,
+                );
+                context.draw_path(&[tip, left, right], true, accent, true, 1);
+            }
+            KnobMarkerStyle::Dot => {
+                let dot_radius = (radius / 10).clamp(2, 6);
+                context.fill_circle(tip, dot_radius, accent);
+            }
+            KnobMarkerStyle::Nub => {
+                let inner_x = center.x as f32 + ux * (radius as f32 * 0.52);
+                let inner_y = center.y as f32 + uy * (radius as f32 * 0.52);
+                let inner = Point::new(inner_x.round() as i32, inner_y.round() as i32);
+                let width = (radius / 14).clamp(2, 6);
+                context.draw_line_stroke(inner, tip, accent, width);
+            }
+        }
         context.fill_circle(center, HUB_RADIUS, ink);
         super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
@@ -638,5 +773,78 @@ mod tests {
         knob.set_ticks_visible(false);
         let bare = rust_widgets::widget::svg::render_to_svg(&mut knob);
         assert!(bare.matches("<line").count() < svg.matches("<line").count());
+    }
+
+    #[test]
+    fn marker_style_defaults_to_tick_and_round_trips_tokens() {
+        let mut knob = Knob::new(Rect::new(0, 0, 80, 80));
+        assert_eq!(knob.marker_style(), KnobMarkerStyle::Tick);
+        assert_eq!(KnobMarkerStyle::Tick.as_str(), "tick");
+        assert_eq!(KnobMarkerStyle::from_token("triangle"), Some(KnobMarkerStyle::Triangle));
+        assert_eq!(KnobMarkerStyle::from_token("dot"), Some(KnobMarkerStyle::Dot));
+        assert_eq!(KnobMarkerStyle::from_token("nub"), Some(KnobMarkerStyle::Nub));
+        assert_eq!(KnobMarkerStyle::from_token("bogus"), None);
+        knob.set_marker_style(KnobMarkerStyle::Nub);
+        assert_eq!(knob.marker_style(), KnobMarkerStyle::Nub);
+    }
+
+    #[test]
+    fn total_angle_steers_the_pointer_ticks_and_hit_test() {
+        let mut knob = Knob::new(Rect::new(0, 0, 100, 100));
+        knob.set_range(0.0, 100.0);
+        assert!((knob.total_angle() - SWEEP).abs() < 1e-9);
+        knob.set_value(0.0);
+        let start_tip = knob.pointer_tip();
+        knob.set_value(50.0);
+        let default_mid = knob.pointer_tip();
+
+        knob.set_total_angle(SWEEP / 2.0);
+        assert!((knob.total_angle() - SWEEP / 2.0).abs() < 1e-9);
+        knob.set_value(0.0);
+        assert_eq!(knob.pointer_tip(), start_tip, "the origin angle is unchanged");
+        knob.set_value(50.0);
+        let narrowed_mid = knob.pointer_tip();
+        assert_ne!(default_mid, narrowed_mid, "the pointer follows the narrower scale");
+        let round_trip = knob.value_at_point(narrowed_mid);
+        assert!((round_trip - 50.0).abs() <= 1.0, "hit test agrees with the pointer: {round_trip}");
+
+        // Invalid spans are refused.
+        knob.set_total_angle(0.0);
+        knob.set_total_angle(-1.0);
+        knob.set_total_angle(f64::NAN);
+        knob.set_total_angle(2.0 * std::f64::consts::PI + 0.1);
+        assert!((knob.total_angle() - SWEEP / 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn marker_styles_paint_distinct_markers() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let styles = [
+            KnobMarkerStyle::Tick,
+            KnobMarkerStyle::Triangle,
+            KnobMarkerStyle::Dot,
+            KnobMarkerStyle::Nub,
+        ];
+        let mut rendered = rust_widgets::compat::Vec::new();
+        for style in styles {
+            let mut knob = Knob::new(Rect::new(0, 0, 120, 120));
+            knob.set_range(0.0, 100.0);
+            knob.set_value(40.0);
+            knob.set_ticks_visible(false);
+            knob.set_marker_style(style);
+            let svg = rust_widgets::widget::svg::render_to_svg(&mut knob);
+            if style == KnobMarkerStyle::Triangle {
+                assert!(svg.contains("<path"), "triangle marker is filled as a path: {svg}");
+            }
+            if style == KnobMarkerStyle::Dot {
+                assert!(!svg.contains("<line"), "dot marker draws no radial line: {svg}");
+            }
+            rendered.push(svg);
+        }
+        for i in 0..rendered.len() {
+            for j in (i + 1)..rendered.len() {
+                assert_ne!(rendered[i], rendered[j], "markers {i} and {j} must differ");
+            }
+        }
     }
 }

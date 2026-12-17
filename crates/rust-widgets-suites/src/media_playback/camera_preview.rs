@@ -1104,6 +1104,32 @@ impl Draw for CameraPreview {
     }
 }
 
+impl CameraPreview {
+    /// Handles a primary press at `pos`, shared by the mouse press and touch tap paths.
+    fn press_at(&mut self, pos: Point) {
+        if !self.geometry().contains_point(pos) {
+            return;
+        }
+        let rect = self.geometry();
+        // The overlay is painted only while the preview is active and controls are shown;
+        // a hit test that ignored `is_active` accepted clicks on buttons that were not drawn.
+        if self.is_active && self.show_controls {
+            if self.zoom_in_rect(rect).contains_point(pos) {
+                self.zoom_in();
+                return;
+            }
+            if self.zoom_out_rect(rect).contains_point(pos) {
+                self.zoom_out();
+                return;
+            }
+        }
+        // The press must land on the preview. Discarding the position meant a
+        // click anywhere in the window started or stopped the camera -- a
+        // side-effecting device action taken on an unrelated click.
+        self.toggle_preview();
+    }
+}
+
 impl EventHandler for CameraPreview {
     fn handle_event(&mut self, event: &Event) {
         // The base always sees the gesture: it arms `pressed`/`grabbed` on the press and emits
@@ -1113,27 +1139,11 @@ impl EventHandler for CameraPreview {
         if !self.base.is_enabled() {
             return;
         }
-        if let Event::MousePress { pos, button, .. } = event {
-            if *button != 1 || !self.geometry().contains_point(*pos) {
-                return;
-            }
-            let rect = self.geometry();
-            // The overlay is painted only while the preview is active and controls are shown;
-            // a hit test that ignored `is_active` accepted clicks on buttons that were not drawn.
-            if self.is_active && self.show_controls {
-                if self.zoom_in_rect(rect).contains_point(*pos) {
-                    self.zoom_in();
-                    return;
-                }
-                if self.zoom_out_rect(rect).contains_point(*pos) {
-                    self.zoom_out();
-                    return;
-                }
-            }
-            // The press must land on the preview. Discarding the position meant a
-            // click anywhere in the window started or stopped the camera -- a
-            // side-effecting device action taken on an unrelated click.
-            self.toggle_preview();
+        match event {
+            Event::MousePress { pos, button, .. } if *button == 1 => self.press_at(*pos),
+            #[cfg(feature = "touch")]
+            Event::Tap { pos } => self.press_at(*pos),
+            _ => {}
         }
     }
 }
@@ -1161,6 +1171,20 @@ mod tests {
 
         preview.handle_event(&Event::MousePress { pos: target, button: 1, modifiers: 0 });
         assert_eq!(preview.zoom_level(), 1.5, "now that it is painted, the button works");
+    }
+
+    /// A tap on the preview starts it just like a mouse press.
+    #[cfg(feature = "touch")]
+    #[test]
+    fn a_tap_on_the_preview_starts_it() {
+        let mut preview = CameraPreview::new(Rect::new(0, 0, 320, 240));
+        assert!(!preview.is_active());
+        preview.handle_event(&Event::Tap { pos: Point::new(160, 120) });
+        assert!(preview.is_active());
+        preview.handle_event(&Event::Tap { pos: Point::new(160, 120) });
+        assert!(!preview.is_active());
+        preview.handle_event(&Event::Tap { pos: Point::new(900, 900) });
+        assert!(!preview.is_active(), "a tap outside the preview changes nothing");
     }
 
     /// Both published names must resolve, and an unpublished one must not.

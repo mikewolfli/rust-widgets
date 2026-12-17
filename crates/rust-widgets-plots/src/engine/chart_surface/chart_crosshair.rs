@@ -178,8 +178,15 @@ impl ChartCrosshair {
     /// pointer move, so forcing `enabled` there undid `set_enabled(false)` on the next move. The
     /// position and data still track (the read-out signals are documented as not gated by
     /// `enabled`); only the paint is suppressed.
+    ///
+    /// A repeat call with the same anchor and data is a no-op: a pointer that has not left the
+    /// pixel has nothing new to draw, so it must not mark a chart dirty again.
     pub fn show_at_data(&mut self, point: Point, data: (f64, f64)) {
         let moved = self.point != Some(point);
+        let data_changed = self.data != Some(data);
+        if !moved && !data_changed {
+            return;
+        }
         self.point = Some(point);
         self.data = Some(data);
         if moved {

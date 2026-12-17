@@ -4,6 +4,8 @@
 //! Trading curve item: OHLC bars and candlesticks in the engine layer, with no
 //! dependency on the finance suite.
 
+use std::cell::RefCell;
+
 use rust_widgets::core::Color;
 
 use crate::engine::item::PlotItem;
@@ -67,6 +69,17 @@ pub enum TradingStyle {
     Candlestick,
 }
 
+/// Cached finite samples, times and bar half width for the current revision.
+#[derive(Default)]
+struct TradingCache {
+    revision: Option<u64>,
+    finite: Vec<OhlcSample>,
+    times: Vec<f64>,
+    bar_half: f64,
+    #[cfg(test)]
+    rebuilds: usize,
+}
+
 /// A trading item drawing OHLC bars or candlesticks at each sample time.
 pub struct TradingItem {
     title: String,
@@ -78,6 +91,9 @@ pub struct TradingItem {
     bar_width: f64,
     line_width: f32,
     dirty: DirtyFlag,
+    /// Bumped by every setter whose output reaches the draw or bounds paths.
+    revision: u64,
+    cache: RefCell<TradingCache>,
 }
 
 impl TradingItem {
@@ -93,13 +109,42 @@ impl TradingItem {
             bar_width: 0.6,
             line_width: 1.0,
             dirty: DirtyFlag::new(),
+            revision: 0,
+            cache: RefCell::new(TradingCache::default()),
+        }
+    }
+
+    /// Marks the item dirty and advances the cache revision.
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.mark();
+    }
+
+    /// Ensures the cached finite samples, times and bar half width are current.
+    fn ensure_cache(&self) {
+        let mut guard = self.cache.borrow_mut();
+        let cache = &mut *guard;
+        if cache.revision == Some(self.revision) {
+            return;
+        }
+        cache.finite.clear();
+        cache.finite.extend(self.samples.iter().copied().filter(OhlcSample::is_finite));
+        cache.times.clear();
+        for sample in &cache.finite {
+            cache.times.push(sample.time);
+        }
+        cache.bar_half = category_half_width(&cache.times, self.bar_width);
+        cache.revision = Some(self.revision);
+        #[cfg(test)]
+        {
+            cache.rebuilds += 1;
         }
     }
 
     /// Replaces the samples.
     pub fn set_samples(&mut self, samples: Vec<OhlcSample>) {
         self.samples = samples;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// The samples.
@@ -110,7 +155,7 @@ impl TradingItem {
     /// Sets the rendering style.
     pub fn set_style(&mut self, style: TradingStyle) {
         self.style = style;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Builder helper for the rendering style.
@@ -122,29 +167,25 @@ impl TradingItem {
     /// Sets the colour for bullish (close >= open) bars.
     pub fn set_up_color(&mut self, color: Color) {
         self.up_color = color;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the colour for bearish (close < open) bars.
     pub fn set_down_color(&mut self, color: Color) {
         self.down_color = color;
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the bar width fraction (`0.05..=1.0` of sample spacing).
     pub fn set_bar_width(&mut self, fraction: f64) {
         self.bar_width = if fraction.is_finite() { fraction.clamp(0.05, 1.0) } else { 0.6 };
-        self.dirty.mark();
+        self.touch();
     }
 
     /// Sets the stroke width in pixels.
     pub fn set_line_width(&mut self, width: f32) {
         self.line_width = if width.is_finite() { width.max(0.1) } else { 1.0 };
-        self.dirty.mark();
-    }
-
-    fn finite_samples(&self) -> Vec<OhlcSample> {
-        self.samples.iter().copied().filter(OhlcSample::is_finite).collect()
+        self.touch();
     }
 
     fn draw_candlestick(
@@ -224,22 +265,23 @@ impl PlotItem for TradingItem {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
-        self.dirty.mark();
+        self.touch();
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let finite = self.finite_samples();
-        if finite.is_empty() {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        if cache.finite.is_empty() {
             return None;
         }
-        let times: Vec<f64> = finite.iter().map(|s| s.time).collect();
-        let half = category_half_width(&times, self.bar_width);
-        let first = finite.first()?;
+        let half = cache.bar_half;
+        let first = cache.finite.first()?;
         let mut min_x = first.time - half;
         let mut max_x = first.time + half;
         let mut min_y = first.range().0;
         let mut max_y = first.range().1;
-        for sample in &finite {
+        for sample in &cache.finite {
             min_x = min_x.min(sample.time - half);
             max_x = max_x.max(sample.time + half);
             let (low, high) = sample.range();
@@ -257,23 +299,29 @@ impl PlotItem for TradingItem {
         }
     }
 
+    fn legend_color(&self) -> Option<Color> {
+        Some(self.up_color)
+    }
+
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let finite = self.finite_samples();
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let finite = &guard.finite;
         if finite.is_empty() {
             return None;
         }
         let mut min_t = f64::INFINITY;
         let mut max_t = f64::NEG_INFINITY;
-        for sample in &finite {
+        for sample in finite {
             min_t = min_t.min(sample.time);
             max_t = max_t.max(sample.time);
         }
         let tolerance = ((max_t - min_t).abs() * 0.1).max(0.5);
         let mut best: Option<(OhlcSample, f64)> = None;
-        for sample in finite {
+        for &sample in finite {
             let distance = (sample.time - x).abs();
             if best.is_none_or(|(_, current)| distance < current) {
                 best = Some((sample, distance));
@@ -300,16 +348,17 @@ impl PlotItem for TradingItem {
         if !self.visible {
             return;
         }
-        let finite = self.finite_samples();
-        if finite.is_empty() {
+        self.ensure_cache();
+        let guard = self.cache.borrow();
+        let cache = &*guard;
+        if cache.finite.is_empty() {
             return;
         }
-        let times: Vec<f64> = finite.iter().map(|s| s.time).collect();
-        let half = category_half_width(&times, self.bar_width);
+        let half = cache.bar_half;
         if !half.is_finite() || half <= 0.0 {
             return;
         }
-        for sample in finite {
+        for &sample in &cache.finite {
             let color = if sample.is_bullish() { self.up_color } else { self.down_color };
             match self.style {
                 TradingStyle::Ohlc => self.draw_ohlc(sample, half, color, mapper, ctx),
@@ -423,5 +472,39 @@ mod tests {
         assert_eq!(OhlcSample::new(1.0, 1.0, 0.0, 3.0, 2.0).range(), (0.0, 3.0));
         item.set_samples(Vec::new());
         assert!(item.bounding_rect().is_none());
+    }
+
+    #[test]
+    fn cache_reuses_samples_and_invalidates_on_setters() {
+        let mut item = TradingItem::new(
+            "prices",
+            vec![
+                OhlcSample::new(2.0, 3.0, 7.0, 2.0, 6.0),
+                OhlcSample::new(5.0, 6.0, 8.0, 4.0, 4.5),
+                OhlcSample::new(8.0, 4.5, 5.5, 1.0, 5.0),
+            ],
+        );
+        let map = mapper();
+        let mut first = MemoryChartContext::default();
+        item.draw(&map, &mut first);
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+        let mut second = MemoryChartContext::default();
+        item.draw(&map, &mut second);
+        assert_eq!(first.commands, second.commands);
+        assert_eq!(item.cache.borrow().rebuilds, 1, "unchanged redraw reuses cached samples");
+        assert!(item.bounding_rect().is_some());
+        assert!(item.tooltip(2.0, 0.0).is_some());
+        assert_eq!(item.cache.borrow().rebuilds, 1);
+
+        item.set_bar_width(0.5);
+        let _ = item.bounding_rect();
+        assert_eq!(item.cache.borrow().rebuilds, 2);
+        item.set_samples(vec![OhlcSample::new(1.0, 1.0, 3.0, 0.5, 2.0)]);
+        let bounds = item.bounding_rect().expect("updated bounds");
+        assert_eq!(item.cache.borrow().rebuilds, 3);
+        assert!(bounds.1 == 0.5);
+        let mut third = MemoryChartContext::default();
+        item.draw(&map, &mut third);
+        assert_ne!(third.commands, first.commands);
     }
 }

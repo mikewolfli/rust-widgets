@@ -44,7 +44,7 @@ pub use counter::Counter;
 #[cfg(feature = "meter")]
 pub use dial_needle::{DialNeedle, NeedleStyle};
 #[cfg(feature = "meter")]
-pub use knob::Knob;
+pub use knob::{Knob, KnobMarkerStyle};
 #[cfg(feature = "meter")]
 pub use range_gauge::RangeGauge;
 #[cfg(feature = "meter")]

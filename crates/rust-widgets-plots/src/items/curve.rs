@@ -14,8 +14,8 @@ use crate::engine::types::ChartContext;
 
 pub use super::symbols::MarkerSymbol;
 use super::util::{
-    bounds_from_points, finite_points, is_finite_point, map_inside, point_tooltip, with_alpha,
-    BoundsAccumulator, DirtyFlag,
+    finite_points, is_finite_point, map_inside, point_tooltip, with_alpha, BoundsAccumulator,
+    DirtyFlag,
 };
 
 /// Drawing style of a [`CurveItem`].
@@ -79,6 +79,8 @@ struct CurveCache {
     rings: Vec<Vec<Point>>,
     line_runs: Vec<Vec<Vec<Point>>>,
     polygon_scratch: Vec<(f64, f64)>,
+    bounds_revision: Option<u64>,
+    bounds: Option<(f64, f64, f64, f64)>,
 }
 
 /// A 2D curve item with selectable rendering style, optional baseline fill and an
@@ -95,6 +97,7 @@ pub struct CurveItem {
     baseline_color: Option<Color>,
     symbol: MarkerSymbol,
     symbol_size: f32,
+    show_symbols: bool,
     fitter: Option<Box<dyn CurveFitter>>,
     downsample: Option<DownsamplePolicy>,
     dirty: DirtyFlag,
@@ -145,6 +148,7 @@ impl CurveItem {
             baseline_color: None,
             symbol: MarkerSymbol::Circle,
             symbol_size: 5.0,
+            show_symbols: false,
             fitter: None,
             downsample: Some(DownsamplePolicy::default()),
             dirty: DirtyFlag::new(),
@@ -180,6 +184,12 @@ impl CurveItem {
     /// Builder helper that sets the symbol diameter.
     pub fn with_symbol_size(mut self, size: f32) -> Self {
         self.set_symbol_size(size);
+        self
+    }
+
+    /// Builder helper that overlays symbols on line-like styles.
+    pub fn with_show_symbols(mut self, show: bool) -> Self {
+        self.set_show_symbols(show);
         self
     }
 
@@ -309,6 +319,20 @@ impl CurveItem {
         self.touch();
     }
 
+    /// Enables or disables symbol markers drawn on top of line-like styles.
+    ///
+    /// Defaults to `false`; [`CurveStyle::Dots`] and [`CurveStyle::Symbols`] always draw
+    /// their markers regardless of this switch.
+    pub fn set_show_symbols(&mut self, show: bool) {
+        self.show_symbols = show;
+        self.touch();
+    }
+
+    /// Whether symbols are overlaid on line-like styles.
+    pub fn show_symbols(&self) -> bool {
+        self.show_symbols
+    }
+
     /// Attaches or removes a curve fitter.
     pub fn set_fitter(&mut self, fitter: Option<Box<dyn CurveFitter>>) {
         self.fitter = fitter;
@@ -398,6 +422,53 @@ impl CurveItem {
 
     fn fill_color(&self) -> Color {
         self.baseline_color.unwrap_or_else(|| with_alpha(self.color, 64))
+    }
+
+    /// Returns the data-space bounds, recomputed only when the revision changes.
+    fn cached_bounds(&self) -> Option<(f64, f64, f64, f64)> {
+        let mut guard = self.cache.borrow_mut();
+        let cache = &mut *guard;
+        if cache.bounds_revision == Some(self.revision) {
+            return cache.bounds;
+        }
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        let mut any = false;
+        let mut first_x = 0.0;
+        let mut last_x = 0.0;
+        for &(x, y) in &self.points {
+            if !is_finite_point((x, y)) {
+                continue;
+            }
+            if !any {
+                first_x = x;
+            }
+            last_x = x;
+            any = true;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        let bounds = if any {
+            let base = (min_x, min_y, max_x - min_x, max_y - min_y);
+            if let Some(baseline) = self.baseline.filter(|value| value.is_finite()) {
+                let mut accumulator = BoundsAccumulator::new();
+                accumulator.add_rect(base.0, base.1, base.2, base.3);
+                accumulator.add_point(first_x, baseline);
+                accumulator.add_point(last_x, baseline);
+                accumulator.finish()
+            } else {
+                Some(base)
+            }
+        } else {
+            None
+        };
+        cache.bounds = bounds;
+        cache.bounds_revision = Some(self.revision);
+        bounds
     }
 
     /// Rebuilds the fitted segments and pixel geometry when their keys changed.
@@ -619,18 +690,7 @@ impl PlotItem for CurveItem {
     }
 
     fn bounding_rect(&self) -> Option<(f64, f64, f64, f64)> {
-        let finite = finite_points(&self.points);
-        let base = bounds_from_points(&finite)?;
-        let Some(baseline) = self.baseline.filter(|value| value.is_finite()) else {
-            return Some(base);
-        };
-        let first_x = finite.first().map(|p| p.0).unwrap_or(base.0);
-        let last_x = finite.last().map(|p| p.0).unwrap_or(base.0 + base.2);
-        let mut bounds = BoundsAccumulator::new();
-        bounds.add_rect(base.0, base.1, base.2, base.3);
-        bounds.add_point(first_x, baseline);
-        bounds.add_point(last_x, baseline);
-        bounds.finish()
+        self.cached_bounds()
     }
 
     fn legend_label(&self) -> Option<&str> {
@@ -639,6 +699,10 @@ impl PlotItem for CurveItem {
         } else {
             Some(&self.title)
         }
+    }
+
+    fn legend_color(&self) -> Option<rust_widgets::core::Color> {
+        Some(self.color)
     }
 
     fn tooltip(&self, x: f64, y: f64) -> Option<String> {
@@ -668,16 +732,25 @@ impl PlotItem for CurveItem {
                     self.draw_baseline_fill(fill, ctx);
                     let runs = cache.line_runs.get(index).map(Vec::as_slice).unwrap_or(&[]);
                     self.draw_line_runs(runs, ctx);
+                    if self.show_symbols {
+                        self.draw_points(&cache.segments[index], mapper, ctx);
+                    }
                 }
             }
             CurveStyle::Sticks => {
                 for segment in &cache.segments {
                     self.draw_sticks(segment, mapper, ctx);
+                    if self.show_symbols {
+                        self.draw_points(segment, mapper, ctx);
+                    }
                 }
             }
             CurveStyle::HorizontalSticks => {
                 for segment in &cache.segments {
                     self.draw_horizontal_sticks(segment, mapper, ctx);
+                    if self.show_symbols {
+                        self.draw_points(segment, mapper, ctx);
+                    }
                 }
             }
             CurveStyle::ClosedLoop => {
@@ -686,6 +759,9 @@ impl PlotItem for CurveItem {
                     let ring = cache.rings.get(index).map(Vec::as_slice).unwrap_or(&[]);
                     let runs = cache.line_runs.get(index).map(Vec::as_slice).unwrap_or(&[]);
                     self.draw_closed_loop(segment, ring, runs, mapper, ctx);
+                    if self.show_symbols {
+                        self.draw_points(segment, mapper, ctx);
+                    }
                 }
             }
             CurveStyle::Dots | CurveStyle::Symbols => {
@@ -747,6 +823,7 @@ impl std::fmt::Debug for CurveItem {
             .field("baseline_color", &self.baseline_color)
             .field("symbol", &self.symbol)
             .field("symbol_size", &self.symbol_size)
+            .field("show_symbols", &self.show_symbols)
             .field("has_fitter", &self.fitter.is_some())
             .finish()
     }
@@ -968,6 +1045,18 @@ mod tests {
         let mut fourth = MemoryChartContext::default();
         item.draw(&map, &mut fourth);
         assert_eq!(calls.get(), 2, "set_points invalidates the cached segments");
+    }
+
+    #[test]
+    fn bounding_rect_cache_tracks_revision() {
+        let mut item = CurveItem::new("c", vec![(1.0, 2.0), (4.0, 7.0), (8.0, 3.0)]);
+        assert_eq!(item.bounding_rect(), Some((1.0, 2.0, 7.0, 5.0)));
+        assert_eq!(item.bounding_rect(), Some((1.0, 2.0, 7.0, 5.0)));
+        assert_eq!(item.cache.borrow().bounds_revision, Some(item.revision));
+        item.set_baseline(Some(0.0));
+        assert_eq!(item.bounding_rect(), Some((1.0, 0.0, 7.0, 7.0)));
+        item.set_points(vec![(2.0, 3.0), (6.0, 5.0)]);
+        assert_eq!(item.bounding_rect(), Some((2.0, 0.0, 4.0, 5.0)));
     }
 
     #[test]

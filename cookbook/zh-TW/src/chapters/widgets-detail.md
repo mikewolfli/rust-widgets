@@ -2880,8 +2880,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 
 ### KanbanCardView (`kanban_card_view`)
 
-![kanban_card_view (dark)](../images/kanban_card_view.svg)
-
 看板欄中的真實卡片控制項：標題、描述、標籤、負責人、完成狀態與就地編輯。卡片必須是真正可編輯控制項時使用；`KanbanBoard` 持有放置與拖曳狀態，本控制項持有一張卡片的內容與編輯生命週期。
 
 **屬性.** 除共享屬性外共 7 項：`title`: String · `description`: String · `done`: Bool · `tags`: StringList · `assignee`: String · `draggable`: Bool · `editing`: Bool (唯讀) — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -2895,8 +2893,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 **別名.** `kanban_card_control`
 
 ### KanbanColumnHeader (`kanban_column_header`)
-
-![kanban_column_header (dark)](../images/kanban_column_header.svg)
 
 看板欄的真實表頭：標題、卡片數、WIP 上限、摺疊與就地重新命名。放在 `KanbanBoard` 欄上方；表頭持有自己的重新命名與摺疊狀態，並回報 `column_renamed`、`column_collapsed_changed` 與 `add_card_requested`。
 
@@ -2912,8 +2908,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 
 ### DiffFileList (`diff_file_list`)
 
-![diff_file_list (dark)](../images/diff_file_list.svg)
-
 差異檢視器旁的多檔案選擇器：路徑清單，帶選擇模式與啟用/選擇訊號。比較由檢視器持有；本控制項只選擇檢視器應顯示哪個路徑。
 
 **屬性.** 除共享屬性外共 4 項：`files`: StringList · `file_count`: UInt (唯讀) · `selected_path`: String (唯讀) · `selection_mode`: Enum (`single` | `multi` | `extended` | `none`) — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -2927,8 +2921,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 **別名.** `diff_files`
 
 ### Swatch (`swatch`)
-
-![swatch (dark)](../images/swatch.svg)
 
 顏色控制項共享的可選色格網格，帶選中索引與啟用/選擇訊號。目前顏色由對話框或選擇器持有；色格持有調色盤與選擇狀態，因此把 `swatch_selected` 接到擁有者的顏色屬性。
 
@@ -2944,8 +2936,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 
 ### FilterRow (`filter_row`)
 
-![filter_row (dark)](../images/filter_row.svg)
-
 每欄一個編輯器、發布該列過濾條件與即時旗標的控制項。用於表格旁的緊湊多欄過濾；模型由表格或網格持有，本列只產生條件。
 
 **屬性.** 除共享屬性外共 4 項：`columns`: StringList · `conditions`: StringList · `operator`: Enum (`contains` | `equals` | `starts_with` | `ends_with` | `not_contains` | `equals_number` | `greater_than` | `greater_or_equal` | `less_than` | `less_or_equal`) · `live`: Bool — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -2959,8 +2949,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 **別名.** `filter_bar`
 
 ### Legend (`legend`)
-
-![legend (dark)](../images/legend.svg)
 
 圖表與畫布宿主的可勾選序列鍵：條目、方向、位置與點擊/切換訊號。圖表持有序列資料；圖例持有哪些序列可見，因此把 `series_toggled` 轉給圖表的可見性狀態。
 
@@ -2976,8 +2964,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 
 ### ChartTooltip (`chart_tooltip`)
 
-![chart_tooltip (dark)](../images/chart_tooltip.svg)
-
 跟隨指標、承載圖表序列值的浮泡，帶錨點、偏移、跟隨旗標與內容列。圖表透過 `show_at` 定位它；工具提示只持有文字與可見性。
 
 **屬性.** 除共享屬性外共 4 項：`anchor`: NumberList · `offset`: NumberList · `follow_pointer`: Bool · `content`: StringList — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -2991,8 +2977,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 **別名.** `tooltip_bubble`
 
 ### TooltipManager (`tooltip_manager`)
-
-![tooltip_manager (dark)](../images/tooltip_manager.svg)
 
 把懸停轉換為延遲工具提示的宿主管線：延遲、持續時間、跟隨指標與最大寬度，並帶顯示/隱藏索引。多個控制項共享提示時序時，為一個子樹使用一個管理器；單個控制項仍可用自己的 `tooltip` 屬性。
 
@@ -3008,8 +2992,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 
 ### ZoomPanController (`zoom_pan_controller`)
 
-![zoom_pan_controller (dark)](../images/zoom_pan_controller.svg)
-
 影像檢視的縮放、平移與感興趣區域狀態，帶縮放模式、上下限與變化訊號。多個控制項必須共享同一檢視變換時使用；影像檢視負責繪製，控制器持有變換。
 
 **屬性.** 除共享屬性外共 6 項：`zoom_level`: Float · `pan_offset`: NumberList · `zoom_mode`: Enum (`free` | `fit_width` | `fit_height` | `original`) · `min_zoom`: Float · `max_zoom`: Float · `roi`: Rect — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -3023,8 +3005,6 @@ Material 風格模態底部面板，高度可設定、帶動畫呈現與拖曳�
 **別名.** `zoom_pan`
 
 ### ToastHost (`toast_host`)
-
-![toast_host (dark)](../images/toast_host.svg)
 
 toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預設時長、錨點、堆疊方向與溢出策略。toast 數量必須限流時使用；堆疊負責繪製，宿主決定哪些 toast 能存活到進入堆疊。
 
@@ -3040,8 +3020,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 
 ### TileLoader (`tile_loader`)
 
-![tile_loader (dark)](../images/tile_loader.svg)
-
 地圖檢視的瓦片尋址、快取與載入結果：URL 模板、縮放範圍、瓦片尺寸、快取上限與載入成功/失敗訊號。地圖檢視持有一個並索取 URL；宿主執行請求並呼叫 `deliver_tile`。
 
 **屬性.** 除共享屬性外共 6 項：`url_template`: String · `min_zoom`: UInt · `max_zoom`: UInt · `tile_size`: UInt · `cache_limit`: UInt · `cache_size`: UInt (唯讀) — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -3055,8 +3033,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 **別名.** `map_tile_loader`
 
 ### ZoomControl (`zoom_control`)
-
-![zoom_control (dark)](../images/zoom_control.svg)
 
 地圖旁的三按鈕縮放列：縮放級別、上下限與 `zoom_requested` 訊號。地圖持有該列並套用請求；如果地圖也回報縮放變化，不要讓該列直接修改地圖縮放。
 
@@ -3072,8 +3048,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 
 ### ScaleBar (`scale_bar`)
 
-![scale_bar (dark)](../images/scale_bar.svg)
-
 地圖的公制或英制距離圖例，由每像素公尺數計算。地圖持有並更新換算；該列只負責繪製圖例。
 
 **屬性.** 除共享屬性外共 3 項：`meters_per_pixel`: Float · `units`: Enum (`metric` | `imperial`) · `style`: Enum (`plain` | `boxed`) — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -3087,8 +3061,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 **別名.** `map_scale_bar`
 
 ### Compass (`compass`)
-
-![compass (dark)](../images/compass.svg)
 
 可點擊的方位盤，點擊時請求正北朝上，並回報自身方位。用於可旋轉地圖之上；地圖持有方位並回應 `reset_north_requested`。
 
@@ -3104,8 +3076,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 
 ### TimelineAxis (`timeline_axis`)
 
-![timeline_axis (dark)](../images/timeline_axis.svg)
-
 日期/數值軸，支援像素換算、刻度密度、縮放與刻度變化回報。甘特圖持有一個並使用 `pixel_to_date`/`date_to_pixel`；宿主也可以在圖表旁再放一個以共享同一對應。
 
 **屬性.** 除共享屬性外共 6 項：`tick_density`: UInt · `date_format`: Enum (`numeric` | `iso`) · `zoom_level`: Float · `range`: NumberList (唯讀) · `range_start`: Int · `range_end`: Int — 外加五個共享屬性 `enabled`、`visible`、`tooltip`、`geometry`、`a11y_role`。
@@ -3119,8 +3089,6 @@ toast 堆疊前的有界、會過期佇列：最大可見、最大排隊、預�
 **別名.** `gantt_timeline_axis`
 
 ### DependencyEditor (`dependency_editor`)
-
-![dependency_editor (dark)](../images/dependency_editor.svg)
 
 甘特圖的可編輯前置/後繼邊，帶新增/移除/選擇訊號、命中測試與連線幾何。甘特圖持有一個並可從任務同步相依；編輯器持有邊清單與驗證。
 
