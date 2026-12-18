@@ -293,6 +293,7 @@ impl WidgetProperties for Toast {
             "level" => Ok(CapabilityValue::String(toast_level_token(self.level).to_string())),
             "ttl_ms" => Ok(CapabilityValue::UInt(self.ttl_ms as u64)),
             "dismissible" => Ok(CapabilityValue::Bool(self.dismissible)),
+            "action_label" => Ok(match self.action_label() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -329,12 +330,20 @@ impl WidgetProperties for Toast {
                 }
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            "action_label" => {
+                match value {
+                    CapabilityValue::Null => self.set_action_label(None::<String>),
+                    CapabilityValue::String(text) => self.set_action_label(Some(text)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["message", "level", "ttl_ms", "dismissible", BASE_PROPERTY_NAMES]
+        property_names_of!["message", "level", "ttl_ms", "dismissible",  "action_label",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `toast` publishes.

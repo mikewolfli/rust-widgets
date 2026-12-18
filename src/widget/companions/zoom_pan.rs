@@ -656,6 +656,7 @@ impl WidgetProperties for ZoomPanController {
             // published as the two scalars every pair-shaped value in this crate uses.
             "content_width" => Ok(CapabilityValue::UInt(u64::from(self.content_size.width))),
             "content_height" => Ok(CapabilityValue::UInt(u64::from(self.content_size.height))),
+            "step" => Ok(CapabilityValue::Float(self.step() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -712,6 +713,10 @@ impl WidgetProperties for ZoomPanController {
                 self.set_content_size(Size::new(self.content_size.width, height));
                 Ok(())
             }
+            "step" => {
+                let step = crate::widget::capability::coercion::expect_f32(value)?;
+                if self.set_step(step) { Ok(()) } else { Err(CapabilityAccessError::OutOfRange) }
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -725,6 +730,7 @@ impl WidgetProperties for ZoomPanController {
             "roi",
             "content_width",
             "content_height",
+            "step",
             BASE_PROPERTY_NAMES
         ]
     }

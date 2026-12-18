@@ -59,7 +59,7 @@ fi
 
 echo ""
 echo "[runtime] building the shared library so the check measures the current source"
-rw_run_bounded 900 cargo build --lib --no-default-features --features desktop >/dev/null 2>&1 || {
+rw_cargo_cached 900 build --lib --no-default-features --features desktop >/dev/null 2>&1 || {
   echo "❌ runtime half: could not build the shared library" >&2
   exit 1
 }

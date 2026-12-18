@@ -1279,6 +1279,7 @@ impl WidgetProperties for DateTimeEdit {
             "maximum" => Ok(CapabilityValue::String(self.maximum_datetime().to_string())),
             "calendar_open" => Ok(CapabilityValue::Bool(self.calendar_open())),
             "spin_buttons" => Ok(CapabilityValue::Bool(self.spin_buttons())),
+            "special_value_text" => Ok(match self.special_value_text() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -1321,6 +1322,14 @@ impl WidgetProperties for DateTimeEdit {
                 self.set_spin_buttons(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "special_value_text" => {
+                match value {
+                    CapabilityValue::Null => self.set_special_value_text(None),
+                    CapabilityValue::String(text) => self.set_special_value_text(Some(text)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1336,6 +1345,7 @@ impl WidgetProperties for DateTimeEdit {
             "maximum",
             "calendar_open",
             "spin_buttons",
+            "special_value_text",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -787,6 +787,7 @@ impl WidgetProperties for NavigationDrawer {
                 Some(index) => CapabilityValue::UInt(index as u64),
                 None => CapabilityValue::Null,
             }),
+            "side" => Ok(CapabilityValue::String(match self.side() { DrawerSide::Start => "start", DrawerSide::End => "end" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -848,6 +849,16 @@ impl WidgetProperties for NavigationDrawer {
                     Ok(())
                 }
             },
+            "side" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "start" => DrawerSide::Start,
+                    "end" => DrawerSide::End,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_side(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -862,6 +873,7 @@ impl WidgetProperties for NavigationDrawer {
             "panel_width",
             "selected_index",
             "modal",
+            "side",
             BASE_PROPERTY_NAMES
         ]
     }

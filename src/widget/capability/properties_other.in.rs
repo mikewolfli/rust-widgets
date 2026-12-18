@@ -25,6 +25,13 @@ macro_rules! impl_properties_other {
             PropertySchema::new("always_on_top", PropertyValueKind::Bool, true, true),
             PropertySchema::new("decorated", PropertyValueKind::Bool, true, true),
             PropertySchema::new("icon", PropertyValueKind::String, true, true),
+            #[cfg(device_profile)]
+            PropertySchema::enumerated(
+                "material",
+                true,
+                true,
+                &["none", "window_chrome", "sidebar", "content_under"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -130,6 +137,10 @@ macro_rules! impl_properties_other {
             PropertySchema::new("inlay_hints_enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("show_inline_diff", PropertyValueKind::Bool, true, true),
             PropertySchema::new("undo_redo_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("diff_baseline", PropertyValueKind::String, true, true),
+            PropertySchema::new("inline_suggestion", PropertyValueKind::String, true, true),
+            PropertySchema::new("title", PropertyValueKind::String, true, true),
+            PropertySchema::enumerated("line_ending", true, true, &["lf", "crlf"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -148,6 +159,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("indeterminate", PropertyValueKind::Bool, true, true),
             PropertySchema::new("queueing", PropertyValueKind::Bool, true, true),
             PropertySchema::new("swipe_to_dismiss", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("progress", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -328,6 +340,7 @@ macro_rules! impl_properties_other {
             PropertySchema::enumerated("lane_mode", true, true, &["row", "lane_packed"]),
             PropertySchema::new("animate_entry", PropertyValueKind::Bool, true, true),
             PropertySchema::new("auto_time_step", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("now", PropertyValueKind::Int, true, true),
         ];
 
         // `CommandPalette` is a queryable command list: the filtered result set,
@@ -356,6 +369,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("group_by_category", PropertyValueKind::Bool, true, true),
             PropertySchema::new("show_hints", PropertyValueKind::Bool, true, true),
             PropertySchema::new("empty_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("hint_text", PropertyValueKind::String, true, true),
         ];
 
         // `NotificationCenter` publishes its unread state and selection, and the item list as
@@ -464,6 +478,7 @@ macro_rules! impl_properties_other {
                 true,
                 &crate::widget::special_widgets::grid::GRID_CELL_SCHEMA,
             ),
+            PropertySchema::new("page_rows", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -717,6 +732,32 @@ macro_rules! impl_properties_other {
             PropertySchema::new("command_limit", PropertyValueKind::UInt, true, true),
             PropertySchema::new("pan_enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("zoom_enabled", PropertyValueKind::Bool, true, true),
+            // The cursor shape the control requests while hovered (RW-33); `Null` keeps the
+            // drawing-surface default, while an explicit token overrides it until a pan wins.
+            PropertySchema::enumerated(
+                "cursor_icon",
+                true,
+                true,
+                &[
+                    "default",
+                    "pointer",
+                    "text",
+                    "crosshair",
+                    "move",
+                    "not_allowed",
+                    "resize_horizontal",
+                    "resize_vertical",
+                    "resize_nw_se",
+                    "resize_ne_sw",
+                    "grab",
+                    "grabbing",
+                    "wait",
+                    "progress",
+                    "help",
+                    "zoom_in",
+                    "zoom_out",
+                ],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -761,6 +802,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("shimmer", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("animated", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -776,6 +818,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("icon_text", PropertyValueKind::String, true, true),
             PropertySchema::new("mini", PropertyValueKind::Bool, true, true),
             PropertySchema::new("hide_on_scroll", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("extended_label", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -791,6 +834,13 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_items", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated(
+                "label_behavior",
+                true,
+                true,
+                &["always", "selected_only", "never"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -808,6 +858,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("panel_width", PropertyValueKind::UInt, true, true),
             PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
             PropertySchema::new("selected_index", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated("side", true, true, &["start", "end"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -924,6 +975,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("max_colors", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("selected_index", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1077,10 +1129,12 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            #[cfg(feature = "image")]
             PropertySchema::new("frame_interval_ms", PropertyValueKind::UInt, true, true),
             PropertySchema::new("icon", PropertyValueKind::String, true, true),
             PropertySchema::new("rtl_mirror", PropertyValueKind::Bool, true, true),
             PropertySchema::new("scale_factor", PropertyValueKind::Float, true, true),
+            PropertySchema::enumerated("state", true, true, &["normal", "disabled", "selected"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1110,6 +1164,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("prompt", PropertyValueKind::String, true, true),
             PropertySchema::new("collapse_offset", PropertyValueKind::Float, true, true),
             PropertySchema::new("back_button_text", PropertyValueKind::String, true, true),
+            PropertySchema::enumerated("title_mode", true, true, &["text", "widget"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1143,6 +1198,14 @@ macro_rules! impl_properties_other {
             PropertySchema::new("double_month", PropertyValueKind::Bool, true, true),
             PropertySchema::new("min_nights", PropertyValueKind::UInt, true, true),
             PropertySchema::new("max_nights", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("minimum_date", PropertyValueKind::String, true, true),
+            PropertySchema::new("maximum_date", PropertyValueKind::String, true, true),
+            PropertySchema::enumerated(
+                "first_day_of_week",
+                true,
+                true,
+                &["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1153,6 +1216,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("selected", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated("label_mode", true, true, &["icon_and_label", "icon_only"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1183,6 +1247,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("action_text", PropertyValueKind::String, true, true),
             PropertySchema::new("dismiss_threshold", PropertyValueKind::Float, true, true),
+            PropertySchema::new("leading_action_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("trailing_action_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1208,6 +1274,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("show_viewfinder", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("scan_interval", PropertyValueKind::UInt, true, true),
         ];
         // ── Small display controls ────────────────────────────────────────
 
@@ -1254,6 +1321,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("hand_shading", PropertyValueKind::Bool, true, true),
             PropertySchema::new("show_numerals", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated("hour_format", true, true, &["h12", "h24"]),
         ];
 
         // ── macOS (desktop) component set ───────────────────────────────
@@ -1547,6 +1615,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("step", PropertyValueKind::Float, true, true),
         ];
 
         /// Bounded, expiring toast queue (`COMP-12`).

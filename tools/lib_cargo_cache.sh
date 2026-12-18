@@ -152,9 +152,26 @@ _rw_source_digest() {
   # about a verdict is lost by skipping this cache. Keep this list in step with the
   # "not source" entries in `.gitignore`; a new cache directory left out of it is a
   # per-step cost, not a correctness bug.
+  # Hash only build inputs. The earlier version walked every file in the tree, including
+  # `docs/`, `cookbook/`, `.github/`, `skills/` and the gate scripts themselves. That made
+  # every documentation or tooling edit invalidate the whole cache and re-run dozens of
+  # unchanged cargo steps, and it made each cache lookup hash tens of megabytes of prose
+  # and books. `docs/` and `cookbook/` can never affect a cargo verdict; the few root
+  # documents some tests transcribe are listed explicitly.
+  #
+  # Kept in the key: manifests/lockfiles/build script/config, all Rust sources and
+  # fixtures (`src`, `crates`, `examples`, `tests`, `benches`, `demo`), embedded language
+  # data, committed snapshots, and the crate's declared `tools/*.rs` targets.
   local list
-  list="$(find . \( -name target -o -name .git -o -name .venv -o -name .xwin-cache \) -prune \
-    -o -type f -print 2>/dev/null | LC_ALL=C sort)"
+  list="$({
+    find src crates examples tests benches demo language snapshots \
+      -name target -prune -o -type f -print 2>/dev/null
+    find tools -maxdepth 1 -type f -name '*.rs' -print 2>/dev/null
+    for file in Cargo.toml Cargo.lock build.rs rustfmt.toml clippy.toml \
+      .cargo/config.toml README.md README.zh-CN.md CHANGELOG.md docs/MIGRATION_GUIDE.md; do
+      [ -f "$file" ] && printf '%s\n' "$file"
+    done
+  } | LC_ALL=C sort)"
   {
     # The names are part of the digest, so a rename invalidates the key even when no
     # byte of content changed.
@@ -198,15 +215,18 @@ _rw_digest_stream() {
 # caller down its uncached path, which is why the first version never cached anything. Ending on a
 # `printf` makes the status depend only on the printf.
 _rw_cache_key() {
-  local toolchain
+  local toolchain nightly_toolchain
   # `rustc -Vv` rather than `cargo -V`: the compiler is what produces the artifacts.
   # Bounded: this runs on every `rw_cargo_cached` call, so an unbounded probe here would
   # hang every gate that uses the cache (principle #58).
   toolchain="$(rw_run_bounded 120 rustc -Vv 2>/dev/null | tr '\n' ' ')"
+  # A `+nightly` invocation (Redox's `-Z build-std`) uses a different compiler than the
+  # default `rustc`; keying only the default would replay a result after a nightly bump.
+  nightly_toolchain="$(rw_run_bounded 120 rustc +nightly -Vv 2>/dev/null | tr '\n' ' ')"
   # The cargo binary is part of the identity: a different one can resolve a
   # different compiler, wrapper or default profile even when `rustc -Vv` matches.
   local argv_digest
-  argv_digest="$(printf '%s\n%s\n%s\n' "$RW_CACHE_CARGO" "$toolchain" "$*" | _rw_digest_stream)"
+  argv_digest="$(printf '%s\n%s\n%s\n%s\n' "$RW_CACHE_CARGO" "$toolchain" "$nightly_toolchain" "$*" | _rw_digest_stream)"
   local environment_digest
   environment_digest="$(_rw_environment_digest)"
   local source_digest
@@ -305,5 +325,59 @@ rw_cargo_cached() {
   mv "$tmp_out" "$entry.out"
   mv "$tmp_err" "$entry.err"
   printf '%s\n' "$status" > "$entry.status"
+  return "$status"
+}
+
+# rw_cargo_cached_failure <seconds> <extended-regex> <cargo args…>
+#
+# For a gate whose *expected* verdict is a compile failure it then inspects (the
+# compile-fail probe in `check_view_platform_gate.sh`). `rw_cargo_cached` never stores a
+# non-zero result because a normal gate's failure can be transient; here the failure IS
+# the answer, but only when the output matches the caller's regex. A failure that does
+# not match is run again next time and never replayed as the expected verdict.
+rw_cargo_cached_failure() {
+  local budget="${1:-900}"
+  local pattern="${2:-}"
+  shift 2 || true
+  if [ "$#" -eq 0 ] || [ -z "$pattern" ]; then
+    echo "rw_cargo_cached_failure: usage: <seconds> <regex> <cargo args…>" >&2
+    return 2
+  fi
+  if [ "$RW_GATE_NO_CACHE" = "1" ]; then
+    rw_run_bounded "$budget" "$RW_CACHE_CARGO" "$@"
+    return $?
+  fi
+  local key
+  if ! key="$(_rw_cache_key "$@")"; then
+    echo "rw_cargo_cached_failure: could not compute a cache key; running uncached" >&2
+    rw_run_bounded "$budget" "$RW_CACHE_CARGO" "$@"
+    return $?
+  fi
+  local slug entry
+  slug="$(printf '%s' "$key" | tr '\n' '-')-expect-failure"
+  entry="$RW_CACHE_DIR/$slug"
+  if [ -f "$entry.status" ]; then
+    [ -f "$entry.out" ] && cat "$entry.out"
+    [ -f "$entry.err" ] && cat "$entry.err" >&2
+    local cached_status
+    cached_status="$(cat "$entry.status")"
+    echo "  (expected cargo failure reused from cache: $RW_CACHE_CARGO $*)" >&2
+    return "$cached_status"
+  fi
+  mkdir -p "$RW_CACHE_DIR"
+  local tmp_out tmp_err
+  tmp_out="$(mktemp "$RW_CACHE_DIR/.pending-out.XXXXXX")"
+  tmp_err="$(mktemp "$RW_CACHE_DIR/.pending-err.XXXXXX")"
+  local status=0
+  rw_run_bounded "$budget" "$RW_CACHE_CARGO" "$@" >"$tmp_out" 2>"$tmp_err" || status=$?
+  cat "$tmp_out"
+  cat "$tmp_err" >&2
+  if [ "$status" -ne 0 ] && grep -Eq -- "$pattern" "$tmp_out" "$tmp_err"; then
+    mv "$tmp_out" "$entry.out"
+    mv "$tmp_err" "$entry.err"
+    printf '%s\n' "$status" > "$entry.status"
+  else
+    rm -f "$tmp_out" "$tmp_err"
+  fi
   return "$status"
 }

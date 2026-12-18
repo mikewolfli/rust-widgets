@@ -441,6 +441,7 @@ impl WidgetProperties for ModalBottomSheet {
             "visible" => Ok(CapabilityValue::Bool(self.is_sheet_visible())),
             "sheet_height" => Ok(CapabilityValue::UInt(u64::from(self.sheet_height.unwrap_or(0)))),
             "animated" => Ok(CapabilityValue::Bool(self.is_animated())),
+            "title" => Ok(CapabilityValue::String(self.title().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -466,12 +467,16 @@ impl WidgetProperties for ModalBottomSheet {
                 self.set_animated(expect_bool(value)?);
                 Ok(())
             }
+            "title" => {
+                self.set_title(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["visible", "sheet_height", "animated", BASE_PROPERTY_NAMES]
+        property_names_of!["visible", "sheet_height", "animated",  "title",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `modal_bottom_sheet` publishes.

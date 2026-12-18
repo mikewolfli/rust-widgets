@@ -757,8 +757,8 @@ impl WidgetProperties for RangeSlider {
                 Ok(CapabilityValue::String(text_direction_to_str(self.direction()).to_string()))
             }
             "active_handle" => Ok(CapabilityValue::Bool(self.active_handle())),
-            "lower_value" => Ok(CapabilityValue::Float(self.lower_value() as f64)),
-            "upper_value" => Ok(CapabilityValue::Float(self.upper_value() as f64)),
+            "lower_value" => Ok(CapabilityValue::Float(self.lower_value())),
+            "upper_value" => Ok(CapabilityValue::Float(self.upper_value())),
             _ => base_property_get(self, name),
         }
     }

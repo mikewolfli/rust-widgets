@@ -377,6 +377,7 @@ impl WidgetProperties for SkeletonLoader {
             "shape" => Ok(CapabilityValue::String(skeleton_shape_to_str(self.shape()).to_string())),
             "text_line_rows" => Ok(CapabilityValue::UInt(u64::from(self.text_line_rows()))),
             "shimmer" => Ok(CapabilityValue::Bool(self.shimmer())),
+            "animated" => Ok(CapabilityValue::Bool(self.is_animated())),
             _ => base_property_get(self, name),
         }
     }
@@ -399,12 +400,16 @@ impl WidgetProperties for SkeletonLoader {
                 self.set_shimmer(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "animated" => {
+                self.set_animated(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["active", "shape", "text_line_rows",  "shimmer",BASE_PROPERTY_NAMES]
+        property_names_of!["active", "shape", "text_line_rows",  "shimmer", "animated",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `skeleton_loader` publishes.

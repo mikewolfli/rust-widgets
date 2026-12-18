@@ -1115,6 +1115,7 @@ impl WidgetProperties for MaterialNavigationRail {
         match name {
             "selected_index" => Ok(CapabilityValue::UInt(self.selected() as u64)),
             "selected" => Ok(CapabilityValue::UInt(self.selected() as u64)),
+            "label_mode" => Ok(CapabilityValue::String(match self.label_mode() { NavigationRailLabelMode::IconAndLabel => "icon_and_label", NavigationRailLabelMode::IconOnly => "icon_only" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1129,12 +1130,22 @@ impl WidgetProperties for MaterialNavigationRail {
                 self.set_selected(crate::widget::capability::coercion::expect_usize(value)?);
                 Ok(())
             }
+            "label_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "icon_and_label" => NavigationRailLabelMode::IconAndLabel,
+                    "icon_only" => NavigationRailLabelMode::IconOnly,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_label_mode(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["selected_index",  "selected",BASE_PROPERTY_NAMES]
+        property_names_of!["selected_index",  "selected", "label_mode",BASE_PROPERTY_NAMES]
     }
 }
 

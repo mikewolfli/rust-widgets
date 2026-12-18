@@ -2246,15 +2246,15 @@ dependencies = [
 
 [[package]]
 name = "rust-widgets-font"
-version = "4.6.0"
+version = "4.6.1"
 
 [[package]]
 name = "rust-widgets-icons"
-version = "4.6.0"
+version = "4.6.1"
 
 [[package]]
 name = "rust-widgets-plots"
-version = "4.6.0"
+version = "4.6.1"
 dependencies = [
  "log",
  "rust_widgets",
@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "rust_widgets"
-version = "4.6.0"
+version = "4.6.1"
 dependencies = [
  "chrono",
  "cocoa",

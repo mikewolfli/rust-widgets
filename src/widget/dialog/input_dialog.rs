@@ -753,9 +753,10 @@ impl WidgetProperties for InputDialog {
             "int_step" => Ok(CapabilityValue::Int(self.int_step())),
             "current_item" => Ok(CapabilityValue::UInt(self.current_item() as u64)),
             "dropdown_open" => Ok(CapabilityValue::Bool(self.is_dropdown_open())),
-            "double_step" => Ok(CapabilityValue::Float(self.double_step() as f64)),
+            "double_step" => Ok(CapabilityValue::Float(self.double_step())),
             "line_count" => Ok(CapabilityValue::UInt(self.line_count() as u64)),
             "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
+            "double_decimals" => Ok(CapabilityValue::UInt(u64::from(self.double_decimals()))),
             _ => base_property_get(self, name),
         }
     }
@@ -839,6 +840,11 @@ impl WidgetProperties for InputDialog {
                 self.set_modal(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "double_decimals" => {
+                let decimals = u8::try_from(crate::widget::capability::coercion::expect_u32(value)?).map_err(|_| CapabilityAccessError::OutOfRange)?;
+                self.set_double_decimals(decimals);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -857,6 +863,7 @@ impl WidgetProperties for InputDialog {
             "double_step",
             "line_count",
             "modal",
+            "double_decimals",
             BASE_PROPERTY_NAMES
         ]
     }

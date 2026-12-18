@@ -490,6 +490,7 @@ impl WidgetProperties for SplashScreen {
             },
             "auto_hide_on_finish" => Ok(CapabilityValue::Bool(self.auto_hide_on_finish())),
             "min_display_ms" => Ok(CapabilityValue::UInt(self.min_display_ms() as u64)),
+            "skip_text" => Ok(CapabilityValue::String(self.skip_text().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -544,6 +545,10 @@ impl WidgetProperties for SplashScreen {
                 self.set_min_display_ms(crate::widget::capability::coercion::expect_u32(value)?);
                 Ok(())
             }
+            "skip_text" => {
+                self.set_skip_text(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -557,6 +562,7 @@ impl WidgetProperties for SplashScreen {
             "logo",
             "auto_hide_on_finish",
             "min_display_ms",
+            "skip_text",
             BASE_PROPERTY_NAMES
         ]
     }

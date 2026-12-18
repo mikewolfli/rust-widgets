@@ -117,5 +117,6 @@ src/widget/misc_widgets/barcode_scanner.rs      B-tint: the letterbox/scrim, one
 src/widget/misc_widgets/bezier_curve_editor.rs  B-tint: the canvas gutter, one shade
 src/widget/misc_widgets/drop_zone.rs            B-tint: the rejected-state band, one shade
 src/widget/special_widgets/canvas/widget.rs     B-tint: the canvas gutter, one shade
+src/widget/companions/swipe_actions.rs          B-tint: the hairline separator between adjacent swipe action cells, one shade
 
 crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs    B-tint: the chrome bands, one shade each

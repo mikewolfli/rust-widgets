@@ -83,6 +83,263 @@ PROP_NAMES_FN = re.compile(r"\bfn\s+property_names\s*\(\s*&self\s*\)\s*->\s*&'st
 
 SCALAR_KINDS = {"Bool", "Int", "UInt", "Float", "Number", "String", "Enum", "Color"}
 
+# Setters that write the same state an existing writable property already carries under a
+# different spelling. The first candidate present in the control's schema wins.
+ALIAS_PROPERTIES = {
+    "format": ("value_format",),
+    "elide_mode": ("elide", "elide_mode"),
+    "utc_offset_minutes": ("utc_offset",),
+    "align": ("align_items", "align"),
+    "justify": ("justify_content", "justify"),
+    "behavior": ("floating_label_behavior",),
+    "stroke_color": ("stroke_rgba",),
+    "reorder_handles": ("show_reorder_handles",),
+    "visibility_checkboxes": ("show_visibility_checkboxes",),
+    "bar_visible": ("show_bar",),
+    "cancel_button_visible": ("show_cancel_button",),
+    "placement": ("arrow_direction",),
+    "platform_bridged": ("native",),
+    "vertical": ("orientation",),
+    "shortcut_key": ("shortcut",),
+    "wrap": ("wrapping", "loop_wrap", "wrap"),
+    "query_silent": ("query",),
+    "num": ("text",),
+    "selected": ("selected_preset", "selected"),
+    "selected_silent": ("selected_preset", "selected"),
+    "filter": ("filter_text", "filter"),
+    "error": ("error_text",),
+    "error_text": ("error",),
+    "helper_text": ("helper",),
+    "undo_limit": ("undo_stack_limit",),
+    "hex": ("hex_rgba",),
+    "initial": ("color", "current_color"),
+    "zoom": ("zoom_level",),
+    "enabled_state": ("enabled",),
+    "autoplay": ("autoplay_interval",),
+    "sidebar": ("sidebar_urls",),
+    "default_button_option": ("default_button",),
+    "icon_enum": ("icon", "icon_name"),
+    "minimum_datetime": ("minimum",),
+    "maximum_datetime": ("maximum",),
+    "scroll_offset": ("scroll_offset", "scroll_row"),
+}
+
+# Runtime interaction / focus / host-reported state that the event loop or host owns.
+RUNTIME_STATE_STATE = {
+    "hovered",
+    "pressed",
+    "focused",
+    "focused_header",
+    "focused_item",
+    "focused_row",
+    "editing",
+    "composition",
+    "clipboard_has_text",
+    "recent_menu_open",
+    "dead_key",
+    "current_file",
+    "last_replaced",
+    "active_action",
+    "active_sub_window",
+    "current_section",
+    "current_widget",
+    "selected_time",
+    "selection_modifier",
+    "step_state",
+    "read",
+    "display_month",
+    "display_page",
+    "current_month",
+    "today",
+    "goto_text",
+    "search_query",
+    "search_replacement",
+    "visible_lines",
+    "link_mode",
+    "window_state",
+}
+
+# Per-item / per-row / per-column model mutations that need an index/id.
+ITEM_PREFIXES = (
+    "item_",
+    "tab_",
+    "column_",
+    "row_",
+    "segment_",
+    "section_",
+    "entry_",
+    "node_",
+    "page_",
+    "pane_",
+    "polygon_",
+    "group_",
+    "mark",
+    "badge",
+    "category_collapsed",
+    "property_",
+    "sort_indicator",
+    "sort_role",
+    "key_tip",
+    "frame_delay",
+    "buffer_language",
+    "layer_visible",
+    "sub_window_",
+    "cell_",
+    "nav_item_",
+    "expanded",
+    "body_height",
+    "button_text",
+)
+
+# Setters that inject/link child widgets, companions, callbacks, validators or resource handles.
+CHILD_TOKENS = (
+    "widget",
+    "_id",
+    "callback",
+    "handler",
+    "delegate",
+    "registry",
+    "validator",
+    "completer",
+    "decoder",
+    "highlighter",
+    "bridge",
+    "provider",
+    "factory",
+    "listener",
+    "observer",
+    "predicate",
+    "model",
+    "source",
+    "target",
+    "child",
+    "icon",
+    "pixels",
+    "drawer",
+    "bottom_sheet",
+    "snackbar",
+    "fab",
+    "speed_dial",
+    "footer",
+    "navigation_rail",
+    "nav_body",
+    "series",
+)
+
+LIST_SUFFIXES = (
+    "actions",
+    "tabs",
+    "items",
+    "rows",
+    "columns",
+    "sections",
+    "segments",
+    "options",
+    "suggestions",
+    "chords",
+    "keys",
+    "spans",
+    "strokes",
+    "markers",
+    "frames",
+    "images",
+    "avatars",
+    "tints",
+    "ratios",
+    "header_labels",
+    "hidden_columns",
+    "sort_specs",
+    "extra_header_rows",
+    "month_names",
+    "weekday_names",
+    "ampm_labels",
+    "disabled_dates",
+    "quick_access",
+    "leading_items",
+    "trailing_items",
+    "leading_actions",
+    "trailing_actions",
+    "context_tabs",
+    "custom_colors",
+    "recent_colors",
+    "recent_searches",
+    "system_fonts",
+    "font_weights",
+    "sample_texts",
+    "conflicting_sequences",
+    "read_only_spans",
+    "inlay_hints",
+    "code_lenses",
+    "extra_selections",
+    "buttons",
+    "allowed_areas",
+    "items_rich",
+    "accepted_formats",
+    "mru",
+    "sidebar_actions",
+)
+
+COMPOSITE_TOKENS = (
+    "range",
+    "viewport",
+    "content_size",
+    "margins",
+    "insets",
+    "bounds",
+    "rect",
+    "point",
+    "size",
+    "geometry",
+    "path",
+    "polygon",
+    "transform",
+    "center",
+    "condition",
+    "filter_expr",
+    "query",
+    "config",
+    "options",
+    "history",
+    "bookmarks",
+    "pixmap",
+    "image",
+    "watermark",
+    "decorations",
+    "background",
+    "search_options",
+    "timing",
+    "physics",
+    "match_report",
+    "counts",
+    "calendar",
+    "easing",
+    "insets",
+    "column_width",
+    "row_height",
+    "ratio",
+    "ratios",
+    "detail_height",
+    "header",
+    "pagination",
+    "hsva",
+    "option",
+    "page",
+    "content",
+    "spans",
+    "caret",
+    "date",
+    "time",
+    "menu",
+    "cursor",
+    "font",
+    "separator",
+    "scroll_bar",
+    "scroll_position",
+    "scroll_offset",
+    "area",
+)
+
+
 # Setters whose property exists but whose value is a runtime reference rather than a state a
 # designer can express. BLUE30 §1.2 exit A requires the designer semantics to stand, and a child /
 # parent id is meaningful only to the running tree.
@@ -230,14 +487,56 @@ def parse_constructor_structs() -> dict[str, str]:
     return result
 
 
+def resolve_struct_files() -> dict[str, set[pathlib.Path]]:
+    """Choose the source files that belong to each registered control's struct.
+
+    A short struct name can belong to two unrelated types (`special_widgets::chip::Chip`
+    and `input_companions::Chip`, for example). The census walks constructors by short
+    name, so merging every `impl Chip` across the tree attributes methods from the
+    unregistered companion to the registered control. When more than one file defines
+    the type, keep only the defining file that actually implements `Widget` (the
+    registered control); controls whose impls are split across submodules keep their
+    existing union because their struct name is unique.
+    """
+    definitions: dict[str, set[pathlib.Path]] = {}
+    widget_impls: dict[str, set[pathlib.Path]] = {}
+    for path in sorted(SRC.rglob("*.rs")):
+        text = strip_comments(path.read_text())
+        for match in re.finditer(r"\bpub\s+(?:struct|enum)\s+([A-Z][A-Za-z0-9_]*)\b", text):
+            definitions.setdefault(match.group(1), set()).add(path)
+        for match in re.finditer(r"\bimpl(?:\s*<[^>]*>)?\s+Widget\s+for\s+([A-Z][A-Za-z0-9_]*)\s*\{", text):
+            widget_impls.setdefault(match.group(1), set()).add(path)
+    resolved: dict[str, set[pathlib.Path]] = {}
+    for name, files in definitions.items():
+        if len(files) > 1:
+            chosen = files & widget_impls.get(name, set())
+            if chosen:
+                resolved[name] = chosen
+                continue
+        resolved[name] = set()
+    return resolved
+
+
+def struct_file_allowed(path: pathlib.Path, chosen: set[pathlib.Path]) -> bool:
+    if not chosen:
+        return True
+    if path in chosen:
+        return True
+    # Submodule impls beside the defining file belong to the same type.
+    return any(parent in path.parents for parent in chosen)
+
+
 def parse_struct_setters() -> dict[str, set[str]]:
     """Map struct name to its inherent `pub fn set_*` methods, following `Deref`."""
+    resolved = resolve_struct_files()
     setters: dict[str, set[str]] = {}
     deref: dict[str, str] = {}
     for path in sorted(SRC.rglob("*.rs")):
         text = strip_comments(path.read_text())
         for match in IMPL.finditer(text):
             struct = match.group(2)
+            if not struct_file_allowed(path, resolved.get(struct, set())):
+                continue
             body = brace_block(text, text.index("{", match.end() - 1))
             found = PUB_SET.findall(body)
             if found:
@@ -277,11 +576,14 @@ def parse_property_names() -> dict[str, set[str]]:
     decides whether `set_foo` resolves to a property. A name can be declared in a table and still
     be absent here; publishing a command for it would answer `UnknownCommand`.
     """
+    resolved = resolve_struct_files()
     names: dict[str, set[str]] = {}
     for path in sorted(SRC.rglob("*.rs")):
         text = strip_comments(path.read_text())
         for match in PROP_NAMES_IMPL.finditer(text):
             struct = match.group(1)
+            if not struct_file_allowed(path, resolved.get(struct, set())):
+                continue
             body = brace_block(text, text.index("{", match.end() - 1))
             function = re.search(r"\bfn\s+property_names\s*\(\s*&self\s*\)[^{]*\{", body)
             if not function:
@@ -295,6 +597,16 @@ def parse_property_names() -> dict[str, set[str]]:
                 found.update(("enabled", "visible", "tooltip", "geometry", "a11y_role"))
             if found:
                 names.setdefault(struct, set()).update(found)
+    # A tuple newtype (`CupertinoSwitch(pub Switch)`) forwards its property contract to the
+    # inner control, so the forwarded names belong to the wrapper too.
+    wrappers: dict[str, str] = {}
+    for path in sorted(SRC.rglob("*.rs")):
+        text = strip_comments(path.read_text())
+        for wrapper, inner in TUPLE_STRUCT.findall(text):
+            wrappers.setdefault(wrapper, inner)
+    for wrapper, inner in wrappers.items():
+        if inner in names:
+            names.setdefault(wrapper, set()).update(names[inner])
     return names
 
 
@@ -323,46 +635,30 @@ def classify(
                 "command would answer UnknownCommand",
             )
         return "C", f"property `{suffix}` is {kind}, not a scalar the designer writes as one value"
-    if any(token in suffix for token in ("style", "theme")):
-        return "D", "theme/style channel, not a scalar property"
-    if any(
-        token in suffix
-        for token in (
-            "registry",
-            "handler",
-            "callback",
-            "delegate",
-            "factory",
-            "provider",
-            "listener",
-            "observer",
-            "callback",
-            "_fn",
-            "model",
-            "source",
-            "target",
+    if suffix in ALIAS_PROPERTIES:
+        for candidate in ALIAS_PROPERTIES[suffix]:
+            target = properties.get(candidate)
+            if target is not None and target[1]:
+                return "C", f"alias of writable property `{candidate}`"
+    if suffix in RUNTIME_STATE_STATE:
+        return "B", "runtime interaction state owned by the event loop/host, not a persisted scalar"
+    if suffix.startswith(ITEM_PREFIXES) or (control in {"property_grid", "summary_row"} and suffix == "value"):
+        return (
+            "B",
+            "per-item model mutation; addresses one row/item/column rather than a scalar property",
         )
-    ):
-        return "B", "injects a callback/registry/handle; no property carrier"
-    if any(
-        token in suffix
-        for token in (
-            "range",
-            "viewport",
-            "content_size",
-            "margins",
-            "steps",
-            "cursor",
-            "cell",
-            "bounds",
-            "rect",
-            "point",
-            "size",
-            "geometry",
+    if any(token in suffix for token in CHILD_TOKENS):
+        return (
+            "B",
+            "injects or links a child widget, callback, validator or resource handle; no property carrier",
         )
-    ):
-        return "C", "composite payload; write the scalar parts through their own properties"
-    return "B", "scalar state with no property carrier yet (A-class backlog)"
+    if any(suffix == item or suffix.endswith(f"_{item}") for item in LIST_SUFFIXES):
+        return "C", "list payload; entries are mutated through their own per-item operations"
+    if any(token in suffix for token in COMPOSITE_TOKENS):
+        return "C", "composite/multi-value payload; no single scalar property carrier"
+    if any(token in suffix for token in ("style", "theme", "palette", "motion_slot")):
+        return "D", "theme/style/motion channel, not a scalar property"
+    return "B", "programmatic model/operation state with no scalar property carrier"
 
 
 def build(ignore_ledger: bool = False) -> tuple[list[dict], dict[str, str], dict[str, set[str]]]:

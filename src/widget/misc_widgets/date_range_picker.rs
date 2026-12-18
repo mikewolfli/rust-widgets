@@ -1012,6 +1012,18 @@ impl WidgetProperties for DateRangePicker {
             "double_month" => Ok(CapabilityValue::Bool(self.double_month)),
             "min_nights" => Ok(CapabilityValue::UInt(self.min_nights.unwrap_or(0) as u64)),
             "max_nights" => Ok(CapabilityValue::UInt(self.max_nights.unwrap_or(0) as u64)),
+            "first_day_of_week" => Ok(CapabilityValue::String(
+                crate::widget::capability::access::weekday_to_str(self.first_day_of_week())
+                    .to_string(),
+            )),
+            "minimum_date" => Ok(match self.minimum_date() {
+                Some(date) => CapabilityValue::String(format_iso_date(date)),
+                None => CapabilityValue::Null,
+            }),
+            "maximum_date" => Ok(match self.maximum_date() {
+                Some(date) => CapabilityValue::String(format_iso_date(date)),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -1066,6 +1078,19 @@ impl WidgetProperties for DateRangePicker {
                 self.set_max_nights(u32::try_from(nights).ok());
                 Ok(())
             }
+            "first_day_of_week" => {
+                let weekday = crate::widget::capability::coercion::expect_weekday(value)?;
+                self.set_first_day_of_week(weekday);
+                Ok(())
+            }
+            "minimum_date" => {
+                self.set_minimum_date(expect_optional_iso_date(value)?);
+                Ok(())
+            }
+            "maximum_date" => {
+                self.set_maximum_date(expect_optional_iso_date(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1078,6 +1103,9 @@ impl WidgetProperties for DateRangePicker {
             "double_month",
             "min_nights",
             "max_nights",
+            "first_day_of_week",
+            "minimum_date",
+            "maximum_date",
             BASE_PROPERTY_NAMES
         ]
     }

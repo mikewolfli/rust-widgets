@@ -804,6 +804,7 @@ impl WidgetProperties for Clock {
             }),
             "hand_shading" => Ok(CapabilityValue::Bool(self.hand_shading())),
             "show_numerals" => Ok(CapabilityValue::Bool(self.show_numerals())),
+            "hour_format" => Ok(CapabilityValue::String(self.hour_format().token().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -861,6 +862,12 @@ impl WidgetProperties for Clock {
                 self.set_show_numerals(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "hour_format" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let Some(next) = ClockHourFormat::from_token(&token) else { return Err(CapabilityAccessError::TypeMismatch); };
+                self.set_hour_format(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -876,6 +883,7 @@ impl WidgetProperties for Clock {
             "utc_offset",
             "hand_shading",
             "show_numerals",
+            "hour_format",
             BASE_PROPERTY_NAMES
         ]
     }

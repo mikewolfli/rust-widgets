@@ -26,9 +26,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR/crates/rust-widgets-cli"
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 
 # 2400s: five real `cargo check` runs, each compiling the library for one profile on a cold
 # target directory. The bound is the same shape `check_profile_target_matrix.sh` gives its cells.
-rw_run_bounded 2400 cargo test --test cli_create_compiles_test -- --ignored --nocapture
+rw_cargo_cached 2400 test --test cli_create_compiles_test -- --ignored --nocapture
 
 echo "✅ every rwui create profile compiles (desktop/tablet/mobile/embedded/mini)"

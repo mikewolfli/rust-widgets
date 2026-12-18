@@ -400,17 +400,12 @@ impl EmojiPicker {
     /// into the host and applied on its next paint or event through its own insertion path.
     /// Returns whether `target` is a supported host; attaching replaces any previous target.
     pub fn attach_text_target(&mut self, target: &mut dyn Widget) -> bool {
-        let binding = if let Some(editor) =
-            widget_as_mut::<crate::widget::input_widgets::rich_edit::RichEdit>(target)
-        {
-            Some(editor.text_target_binding())
-        } else if let Some(mention) =
-            widget_as_mut::<crate::widget::input_widgets::mention::Mention>(target)
-        {
-            Some(mention.text_target_binding())
-        } else {
-            None
-        };
+        let binding = widget_as_mut::<crate::widget::input_widgets::rich_edit::RichEdit>(target)
+            .map(|editor| editor.text_target_binding())
+            .or_else(|| {
+                widget_as_mut::<crate::widget::input_widgets::mention::Mention>(target)
+                    .map(|mention| mention.text_target_binding())
+            });
         self.text_target = binding;
         self.text_target.is_some()
     }
@@ -756,11 +751,8 @@ impl EmojiPicker {
     /// taken by reference, which is what lets the caller pass an id it read from
     /// [`Self::recent`].
     pub fn choose(&mut self, glyph_id: &str) -> Option<String> {
-        let Some(symbol) =
-            self.glyphs.iter().find(|glyph| glyph.id == glyph_id).map(|glyph| glyph.symbol.clone())
-        else {
-            return None;
-        };
+        let symbol =
+            self.glyphs.iter().find(|glyph| glyph.id == glyph_id).map(|glyph| glyph.symbol.clone())?;
         // Most recent first, and never twice: a repeat choice moves the entry to the
         // front rather than duplicating it.
         let had_recent = !self.recent.is_empty();

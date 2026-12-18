@@ -35,6 +35,7 @@ pub use ext::{
 use crate::compat::Arc;
 use crate::core::{Color, Point, Rect};
 use crate::event::{Event, EventHandler};
+use crate::platform::CursorIcon;
 use crate::render::{PaintBackend, RenderCommand, RenderContext};
 use crate::signal::Signal1;
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
@@ -281,7 +282,9 @@ impl Canvas {
         Ref::map(self.hit_cache.borrow(), |cache| {
             &cache
                 .as_ref()
-                .expect("the `hit_cache` must be rebuilt for the current revision before it is read")
+                .expect(
+                    "the `hit_cache` must be rebuilt for the current revision before it is read",
+                )
                 .1
         })
     }
@@ -1370,6 +1373,53 @@ impl Widget for Canvas {
     }
 }
 
+/// The published token spelling of a cursor icon.
+fn cursor_icon_token(icon: CursorIcon) -> &'static str {
+    match icon {
+        CursorIcon::Default => "default",
+        CursorIcon::Pointer => "pointer",
+        CursorIcon::Text => "text",
+        CursorIcon::Crosshair => "crosshair",
+        CursorIcon::Move => "move",
+        CursorIcon::NotAllowed => "not_allowed",
+        CursorIcon::ResizeHorizontal => "resize_horizontal",
+        CursorIcon::ResizeVertical => "resize_vertical",
+        CursorIcon::ResizeNwSe => "resize_nw_se",
+        CursorIcon::ResizeNeSw => "resize_ne_sw",
+        CursorIcon::Grab => "grab",
+        CursorIcon::Grabbing => "grabbing",
+        CursorIcon::Wait => "wait",
+        CursorIcon::Progress => "progress",
+        CursorIcon::Help => "help",
+        CursorIcon::ZoomIn => "zoom_in",
+        CursorIcon::ZoomOut => "zoom_out",
+    }
+}
+
+/// Parses a published cursor icon token.
+fn cursor_icon_from_token(token: &str) -> Option<CursorIcon> {
+    match token {
+        "default" => Some(CursorIcon::Default),
+        "pointer" => Some(CursorIcon::Pointer),
+        "text" => Some(CursorIcon::Text),
+        "crosshair" => Some(CursorIcon::Crosshair),
+        "move" => Some(CursorIcon::Move),
+        "not_allowed" => Some(CursorIcon::NotAllowed),
+        "resize_horizontal" => Some(CursorIcon::ResizeHorizontal),
+        "resize_vertical" => Some(CursorIcon::ResizeVertical),
+        "resize_nw_se" => Some(CursorIcon::ResizeNwSe),
+        "resize_ne_sw" => Some(CursorIcon::ResizeNeSw),
+        "grab" => Some(CursorIcon::Grab),
+        "grabbing" => Some(CursorIcon::Grabbing),
+        "wait" => Some(CursorIcon::Wait),
+        "progress" => Some(CursorIcon::Progress),
+        "help" => Some(CursorIcon::Help),
+        "zoom_in" => Some(CursorIcon::ZoomIn),
+        "zoom_out" => Some(CursorIcon::ZoomOut),
+        _ => None,
+    }
+}
+
 /// `Canvas`'s property contract.
 ///
 /// Read/write semantics are carried over unchanged from the centralised
@@ -1410,6 +1460,10 @@ impl WidgetProperties for Canvas {
             "command_limit" => Ok(CapabilityValue::UInt(self.command_limit() as u64)),
             "pan_enabled" => Ok(CapabilityValue::Bool(self.is_pan_enabled())),
             "zoom_enabled" => Ok(CapabilityValue::Bool(self.is_zoom_enabled())),
+            "cursor_icon" => Ok(match self.cursor_icon_override() {
+                Some(icon) => CapabilityValue::String(cursor_icon_token(icon).to_string()),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -1486,6 +1540,18 @@ impl WidgetProperties for Canvas {
                 self.set_zoom_enabled(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "cursor_icon" => {
+                match value {
+                    CapabilityValue::Null => self.clear_cursor_icon(),
+                    CapabilityValue::String(token) => {
+                        let icon = cursor_icon_from_token(&token)
+                            .ok_or(CapabilityAccessError::OutOfRange)?;
+                        self.set_cursor_icon(icon);
+                    }
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1506,6 +1572,7 @@ impl WidgetProperties for Canvas {
             "command_limit",
             "pan_enabled",
             "zoom_enabled",
+            "cursor_icon",
             BASE_PROPERTY_NAMES
         ]
     }

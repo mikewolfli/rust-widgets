@@ -165,6 +165,38 @@ impl EditTriggers {
     pub fn or(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
+
+    /// The published spelling of the trigger set.
+    pub(crate) fn as_token(self) -> &'static str {
+        if self == Self::NONE {
+            "none"
+        } else if self == Self::DOUBLE_CLICKED {
+            "double_clicked"
+        } else if self == Self::EDIT_KEY {
+            "edit_key"
+        } else {
+            "all"
+        }
+    }
+
+    /// Parses the published token spelling, accepting union and historical aliases.
+    pub(crate) fn parse_token_set(text: &str) -> Option<Self> {
+        let mut triggers = Self::NONE;
+        for token in text.split(['+', ',', '|', ' ']).filter(|token| !token.is_empty()) {
+            match token.to_ascii_lowercase().as_str() {
+                "none" => {}
+                "double_clicked" | "double-clicked" | "doubleclick" | "double_click" => {
+                    triggers = triggers.or(Self::DOUBLE_CLICKED);
+                }
+                "edit_key" | "edit-key" | "enter" => {
+                    triggers = triggers.or(Self::EDIT_KEY);
+                }
+                "all" => triggers = Self::ALL,
+                _ => return None,
+            }
+        }
+        Some(triggers)
+    }
 }
 
 /// The data type a column holds (RW-6).

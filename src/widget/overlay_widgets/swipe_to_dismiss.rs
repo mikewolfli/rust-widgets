@@ -598,8 +598,18 @@ impl WidgetProperties for SwipeToDismiss {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "is_dismissed" => Ok(CapabilityValue::Bool(self.is_dismissed())),
-            "action_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.action_text()))),
+            "action_text" => {
+                Ok(CapabilityValue::String(crate::compat::String::from(self.action_text())))
+            }
             "dismiss_threshold" => Ok(CapabilityValue::Float(self.dismiss_threshold() as f64)),
+            "leading_action_text" => Ok(match self.leading_action_text.as_deref() {
+                Some(text) => CapabilityValue::String(crate::compat::String::from(text)),
+                None => CapabilityValue::Null,
+            }),
+            "trailing_action_text" => Ok(match self.trailing_action_text.as_deref() {
+                Some(text) => CapabilityValue::String(crate::compat::String::from(text)),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -620,12 +630,41 @@ impl WidgetProperties for SwipeToDismiss {
                 self.set_dismiss_threshold(crate::widget::capability::coercion::expect_f32(value)?);
                 Ok(())
             }
+            "leading_action_text" => match value {
+                CapabilityValue::Null => {
+                    self.set_leading_action_text(None::<String>);
+                    Ok(())
+                }
+                CapabilityValue::String(text) => {
+                    self.set_leading_action_text(Some(text));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
+            "trailing_action_text" => match value {
+                CapabilityValue::Null => {
+                    self.set_trailing_action_text(None::<String>);
+                    Ok(())
+                }
+                CapabilityValue::String(text) => {
+                    self.set_trailing_action_text(Some(text));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["is_dismissed",  "action_text", "dismiss_threshold",BASE_PROPERTY_NAMES]
+        property_names_of![
+            "is_dismissed",
+            "action_text",
+            "dismiss_threshold",
+            "leading_action_text",
+            "trailing_action_text",
+            BASE_PROPERTY_NAMES
+        ]
     }
 
     /// RW-104: the two operations a design document can drive.

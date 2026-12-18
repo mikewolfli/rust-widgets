@@ -506,6 +506,8 @@ impl WidgetProperties for BottomNavigationBar {
             "show_unselected_labels" => {
                 Ok(CapabilityValue::Bool(matches!(self.label_behavior(), NavLabelBehavior::Always)))
             }
+            "max_items" => Ok(match self.max_items() { Some(limit) => CapabilityValue::UInt(limit as u64), None => CapabilityValue::Null }),
+            "label_behavior" => Ok(CapabilityValue::String(self.label_behavior().as_str().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -527,6 +529,24 @@ impl WidgetProperties for BottomNavigationBar {
                 self.set_show_unselected_labels(expect_bool(value)?);
                 Ok(())
             }
+            "max_items" => {
+                match value {
+                    CapabilityValue::Null => self.set_max_items(None),
+                    other => self.set_max_items(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
+            "label_behavior" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "always" => NavLabelBehavior::Always,
+                    "selected_only" => NavLabelBehavior::SelectedOnly,
+                    "never" => NavLabelBehavior::Never,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_label_behavior(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -537,6 +557,8 @@ impl WidgetProperties for BottomNavigationBar {
             "selected_index",
             "hide_on_scroll",
             "show_unselected_labels",
+            "max_items",
+            "label_behavior",
             BASE_PROPERTY_NAMES
         ]
     }

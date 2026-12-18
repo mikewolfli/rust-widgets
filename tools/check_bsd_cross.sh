@@ -38,6 +38,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 
 FEATURES="desktop,wayland-native"
 PKG_CONFIG_SHIM=""
@@ -62,15 +63,20 @@ else
   echo "note: gtk+-3.0 is unavailable; checking the state backend + Wayland only"
 fi
 
-# Runs a bounded cargo check with `PKG_CONFIG_ALLOW_CROSS=1` plus the cross shim
-# (when needed) ahead of the caller's extra `env` assignments.
+# Runs a cached cargo check with `PKG_CONFIG_ALLOW_CROSS=1` plus the cross shim (when
+# needed). The variables are exported inside a subshell so they reach cargo and its
+# build scripts without leaking into the rest of this script.
 run_cross_check() {
-  if [[ -n "$PKG_CONFIG_SHIM" ]]; then
-    rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env \
-      PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG="$PKG_CONFIG_SHIM" "$@"
-  else
-    rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env PKG_CONFIG_ALLOW_CROSS=1 "$@"
-  fi
+  (
+    export PKG_CONFIG_ALLOW_CROSS=1
+    if [[ -n "$PKG_CONFIG_SHIM" ]]; then
+      export PKG_CONFIG="$PKG_CONFIG_SHIM"
+    fi
+    if [ "$#" -gt 0 ]; then
+      export "$@"
+    fi
+    rw_cargo_cached "${RW_GATE_TIMEOUT:-900}" check --lib --target "$triple" --no-default-features --features "$FEATURES"
+  )
 }
 
 installed_targets() {
@@ -95,7 +101,7 @@ check_freebsd() {
   # `env` carries the assignment to the child: a bare `VAR=x rw_run_bounded ...`
   # would leave the variable set for the rest of this bash script (assignments before a
   # function call persist in bash), which is not what the FreeBSD arm intends.
-  run_cross_check cargo check --lib --target "$triple" --no-default-features --features "$FEATURES"
+  run_cross_check
   checked=$((checked + 1))
 }
 
@@ -117,11 +123,12 @@ check_netbsd() {
     return
   fi
   echo "--- $triple"
-  run_cross_check \
-    CC_x86_64_unknown_netbsd=clang \
-    AR_x86_64_unknown_netbsd=llvm-ar \
-    C_INCLUDE_PATH=/usr/include/x86_64-linux-gnu:/usr/include \
-    cargo check --lib --target "$triple" --no-default-features --features "$FEATURES"
+  (
+    export CC_x86_64_unknown_netbsd=clang
+    export AR_x86_64_unknown_netbsd=llvm-ar
+    export C_INCLUDE_PATH=/usr/include/x86_64-linux-gnu:/usr/include
+    run_cross_check
+  )
   checked=$((checked + 1))
 }
 

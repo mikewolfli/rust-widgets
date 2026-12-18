@@ -1420,6 +1420,7 @@ impl WidgetProperties for TagInput {
             // I-114: the multi-row layout switch.
             "multiline" => Ok(CapabilityValue::Bool(self.multiline())),
             "input_cursor_position" => Ok(CapabilityValue::UInt(self.input_cursor_position() as u64)),
+            "max_tags" => Ok(match self.max_tags() { Some(max) => CapabilityValue::UInt(max as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -1443,12 +1444,19 @@ impl WidgetProperties for TagInput {
                 self.set_input_cursor_position(crate::widget::capability::coercion::expect_usize(value)?);
                 Ok(())
             }
+            "max_tags" => {
+                match value {
+                    CapabilityValue::Null => self.set_max_tags(None),
+                    other => self.set_max_tags(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["tags", "placeholder", "alignment", "multiline",  "input_cursor_position",BASE_PROPERTY_NAMES]
+        property_names_of!["tags", "placeholder", "alignment", "multiline",  "input_cursor_position", "max_tags",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `tag_input` publishes.

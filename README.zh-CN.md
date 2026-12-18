@@ -13,7 +13,8 @@
 
 ## 特点
 
-- **241 种控件 / 232 个核心控件名**——输入、表格、树、停靠面板、对话框、媒体、图表、编辑器等，所有平台共用同一套实现。可选 suites 另外提供 **7 组、40 个控件**，安装到同一个 `WidgetFactory`。
+- **241 种控件 / 232 个核心控件名**——输入、表格、树、停靠面板、对话框、媒体、图表、编辑器等，所有平台共用同一套实现。可选 suites 另外提供 **40 个控件**，分 7 组，安装到同一个 `WidgetFactory`。
+- **级联菜单与真实会话状态**——下拉菜单、菜单按钮与菜单可展开至多四级子菜单；控件可选择实现 `SaveState`，让宿主用明确、跨重启稳定的键还原用户状态。
 - **输出可复现**——每个控件、每种外观都有提交到仓库的 SVG 与像素快照，视觉变化因此是可审阅的 diff，
   而不是聊天窗口里的一张截图。
 - **能力诚实**——宿主提供不了的服务返回 `false` / `None`；不会先假装成功再报告“已完成”。
@@ -24,7 +25,7 @@
 
 ## 截图
 
-四张由库自身软件光栅器绘制的界面——不依赖窗口服务，也不是拼贴的效果图：
+这些界面由库自身软件光栅器绘制——不依赖窗口服务，也不是拼贴的效果图：
 
 | 仪表盘（浅色） | 仪表盘（深色） |
 |---|---|
@@ -34,9 +35,16 @@
 |---|---|
 | ![工作区设置](docs/screenshots/settings.png) | ![控件画廊](docs/screenshots/gallery.png) |
 
-这些图是预览。**可运行的程序**在 [`demo/atlas_console`](demo/atlas_console)：每个程序都打开
-一个真实的平台窗口（macOS 上是 cocoa，Windows 上是 Win32），控件全部可操作，不是看图器。
-左侧导航在四个界面之间切换，离开再返回时每个控件都保留自己的状态。
+**图表画廊**——六个组合场景（折线、分组柱状、箱线、极坐标、3D 曲面与仪表盘）：
+
+<p align="center">
+  <img src="docs/screenshots/charts-gallery.png" alt="图表画廊" width="100%">
+</p>
+
+这些图是预览。**可运行的程序**在 [`demo/atlas_console`](demo/atlas_console) 与
+[`demo/chart_examples`](demo/chart_examples)：每个程序都打开一个真实的平台窗口（macOS 上是
+cocoa，Windows 上是 Win32），控件全部可操作，不是看图器。左侧导航在界面之间切换，离开再返回时
+每个控件都保留自己的状态。
 
 | 界面 | 运行 |
 |---|---|
@@ -45,14 +53,16 @@
 | 设置 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin settings` |
 | 控件画廊 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin gallery` |
 | 主题 | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin theme` |
+| 图表画廊 | `cargo run --manifest-path demo/chart_examples/Cargo.toml` |
+| 重新生成 charts-gallery.png | `cargo run --manifest-path demo/chart_examples/Cargo.toml --bin gallery_png` |
 | 四个界面 + 导航 | `cargo run --manifest-path demo/atlas_console/Cargo.toml` |
 
 四个界面程序打开的是同一个真实窗口，只是起始界面不同；界面源码在
-`demo/atlas_console/src/screens/`。
+`demo/atlas_console/src/screens/`。图表画廊由 `demo/chart_examples/src/scenes/` 中的组合场景构建。
 
 ## 安装
 
-> **4.6.0** 是当前版本：BLUE33 将图表能力迁入嵌套包
+> **4.6.1** 是当前版本：BLUE33 将图表能力迁入嵌套包
 > [`rust-widgets-plots`](crates/rust-widgets-plots)。图表控件（`LineChart`、`BarChart`、`PieChart`、
 > `RadarChart`、`Sparkline`、`Heatmap`、`MiniChart`、`ChartWidget`、`Gauge`、`Dial`、`AxisPicker`
 > 以及图表数据绑定桥）不再由 `rust_widgets` 导出；宿主需添加该包并在共享 factory 首次使用前注册
@@ -60,19 +70,19 @@
 
 ```toml
 [dependencies]
-rust_widgets = "4.6.0"
+rust_widgets = "4.6.1"
 ```
 
 **必须且只能选择一个设备配置**。它们互斥：`mini` 与 `embedded` 会把 crate 的一部分*编译掉*，
 与 `desktop` 叠加不是“取最小公共集”，而是一个无法工作的构建。
 
 ```toml
-rust_widgets = "4.6.0"                                                             # 默认特性集
-rust_widgets = { version = "4.6.0", features = ["desktop"] }                       # 仅 desktop profile
-rust_widgets = { version = "4.6.0", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["mini"] }
+rust_widgets = "4.6.1"                                                             # 默认特性集
+rust_widgets = { version = "4.6.1", features = ["desktop"] }                       # 仅 desktop profile
+rust_widgets = { version = "4.6.1", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["mini"] }
 ```
 
 | 配置 | 适用场景 |
@@ -128,6 +138,19 @@ fn main() {
 窗口创建、事件循环、布局、主题、i18n 与 C ABI 各有独立章节——从
 [`cookbook/zh-CN/src/README.md`](cookbook/zh-CN/src/README.md) 开始。
 
+## 开发范式：触屏脚手架或桌面工作台
+
+库提供两种组合范式，应用只根据一个**运行时**事实（主显示器的宽度）来选择，绝不根据操作系统选择：
+
+| 视口 | 范式 | 控件 |
+|---|---|---|
+| 窄于 840 逻辑像素 | AppBar + 底部导航 + FAB + 正文/抽屉 | `AdaptiveScaffold`（通过 `AdaptiveScaffoldBuilder` 构建） |
+| 840 像素或更宽 | 带层叠/平铺的独立顶级窗口 | `SdiWorkbench`；窗口内分栏用 `MdiArea` |
+
+[`examples/paradigm_selection.rs`](examples/paradigm_selection.rs) 给出完整决策——一个 `match`，
+没有 `cfg(target_os)`——控件演示同时展示两种范式。脚手架自身的断点（底部栏 / 侧栏 / 抽屉）使用同一个
+宽度，因此外层选择与脚手架内部适配不会互相矛盾。两种范式都是普通控件：像其他控件一样挂载到表面上。
+
 ## 组成方式
 
 控件拿到的是一个矩形，这个矩形是它**可以占用**的区域，而不是它应该画多大。控件的期望尺寸由三部分
@@ -143,10 +166,11 @@ fn main() {
 
 可选包放在库旁边、而不是塞进库内，并且它们是**分组**而不是分叉：
 [`rust-widgets-suites`](crates/rust-widgets-suites) 承载不适合放进核心的控件组（表单、Web、金融、
-地图、项目、开发工具、媒体播放）。每个组都安装到同一个 `WidgetFactory`，并拥有自己的名字、schema
-与构造器。
+地图、项目、开发工具、媒体播放），[`rust-widgets-plots`](crates/rust-widgets-plots) 承载图表控件
+以及 2D/3D 绘图引擎、图元、交互、极坐标、表盘、多图与 3D 族。每个包都安装到同一个
+`WidgetFactory`，并拥有自己的名字、schema 与构造器。
 
-## `crates/` 下的五个包
+## `crates/` 下的六个包
 
 库旁边有六个包。它们都不会被编译进核心 `rust_widgets` 包；宿主按需显式接入。
 
@@ -240,6 +264,19 @@ SVG 才能作为评审材料，而不是一个会悄悄给出不同结果的第�
 | [`docs/reports/`](docs/reports/) | 审计与质量报告 |
 | [`control.md`](control.md) | 由注册表生成的控件画廊 |
 | [`crates/rust-widgets-cli`](crates/rust-widgets-cli) | `rwui`——校验项目 bundle、由它生成 Rust、规范化文档、生成初始工程 |
+
+## Agent 技能（DSH）
+
+[`dsh-plugin/`](dsh-plugin/) 把 `rust-widgets-maintainer` 技能打包给
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)——仓库规则、控件/能力检查清单
+与验证门禁合为一个 bundle。安装该 bundle 即完成全部配置：
+
+```sh
+dsh plugin --profile web add "git+https://github.com/mikewolfli/rust-widgets.git#main&path:/dsh-plugin"
+```
+
+同一个 bundle 也列在 **Plugins → Discover** 的 format-1 索引中：
+<https://raw.githubusercontent.com/mikewolfli/rust-widgets/main/dsh-plugin/market-index.json>。
 
 ## 验证改动
 

@@ -963,6 +963,8 @@ impl WidgetProperties for ToolButton {
             }),
             "auto_raise" => Ok(CapabilityValue::Bool(self.auto_raise())),
             "checkable" => Ok(CapabilityValue::Bool(self.is_checkable())),
+            "arrow_type" => Ok(CapabilityValue::String(match self.arrow_type() { ToolButtonArrowType::None => "none", ToolButtonArrowType::Down => "down", ToolButtonArrowType::Up => "up", ToolButtonArrowType::Left => "left", ToolButtonArrowType::Right => "right" }.to_string())),
+            "popup_mode" => Ok(CapabilityValue::String(match self.popup_mode() { ToolButtonPopupMode::InstantPopup => "instant_popup", ToolButtonPopupMode::MenuButtonPopup => "menu_button_popup", ToolButtonPopupMode::DelayedPopup => "delayed_popup" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1006,6 +1008,30 @@ impl WidgetProperties for ToolButton {
                 self.set_checkable(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "arrow_type" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "none" => ToolButtonArrowType::None,
+                    "down" => ToolButtonArrowType::Down,
+                    "up" => ToolButtonArrowType::Up,
+                    "left" => ToolButtonArrowType::Left,
+                    "right" => ToolButtonArrowType::Right,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_arrow_type(next);
+                Ok(())
+            }
+            "popup_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "instant_popup" => ToolButtonPopupMode::InstantPopup,
+                    "menu_button_popup" => ToolButtonPopupMode::MenuButtonPopup,
+                    "delayed_popup" => ToolButtonPopupMode::DelayedPopup,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_popup_mode(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1019,7 +1045,7 @@ impl WidgetProperties for ToolButton {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "checked", "icon_source", "icon_tint",  "auto_raise", "checkable",BASE_PROPERTY_NAMES]
+        property_names_of!["text", "checked", "icon_source", "icon_tint",  "auto_raise", "checkable", "arrow_type", "popup_mode",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `tool_button` publishes.

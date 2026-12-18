@@ -701,6 +701,7 @@ impl WidgetProperties for StatusBar {
         match name {
             "message" => Ok(CapabilityValue::String(self.message().to_string())),
             "size_grip_enabled" => Ok(CapabilityValue::Bool(self.size_grip_enabled())),
+            "permanent_message" => Ok(CapabilityValue::String(self.permanent_message().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -718,12 +719,16 @@ impl WidgetProperties for StatusBar {
                 self.set_size_grip_enabled(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "permanent_message" => {
+                self.set_permanent_message(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["message",  "size_grip_enabled",BASE_PROPERTY_NAMES]
+        property_names_of!["message",  "size_grip_enabled", "permanent_message",BASE_PROPERTY_NAMES]
     }
 }
 

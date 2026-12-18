@@ -1,6 +1,7 @@
 # Migration Guide
 
-> **Latest: 4.5.0 → 4.6.0** — see [the 4.6.0 section](#450--460-chart-stack-moved-to-rust-widgets-plots) below.
+> **Current release: 4.6.1** — a patch release with no API migration required from 4.6.0.
+> **Latest migration: 4.5.0 → 4.6.0** — see [the 4.6.0 section](#450--460-chart-stack-moved-to-rust-widgets-plots) below.
 > Earlier migration notes (4.2.0 → 4.3.0, 4.1.x → 4.2.0, and 1.x/0.9.x) are kept for projects still on those lines.
 
 ---
@@ -16,8 +17,8 @@ interaction, polar, meter, figure and spatial3d families now live in the nested 
 
 ```toml
 [dependencies]
-rust_widgets = { version = "4.6.0", default-features = false, features = ["desktop"] }
-rust-widgets-plots = { version = "4.6.0", default-features = false, features = ["desktop", "charts", "interact"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["desktop"] }
+rust-widgets-plots = { version = "4.6.1", default-features = false, features = ["desktop", "charts", "interact"] }
 ```
 
 Register the extension **before** the shared `WidgetFactory` is first used (JSON loader, designer

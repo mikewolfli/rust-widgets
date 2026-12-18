@@ -32,6 +32,13 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            #[cfg(device_profile)]
+            PropertySchema::enumerated(
+                "material",
+                true,
+                true,
+                &["none", "window_chrome", "sidebar", "content_under"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -306,6 +313,7 @@ macro_rules! impl_properties_container {
             PropertySchema::new("item_spacing", PropertyValueKind::UInt, true, true),
             PropertySchema::new("columns", PropertyValueKind::UInt, true, true),
             PropertySchema::new("horizontal_gap", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated("column_width_strategy", true, true, &["equal", "content"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -352,6 +360,7 @@ macro_rules! impl_properties_container {
             PropertySchema::new("page_gap", PropertyValueKind::UInt, true, true),
             PropertySchema::new("page_transition", PropertyValueKind::Bool, true, true),
             PropertySchema::new("rubber_band", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated("orientation", true, true, &["horizontal", "vertical"]),
         ];
 
         // ── Layout family ──────────────────────────────────────────────────

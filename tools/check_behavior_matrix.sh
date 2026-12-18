@@ -13,6 +13,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 
 # Each case is a `cargo test` (or a nested gate). Bounding per case keeps a wedge
 # localised: the report names which case hung instead of the whole matrix going
@@ -28,15 +29,26 @@ run_case() {
   shift
   local output_file
   output_file="$(mktemp)"
+  local is_cargo_test=0
+  if [[ "${1:-}" == "cargo" && "${2:-}" == "test" ]]; then
+    is_cargo_test=1
+  fi
   echo "- running: $title"
-  if ! rw_run_bounded "$CASE_TIMEOUT" "$@" >"$output_file" 2>&1; then
+  local status=0
+  if [[ "${1:-}" == "cargo" ]]; then
+    shift
+    rw_cargo_cached "$CASE_TIMEOUT" "$@" >"$output_file" 2>&1 || status=$?
+  else
+    rw_run_bounded "$CASE_TIMEOUT" "$@" >"$output_file" 2>&1 || status=$?
+  fi
+  if [ "$status" -ne 0 ]; then
     cat "$output_file"
     rm -f "$output_file"
     echo "❌ case failed or exceeded ${CASE_TIMEOUT}s: $title" >&2
     return 1
   fi
   cat "$output_file"
-  if [[ "${1:-}" == "cargo" && "${2:-}" == "test" ]] \
+  if [[ "$is_cargo_test" -eq 1 ]] \
     && ! grep -Eq 'running [1-9][0-9]* tests?' "$output_file"; then
     echo "QA case ran zero tests: $title" >&2
     rm -f "$output_file"

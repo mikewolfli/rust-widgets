@@ -11,8 +11,8 @@ use crate::render::RenderContext;
 use crate::signal::{GenericSignal, Signal1};
 
 use crate::widget::capability::coercion::{
-    expect_f32, expect_horizontal_alignment, expect_list_box_selection_mode, expect_string_list,
-    expect_usize, horizontal_alignment_to_str,
+    expect_f32, expect_horizontal_alignment, expect_list_box_selection_mode, expect_string,
+    expect_string_list, expect_usize, horizontal_alignment_to_str,
 };
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
@@ -338,6 +338,36 @@ impl Default for EditTriggers {
     fn default() -> Self {
         Self::NONE
     }
+}
+
+/// The published spelling of a list-box edit-trigger set.
+fn list_box_edit_triggers_to_str(triggers: EditTriggers) -> &'static str {
+    match triggers {
+        EditTriggers::NONE => "none",
+        EditTriggers::DOUBLE_CLICK => "double_click",
+        EditTriggers::F2 => "f2",
+        _ => "all",
+    }
+}
+
+/// Parses the published edit-trigger spelling, accepting the union spellings a designer writes.
+fn expect_list_box_edit_triggers(
+    value: CapabilityValue,
+) -> Result<EditTriggers, CapabilityAccessError> {
+    let text = expect_string(value)?;
+    let mut triggers = EditTriggers::NONE;
+    for token in text.split(['+', ',', '|', ' ']).filter(|token| !token.is_empty()) {
+        match token.to_ascii_lowercase().as_str() {
+            "none" => {}
+            "double_click" | "double-click" | "double_clicked" | "double-clicked" => {
+                triggers = triggers.union(EditTriggers::DOUBLE_CLICK);
+            }
+            "f2" | "edit_key" => triggers = triggers.union(EditTriggers::F2),
+            "all" => triggers = EditTriggers::DEFAULT,
+            _ => return Err(CapabilityAccessError::TypeMismatch),
+        }
+    }
+    Ok(triggers)
 }
 /// Selection mode for list, tree, table and list-box views.
 ///
@@ -1698,6 +1728,9 @@ impl WidgetProperties for ListBox {
             // declared and unanswered. It is the unit-explicit spelling of the control's own
             // `scroll_offset` (WG-05 pattern).
             "scroll_row" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
+            "edit_triggers" => Ok(CapabilityValue::String(
+                list_box_edit_triggers_to_str(self.edit_triggers()).to_string(),
+            )),
             "columns" => Ok(CapabilityValue::UInt(self.columns() as u64)),
             "selected_count" => Ok(CapabilityValue::UInt(self.selected_indices().len() as u64)),
             // The selected rows as a comma-joined list of indices, in visual order.
@@ -1758,6 +1791,10 @@ impl WidgetProperties for ListBox {
                 self.set_scroll_offset(expect_usize(value)?);
                 Ok(())
             }
+            "edit_triggers" => {
+                self.set_edit_triggers(expect_list_box_edit_triggers(value)?);
+                Ok(())
+            }
             "columns" => {
                 self.set_columns(expect_usize(value)?);
                 Ok(())
@@ -1803,6 +1840,7 @@ impl WidgetProperties for ListBox {
                 "selection_mode",
                 "current_row",
                 "scroll_row",
+                "edit_triggers",
                 "item_height",
                 "columns",
                 "selected_count",
@@ -1822,6 +1860,7 @@ impl WidgetProperties for ListBox {
                 "selection_mode",
                 "current_row",
                 "scroll_row",
+                "edit_triggers",
                 "item_height",
                 "columns",
                 "selected_count",

@@ -52,6 +52,7 @@ pub(crate) fn clock_capability() -> WidgetCapability {
             "set_time_source",
             "set_hand_shading",
             "set_show_numerals",
+            "set_hour_format",
         ],
     }
 }
@@ -223,7 +224,7 @@ pub(crate) fn zoom_pan_controller_capability() -> WidgetCapability {
         aliases: &["zoom_pan"],
         properties: ZOOM_PAN_CONTROLLER_PROPERTIES,
         events: events_of!("zoom_pan_controller"),
-        commands: &["set_zoom_level", "set_zoom_mode"],
+        commands: &["set_zoom_level", "set_zoom_mode", "set_step",],
     }
 }
 

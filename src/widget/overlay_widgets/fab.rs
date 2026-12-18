@@ -449,6 +449,7 @@ impl WidgetProperties for FAB {
             }
             "mini" => Ok(CapabilityValue::Bool(self.is_mini())),
             "hide_on_scroll" => Ok(CapabilityValue::Bool(self.is_hide_on_scroll())),
+            "extended_label" => Ok(match self.extended_label() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -499,6 +500,14 @@ impl WidgetProperties for FAB {
                 self.set_hide_on_scroll(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "extended_label" => {
+                match value {
+                    CapabilityValue::Null => self.set_extended_label(None::<String>),
+                    CapabilityValue::String(text) => self.set_extended_label(Some(text)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -520,6 +529,7 @@ impl WidgetProperties for FAB {
             "icon_text",
             "mini",
             "hide_on_scroll",
+            "extended_label",
             BASE_PROPERTY_NAMES
         ]
     }

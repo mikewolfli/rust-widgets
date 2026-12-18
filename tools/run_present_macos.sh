@@ -43,6 +43,7 @@ cd "$ROOT_DIR"
 
 # shellcheck source=tools/lib_timeout.sh
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "run_present_macos: unsupported host '$(uname -s)' (a real AppKit session is required)" >&2
@@ -59,9 +60,24 @@ STATUS=0
 # activity for a bounded window. The window is 180 s because the probe deliberately idles for 60 s
 # and a display that sleeps during that wait makes the *next* acquire legitimately `occluded`. Best effort — when it is unavailable, or the window stays
 # occluded, the probe reports `SKIP(host-limited)` with that exact reason instead of a failure.
+WAKE_PID=""
+
+# Starts `caffeinate` in the background for the duration of the probe. The earlier version ran
+# `caffeinate -u -t 180` **in the foreground**, which blocked for the full 180 seconds on every
+# backend (360 s per gate) before the probe even started — the probe itself is what needs the
+# display awake, so the keeper runs alongside it and is stopped right after.
 wake_display() {
     if command -v caffeinate >/dev/null 2>&1; then
-        caffeinate -u -t 180 || true
+        caffeinate -u -t 180 >/dev/null 2>&1 &
+        WAKE_PID=$!
+    fi
+}
+
+stop_wake() {
+    if [[ -n "${WAKE_PID:-}" ]]; then
+        kill "$WAKE_PID" 2>/dev/null || true
+        wait "$WAKE_PID" 2>/dev/null || true
+        WAKE_PID=""
     fi
 }
 
@@ -70,11 +86,13 @@ run_probe() {
     local features="$2"
     local status
     echo "--- $label"
+    wake_display
     set +e
     rw_run_bounded "$BUDGET" cargo run -q --no-default-features --features "$features" \
         --example present_smoke
     status=$?
     set -e
+    stop_wake
     case "$status" in
         0) echo "    $label: PASS" ;;
         3) echo "    $label: SKIP(host-limited)" ;;
@@ -86,17 +104,15 @@ run_probe() {
 }
 
 echo "[1/3] building the presentation probe (cocoa canvas)"
-rw_run_bounded "$BUDGET" cargo build -q --no-default-features --features "$FEATURES" \
+rw_cargo_cached "$BUDGET" build -q --no-default-features --features "$FEATURES" \
     --example present_smoke
 
 echo "[2/3] cocoa canvas: presenter + pixel equality + wired intent"
-wake_display
 run_probe "cocoa" "$FEATURES"
 
 echo "[3/3] objc2 canvas: presenter + pixel equality (wiring reported by the probe)"
-rw_run_bounded "$BUDGET" cargo build -q --no-default-features --features "$FEATURES_OBJC2" \
+rw_cargo_cached "$BUDGET" build -q --no-default-features --features "$FEATURES_OBJC2" \
     --example present_smoke
-wake_display
 run_probe "objc2" "$FEATURES_OBJC2"
 
 if [[ "$STATUS" -ne 0 ]]; then

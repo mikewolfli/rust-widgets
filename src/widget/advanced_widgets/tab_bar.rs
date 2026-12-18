@@ -1863,6 +1863,10 @@ impl WidgetProperties for TabBar {
             "auto_hide" => Ok(CapabilityValue::Bool(self.auto_hide())),
             "expanding" => Ok(CapabilityValue::Bool(self.expanding())),
             "scroll_buttons" => Ok(CapabilityValue::Bool(self.has_scroll_buttons())),
+            "elide_mode" => Ok(CapabilityValue::String(match self.elide_mode() { TabElideMode::None => "none", TabElideMode::ElideRight => "right", TabElideMode::ElideLeft => "left", TabElideMode::ElideMiddle => "middle" }.to_string())),
+            "selection_behavior_on_remove" => Ok(CapabilityValue::String(match self.selection_behavior_on_remove() { SelectionBehaviorOnRemove::SelectPrevious => "select_previous", SelectionBehaviorOnRemove::SelectNext => "select_next" }.to_string())),
+            "tab_position" => Ok(CapabilityValue::String(match self.tab_position() { TabPosition::North => "north", TabPosition::South => "south", TabPosition::West => "west", TabPosition::East => "east" }.to_string())),
+            "tab_shape" => Ok(CapabilityValue::String(match self.tab_shape() { TabShape::Rounded => "rounded", TabShape::Triangular => "triangular", TabShape::Rectangular => "rectangular" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1958,6 +1962,51 @@ impl WidgetProperties for TabBar {
                 self.set_scroll_buttons(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "elide_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "none" => TabElideMode::None,
+                    "right" => TabElideMode::ElideRight,
+                    "left" => TabElideMode::ElideLeft,
+                    "middle" => TabElideMode::ElideMiddle,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_elide_mode(next);
+                Ok(())
+            }
+            "selection_behavior_on_remove" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "select_previous" => SelectionBehaviorOnRemove::SelectPrevious,
+                    "select_next" => SelectionBehaviorOnRemove::SelectNext,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_selection_behavior_on_remove(next);
+                Ok(())
+            }
+            "tab_position" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "north" => TabPosition::North,
+                    "south" => TabPosition::South,
+                    "west" => TabPosition::West,
+                    "east" => TabPosition::East,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_tab_position(next);
+                Ok(())
+            }
+            "tab_shape" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "rounded" => TabShape::Rounded,
+                    "triangular" => TabShape::Triangular,
+                    "rectangular" => TabShape::Rectangular,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_tab_shape(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1975,6 +2024,10 @@ impl WidgetProperties for TabBar {
             "auto_hide",
             "expanding",
             "scroll_buttons",
+            "elide_mode",
+            "selection_behavior_on_remove",
+            "tab_position",
+            "tab_shape",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -32,7 +32,7 @@ services at all.
 
 ## Screenshots
 
-Four interfaces painted by the library's own software rasteriser — no window server, no mock-up:
+Interfaces painted by the library's own software rasteriser — no window server, no mock-up:
 
 | Dashboard (light) | Dashboard (dark) |
 |---|---|
@@ -42,8 +42,15 @@ Four interfaces painted by the library's own software rasteriser — no window s
 |---|---|
 | ![Workspace settings](docs/screenshots/settings.png) | ![Component gallery](docs/screenshots/gallery.png) |
 
+**Charts gallery** — six composed scenes (line, grouped bars, box plot, polar plot, 3D surface and meters):
+
+<p align="center">
+  <img src="docs/screenshots/charts-gallery.png" alt="Charts gallery" width="100%">
+</p>
+
 These images are previews. The **runnable programs** live in
-[`demo/atlas_console`](demo/atlas_console): each one opens a real platform window with live
+[`demo/atlas_console`](demo/atlas_console) and
+[`demo/chart_examples`](demo/chart_examples): each one opens a real platform window with live
 controls — cocoa on macOS, Win32 on Windows — not an image viewer. The left rail switches screens
 and every control keeps its state.
 
@@ -54,14 +61,17 @@ and every control keeps its state.
 | Settings | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin settings` |
 | Gallery | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin gallery` |
 | Theme | `cargo run --manifest-path demo/atlas_console/Cargo.toml --bin theme` |
+| Charts gallery | `cargo run --manifest-path demo/chart_examples/Cargo.toml` |
+| Regenerate charts-gallery.png | `cargo run --manifest-path demo/chart_examples/Cargo.toml --bin gallery_png` |
 | All four, with the rail | `cargo run --manifest-path demo/atlas_console/Cargo.toml` |
 
 Each of the four screen binaries starts the same real window on its screen; source for the screens
-is in `demo/atlas_console/src/screens/`.
+is in `demo/atlas_console/src/screens/`. The chart gallery is built from the composed scenes in
+`demo/chart_examples/src/scenes/`.
 
 ## Install
 
-> **4.6.0** is the current release: BLUE33 moves the chart stack into the nested
+> **4.6.1** is the current release: BLUE33 moves the chart stack into the nested
 > [`rust-widgets-plots`](crates/rust-widgets-plots) package. Chart controls (`LineChart`, `BarChart`,
 > `PieChart`, `RadarChart`, `Sparkline`, `Heatmap`, `MiniChart`, `ChartWidget`, `Gauge`, `Dial`,
 > `AxisPicker` and the chart data-binding bridge) are no longer exported by `rust_widgets`; hosts
@@ -70,7 +80,7 @@ is in `demo/atlas_console/src/screens/`.
 
 ```toml
 [dependencies]
-rust_widgets = "4.6.0"
+rust_widgets = "4.6.1"
 ```
 
 Choose **exactly one** device profile. They are mutually exclusive: `mini` and `embedded` compile
@@ -78,12 +88,12 @@ parts of the crate *out*, so pairing one with `desktop` is not a lowest common d
 a build that cannot work.
 
 ```toml
-rust_widgets = "4.6.0"                                                             # default set
-rust_widgets = { version = "4.6.0", features = ["desktop"] }                       # desktop profile only
-rust_widgets = { version = "4.6.0", default-features = false, features = ["tablet"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["mobile"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["embedded"] }
-rust_widgets = { version = "4.6.0", default-features = false, features = ["mini"] }
+rust_widgets = "4.6.1"                                                             # default set
+rust_widgets = { version = "4.6.1", features = ["desktop"] }                       # desktop profile only
+rust_widgets = { version = "4.6.1", default-features = false, features = ["tablet"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["mobile"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["embedded"] }
+rust_widgets = { version = "4.6.1", default-features = false, features = ["mini"] }
 ```
 
 | Profile | Intended for |

@@ -1072,6 +1072,7 @@ impl WidgetProperties for Carousel {
             "current" => Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64)),
             "page_transition" => Ok(CapabilityValue::Bool(self.page_transition())),
             "rubber_band" => Ok(CapabilityValue::Bool(self.rubber_band())),
+            "orientation" => Ok(CapabilityValue::String(crate::widget::capability::coercion::orientation_to_str(self.orientation()).to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1134,6 +1135,16 @@ impl WidgetProperties for Carousel {
                 self.set_rubber_band(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "orientation" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "horizontal" => crate::core::Orientation::Horizontal,
+                    "vertical" => crate::core::Orientation::Vertical,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_orientation(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1152,6 +1163,7 @@ impl WidgetProperties for Carousel {
             "page_gap",
             "page_transition",
             "rubber_band",
+            "orientation",
             BASE_PROPERTY_NAMES
         ]
     }

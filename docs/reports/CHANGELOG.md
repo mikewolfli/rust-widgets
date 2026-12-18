@@ -5,6 +5,30 @@ The canonical project changelog is maintained at [docs/reports/CHANGELOG.md](doc
 This root-level file exists for tools and release automation that expect `CHANGELOG.md` at repository root.
 When the two disagree, this file is the one that ships; `tools/check_changelog_sync.sh` keeps them identical.
 
+## 4.6.1 (2026-12-19) — BLUE34 closure: control polish, complete capability surface, gate reliability
+
+### Changed
+
+- **Control quality** — form/formset button labels are vertically centred; `CompassRose` /
+  `SceneDialsCompass` match the reference compass rendering; `Dial` gains a full dial face;
+  `Grid` renders rich cells and edits each cell with a type-appropriate editor (numeric, text,
+  date/time, combo box) driven by a per-cell content property.
+- **3D charts** — `Chart3D` supports orbit rotate (middle mouse or Ctrl+left), wheel zoom and a
+  built-in toolbar with commands.
+- **Capability / designer surface** — every final control publishes its complete capability and
+  designer property set, including configuration, enum, colour and string properties; the setter
+  census is fully classified with no pending entries.
+- **Documentation** — README (English / Chinese) aligned, Charts gallery screenshot added, and
+  all published documents list version 4.6.1.
+
+### Fixed
+
+- Gates that failed on macOS/Harmony builds (`image` feature gating, clippy lints), plan index
+  count, icon inventory, profile behaviour matrix and surface-style allowlist.
+- Full `tools/run_all_gates.sh` run is green (153 PASS, 0 FAIL, 0 TIMEOUT; 2 host-limited SKIPs)
+  and takes ~23 minutes instead of ~47, by caching cargo results across gates and removing
+  foreground display-wake sleeps from the macOS present matrix.
+
 ## 4.6.0 (2026-12-15) — plotting suite (`rust-widgets-plots`) and BLUE33 closure
 
 BLUE33 moves the chart stack out of the core crate into the nested package

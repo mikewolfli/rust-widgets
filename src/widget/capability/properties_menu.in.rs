@@ -143,6 +143,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("placeholder_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -167,6 +168,8 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("popup_delay_ms", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated("arrow_type", true, true, &["none", "down", "up", "left", "right"]),
+            PropertySchema::enumerated("popup_mode", true, true, &["instant_popup", "menu_button_popup", "delayed_popup"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -183,6 +186,8 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("auto_raise", PropertyValueKind::Bool, true, true),
             PropertySchema::new("checkable", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated("arrow_type", true, true, &["none", "down", "up", "left", "right"]),
+            PropertySchema::enumerated("popup_mode", true, true, &["instant_popup", "menu_button_popup", "delayed_popup"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -193,6 +198,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("size_grip_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("permanent_message", PropertyValueKind::String, true, true),
         ];
     };
 }

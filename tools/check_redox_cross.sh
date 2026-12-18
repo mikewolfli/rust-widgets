@@ -40,6 +40,7 @@ cd "$ROOT_DIR" || exit 1
 
 # shellcheck source=tools/lib_timeout.sh
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 
 TARGETS=(x86_64-unknown-redox aarch64-unknown-redox)
 PROFILE_FEATURES="desktop-runtime,controls-custom"
@@ -65,7 +66,7 @@ echo "=== Redox/Orbital targets: ${#TARGETS[@]} triple(s), -Z build-std, feature
 failures=0
 for target in "${TARGETS[@]}"; do
   echo "--- $target"
-  if rw_run_bounded "$BUDGET" cargo +nightly check \
+  if rw_cargo_cached "$BUDGET" +nightly check \
     --target "$target" \
     -Z build-std=std,panic_abort \
     --no-default-features \

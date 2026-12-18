@@ -549,6 +549,7 @@ impl WidgetProperties for CupertinoNavigationBar {
             "large_title" => Ok(CapabilityValue::Bool(self.is_large_title())),
             "collapse_offset" => Ok(CapabilityValue::Float(self.collapse_offset() as f64)),
             "back_button_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.back_button_text()))),
+            "title_mode" => Ok(CapabilityValue::String(match self.title_mode() { NavBarTitleMode::Text => "text", NavBarTitleMode::Widget => "widget" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -580,12 +581,22 @@ impl WidgetProperties for CupertinoNavigationBar {
                 self.set_back_button_text(&text);
                 Ok(())
             }
+            "title_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "text" => NavBarTitleMode::Text,
+                    "widget" => NavBarTitleMode::Widget,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_title_mode(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["title", "prompt", "large_title", "collapse_offset",  "back_button_text",BASE_PROPERTY_NAMES]
+        property_names_of!["title", "prompt", "large_title", "collapse_offset",  "back_button_text", "title_mode",BASE_PROPERTY_NAMES]
     }
 }
 

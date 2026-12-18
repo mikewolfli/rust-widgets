@@ -112,10 +112,10 @@ macro_rules! impl_properties_input {
             // RW-58: the first visible row, in rows. `scroll_offset` is the control's own
             // spelling of the same fact; this property is the unit-explicit one.
             PropertySchema::new("scroll_row", PropertyValueKind::UInt, true, true),
-            // `edit_triggers` is a bit-flag set; this schema has no bit-flag value kind (only
-            // Bool/Int/UInt/Float/String/Color/Rect/IconSpec/Tuple/Records), so publishing it
-            // would describe a shape the contract cannot round-trip. Excluded deliberately,
-            // like `item_count`'s read-only note above.
+            // A bitset of rename gestures, published as a token set (`none`, `double_click`,
+            // `f2`, `all` or a `+`-joined combination) — the same String spelling the table
+            // family uses for its own bit-flag set.
+            PropertySchema::new("edit_triggers", PropertyValueKind::String, true, true),
             // `set_columns`/`columns` grants the multi-column presentation through the property
             // contract (WG-05).
             PropertySchema::new("columns", PropertyValueKind::UInt, true, true),
@@ -190,6 +190,12 @@ macro_rules! impl_properties_input {
             PropertySchema::new("minimum_f64", PropertyValueKind::Float, true, true),
             PropertySchema::new("single_step_f64", PropertyValueKind::Float, true, true),
             PropertySchema::new("value_f64", PropertyValueKind::Float, true, true),
+            PropertySchema::enumerated(
+                "step_type",
+                true,
+                true,
+                &["single_step", "adaptive_decimal_step"],
+            ),
         ];
 
         pub(crate) const COMBO_BOX_PROPERTIES: &[PropertySchema] = &[
@@ -338,6 +344,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("input_mask", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -529,6 +536,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("input_cursor_position", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("max_tags", PropertyValueKind::UInt, true, true),
         ];
 
         /// The chip input's own contract (SP-121). It is a distinct control from `tag_input`:
@@ -680,6 +688,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("active_index", PropertyValueKind::UInt, true, true),
             PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
             PropertySchema::new("summary_limit", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("max_visible", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -743,6 +752,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::enumerated("tint", true, true, &["white_thumb", "accent"]),
         ];
 
         #[cfg(not(alloc_frugal))]

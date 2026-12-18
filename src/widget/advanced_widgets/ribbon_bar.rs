@@ -2135,6 +2135,7 @@ impl WidgetProperties for RibbonBar {
                 Ok(CapabilityValue::Bool(self.quick_access_overflow_menu()))
             }
             "key_tips_visible" => Ok(CapabilityValue::Bool(self.key_tips_visible())),
+            "application_button" => Ok(match self.application_button() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -2188,6 +2189,14 @@ impl WidgetProperties for RibbonBar {
                 self.set_key_tips_visible(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "application_button" => {
+                match value {
+                    CapabilityValue::Null => self.set_application_button(None),
+                    CapabilityValue::String(text) => self.set_application_button(Some(text)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2202,6 +2211,7 @@ impl WidgetProperties for RibbonBar {
             "quick_access_items",
             "quick_access_overflow_menu",
             "key_tips_visible",
+            "application_button",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -530,6 +530,16 @@ impl WidgetProperties for Window {
                 Some(path) => CapabilityValue::String(crate::compat::String::from(path)),
                 None => CapabilityValue::Null,
             }),
+            #[cfg(device_profile)]
+            "material" => Ok(CapabilityValue::String(
+                match self.material() {
+                    crate::theme::Material::None => "none",
+                    crate::theme::Material::WindowChrome => "window_chrome",
+                    crate::theme::Material::Sidebar => "sidebar",
+                    crate::theme::Material::ContentUnder => "content_under",
+                }
+                .to_string(),
+            )),
             _ => base_property_get(self, name),
         }
     }
@@ -586,23 +596,55 @@ impl WidgetProperties for Window {
                 }
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            #[cfg(device_profile)]
+            "material" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "none" => crate::theme::Material::None,
+                    "window_chrome" => crate::theme::Material::WindowChrome,
+                    "sidebar" => crate::theme::Material::Sidebar,
+                    "content_under" => crate::theme::Material::ContentUnder,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_material(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of![
-            "title",
-            "title_bar_height",
-            "close_button_size",
-            "button_spacing",
-            "opacity",
-            "modal",
-            "always_on_top",
-            "decorated",
-            "icon",
-            BASE_PROPERTY_NAMES
-        ]
+        #[cfg(device_profile)]
+        {
+            property_names_of![
+                "title",
+                "title_bar_height",
+                "close_button_size",
+                "button_spacing",
+                "opacity",
+                "modal",
+                "always_on_top",
+                "decorated",
+                "icon",
+                "material",
+                BASE_PROPERTY_NAMES
+            ]
+        }
+        #[cfg(not(device_profile))]
+        {
+            property_names_of![
+                "title",
+                "title_bar_height",
+                "close_button_size",
+                "button_spacing",
+                "opacity",
+                "modal",
+                "always_on_top",
+                "decorated",
+                "icon",
+                BASE_PROPERTY_NAMES
+            ]
+        }
     }
 
     /// Runs one of the commands `window` publishes.
@@ -1283,9 +1325,7 @@ mod window_contract_tests {
 
         let mut window = Window::new("Doc".to_string(), Rect::new(0, 0, 400, 300));
         assert_eq!(window.get("icon").unwrap(), CapabilityValue::Null);
-        window
-            .set("icon", CapabilityValue::String("/tmp/doc.png".to_string()))
-            .unwrap();
+        window.set("icon", CapabilityValue::String("/tmp/doc.png".to_string())).unwrap();
         assert_eq!(window.icon(), Some("/tmp/doc.png"));
         assert_eq!(
             window.get("icon").unwrap(),

@@ -1177,6 +1177,7 @@ impl WidgetProperties for CommandPalette {
             "empty_text" => {
                 Ok(CapabilityValue::String(crate::compat::String::from(self.empty_text())))
             }
+            "hint_text" => Ok(CapabilityValue::String(self.hint_text().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1239,6 +1240,10 @@ impl WidgetProperties for CommandPalette {
                 self.set_empty_text(text);
                 Ok(())
             }
+            "hint_text" => {
+                self.set_hint_text(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1255,6 +1260,7 @@ impl WidgetProperties for CommandPalette {
             "group_by_category",
             "show_hints",
             "empty_text",
+            "hint_text",
             BASE_PROPERTY_NAMES
         ]
     }

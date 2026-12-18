@@ -90,7 +90,7 @@ PY
 echo "[2/4] a fresh export matches the committed bytes"
 # Bounded like every other command in the suite: a wedged exporter used to hang
 # both this gate and the run that launched it (principle #58).
-rw_run_bounded "$RW_TIMEOUT_DEFAULT" cargo run --quiet --example export_capability_schema -- --check
+rw_cargo_cached "$RW_TIMEOUT_DEFAULT" run --quiet --example export_capability_schema -- --check
 
 echo "[3/4] sentinels: the shared row and the event renames"
 "$PYTHON" - "$DOC" <<'PY'

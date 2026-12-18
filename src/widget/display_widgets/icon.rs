@@ -1725,10 +1725,19 @@ impl WidgetProperties for Icon {
                 }
                 .to_string(),
             )),
+            #[cfg(feature = "image")]
             "frame_interval_ms" => Ok(CapabilityValue::UInt(self.frame_interval_ms() as u64)),
             "icon" => Ok(CapabilityValue::String(crate::compat::String::from(self.icon()))),
             "rtl_mirror" => Ok(CapabilityValue::Bool(self.rtl_mirror())),
             "scale_factor" => Ok(CapabilityValue::Float(self.scale_factor() as f64)),
+            "state" => Ok(CapabilityValue::String(
+                match self.state() {
+                    IconState::Normal => "normal",
+                    IconState::Disabled => "disabled",
+                    IconState::Selected => "selected",
+                }
+                .to_string(),
+            )),
             _ => base_property_get(self, name),
         }
     }
@@ -1791,6 +1800,7 @@ impl WidgetProperties for Icon {
                 self.set_icon_flip(horizontal, vertical);
                 Ok(())
             }
+            #[cfg(feature = "image")]
             "frame_interval_ms" => {
                 self.set_frame_interval_ms(crate::widget::capability::coercion::expect_u32(value)?);
                 Ok(())
@@ -1808,24 +1818,55 @@ impl WidgetProperties for Icon {
                 self.set_scale_factor(crate::widget::capability::coercion::expect_f32(value)?);
                 Ok(())
             }
+            "state" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "normal" => IconState::Normal,
+                    "disabled" => IconState::Disabled,
+                    "selected" => IconState::Selected,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_state(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of![
-            "icon_name",
-            "icon_source",
-            "size",
-            "color",
-            "icon_rotation",
-            "icon_flip",
-            "frame_interval_ms",
-            "icon",
-            "rtl_mirror",
-            "scale_factor",
-            BASE_PROPERTY_NAMES
-        ]
+        #[cfg(feature = "image")]
+        {
+            property_names_of![
+                "icon_name",
+                "icon_source",
+                "size",
+                "color",
+                "icon_rotation",
+                "icon_flip",
+                "frame_interval_ms",
+                "icon",
+                "rtl_mirror",
+                "scale_factor",
+                "state",
+                BASE_PROPERTY_NAMES
+            ]
+        }
+        #[cfg(not(feature = "image"))]
+        {
+            property_names_of![
+                "icon_name",
+                "icon_source",
+                "size",
+                "color",
+                "icon_rotation",
+                "icon_flip",
+                "icon",
+                "rtl_mirror",
+                "scale_factor",
+                "state",
+                BASE_PROPERTY_NAMES
+            ]
+        }
     }
 
     /// Applies resolver-produced content through the same `icon_source` property the host reads.

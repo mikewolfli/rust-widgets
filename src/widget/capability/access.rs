@@ -259,6 +259,10 @@ pub fn default_named_property_value(
             "caret_style" => Some(CapabilityValue::String("line".to_string())),
             "overwrite_mode" => Some(CapabilityValue::Bool(false)),
             "language" => Some(CapabilityValue::String("plain_text".to_string())),
+            "diff_baseline" => Some(CapabilityValue::Null),
+            "inline_suggestion" => Some(CapabilityValue::Null),
+            "title" => Some(CapabilityValue::String(String::new())),
+            "line_ending" => Some(CapabilityValue::String(String::from("lf"))),
             // Every other code-editor property keeps the shared/kind default path below.
             _ => None,
         };
@@ -277,6 +281,20 @@ pub fn default_named_property_value(
         ("command_palette", "empty_text") => {
             Some(CapabilityValue::String(String::from("No matching commands")))
         }
+        ("command_palette", "hint_text") => Some(CapabilityValue::String(String::new())),
+        ("color_history", "selected_index") => Some(CapabilityValue::Null),
+        ("tooltip", "show_delay") => Some(CapabilityValue::UInt(500)),
+        ("tooltip", "hide_delay") => Some(CapabilityValue::UInt(200)),
+        ("snackbar", "progress") => Some(CapabilityValue::Null),
+        ("swipe_to_dismiss", "leading_action_text") => Some(CapabilityValue::Null),
+        ("swipe_to_dismiss", "trailing_action_text") => Some(CapabilityValue::Null),
+        ("date_range_picker", "first_day_of_week") => {
+            Some(CapabilityValue::String(String::from("sun")))
+        }
+        ("date_range_picker", "minimum_date") => Some(CapabilityValue::Null),
+        ("date_range_picker", "maximum_date") => Some(CapabilityValue::Null),
+        ("number_picker", "special_value") => Some(CapabilityValue::Null),
+        ("timeline_widget", "now") => Some(CapabilityValue::Null),
         // COMP-A1..A7. Each of these companions declares role-specific names on a kind whose
         // default table was written for its owner, so the constructor defaults live here, keyed by
         // canonical name. Every value below is the one the control's own `new` reports; a wrong
@@ -349,6 +367,80 @@ pub fn default_named_property_value(
         // `thumbnail_cache` is an internal, non-factory companion a gallery borrows; its
         // orphan default rows were removed so the capability defaults table describes only
         // constructible controls.
+        ("barcode_scanner", "scan_interval") => Some(CapabilityValue::UInt(100)),
+        ("bottom_navigation_bar", "max_items") => Some(CapabilityValue::Null),
+        ("bottom_navigation_bar", "label_behavior") => {
+            Some(CapabilityValue::String(String::from("always")))
+        }
+        ("date_edit", "special_value_text") => Some(CapabilityValue::Null),
+        ("date_time_edit", "special_value_text") => Some(CapabilityValue::Null),
+        ("dialog", "cancel_button") => Some(CapabilityValue::Null),
+        ("dropdown_menu", "placeholder_text") => {
+            Some(CapabilityValue::String(String::from("Select...")))
+        }
+        ("fab", "extended_label") => Some(CapabilityValue::Null),
+        ("font_dialog", "preview_text") => {
+            Some(CapabilityValue::String(String::from("AaBbYyZz 0123")))
+        }
+        ("grid", "page_rows") => Some(CapabilityValue::Null),
+        ("hero_animation", "duration") => Some(CapabilityValue::UInt(300)),
+        ("input_dialog", "double_decimals") => Some(CapabilityValue::UInt(1)),
+        ("line_edit", "input_mask") => Some(CapabilityValue::Null),
+        ("password_edit", "input_mask") => Some(CapabilityValue::Null),
+        ("phone_input", "input_mask") => Some(CapabilityValue::Null),
+        ("email_input", "input_mask") => Some(CapabilityValue::Null),
+        ("modal_bottom_sheet", "title") => Some(CapabilityValue::String(String::new())),
+        ("multi_select_combo_box", "max_visible") => Some(CapabilityValue::Null),
+        ("progress_dialog", "cancel_button_text") => {
+            Some(CapabilityValue::String(String::from("Cancel")))
+        }
+        ("ribbon_bar", "application_button") => Some(CapabilityValue::Null),
+        ("skeleton_loader", "animated") => Some(CapabilityValue::Bool(true)),
+        ("splash_screen", "skip_text") => Some(CapabilityValue::String(String::from("Skip"))),
+        ("status_bar", "permanent_message") => Some(CapabilityValue::String(String::new())),
+        ("tag_input", "max_tags") => Some(CapabilityValue::Null),
+        ("toast", "action_label") => Some(CapabilityValue::Null),
+        ("tree_table", "sort_column") => Some(CapabilityValue::Null),
+        ("tree_view", "sort_column") => Some(CapabilityValue::Null),
+        ("tree_view", "selection_mode") => Some(CapabilityValue::String(String::from("single"))),
+        ("zoom_pan_controller", "step") => Some(CapabilityValue::Float(1.25)),
+        ("animated_image", "fit") => Some(CapabilityValue::String(String::from("original"))),
+        ("carousel", "orientation") => Some(CapabilityValue::String(String::from("horizontal"))),
+        ("clock", "hour_format") => Some(CapabilityValue::String(String::from("h24"))),
+        ("cupertino_navigation_bar", "title_mode") => {
+            Some(CapabilityValue::String(String::from("text")))
+        }
+        ("cupertino_segmented_control", "tint") => {
+            Some(CapabilityValue::String(String::from("white_thumb")))
+        }
+        ("data_grid", "column_width_mode") => Some(CapabilityValue::String(String::from("fixed"))),
+        ("group_box", "material") => Some(CapabilityValue::String(String::from("none"))),
+        ("panel", "material") => Some(CapabilityValue::String(String::from("none"))),
+        ("icon", "state") => Some(CapabilityValue::String(String::from("normal"))),
+        ("key_sequence_editor", "alignment") => Some(CapabilityValue::String(String::from("left"))),
+        ("masonry_layout", "column_width_strategy") => {
+            Some(CapabilityValue::String(String::from("equal")))
+        }
+        ("material_navigation_rail", "label_mode") => {
+            Some(CapabilityValue::String(String::from("icon_and_label")))
+        }
+        ("menu_button", "arrow_type") => Some(CapabilityValue::String(String::from("down"))),
+        ("menu_button", "popup_mode") => {
+            Some(CapabilityValue::String(String::from("instant_popup")))
+        }
+        ("tool_button", "arrow_type") => Some(CapabilityValue::String(String::from("down"))),
+        ("tool_button", "popup_mode") => {
+            Some(CapabilityValue::String(String::from("delayed_popup")))
+        }
+        ("navigation_drawer", "side") => Some(CapabilityValue::String(String::from("start"))),
+        ("spin_box", "step_type") => Some(CapabilityValue::String(String::from("single_step"))),
+        ("tab_bar", "elide_mode") => Some(CapabilityValue::String(String::from("right"))),
+        ("tab_bar", "selection_behavior_on_remove") => {
+            Some(CapabilityValue::String(String::from("select_previous")))
+        }
+        ("tab_bar", "tab_position") => Some(CapabilityValue::String(String::from("north"))),
+        ("tab_bar", "tab_shape") => Some(CapabilityValue::String(String::from("rounded"))),
+        ("window", "material") => Some(CapabilityValue::String(String::from("none"))),
         _ => None,
     }
 }
@@ -733,6 +825,7 @@ pub fn default_widget_property_default_value(
         (WidgetKind::ProgressCircle, "track_color") => {
             Some(CapabilityValue::Color(crate::core::Color::rgba(243, 237, 247, 255)))
         }
+        #[cfg(feature = "image")]
         (WidgetKind::Icon, "frame_interval_ms") => Some(CapabilityValue::UInt(100)),
         (WidgetKind::Icon, "icon") => Some(CapabilityValue::String(String::from("check"))),
         (WidgetKind::Icon, "rtl_mirror") => Some(CapabilityValue::Bool(false)),
@@ -1016,6 +1109,7 @@ pub fn default_widget_property_default_value(
             "font_size" => CapabilityValue::Float(14.0),
             "alignment" => CapabilityValue::String("left".to_string()),
             "empty_text" => CapabilityValue::String(String::new()),
+            "edit_triggers" => CapabilityValue::String("none".to_string()),
             _ => return None,
         },
         WidgetKind::SpinBox => match property_name {
@@ -1465,6 +1559,7 @@ pub fn default_widget_property_default_value(
             "multi_select" => CapabilityValue::Bool(false),
             "show_scrollbar" => CapabilityValue::Bool(false),
             "section_resize_mode" => CapabilityValue::String("interactive".to_string()),
+            "edit_triggers" => CapabilityValue::String("all".to_string()),
             _ => return None,
         },
         WidgetKind::NumberPicker => match property_name {
@@ -1752,6 +1847,7 @@ pub fn default_widget_property_default_value(
                 CapabilityValue::Float(16.0),
             ])),
             "zoom_step" => CapabilityValue::Float(1.1f32 as f64),
+            "cursor_icon" => CapabilityValue::Null,
             _ => return None,
         },
         WidgetKind::Carousel => match property_name {

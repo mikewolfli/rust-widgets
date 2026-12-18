@@ -940,6 +940,9 @@ impl WidgetProperties for KeySequenceEdit {
             "can_undo" => Ok(CapabilityValue::Bool(self.can_undo())),
             "can_redo" => Ok(CapabilityValue::Bool(self.can_redo())),
             "max_chords" => Ok(CapabilityValue::UInt(self.max_chords() as u64)),
+            "alignment" => Ok(CapabilityValue::String(
+                crate::widget::capability::coercion::alignment_to_str(self.alignment()).to_string(),
+            )),
             _ => base_property_get(self, name),
         }
     }
@@ -966,12 +969,31 @@ impl WidgetProperties for KeySequenceEdit {
                 self.set_max_chords(crate::widget::capability::coercion::expect_usize(value)?);
                 Ok(())
             }
+            "alignment" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "left" => crate::core::Alignment::Left,
+                    "centre" => crate::core::Alignment::Center,
+                    "right" => crate::core::Alignment::Right,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_alignment(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["key_sequence", "recording", "can_undo", "can_redo",  "max_chords",BASE_PROPERTY_NAMES]
+        property_names_of![
+            "key_sequence",
+            "recording",
+            "can_undo",
+            "can_redo",
+            "max_chords",
+            "alignment",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 
@@ -1774,5 +1796,4 @@ mod tests {
         assert_eq!(*redo.lock().unwrap(), vec![true, false]);
         assert_eq!(*undo.lock().unwrap(), vec![true, false, true]);
     }
-
 }

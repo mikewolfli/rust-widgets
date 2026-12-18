@@ -631,6 +631,7 @@ impl WidgetProperties for ProgressDialog {
             "auto_close" => Ok(CapabilityValue::Bool(self.auto_close())),
             "busy" => Ok(CapabilityValue::Bool(self.is_busy())),
             "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
+            "cancel_button_text" => Ok(CapabilityValue::String(self.cancel_button_text().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -708,6 +709,10 @@ impl WidgetProperties for ProgressDialog {
                 self.set_modal(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "cancel_button_text" => {
+                self.set_cancel_button_text(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -728,6 +733,7 @@ impl WidgetProperties for ProgressDialog {
             "auto_close",
             "busy",
             "modal",
+            "cancel_button_text",
             BASE_PROPERTY_NAMES
         ]
     }

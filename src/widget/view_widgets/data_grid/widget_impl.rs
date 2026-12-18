@@ -257,9 +257,21 @@ impl WidgetProperties for DataGrid {
             },
             "summary_text" => Ok(CapabilityValue::String(self.summary_text())),
             "alternating_rows" => Ok(CapabilityValue::Bool(self.alternating_rows())),
+            "edit_triggers" => {
+                Ok(CapabilityValue::String(self.edit_triggers().as_token().to_string()))
+            }
             "default_column_width" => Ok(CapabilityValue::UInt(self.default_column_width() as u64)),
             "full_model_projection" => Ok(CapabilityValue::Bool(self.full_model_projection())),
             "show_scrollbars" => Ok(CapabilityValue::Bool(self.show_scrollbars())),
+            "column_width_mode" => Ok(CapabilityValue::String(
+                match self.column_width_mode() {
+                    ColumnWidthMode::Fixed => "fixed",
+                    ColumnWidthMode::Stretch => "stretch",
+                    ColumnWidthMode::StretchLast => "stretch_last",
+                    ColumnWidthMode::Interactive => "interactive",
+                }
+                .to_string(),
+            )),
             _ => base_property_get(self, name),
         }
     }
@@ -322,16 +334,39 @@ impl WidgetProperties for DataGrid {
                 self.set_alternating_rows(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "edit_triggers" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                let triggers = EditTriggers::parse_token_set(&text)
+                    .ok_or(CapabilityAccessError::TypeMismatch)?;
+                self.set_edit_triggers(triggers);
+                Ok(())
+            }
             "default_column_width" => {
-                self.set_default_column_width(crate::widget::capability::coercion::expect_u32(value)?);
+                self.set_default_column_width(crate::widget::capability::coercion::expect_u32(
+                    value,
+                )?);
                 Ok(())
             }
             "full_model_projection" => {
-                self.set_full_model_projection(crate::widget::capability::coercion::expect_bool(value)?);
+                self.set_full_model_projection(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
                 Ok(())
             }
             "show_scrollbars" => {
                 self.set_show_scrollbars(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "column_width_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "fixed" => ColumnWidthMode::Fixed,
+                    "stretch" => ColumnWidthMode::Stretch,
+                    "stretch_last" => ColumnWidthMode::StretchLast,
+                    "interactive" => ColumnWidthMode::Interactive,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_column_width_mode(next);
                 Ok(())
             }
             _ => base_property_set(self, name, value),
@@ -359,9 +394,11 @@ impl WidgetProperties for DataGrid {
             "current_cell",
             "summary_text",
             "alternating_rows",
+            "edit_triggers",
             "default_column_width",
             "full_model_projection",
             "show_scrollbars",
+            "column_width_mode",
             BASE_PROPERTY_NAMES
         ]
     }

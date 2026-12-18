@@ -28,6 +28,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 DEMO_BUDGET="${RW_GATE_TIMEOUT:-900}"
 
 PASS=0
@@ -40,7 +41,7 @@ for crate in demo/control demo/finance demo/code_editor demo/wasm_gallery demo/a
         FAIL=$((FAIL + 1))
         continue
     fi
-    if rw_run_bounded "$DEMO_BUDGET" cargo check --all-targets --manifest-path "$crate/Cargo.toml"; then
+    if rw_cargo_cached "$DEMO_BUDGET" check --all-targets --manifest-path "$crate/Cargo.toml"; then
         echo "  ✅ $crate compiles"
         PASS=$((PASS + 1))
     else

@@ -413,6 +413,7 @@ impl WidgetProperties for HeroAnimation {
         match name {
             "animation_progress" => Ok(CapabilityValue::Float(self.progress() as f64)),
             "progress" => Ok(CapabilityValue::Float(self.progress() as f64)),
+            "duration" => Ok(CapabilityValue::UInt(self.duration())),
             _ => base_property_get(self, name),
         }
     }
@@ -427,12 +428,17 @@ impl WidgetProperties for HeroAnimation {
                 self.set_progress(crate::widget::capability::coercion::expect_f32(value)?);
                 Ok(())
             }
+            "duration" => {
+                let ms = crate::widget::capability::coercion::expect_usize(value)? as u64;
+                self.set_duration(ms);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["animation_progress",  "progress",BASE_PROPERTY_NAMES]
+        property_names_of!["animation_progress",  "progress", "duration",BASE_PROPERTY_NAMES]
     }
 }
 

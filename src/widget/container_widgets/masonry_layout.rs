@@ -565,6 +565,7 @@ impl WidgetProperties for MasonryLayout {
             "item_spacing" => Ok(CapabilityValue::UInt(u64::from(self.item_spacing()))),
             "columns" => Ok(CapabilityValue::UInt(self.columns() as u64)),
             "horizontal_gap" => Ok(CapabilityValue::UInt(self.horizontal_gap() as u64)),
+            "column_width_strategy" => Ok(CapabilityValue::String(match self.column_width_strategy() { MasonryColumnWidth::Equal => "equal", MasonryColumnWidth::Content => "content" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -590,12 +591,22 @@ impl WidgetProperties for MasonryLayout {
                 self.set_horizontal_gap(crate::widget::capability::coercion::expect_u32(value)?);
                 Ok(())
             }
+            "column_width_strategy" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "equal" => MasonryColumnWidth::Equal,
+                    "content" => MasonryColumnWidth::Content,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_column_width_strategy(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["column_count", "item_count", "item_spacing",  "columns", "horizontal_gap",BASE_PROPERTY_NAMES]
+        property_names_of!["column_count", "item_count", "item_spacing",  "columns", "horizontal_gap", "column_width_strategy",BASE_PROPERTY_NAMES]
     }
 }
 

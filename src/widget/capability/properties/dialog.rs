@@ -109,6 +109,7 @@ pub(crate) fn font_dialog_capability() -> WidgetCapability {
             "set_underline",
             "set_modal",
             "set_current_font",
+            "set_preview_text",
         ],
     }
 }
@@ -133,6 +134,7 @@ pub(crate) fn input_dialog_capability() -> WidgetCapability {
             "set_double_step",
             "set_line_count",
             "set_modal",
+            "set_double_decimals",
         ],
     }
 }
@@ -161,6 +163,7 @@ pub(crate) fn progress_dialog_capability() -> WidgetCapability {
             "set_auto_close",
             "set_busy",
             "set_modal",
+            "set_cancel_button_text",
         ],
     }
 }
@@ -195,6 +198,7 @@ pub(crate) fn dialog_capability() -> WidgetCapability {
             "set_modal",
             "set_resizable",
             "set_default_button",
+            "set_cancel_button",
         ],
     }
 }
@@ -265,6 +269,8 @@ pub(crate) fn tooltip_capability() -> WidgetCapability {
             "set_wrap",
             "set_background_color",
             "set_text_color",
+            "set_show_delay",
+            "set_hide_delay",
         ],
     }
 }
@@ -299,7 +305,14 @@ pub(crate) fn modal_bottom_sheet_capability() -> WidgetCapability {
         aliases: &["modal_sheet"],
         properties: MODAL_BOTTOM_SHEET_PROPERTIES,
         events: events_of!("modal_bottom_sheet"),
-        commands: &["set_visible", "show", "dismiss", "set_sheet_height", "set_animated"],
+        commands: &[
+            "set_visible",
+            "show",
+            "dismiss",
+            "set_sheet_height",
+            "set_animated",
+            "set_title",
+        ],
     }
 }
 

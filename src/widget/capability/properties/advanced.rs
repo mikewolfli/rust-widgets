@@ -32,6 +32,10 @@ pub(crate) fn tab_bar_capability() -> WidgetCapability {
             "set_auto_hide",
             "set_expanding",
             "set_scroll_buttons",
+            "set_elide_mode",
+            "set_selection_behavior_on_remove",
+            "set_tab_position",
+            "set_tab_shape",
         ],
     }
 }
@@ -91,6 +95,7 @@ pub(crate) fn date_edit_capability() -> WidgetCapability {
             "set_alignment",
             "set_calendar_open",
             "set_spin_buttons",
+            "set_special_value_text",
         ],
     }
 }
@@ -138,6 +143,7 @@ pub(crate) fn ribbon_bar_capability() -> WidgetCapability {
             "set_quick_access_overflow_menu",
             "set_expanded",
             "set_key_tips_visible",
+            "set_application_button",
         ],
     }
 }
@@ -177,6 +183,7 @@ pub(crate) fn date_time_edit_capability() -> WidgetCapability {
             "set_alignment",
             "set_calendar_open",
             "set_spin_buttons",
+            "set_special_value_text",
         ],
     }
 }
@@ -196,7 +203,7 @@ pub(crate) fn key_sequence_editor_capability() -> WidgetCapability {
         aliases: &["key_sequence_edit"],
         properties: KEY_SEQUENCE_EDITOR_PROPERTIES,
         events: events_of!("key_sequence_editor"),
-        commands: &["set_key_sequence", "set_max_chords",],
+        commands: &["set_key_sequence", "set_max_chords", "set_alignment",],
     }
 }
 

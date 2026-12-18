@@ -464,17 +464,12 @@ impl Keyboard {
     /// replaces any previous target.
     pub fn attach_text_target(&mut self, target: &mut dyn Widget) -> bool {
         self.text_target = None;
-        let binding = if let Some(edit) =
-            widget_as_mut::<crate::widget::input_widgets::lineedit::LineEdit>(target)
-        {
-            Some(edit.text_target_binding())
-        } else if let Some(area) =
-            widget_as_mut::<crate::widget::input_widgets::textarea::TextArea>(target)
-        {
-            Some(area.text_target_binding())
-        } else {
-            None
-        };
+        let binding = widget_as_mut::<crate::widget::input_widgets::lineedit::LineEdit>(target)
+            .map(|edit| edit.text_target_binding())
+            .or_else(|| {
+                widget_as_mut::<crate::widget::input_widgets::textarea::TextArea>(target)
+                    .map(|area| area.text_target_binding())
+            });
         let Some(binding) = binding else {
             return false;
         };

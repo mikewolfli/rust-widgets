@@ -126,6 +126,7 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("preview_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -156,6 +157,7 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("double_step", PropertyValueKind::Float, true, true),
             PropertySchema::new("line_count", PropertyValueKind::UInt, true, true),
             PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("double_decimals", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -184,6 +186,7 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("auto_close", PropertyValueKind::Bool, true, true),
             PropertySchema::new("busy", PropertyValueKind::Bool, true, true),
             PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("cancel_button_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -223,6 +226,7 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("resizable", PropertyValueKind::Bool, true, true),
             PropertySchema::new("default_button", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("cancel_button", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -294,6 +298,8 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("background_color", PropertyValueKind::Color, true, true),
             PropertySchema::new("text_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("show_delay", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("hide_delay", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -343,6 +349,7 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("title", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]

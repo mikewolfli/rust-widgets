@@ -40,9 +40,11 @@ published property | icon_source | src/widget/capability/properties_menu.in.rs |
 published property | icon_source | src/widget/capability/properties_other.in.rs | - | fab
 published property | icon_source | src/widget/capability/properties_other.in.rs | - | icon
 published property | icon_text | src/widget/capability/properties_menu.in.rs | - | action
+published property | icon_text | src/widget/capability/properties_other.in.rs | - | fab
 published property | icon_tint | src/widget/capability/properties_base.in.rs | - | button
 published property | icon_tint | src/widget/capability/properties_menu.in.rs | - | tool_button
 published property | icon_visible_in_list_mode | src/widget/capability/properties_view.in.rs | - | list_view
+published property | icon_visible_in_menu | src/widget/capability/properties_menu.in.rs | - | action
 typed content api | icon_source | src/widget/advanced_widgets/pie_menu.rs | - | -
 typed content api | icon_source | src/widget/advanced_widgets/ribbon_bar.rs | - | -
 typed content api | icon_source | src/widget/advanced_widgets/tab_bar.rs | - | -

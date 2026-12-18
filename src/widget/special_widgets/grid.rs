@@ -2003,6 +2003,7 @@ impl WidgetProperties for GridWidget {
                     records,
                 )))
             }
+            "page_rows" => Ok(match self.page_rows() { Some(rows) => CapabilityValue::UInt(rows as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -2149,6 +2150,13 @@ impl WidgetProperties for GridWidget {
                 self.base.request_redraw();
                 Ok(())
             }
+            "page_rows" => {
+                match value {
+                    CapabilityValue::Null => self.set_page_rows(None),
+                    other => self.set_page_rows(Some(crate::widget::capability::coercion::expect_u32(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2173,6 +2181,7 @@ impl WidgetProperties for GridWidget {
             "multi_select",
             "scroll_column",
             "cells",
+            "page_rows",
             BASE_PROPERTY_NAMES
         ]
     }

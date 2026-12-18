@@ -962,6 +962,7 @@ impl WidgetProperties for Dialog {
                 Some(index) => CapabilityValue::UInt(index as u64),
                 None => CapabilityValue::Null,
             }),
+            "cancel_button" => Ok(match self.cancel_button() { Some(index) => CapabilityValue::UInt(index as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -1008,6 +1009,13 @@ impl WidgetProperties for Dialog {
                     Ok(())
                 }
             },
+            "cancel_button" => {
+                match value {
+                    CapabilityValue::Null => self.set_cancel_button(None),
+                    other => self.set_cancel_button(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1023,6 +1031,7 @@ impl WidgetProperties for Dialog {
             "closable",
             "resizable",
             "default_button",
+            "cancel_button",
             BASE_PROPERTY_NAMES
         ]
     }

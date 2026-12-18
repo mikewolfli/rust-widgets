@@ -11,6 +11,7 @@ cd demo/chart_examples
 cargo run                     # 打开窗口（加 --light 使用浅色外观）
 cargo run --bin export_scenes # 把 16 个场景导出到 target/chart_examples_svg/*.svg
 cargo run --bin preview       # 离屏渲染窗口到 target/demo-preview/chart-examples-demo-*.ppm
+cargo run --bin gallery_png   # 生成六场景图表画廊到 docs/screenshots/charts-gallery.png
 ```
 
 ## 示例清单

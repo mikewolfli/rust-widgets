@@ -1258,6 +1258,8 @@ impl WidgetProperties for MenuButton {
                 }
             },
             "popup_delay_ms" => Ok(CapabilityValue::UInt(self.popup_delay_ms() as u64)),
+            "arrow_type" => Ok(CapabilityValue::String(match self.arrow_type() { MenuArrowType::None => "none", MenuArrowType::Down => "down", MenuArrowType::Up => "up", MenuArrowType::Left => "left", MenuArrowType::Right => "right" }.to_string())),
+            "popup_mode" => Ok(CapabilityValue::String(match self.popup_mode() { MenuButtonPopup::InstantPopup => "instant_popup", MenuButtonPopup::MenuButtonPopup => "menu_button_popup", MenuButtonPopup::DelayedPopup => "delayed_popup" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1312,6 +1314,30 @@ impl WidgetProperties for MenuButton {
                 self.set_popup_delay_ms(crate::widget::capability::coercion::expect_u32(value)?);
                 Ok(())
             }
+            "arrow_type" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "none" => MenuArrowType::None,
+                    "down" => MenuArrowType::Down,
+                    "up" => MenuArrowType::Up,
+                    "left" => MenuArrowType::Left,
+                    "right" => MenuArrowType::Right,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_arrow_type(next);
+                Ok(())
+            }
+            "popup_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "instant_popup" => MenuButtonPopup::InstantPopup,
+                    "menu_button_popup" => MenuButtonPopup::MenuButtonPopup,
+                    "delayed_popup" => MenuButtonPopup::DelayedPopup,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_popup_mode(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1334,6 +1360,8 @@ impl WidgetProperties for MenuButton {
             "item_count",
             "expanded",
             "popup_delay_ms",
+            "arrow_type",
+            "popup_mode",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -38,6 +38,10 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("auto_hide", PropertyValueKind::Bool, true, true),
             PropertySchema::new("expanding", PropertyValueKind::Bool, true, true),
             PropertySchema::new("scroll_buttons", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated("elide_mode", true, true, &["none", "right", "left", "middle"]),
+            PropertySchema::enumerated("selection_behavior_on_remove", true, true, &["select_previous", "select_next"]),
+            PropertySchema::enumerated("tab_position", true, true, &["north", "south", "west", "east"]),
+            PropertySchema::enumerated("tab_shape", true, true, &["rounded", "triangular", "rectangular"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -92,6 +96,7 @@ macro_rules! impl_properties_advanced {
             ),
             PropertySchema::new("calendar_open", PropertyValueKind::Bool, true, true),
             PropertySchema::new("spin_buttons", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("special_value_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -126,6 +131,7 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("quick_access_items", PropertyValueKind::StringList, true, true),
             PropertySchema::new("quick_access_overflow_menu", PropertyValueKind::Bool, true, true),
             PropertySchema::new("key_tips_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("application_button", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -176,6 +182,7 @@ macro_rules! impl_properties_advanced {
             ),
             PropertySchema::new("calendar_open", PropertyValueKind::Bool, true, true),
             PropertySchema::new("spin_buttons", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("special_value_text", PropertyValueKind::String, true, true),
         ];
         /// The base contract `KeySequenceEdit` publishes.
         ///
@@ -193,6 +200,7 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("max_chords", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated("alignment", true, true, &["left", "centre", "right"]),
         ];
     };
 }

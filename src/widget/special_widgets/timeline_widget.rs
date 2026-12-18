@@ -944,6 +944,10 @@ impl WidgetProperties for TimelineWidget {
             "lane_mode" => Ok(CapabilityValue::String(self.lane_mode().token().to_string())),
             "animate_entry" => Ok(CapabilityValue::Bool(self.animate_entry())),
             "auto_time_step" => Ok(CapabilityValue::Bool(self.auto_time_step())),
+            "now" => match self.now() {
+                Some(now) => Ok(CapabilityValue::Int(now)),
+                None => Ok(CapabilityValue::Null),
+            },
             _ => base_property_get(self, name),
         }
     }
@@ -1021,6 +1025,16 @@ impl WidgetProperties for TimelineWidget {
                 self.set_animate_entry(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "now" => match value {
+                CapabilityValue::Null => {
+                    self.set_now(None);
+                    Ok(())
+                }
+                other => {
+                    self.set_now(Some(crate::widget::capability::coercion::expect_i64(other)?));
+                    Ok(())
+                }
+            },
             "auto_time_step" => {
                 self.set_auto_time_step(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
@@ -1042,6 +1056,7 @@ impl WidgetProperties for TimelineWidget {
             "lane_mode",
             "animate_entry",
             "auto_time_step",
+            "now",
             BASE_PROPERTY_NAMES
         ]
     }

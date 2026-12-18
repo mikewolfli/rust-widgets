@@ -462,6 +462,7 @@ impl WidgetProperties for ColorHistory {
         match name {
             "color_count" => Ok(CapabilityValue::UInt(self.colors().len() as u64)),
             "max_colors" => Ok(CapabilityValue::UInt(self.max_colors() as u64)),
+            "selected_index" => Ok(match self.selected_index() { Some(index) => CapabilityValue::UInt(index as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -473,12 +474,19 @@ impl WidgetProperties for ColorHistory {
                 self.set_max_colors(crate::widget::capability::coercion::expect_usize(value)?);
                 Ok(())
             }
+            "selected_index" => {
+                match value {
+                    CapabilityValue::Null => self.set_selected_index(None),
+                    other => self.set_selected_index(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["color_count",  "max_colors",BASE_PROPERTY_NAMES]
+        property_names_of!["color_count",  "max_colors", "selected_index",BASE_PROPERTY_NAMES]
     }
 }
 

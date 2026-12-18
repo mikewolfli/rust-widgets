@@ -745,6 +745,7 @@ impl WidgetProperties for AnimatedImage {
             "current_frame" => Ok(CapabilityValue::UInt(self.current_frame() as u64)),
             "loop_count" => Ok(CapabilityValue::Int(self.loop_count() as i64)),
             "speed" => Ok(CapabilityValue::Float(self.speed() as f64)),
+            "fit" => Ok(CapabilityValue::String(match self.fit() { AnimatedImageFit::Original => "original", AnimatedImageFit::Contain => "contain", AnimatedImageFit::Cover => "cover", AnimatedImageFit::Fill => "fill" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -784,6 +785,18 @@ impl WidgetProperties for AnimatedImage {
                 self.set_speed(crate::widget::capability::coercion::expect_f32(value)?);
                 Ok(())
             }
+            "fit" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "original" => AnimatedImageFit::Original,
+                    "contain" => AnimatedImageFit::Contain,
+                    "cover" => AnimatedImageFit::Cover,
+                    "fill" => AnimatedImageFit::Fill,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_fit(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -796,6 +809,7 @@ impl WidgetProperties for AnimatedImage {
             "current_frame",
             "loop_count",
             "speed",
+            "fit",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -2919,6 +2919,19 @@ impl WidgetProperties for TreeView {
             "indent_lines" => Ok(CapabilityValue::Bool(self.indent_lines())),
             "show_scrollbar" => Ok(CapabilityValue::Bool(self.show_scrollbar())),
             "source_list" => Ok(CapabilityValue::Bool(self.source_list())),
+            "sort_column" => Ok(match self.sort_column() {
+                Some(column) => CapabilityValue::UInt(column as u64),
+                None => CapabilityValue::Null,
+            }),
+            "selection_mode" => Ok(CapabilityValue::String(
+                match self.selection_mode() {
+                    crate::widget::input_widgets::listbox::SelectionMode::None => "none",
+                    crate::widget::input_widgets::listbox::SelectionMode::Single => "single",
+                    crate::widget::input_widgets::listbox::SelectionMode::Multi => "multi",
+                    crate::widget::input_widgets::listbox::SelectionMode::Extended => "extended",
+                }
+                .to_string(),
+            )),
             _ => base_property_get(self, name),
         }
     }
@@ -2967,7 +2980,9 @@ impl WidgetProperties for TreeView {
                 Ok(())
             }
             "auto_scroll_to_expanded" => {
-                self.set_auto_scroll_to_expanded(crate::widget::capability::coercion::expect_bool(value)?);
+                self.set_auto_scroll_to_expanded(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
                 Ok(())
             }
             "header_visible" => {
@@ -2984,6 +2999,27 @@ impl WidgetProperties for TreeView {
             }
             "source_list" => {
                 self.set_source_list(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "sort_column" => {
+                match value {
+                    CapabilityValue::Null => self.set_sort_column(None),
+                    other => self.set_sort_column(Some(
+                        crate::widget::capability::coercion::expect_usize(other)?,
+                    )),
+                }
+                Ok(())
+            }
+            "selection_mode" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "none" => crate::widget::input_widgets::listbox::SelectionMode::None,
+                    "single" => crate::widget::input_widgets::listbox::SelectionMode::Single,
+                    "multi" => crate::widget::input_widgets::listbox::SelectionMode::Multi,
+                    "extended" => crate::widget::input_widgets::listbox::SelectionMode::Extended,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_selection_mode(next);
                 Ok(())
             }
             _ => base_property_set(self, name, value),
@@ -3009,6 +3045,8 @@ impl WidgetProperties for TreeView {
             "indent_lines",
             "show_scrollbar",
             "source_list",
+            "sort_column",
+            "selection_mode",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -3317,7 +3355,9 @@ impl Draw for TreeView {
                             row.height,
                         );
                         context.draw_text_fitted_ellipsis(
-                            crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
+                            crate::widget::base_widgets::measure_cache::text_line(
+                                context, cell, font,
+                            ),
                             &node.label,
                             font,
                             row_ink,
@@ -3341,7 +3381,9 @@ impl Draw for TreeView {
                                     row.height,
                                 );
                                 context.draw_text_fitted_ellipsis(
-                                    crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
+                                    crate::widget::base_widgets::measure_cache::text_line(
+                                        context, cell, font,
+                                    ),
                                     &node.label,
                                     font,
                                     row_ink,
@@ -3357,7 +3399,9 @@ impl Draw for TreeView {
                                     row.height,
                                 );
                                 context.draw_text_fitted_ellipsis(
-                                    crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
+                                    crate::widget::base_widgets::measure_cache::text_line(
+                                        context, cell, font,
+                                    ),
                                     &text,
                                     font,
                                     row_ink,
@@ -3397,7 +3441,9 @@ impl Draw for TreeView {
                             TREE_ROW_HEIGHT as u32,
                         );
                         context.draw_text_fitted_ellipsis(
-                            crate::widget::base_widgets::measure_cache::text_line(context, text_band, font),
+                            crate::widget::base_widgets::measure_cache::text_line(
+                                context, text_band, font,
+                            ),
                             "Loading...",
                             font,
                             ink.with_alpha_f32(0.65),
@@ -3490,7 +3536,9 @@ impl Draw for TreeView {
                         context.fill_rect(tip, surface.blend(&ink, 0.06));
                         context.draw_rect(tip, border);
                         context.draw_text_fitted_ellipsis(
-                            crate::widget::base_widgets::measure_cache::text_line(context, tip, font),
+                            crate::widget::base_widgets::measure_cache::text_line(
+                                context, tip, font,
+                            ),
                             &text,
                             font,
                             ink,

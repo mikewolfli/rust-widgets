@@ -28,6 +28,7 @@ pub(crate) fn window_capability() -> WidgetCapability {
             "set_always_on_top",
             "set_decorated",
             "set_icon",
+            "set_material",
         ],
     }
 }
@@ -108,6 +109,10 @@ pub(crate) fn code_editor_capability() -> WidgetCapability {
             "set_show_whitespace",
             "set_tab_width",
             "set_word_wrap",
+            "set_diff_baseline",
+            "set_inline_suggestion",
+            "set_title",
+            "set_line_ending",
         ],
     }
 }
@@ -133,6 +138,7 @@ pub(crate) fn snackbar_capability() -> WidgetCapability {
             "set_indeterminate",
             "set_queueing",
             "set_swipe_to_dismiss",
+            "set_progress",
         ],
     }
 }
@@ -220,6 +226,7 @@ pub(crate) fn timeline_widget_capability() -> WidgetCapability {
             "set_scroll_row",
             "set_animate_entry",
             "set_auto_time_step",
+            "set_now",
         ],
     }
 }
@@ -244,6 +251,7 @@ pub(crate) fn command_palette_capability() -> WidgetCapability {
             "set_scroll_row",
             "set_show_hints",
             "set_empty_text",
+            "set_hint_text",
         ],
     }
 }
@@ -430,6 +438,7 @@ pub(crate) fn grid_capability() -> WidgetCapability {
             "set_multi_select",
             "set_scroll_column",
             "set_cells",
+            "set_page_rows",
         ],
     }
 }
@@ -667,6 +676,7 @@ pub(crate) fn canvas_capability() -> WidgetCapability {
             "set_command_limit",
             "set_pan_enabled",
             "set_zoom_enabled",
+            "set_cursor_icon",
         ],
     }
 }
@@ -691,7 +701,7 @@ pub(crate) fn skeleton_loader_capability() -> WidgetCapability {
         aliases: &["skeleton", "shimmer"],
         properties: SKELETON_LOADER_PROPERTIES,
         events: &[],
-        commands: &["set_active", "set_shape", "set_text_line_rows", "set_shimmer"],
+        commands: &["set_active", "set_shape", "set_text_line_rows", "set_shimmer", "set_animated"],
     }
 }
 
@@ -710,6 +720,7 @@ pub(crate) fn fab_capability() -> WidgetCapability {
             "set_icon_text",
             "set_mini",
             "set_hide_on_scroll",
+            "set_extended_label",
         ],
     }
 }
@@ -722,7 +733,13 @@ pub(crate) fn bottom_navigation_bar_capability() -> WidgetCapability {
         aliases: &["bottom_nav", "bottomnav"],
         properties: BOTTOM_NAVIGATION_BAR_PROPERTIES,
         events: events_of!("bottom_navigation_bar"),
-        commands: &["set_selected_index", "set_hide_on_scroll", "set_show_unselected_labels"],
+        commands: &[
+            "set_selected_index",
+            "set_hide_on_scroll",
+            "set_show_unselected_labels",
+            "set_max_items",
+            "set_label_behavior",
+        ],
     }
 }
 
@@ -743,6 +760,7 @@ pub(crate) fn navigation_drawer_capability() -> WidgetCapability {
             "set_panel_width",
             "set_modal",
             "set_selected_index",
+            "set_side",
         ],
     }
 }
@@ -861,7 +879,7 @@ pub(crate) fn color_history_capability() -> WidgetCapability {
         aliases: &[],
         properties: COLOR_HISTORY_PROPERTIES,
         events: events_of!("color_history"),
-        commands: &["set_max_colors"],
+        commands: &["set_max_colors", "set_selected_index"],
     }
 }
 
@@ -1012,10 +1030,12 @@ pub(crate) fn icon_capability() -> WidgetCapability {
             "set_icon_flip",
             "set_icon_rotation",
             "set_color",
+            #[cfg(feature = "image")]
             "set_frame_interval_ms",
             "set_icon",
             "set_rtl_mirror",
             "set_scale_factor",
+            "set_state",
         ],
     }
 }
@@ -1054,6 +1074,7 @@ pub(crate) fn cupertino_navigation_bar_capability() -> WidgetCapability {
             "set_collapse_offset",
             "set_prompt",
             "set_back_button_text",
+            "set_title_mode",
         ],
     }
 }
@@ -1096,6 +1117,9 @@ pub(crate) fn date_range_picker_capability() -> WidgetCapability {
             "set_double_month",
             "set_max_nights",
             "set_min_nights",
+            "set_first_day_of_week",
+            "set_minimum_date",
+            "set_maximum_date",
         ],
     }
 }
@@ -1108,7 +1132,7 @@ pub(crate) fn material_navigation_rail_capability() -> WidgetCapability {
         aliases: &["nav_rail", "navigation_rail"],
         properties: MATERIAL_NAVIGATION_RAIL_PROPERTIES,
         events: events_of!("material_navigation_rail"),
-        commands: &["set_selected_index", "set_selected"],
+        commands: &["set_selected_index", "set_selected", "set_label_mode"],
     }
 }
 
@@ -1142,7 +1166,14 @@ pub(crate) fn swipe_to_dismiss_capability() -> WidgetCapability {
         // RW-104: the row's two programmatic operations were reachable only as Rust methods, so a
         // design document could insert the control but never trigger or undo a departure. The
         // gesture stays the primary path; these make the same two facts available as commands.
-        commands: &["dismiss", "reset_swipe", "set_action_text", "set_dismiss_threshold"],
+        commands: &[
+            "dismiss",
+            "reset_swipe",
+            "set_action_text",
+            "set_dismiss_threshold",
+            "set_leading_action_text",
+            "set_trailing_action_text",
+        ],
     }
 }
 
@@ -1166,7 +1197,7 @@ pub(crate) fn barcode_scanner_capability() -> WidgetCapability {
         aliases: &["scanner"],
         properties: BARCODE_SCANNER_PROPERTIES,
         events: events_of!("barcode_scanner"),
-        commands: &["set_is_scanning", "set_show_viewfinder"],
+        commands: &["set_is_scanning", "set_show_viewfinder", "set_scan_interval"],
     }
 }
 

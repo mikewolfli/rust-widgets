@@ -23,6 +23,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_cargo_cache.sh"
 cd "$ROOT_DIR"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -74,7 +75,7 @@ echo "[1/4] Building librust_widgets.a for $RUST_TARGET"
 #
 # `ios-uikit-ffi` selects the Apple-mobile backend; `controls-custom` is the one creation
 # mechanism (every `WidgetKind` is library-painted).
-rw_run_bounded "${RW_GATE_TIMEOUT:-1800}" cargo rustc --lib --target "$RUST_TARGET" --no-default-features \
+rw_cargo_cached "${RW_GATE_TIMEOUT:-1800}" rustc --lib --target "$RUST_TARGET" --no-default-features \
   --crate-type staticlib \
   --features "mobile,ios-uikit-ffi,controls-custom,controls-native"
 

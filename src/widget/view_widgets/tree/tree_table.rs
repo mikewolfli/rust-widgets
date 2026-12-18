@@ -2823,6 +2823,7 @@ impl WidgetProperties for TreeTable {
             "scroll_column" => Ok(CapabilityValue::UInt(self.scroll_column() as u64)),
             "show_header" => Ok(CapabilityValue::Bool(self.show_header())),
             "windowed_projection" => Ok(CapabilityValue::Bool(self.windowed_projection())),
+            "sort_column" => Ok(match self.sort_column() { Some(column) => CapabilityValue::UInt(column as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -2912,6 +2913,13 @@ impl WidgetProperties for TreeTable {
                 self.set_windowed_projection(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "sort_column" => {
+                match value {
+                    CapabilityValue::Null => self.set_sort_column(None),
+                    other => self.set_sort_column(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2938,6 +2946,7 @@ impl WidgetProperties for TreeTable {
             "scroll_column",
             "show_header",
             "windowed_projection",
+            "sort_column",
             BASE_PROPERTY_NAMES
         ]
     }

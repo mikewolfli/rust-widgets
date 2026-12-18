@@ -2077,9 +2077,9 @@ impl GridTableWidget {
         }
         drop(cache);
         std::cell::Ref::map(self.span_cache.borrow(), |cache| {
-            cache
-                .as_ref()
-                .expect("the `span_cache` must hold the span run built for this extent before it is read")
+            cache.as_ref().expect(
+                "the `span_cache` must hold the span run built for this extent before it is read",
+            )
         })
     }
 
@@ -2372,6 +2372,9 @@ impl WidgetProperties for GridTableWidget {
             // R-23: the sizing and appearance knobs that already had public setters.
             "header_height" => Ok(CapabilityValue::UInt(self.header_height() as u64)),
             "alternating_rows" => Ok(CapabilityValue::Bool(self.alternating_rows())),
+            "edit_triggers" => {
+                Ok(CapabilityValue::String(self.edit_triggers().as_token().to_string()))
+            }
             "multi_select" => Ok(CapabilityValue::Bool(self.multi_select())),
             "show_scrollbar" => Ok(CapabilityValue::Bool(self.show_scrollbar())),
             "section_resize_mode" => Ok(CapabilityValue::String(
@@ -2432,6 +2435,13 @@ impl WidgetProperties for GridTableWidget {
                 self.set_alternating_rows(expect_bool(value)?);
                 Ok(())
             }
+            "edit_triggers" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                let triggers = TableEditTriggers::parse_token_set(&text)
+                    .ok_or(CapabilityAccessError::TypeMismatch)?;
+                self.set_edit_triggers(triggers);
+                Ok(())
+            }
             "multi_select" => {
                 self.set_multi_select(expect_bool(value)?);
                 Ok(())
@@ -2485,6 +2495,7 @@ impl WidgetProperties for GridTableWidget {
             "auto_refresh",
             "header_height",
             "alternating_rows",
+            "edit_triggers",
             "multi_select",
             "show_scrollbar",
             "section_resize_mode",
@@ -3128,11 +3139,13 @@ impl EventHandler for GridTableWidget {
                     self.set_scroll_row(up);
                 }
                 if columns_x != 0 {
-                    let next =
-                        self.scroll_column.saturating_add_signed(columns_x as isize);
+                    let next = self.scroll_column.saturating_add_signed(columns_x as isize);
                     self.set_scroll_column(next);
                 }
-                crate::widget::claim_wheel_if_moved(&before, &(self.scroll_row, self.scroll_column));
+                crate::widget::claim_wheel_if_moved(
+                    &before,
+                    &(self.scroll_row, self.scroll_column),
+                );
             }
 
             Event::KeyPress { key, modifiers } => {

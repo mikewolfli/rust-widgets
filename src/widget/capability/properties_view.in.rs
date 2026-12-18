@@ -73,6 +73,13 @@ macro_rules! impl_properties_view {
             PropertySchema::new("indent_lines", PropertyValueKind::Bool, true, true),
             PropertySchema::new("show_scrollbar", PropertyValueKind::Bool, true, true),
             PropertySchema::new("source_list", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("sort_column", PropertyValueKind::UInt, true, true),
+            PropertySchema::enumerated(
+                "selection_mode",
+                true,
+                true,
+                &["none", "single", "multi", "extended"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -190,6 +197,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("prefix", PropertyValueKind::String, true, true),
             PropertySchema::new("decimals", PropertyValueKind::UInt, true, true),
             PropertySchema::new("special_value_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("special_value", PropertyValueKind::Int, true, true),
             PropertySchema::new("row_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("selected_row", PropertyValueKind::UInt, true, false),
             PropertySchema::new("row_height", PropertyValueKind::UInt, true, true),
@@ -224,6 +232,9 @@ macro_rules! impl_properties_view {
             PropertySchema::new("sorting_enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("sort_role", PropertyValueKind::String, true, true),
             PropertySchema::new("auto_refresh", PropertyValueKind::Bool, true, true),
+            // A bitset of edit gestures (`none`, `double_clicked`, `edit_key`, `all` or a
+            // `+`-joined combination), matching the table family's published spelling.
+            PropertySchema::new("edit_triggers", PropertyValueKind::String, true, true),
             // R-23: the appearance and sizing knobs the control already publishes as
             // setters. The four colours are authored explicitly (a caller-chosen value equal to
             // the constructor literal still renders), which is what makes them safe to publish.
@@ -287,6 +298,15 @@ macro_rules! impl_properties_view {
             PropertySchema::new("default_column_width", PropertyValueKind::UInt, true, true),
             PropertySchema::new("full_model_projection", PropertyValueKind::Bool, true, true),
             PropertySchema::new("show_scrollbars", PropertyValueKind::Bool, true, true),
+            // A bitset of edit gestures (`none`, `double_clicked`, `edit_key`, `all` or a
+            // `+`-joined combination), matching the table family's published spelling.
+            PropertySchema::new("edit_triggers", PropertyValueKind::String, true, true),
+            PropertySchema::enumerated(
+                "column_width_mode",
+                true,
+                true,
+                &["fixed", "stretch", "stretch_last", "interactive"],
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -316,6 +336,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("scroll_column", PropertyValueKind::UInt, true, true),
             PropertySchema::new("show_header", PropertyValueKind::Bool, true, true),
             PropertySchema::new("windowed_projection", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("sort_column", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -507,6 +528,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("action_label", PropertyValueKind::String, true, true),
         ];
 
         // `SplashScreen` is dismissed by the program, not the user, so it publishes
@@ -526,6 +548,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("auto_hide_on_finish", PropertyValueKind::Bool, true, true),
             PropertySchema::new("min_display_ms", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("skip_text", PropertyValueKind::String, true, true),
         ];
 
         // `ColorPicker` split out of `ColorDialog` in BLUE16 phase E-6. The property

@@ -918,6 +918,8 @@ impl WidgetProperties for Tooltip {
             "wrap" => Ok(CapabilityValue::Bool(self.wrap())),
             "background_color" => Ok(CapabilityValue::Color(self.background_color())),
             "text_color" => Ok(CapabilityValue::Color(self.text_color())),
+            "show_delay" => Ok(CapabilityValue::UInt(self.show_delay)),
+            "hide_delay" => Ok(CapabilityValue::UInt(self.hide_delay)),
             _ => base_property_get(self, name),
         }
     }
@@ -952,12 +954,31 @@ impl WidgetProperties for Tooltip {
                 self.set_text_color(color);
                 Ok(())
             }
+            "show_delay" => {
+                let ms = crate::widget::capability::coercion::expect_usize(value)? as u64;
+                self.set_show_delay(ms);
+                Ok(())
+            }
+            "hide_delay" => {
+                let ms = crate::widget::capability::coercion::expect_usize(value)? as u64;
+                self.set_hide_delay(ms);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "shown", "wrap",  "background_color", "text_color",BASE_PROPERTY_NAMES]
+        property_names_of![
+            "text",
+            "shown",
+            "wrap",
+            "background_color",
+            "text_color",
+            "show_delay",
+            "hide_delay",
+            BASE_PROPERTY_NAMES
+        ]
     }
 
     /// Runs one of the commands `tooltip` publishes.

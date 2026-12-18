@@ -41,7 +41,14 @@ run_test_case() {
   local output_file
   output_file="$(mktemp)"
   echo "  - running: $title"
-  if ! rw_run_bounded "$TEST_TIMEOUT" "$@" >"$output_file" 2>&1; then
+  local status=0
+  if [[ "${1:-}" == "cargo" ]]; then
+    shift
+    rw_cargo_cached "$TEST_TIMEOUT" "$@" >"$output_file" 2>&1 || status=$?
+  else
+    rw_run_bounded "$TEST_TIMEOUT" "$@" >"$output_file" 2>&1 || status=$?
+  fi
+  if [ "$status" -ne 0 ]; then
     cat "$output_file"
     rm -f "$output_file"
     echo "❌ $title FAILED" >&2
@@ -278,6 +285,11 @@ have_c_for_windows_target() {
   return $status
 }
 
+# The xwin setup exports PATH / CC_* / CXX_* / AR_* / CFLAGS_* / RUSTFLAGS for the Windows
+# checks. Scoped in a subshell so the rest of this gate (and the nested gates below) keep
+# the host environment: the leaked values made every later cached cargo step miss and
+# could even leak MSVC flags into unrelated targets.
+(
 if rustc --print target-list 2>/dev/null | grep -qx 'x86_64-pc-windows-msvc' \
    && rustup target list --installed 2>/dev/null | grep -qx 'x86_64-pc-windows-msvc'; then
   if ! have_c_for_windows_target || ! require_windows_linker; then
@@ -308,6 +320,7 @@ else
   echo "[6b/9] SKIPPED: x86_64-pc-windows-msvc target not installed"
   echo "   install it with: rustup target add x86_64-pc-windows-msvc"
 fi
+)
 
 # Android JNI build **without a device profile** — deliberately *not* the set
 # `tools/build_android_testapp.sh` passes.

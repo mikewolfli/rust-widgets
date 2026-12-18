@@ -10,9 +10,11 @@
 
 use std::path::Path;
 
-use rust_widgets::core::Rect;
+use rust_widgets::core::{Color, Rect, Size};
+use rust_widgets::theme::{global_theme_manager, AppearanceMode};
+use rust_widgets::widget::runtime::{register, render_frame_tree, with_widget_mut};
 use rust_widgets::widget::svg::render_widget_to_svg;
-use rust_widgets::widget::Widget;
+use rust_widgets::widget::{Widget, Window};
 
 pub mod common;
 pub mod figure;
@@ -290,6 +292,72 @@ pub const SCENES: &[SceneSpec] = &[
 pub fn build_scene(index: usize, rect: Rect) -> Box<dyn Widget> {
     let spec = SCENES.get(index).unwrap_or(&SCENES[0]);
     (spec.build)(rect)
+}
+
+/// Renders a contact sheet of six gallery scenes to a PNG through the software rasteriser.
+///
+/// The grid reuses [`build_scene`], so the committed README picture is painted by the same
+/// production widgets that the interactive demo and the SVG exporter use.
+pub fn export_gallery_png(path: &Path) -> Result<(), String> {
+    const WIDTH: u32 = 1200;
+    const HEIGHT: u32 = 900;
+    const MARGIN: i32 = 16;
+    const GAP: i32 = 12;
+    const COLUMNS: usize = 3;
+    const ROWS: usize = 2;
+    const SCENE_IDS: [&str; COLUMNS * ROWS] =
+        ["simple_plot", "bar_chart", "box_chart", "polar_plot", "surface_3d", "dials_compass"];
+
+    rust_widgets::widget::census::install_preset_appearances();
+    {
+        let mut manager = global_theme_manager();
+        let _ = manager.set_appearance(AppearanceMode::Light);
+    }
+
+    let root = register(Box::new(Window::new(
+        "rust_widgets — Charts gallery".to_string(),
+        Rect::new(0, 0, WIDTH, HEIGHT),
+    )))
+    .ok_or_else(|| "the widget registry did not accept the gallery window".to_string())?;
+
+    let cell_w = (WIDTH as i32 - MARGIN * 2 - GAP * (COLUMNS as i32 - 1)) / COLUMNS as i32;
+    let cell_h = (HEIGHT as i32 - MARGIN * 2 - GAP * (ROWS as i32 - 1)) / ROWS as i32;
+    for (slot, id) in SCENE_IDS.iter().enumerate() {
+        let index = SCENES
+            .iter()
+            .position(|spec| spec.id == *id)
+            .ok_or_else(|| format!("scene `{id}` is not registered"))?;
+        let column = (slot % COLUMNS) as i32;
+        let row = (slot / COLUMNS) as i32;
+        let rect = Rect::new(
+            MARGIN + column * (cell_w + GAP),
+            MARGIN + row * (cell_h + GAP),
+            cell_w as u32,
+            cell_h as u32,
+        );
+        let widget = build_scene(index, rect);
+        let child = register(widget)
+            .ok_or_else(|| format!("the widget registry did not accept scene `{id}`"))?;
+        with_widget_mut(root, |parent| parent.add_child(child));
+    }
+
+    let frame = render_frame_tree(root, Size::new(WIDTH, HEIGHT), Color::rgb(248, 249, 251))
+        .ok_or_else(|| "the gallery frame could not be painted".to_string())?;
+    let decoded = rust_widgets::image::DecodedImage::new(
+        rust_widgets::image::ImageFormat::Rgba8,
+        rust_widgets::image::ImageData::Rgba8(frame),
+        WIDTH,
+        HEIGHT,
+    );
+    let png = rust_widgets::image::encode(&decoded, rust_widgets::image::ImageFormat::Png)
+        .map_err(|error| format!("PNG encode failed: {error:?}"))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+    }
+    std::fs::write(path, png)
+        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    Ok(())
 }
 
 /// Renders scene `index` into an SVG document at the supplied size.

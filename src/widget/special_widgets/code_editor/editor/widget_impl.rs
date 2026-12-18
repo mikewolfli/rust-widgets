@@ -324,6 +324,10 @@ impl WidgetProperties for CodeEditor {
             "inlay_hints_enabled" => Ok(CapabilityValue::Bool(self.inlay_hints_enabled())),
             "show_inline_diff" => Ok(CapabilityValue::Bool(self.show_inline_diff())),
             "undo_redo_enabled" => Ok(CapabilityValue::Bool(self.undo_redo_enabled())),
+            "diff_baseline" => Ok(match self.diff_baseline() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
+            "inline_suggestion" => Ok(match self.inline_suggestion() { Some(text) => CapabilityValue::String(text.to_string()), None => CapabilityValue::Null }),
+            "title" => Ok(CapabilityValue::String(self.title())),
+            "line_ending" => Ok(CapabilityValue::String(match self.line_ending() { crate::widget::special_widgets::code_editor::LineEnding::Lf => "lf", crate::widget::special_widgets::code_editor::LineEnding::Crlf => "crlf" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -466,6 +470,36 @@ impl WidgetProperties for CodeEditor {
                 self.set_undo_redo_enabled(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "diff_baseline" => {
+                match value {
+                    CapabilityValue::Null => self.set_diff_baseline(None),
+                    CapabilityValue::String(text) => self.set_diff_baseline(Some(text.as_str())),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
+            "inline_suggestion" => {
+                match value {
+                    CapabilityValue::Null => self.set_inline_suggestion(None),
+                    CapabilityValue::String(text) => self.set_inline_suggestion(Some(text)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
+            "title" => {
+                self.set_title(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
+            "line_ending" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "lf" => crate::widget::special_widgets::code_editor::LineEnding::Lf,
+                    "crlf" => crate::widget::special_widgets::code_editor::LineEnding::Crlf,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_line_ending(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -500,6 +534,10 @@ impl WidgetProperties for CodeEditor {
             "inlay_hints_enabled",
             "show_inline_diff",
             "undo_redo_enabled",
+            "diff_baseline",
+            "inline_suggestion",
+            "title",
+            "line_ending",
             BASE_PROPERTY_NAMES
         ]
     }

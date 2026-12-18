@@ -797,6 +797,7 @@ impl WidgetProperties for FontDialog {
             "font_sizes" => Ok(CapabilityValue::Tuple(
                 self.sizes.iter().map(|size| CapabilityValue::UInt(u64::from(*size))).collect(),
             )),
+            "preview_text" => Ok(CapabilityValue::String(self.preview_text().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -851,6 +852,10 @@ impl WidgetProperties for FontDialog {
                 self.base.request_redraw();
                 Ok(())
             }
+            "preview_text" => {
+                self.set_preview_text(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -865,6 +870,7 @@ impl WidgetProperties for FontDialog {
             "current_font",
             "font_families",
             "font_sizes",
+            "preview_text",
             BASE_PROPERTY_NAMES
         ]
     }

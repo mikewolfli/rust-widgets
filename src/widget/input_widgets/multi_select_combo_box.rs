@@ -1021,6 +1021,7 @@ impl WidgetProperties for MultiSelectComboBox {
             "active_index" => Ok(CapabilityValue::UInt(self.active_index() as u64)),
             "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
             "summary_limit" => Ok(CapabilityValue::UInt(self.summary_limit() as u64)),
+            "max_visible" => Ok(match self.max_visible() { Some(rows) => CapabilityValue::UInt(rows as u64), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -1106,6 +1107,13 @@ impl WidgetProperties for MultiSelectComboBox {
                 self.set_summary_limit(crate::widget::capability::coercion::expect_usize(value)?);
                 Ok(())
             }
+            "max_visible" => {
+                match value {
+                    CapabilityValue::Null => self.set_max_visible(None),
+                    other => self.set_max_visible(Some(crate::widget::capability::coercion::expect_usize(other)?)),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1122,6 +1130,7 @@ impl WidgetProperties for MultiSelectComboBox {
             "active_index",
             "scroll_offset",
             "summary_limit",
+            "max_visible",
             BASE_PROPERTY_NAMES
         ]
     }

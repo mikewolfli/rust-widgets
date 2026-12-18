@@ -116,8 +116,20 @@ check_profile() {
   # N2-03: this was the only unbounded `cargo` call left in a gate. Every other gate goes
   # through `rw_run_bounded`/`rw_cargo_cached`, so a hung compile here blocked the calling
   # `check_profiles.sh` (which CI runs directly) with no watchdog.
+  #
+  # The `absent` profiles are *expected* compile failures; caching their outcome when the
+  # output names the missing module keeps a warm tree from recompiling six negative probes
+  # on every sweep. `rw_cargo_cached_failure` refuses to store a failure that does not
+  # carry that marker, so a lock error or unrelated diagnostic is never replayed as the
+  # expected verdict.
+  local expect_re='VIEW_GATE_PROBE|could not find .view.|unresolved import|no .view. in'
   set +e
-  out="$(rw_cargo_cached "${RW_GATE_TIMEOUT:-900}" test --test view_platform_gate_probe --no-run "$@" 2>&1)"
+  if [[ "$expect" == "absent" ]]; then
+    out="$(rw_cargo_cached_failure "${RW_GATE_TIMEOUT:-900}" "$expect_re" \
+      test --test view_platform_gate_probe --no-run "$@" 2>&1)"
+  else
+    out="$(rw_cargo_cached "${RW_GATE_TIMEOUT:-900}" test --test view_platform_gate_probe --no-run "$@" 2>&1)"
+  fi
   status=$?
   set -e
 

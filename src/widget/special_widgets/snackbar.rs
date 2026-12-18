@@ -665,6 +665,10 @@ impl WidgetProperties for Snackbar {
             "indeterminate" => Ok(CapabilityValue::Bool(self.is_indeterminate())),
             "queueing" => Ok(CapabilityValue::Bool(self.is_queueing())),
             "swipe_to_dismiss" => Ok(CapabilityValue::Bool(self.is_swipe_to_dismiss())),
+            "progress" => Ok(match self.progress {
+                Some(progress) => CapabilityValue::Float(f64::from(progress)),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -698,7 +702,9 @@ impl WidgetProperties for Snackbar {
                 Ok(())
             }
             "overlay_offset" => {
-                self.set_overlay_offset(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                self.set_overlay_offset(crate::widget::capability::coercion::expect_i32_in_range(
+                    value,
+                )?);
                 Ok(())
             }
             "indeterminate" => {
@@ -713,6 +719,18 @@ impl WidgetProperties for Snackbar {
                 self.set_swipe_to_dismiss(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "progress" => match value {
+                CapabilityValue::Null => {
+                    self.set_progress(None);
+                    Ok(())
+                }
+                other => {
+                    self.set_progress(Some(crate::widget::capability::coercion::expect_f32(
+                        other,
+                    )?));
+                    Ok(())
+                }
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -729,6 +747,7 @@ impl WidgetProperties for Snackbar {
             "indeterminate",
             "queueing",
             "swipe_to_dismiss",
+            "progress",
             BASE_PROPERTY_NAMES
         ]
     }

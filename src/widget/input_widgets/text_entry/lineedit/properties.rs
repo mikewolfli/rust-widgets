@@ -424,6 +424,7 @@ impl WidgetProperties for LineEdit {
             "password_echo_on_edit" => Ok(CapabilityValue::Bool(self.password_echo_on_edit())),
             "drag_enabled" => Ok(CapabilityValue::Bool(self.drag_enabled())),
             "scroll_x" => Ok(CapabilityValue::UInt(self.scroll_x() as u64)),
+            "input_mask" => Ok(match self.input_mask() { Some(mask) => CapabilityValue::String(mask.to_string()), None => CapabilityValue::Null }),
             _ => base_property_get(self, name),
         }
     }
@@ -531,6 +532,14 @@ impl WidgetProperties for LineEdit {
                 }
                 Ok(())
             }
+            "input_mask" => {
+                match value {
+                    CapabilityValue::Null => self.set_input_mask(None),
+                    CapabilityValue::String(mask) => self.set_input_mask(Some(mask.as_str())),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -560,6 +569,7 @@ impl WidgetProperties for LineEdit {
             "password_echo_on_edit",
             "drag_enabled",
             "scroll_x",
+            "input_mask",
             BASE_PROPERTY_NAMES
         ]
     }

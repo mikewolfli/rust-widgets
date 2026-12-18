@@ -26,6 +26,7 @@ pub(crate) fn group_box_capability() -> WidgetCapability {
             "set_collapsible",
             "set_collapsed",
             "set_flat",
+            "set_material",
         ],
     }
 }
@@ -63,6 +64,7 @@ pub(crate) fn panel_capability() -> WidgetCapability {
             "set_collapsible",
             "set_collapsed",
             "set_flat",
+            "set_material",
         ],
     }
 }
@@ -287,7 +289,7 @@ pub(crate) fn masonry_layout_capability() -> WidgetCapability {
         aliases: &["waterfall_layout"],
         properties: MASONRY_LAYOUT_PROPERTIES,
         events: events_of!("masonry_layout"),
-        commands: &["set_column_count", "set_item_spacing", "set_columns", "set_horizontal_gap",],
+        commands: &["set_column_count", "set_item_spacing", "set_columns", "set_horizontal_gap", "set_column_width_strategy",],
     }
 }
 
@@ -321,6 +323,7 @@ pub(crate) fn carousel_capability() -> WidgetCapability {
             "set_page_gap",
             "set_page_transition",
             "set_rubber_band",
+            "set_orientation",
         ],
     }
 }

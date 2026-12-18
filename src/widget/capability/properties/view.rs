@@ -61,6 +61,8 @@ pub(crate) fn tree_view_capability() -> WidgetCapability {
             "set_indent_lines",
             "set_show_scrollbar",
             "set_source_list",
+            "set_sort_column",
+            "set_selection_mode",
         ],
     }
 }
@@ -143,6 +145,7 @@ pub(crate) fn data_grid_capability() -> WidgetCapability {
             "set_scroll_column",
             "set_row_height",
             "set_column_width",
+            "set_edit_triggers",
             "set_frozen_columns",
             "select_all",
             "set_filters",
@@ -155,6 +158,7 @@ pub(crate) fn data_grid_capability() -> WidgetCapability {
             "set_default_column_width",
             "set_full_model_projection",
             "set_show_scrollbars",
+            "set_column_width_mode",
         ],
     }
 }
@@ -189,6 +193,7 @@ pub(crate) fn tree_table_capability() -> WidgetCapability {
             "set_scroll_column",
             "set_show_header",
             "set_windowed_projection",
+            "set_sort_column",
         ],
     }
 }
@@ -314,7 +319,12 @@ pub(crate) fn color_dialog_capability() -> WidgetCapability {
         // writable `hex_rgba` and `preset_index` properties, which are exactly the colour and the
         // preset a caller writes, so both names are reachable through the property route
         // (principle #18).
-        commands: &["set_options_alpha", "set_show_screen_picker", "set_modal", "set_initial_color",],
+        commands: &[
+            "set_options_alpha",
+            "set_show_screen_picker",
+            "set_modal",
+            "set_initial_color",
+        ],
     }
 }
 
@@ -377,7 +387,14 @@ pub(crate) fn toast_capability() -> WidgetCapability {
         aliases: &["notification", "toast_message"],
         properties: TOAST_PROPERTIES,
         events: events_of!("toast"),
-        commands: &["dismiss", "set_message", "set_level", "set_dismissible", "set_ttl_ms"],
+        commands: &[
+            "dismiss",
+            "set_message",
+            "set_level",
+            "set_dismissible",
+            "set_ttl_ms",
+            "set_action_label",
+        ],
     }
 }
 
@@ -403,6 +420,7 @@ pub(crate) fn splash_screen_capability() -> WidgetCapability {
             "set_subtitle",
             "set_auto_hide_on_finish",
             "set_min_display_ms",
+            "set_skip_text",
         ],
     }
 }
@@ -452,6 +470,7 @@ pub(crate) fn number_picker_capability() -> WidgetCapability {
             "set_row_height",
             "set_suffix",
             "set_wrap",
+            "set_special_value",
         ],
     }
 }
@@ -474,6 +493,7 @@ pub(crate) fn grid_table_capability() -> WidgetCapability {
             "clear_selection",
             "set_auto_refresh",
             "set_row_height",
+            "set_edit_triggers",
             "set_selection_mode",
             "set_sort_role",
             "set_sorting_enabled",
@@ -525,7 +545,13 @@ pub(crate) fn properties_panel_capability() -> WidgetCapability {
         aliases: &["property_panel"],
         properties: PROPERTIES_PANEL_PROPERTIES,
         events: events_of!("properties_panel"),
-        commands: &["set_description_mode", "set_edit_trigger", "set_scroll_row", "set_scroll_offset", "set_filter_text",],
+        commands: &[
+            "set_description_mode",
+            "set_edit_trigger",
+            "set_scroll_row",
+            "set_scroll_offset",
+            "set_filter_text",
+        ],
     }
 }
 

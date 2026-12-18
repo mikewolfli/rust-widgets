@@ -110,6 +110,7 @@ pub(crate) fn list_box_capability() -> WidgetCapability {
             "set_items",
             "set_current_row",
             "set_scroll_row",
+            "set_edit_triggers",
             "set_alignment",
             "set_item_height",
             "set_columns",
@@ -150,6 +151,7 @@ pub(crate) fn spin_box_capability() -> WidgetCapability {
             "set_minimum_f64",
             "set_single_step_f64",
             "set_value_f64",
+            "set_step_type",
         ],
     }
 }
@@ -241,6 +243,7 @@ pub(crate) fn line_edit_capability() -> WidgetCapability {
             "set_scroll_x",
             "set_selection",
             "set_text",
+            "set_input_mask",
         ],
     }
 }
@@ -275,6 +278,7 @@ pub(crate) fn password_edit_capability() -> WidgetCapability {
             "set_scroll_x",
             "set_selection",
             "set_text",
+            "set_input_mask",
         ],
     }
 }
@@ -309,6 +313,7 @@ pub(crate) fn phone_input_capability() -> WidgetCapability {
             "set_scroll_x",
             "set_selection",
             "set_text",
+            "set_input_mask",
         ],
     }
 }
@@ -339,6 +344,7 @@ pub(crate) fn email_input_capability() -> WidgetCapability {
             "set_scroll_x",
             "set_selection",
             "set_text",
+            "set_input_mask",
         ],
     }
 }
@@ -528,7 +534,13 @@ pub(crate) fn cupertino_switch_capability() -> WidgetCapability {
         aliases: &["ios_switch"],
         properties: SWITCH_PROPERTIES,
         events: events_of!("cupertino_switch"),
-        commands: &["set_checked", "toggle"],
+        commands: &[
+            "set_checked",
+            "toggle",
+            "set_on_track_color",
+            "set_switch_geometry",
+            "set_thumb_color",
+        ],
     }
 }
 
@@ -561,6 +573,7 @@ pub(crate) fn tag_input_capability() -> WidgetCapability {
             "set_multiline",
             "set_alignment",
             "set_input_cursor_position",
+            "set_max_tags",
         ],
     }
 }
@@ -695,6 +708,7 @@ pub(crate) fn multi_select_combo_box_capability() -> WidgetCapability {
             "set_active_index",
             "set_scroll_offset",
             "set_summary_limit",
+            "set_max_visible",
         ],
     }
 }
@@ -749,7 +763,7 @@ pub(crate) fn cupertino_segmented_control_capability() -> WidgetCapability {
         aliases: &["cupertinosegmented", "ios_segmented"],
         properties: CUPERTINO_SEGMENTED_CONTROL_PROPERTIES,
         events: events_of!("cupertino_segmented_control"),
-        commands: &["set_selected_index"],
+        commands: &["set_selected_index", "set_tint"],
     }
 }
 

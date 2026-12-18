@@ -1835,10 +1835,11 @@ impl WidgetProperties for SpinBox {
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
             "entry_cursor_position" => Ok(CapabilityValue::UInt(self.entry_cursor_position() as u64)),
-            "maximum_f64" => Ok(CapabilityValue::Float(self.maximum_f64() as f64)),
-            "minimum_f64" => Ok(CapabilityValue::Float(self.minimum_f64() as f64)),
-            "single_step_f64" => Ok(CapabilityValue::Float(self.single_step_f64() as f64)),
-            "value_f64" => Ok(CapabilityValue::Float(self.value_f64() as f64)),
+            "maximum_f64" => Ok(CapabilityValue::Float(self.maximum_f64())),
+            "minimum_f64" => Ok(CapabilityValue::Float(self.minimum_f64())),
+            "single_step_f64" => Ok(CapabilityValue::Float(self.single_step_f64())),
+            "value_f64" => Ok(CapabilityValue::Float(self.value_f64())),
+            "step_type" => Ok(CapabilityValue::String(match self.step_type() { SpinBoxStepType::SingleStep => "single_step", SpinBoxStepType::AdaptiveDecimalStep => "adaptive_decimal_step" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1973,6 +1974,16 @@ impl WidgetProperties for SpinBox {
                 self.set_value_f64(crate::widget::capability::coercion::expect_f64(value)?);
                 Ok(())
             }
+            "step_type" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "single_step" => SpinBoxStepType::SingleStep,
+                    "adaptive_decimal_step" => SpinBoxStepType::AdaptiveDecimalStep,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_step_type(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2000,6 +2011,7 @@ impl WidgetProperties for SpinBox {
             "minimum_f64",
             "single_step_f64",
             "value_f64",
+            "step_type",
             BASE_PROPERTY_NAMES
         ]
     }

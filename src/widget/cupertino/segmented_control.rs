@@ -341,6 +341,7 @@ impl WidgetProperties for CupertinoSegmentedControl {
                 Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64))
             }
             "segment_count" => Ok(CapabilityValue::UInt(self.segment_count() as u64)),
+            "tint" => Ok(CapabilityValue::String(match self.tint() { SegmentTint::WhiteThumb => "white_thumb", SegmentTint::Accent => "accent" }.to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -353,12 +354,22 @@ impl WidgetProperties for CupertinoSegmentedControl {
             }
             // Derived from the segment list, which owns it.
             "segment_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "tint" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                let next = match token.as_str() {
+                    "white_thumb" => SegmentTint::WhiteThumb,
+                    "accent" => SegmentTint::Accent,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_tint(next);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["selected_index", "segment_count", BASE_PROPERTY_NAMES]
+        property_names_of!["selected_index", "segment_count",  "tint",BASE_PROPERTY_NAMES]
     }
 }
 

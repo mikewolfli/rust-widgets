@@ -1600,6 +1600,7 @@ impl WidgetProperties for DropdownMenu {
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
+            "placeholder_text" => Ok(CapabilityValue::String(self.placeholder_text().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -1648,6 +1649,10 @@ impl WidgetProperties for DropdownMenu {
                 self.set_alignment(expect_horizontal_alignment(value)?);
                 Ok(())
             }
+            "placeholder_text" => {
+                self.set_placeholder_text(crate::widget::capability::coercion::expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1661,6 +1666,7 @@ impl WidgetProperties for DropdownMenu {
             "max_visible_rows",
             "expanded",
             "alignment",
+            "placeholder_text",
             BASE_PROPERTY_NAMES
         ]
     }

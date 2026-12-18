@@ -531,6 +531,10 @@ impl WidgetProperties for NumberPicker {
                 Some(text) => Ok(CapabilityValue::String(text.to_string())),
                 None => Ok(CapabilityValue::Null),
             },
+            "special_value" => match self.special_value() {
+                Some(value) => Ok(CapabilityValue::Int(value)),
+                None => Ok(CapabilityValue::Null),
+            },
             "row_count" => Ok(CapabilityValue::UInt(self.row_count())),
             "selected_row" => Ok(CapabilityValue::UInt(self.selected_row())),
             "row_height" => Ok(CapabilityValue::UInt(self.row_height() as u64)),
@@ -587,6 +591,15 @@ impl WidgetProperties for NumberPicker {
                 self.set_special_value(self.special_value, text.filter(|t| !t.is_empty()));
                 Ok(())
             }
+            "special_value" => {
+                let value = match value {
+                    CapabilityValue::Null => None,
+                    other => Some(expect_i64(other)?),
+                };
+                let text = self.special_value_text.clone();
+                self.set_special_value(value, text);
+                Ok(())
+            }
             "row_height" => match value {
                 CapabilityValue::UInt(height) => {
                     let height =
@@ -613,6 +626,7 @@ impl WidgetProperties for NumberPicker {
             "prefix",
             "decimals",
             "special_value_text",
+            "special_value",
             "row_count",
             "selected_row",
             "row_height",

@@ -405,6 +405,7 @@ impl WidgetProperties for BarcodeScanner {
         match name {
             "is_scanning" => Ok(CapabilityValue::Bool(self.is_scanning())),
             "show_viewfinder" => Ok(CapabilityValue::Bool(self.show_viewfinder())),
+            "scan_interval" => Ok(CapabilityValue::UInt(self.scan_interval())),
             _ => base_property_get(self, name),
         }
     }
@@ -423,12 +424,17 @@ impl WidgetProperties for BarcodeScanner {
                 self.set_show_viewfinder(crate::widget::capability::coercion::expect_bool(value)?);
                 Ok(())
             }
+            "scan_interval" => {
+                let ms = crate::widget::capability::coercion::expect_usize(value)? as u64;
+                self.set_scan_interval(ms);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["is_scanning",  "show_viewfinder",BASE_PROPERTY_NAMES]
+        property_names_of!["is_scanning",  "show_viewfinder", "scan_interval",BASE_PROPERTY_NAMES]
     }
 }
 

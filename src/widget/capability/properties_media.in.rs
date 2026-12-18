@@ -24,6 +24,7 @@ macro_rules! impl_properties_media {
             PropertySchema::new("frame_cache_limit", PropertyValueKind::UInt, true, true),
             PropertySchema::new("loop_count", PropertyValueKind::Int, true, true),
             PropertySchema::new("speed", PropertyValueKind::Float, true, true),
+            PropertySchema::enumerated("fit", true, true, &["original", "contain", "cover", "fill"]),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -34,6 +35,7 @@ macro_rules! impl_properties_media {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("progress", PropertyValueKind::Float, true, true),
+            PropertySchema::new("duration", PropertyValueKind::UInt, true, true),
         ];
 
     };

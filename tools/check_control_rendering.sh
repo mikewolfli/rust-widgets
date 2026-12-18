@@ -110,7 +110,7 @@ if [ ! -f "$BASELINE" ]; then
 fi
 
 ROWS="$(grep -vcE '^#|^$' "$BASELINE" || true)"
-CHECKED="$(rw_run_bounded "$STEP_BUDGET" cargo test --no-default-features --features desktop \
+CHECKED="$(rw_cargo_cached "$STEP_BUDGET" test --no-default-features --features desktop \
     --test control_rendering_census_test every_published_control_is_measured \
     -- --exact > /dev/null 2>&1 && echo ok || echo fail)"
 if [ "$CHECKED" != "ok" ]; then
@@ -146,7 +146,7 @@ done
 
 # Every exempted name must be a control the factory actually publishes, so a
 # renamed control cannot leave a stale exemption behind that excuses nothing.
-FACTORY_NAMES="$(rw_run_bounded "$STEP_BUDGET" cargo run --no-default-features --features "$CENSUS_FEATURES" \
+FACTORY_NAMES="$(rw_cargo_cached "$STEP_BUDGET" run --no-default-features --features "$CENSUS_FEATURES" \
     --example control_rendering_census 2>/dev/null | sed '1d' | grep -v '^checked=' | awk 'NF>0 {print $1}' | sort -u)"
 STALE="$(awk '!/^#/ && NF>0 {print $1}' "$EXEMPT" | sort -u)"
 STALE="$(printf '%s\n' "$STALE" | while read -r name; do
@@ -166,7 +166,7 @@ echo "  PASS  exemptions justified: $(awk '!/^#/ && NF>0' "$EXEMPT" | wc -l)"
 # (someone hardcoding its chrome again) would be waved through. So an exempted
 # control that now differs between appearances is a finding, exactly like a
 # `KNOWN_THEME_BLIND` entry whose control has been fixed.
-CENSUS_JSON="$(rw_run_bounded "$STEP_BUDGET" cargo run --no-default-features --features "$CENSUS_FEATURES" \
+CENSUS_JSON="$(rw_cargo_cached "$STEP_BUDGET" run --no-default-features --features "$CENSUS_FEATURES" \
     --example control_rendering_census 2>/dev/null)"
 NO_LONGER_BLIND="$(awk '!/^#/ && NF>0 {print $1}' "$EXEMPT" | sort -u | while read -r name; do
     [ -z "$name" ] && continue
