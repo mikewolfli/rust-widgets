@@ -675,6 +675,9 @@ pub struct ComboBox {
     /// The shared pop-up host this combo box keeps in step, when one is attached.
     #[cfg(full_widgets)]
     popup_host: Option<PopupHostBinding>,
+    /// Memoised host rows, keyed by `item_revision` (W25-20).
+    #[cfg(full_widgets)]
+    popup_items_cache: RefCell<(u64, Rc<Vec<HostPopupItem>>)>,
 }
 
 /// The live link between a [`ComboBox`] and a [`DropDownPopupHost`].
@@ -760,7 +763,7 @@ impl ComboBox {
         let anchor = self.popup_anchor();
         let open = self.is_open();
         let selected = self.current_index();
-        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        Self::push_popup_host_state(&mut host, items.as_slice(), anchor, open, selected);
         self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
         self.base.request_redraw();
     }
@@ -807,8 +810,13 @@ impl ComboBox {
         let Some(binding) = self.popup_host.as_mut() else {
             return false;
         };
-        let mut changed =
-            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let mut changed = Self::push_popup_host_state(
+            &mut binding.host,
+            items.as_slice(),
+            anchor,
+            open,
+            selected,
+        );
         let pending = lock(&binding.clicked).take();
         if let Some(index) = pending {
             self.set_current_index(Some(index));
@@ -820,8 +828,13 @@ impl ComboBox {
             let anchor = self.popup_anchor();
             let selected = self.current_index();
             if let Some(binding) = self.popup_host.as_mut() {
-                changed |=
-                    Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+                changed |= Self::push_popup_host_state(
+                    &mut binding.host,
+                    items.as_slice(),
+                    anchor,
+                    false,
+                    selected,
+                );
             }
         }
         changed
@@ -837,7 +850,13 @@ impl ComboBox {
         let anchor = self.popup_anchor();
         let selected = self.current_index();
         if let Some(binding) = self.popup_host.as_mut() {
-            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+            let _ = Self::push_popup_host_state(
+                &mut binding.host,
+                items.as_slice(),
+                anchor,
+                false,
+                selected,
+            );
         }
     }
 
@@ -846,14 +865,14 @@ impl ComboBox {
     #[cfg(full_widgets)]
     fn push_popup_host_state(
         host: &mut DropDownPopupHost,
-        items: Vec<HostPopupItem>,
+        items: &[HostPopupItem],
         anchor: Rect,
         open: bool,
         selected: Option<usize>,
     ) -> bool {
         let mut changed = false;
-        if host.items() != items.as_slice() {
-            host.set_items(items);
+        if host.items() != items {
+            host.set_items(items.to_vec());
             changed = true;
         }
         if open {
@@ -873,15 +892,19 @@ impl ComboBox {
 
     /// The rows this control offers, as host rows keyed by their item index.
     #[cfg(full_widgets)]
-    fn popup_host_items(&self) -> Vec<HostPopupItem> {
-        self.items
-            .iter()
-            .enumerate()
-            .map(|(index, label)| {
+    fn popup_host_items(&self) -> Rc<Vec<HostPopupItem>> {
+        let revision = self.item_revision;
+        let mut cache = self.popup_items_cache.borrow_mut();
+        if cache.0 != revision {
+            let items = Rc::make_mut(&mut cache.1);
+            items.clear();
+            items.extend(self.items.iter().enumerate().map(|(index, label)| {
                 HostPopupItem::new(index.to_string(), label.clone())
                     .with_enabled(self.is_item_enabled(index))
-            })
-            .collect()
+            }));
+            cache.0 = revision;
+        }
+        Rc::clone(&cache.1)
     }
 
     /// The rows the open list offers: the completer's candidates when it has any, the items
@@ -1047,6 +1070,8 @@ impl ComboBox {
             cursor_blink: crate::style::CursorBlink::new(),
             #[cfg(full_widgets)]
             popup_host: None,
+            #[cfg(full_widgets)]
+            popup_items_cache: RefCell::new((u64::MAX, Rc::new(Vec::new()))),
         };
         combo.sync_popup();
         combo
@@ -1273,6 +1298,7 @@ impl ComboBox {
                 return;
             }
             meta.enabled = enabled;
+            self.item_revision = self.item_revision.wrapping_add(1);
             self.popup_revision = self.popup_revision.wrapping_add(1);
             self.sync_popup();
             self.base.request_redraw();
@@ -4298,5 +4324,20 @@ mod tests {
         assert!(!cb.can_undo(), "the history is exhausted after one undo");
         assert_eq!(*undo.lock().unwrap(), vec![true, false], "only changes are announced");
         assert_eq!(*redo.lock().unwrap(), vec![true], "redo becomes available once");
+    }
+
+    /// W25-20: the host row buffer is reused until the item generation moves.
+    #[test]
+    #[cfg(full_widgets)]
+    fn popup_host_rows_are_rebuilt_only_when_the_revision_moves() {
+        let mut cb = ComboBox::new(Rect::new(0, 0, 200, 24));
+        cb.add_item("A".to_string());
+        let first = cb.popup_host_items();
+        let second = cb.popup_host_items();
+        assert!(Rc::ptr_eq(&first, &second), "an unchanged item set is not rebuilt");
+        cb.set_item_enabled(0, false);
+        let third = cb.popup_host_items();
+        assert!(!Rc::ptr_eq(&second, &third), "a disabled row reaches the host rows");
+        assert!(!third[0].enabled);
     }
 }

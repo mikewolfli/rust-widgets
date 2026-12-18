@@ -3143,7 +3143,7 @@ impl Draw for TreeView {
                     }
                     let cell = Rect::new(x, band.y, width.min(band.width), band.height);
                     context.draw_text_fitted_ellipsis(
-                        context.text_line(cell, font),
+                        crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
                         &descriptor.title,
                         font,
                         ink,
@@ -3283,7 +3283,7 @@ impl Draw for TreeView {
                             row.height,
                         );
                         context.draw_text_fitted_ellipsis(
-                            context.text_line(cell, font),
+                            crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
                             &node.label,
                             font,
                             row_ink,
@@ -3307,7 +3307,7 @@ impl Draw for TreeView {
                                     row.height,
                                 );
                                 context.draw_text_fitted_ellipsis(
-                                    context.text_line(cell, font),
+                                    crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
                                     &node.label,
                                     font,
                                     row_ink,
@@ -3323,7 +3323,7 @@ impl Draw for TreeView {
                                     row.height,
                                 );
                                 context.draw_text_fitted_ellipsis(
-                                    context.text_line(cell, font),
+                                    crate::widget::base_widgets::measure_cache::text_line(context, cell, font),
                                     &text,
                                     font,
                                     row_ink,
@@ -3363,7 +3363,7 @@ impl Draw for TreeView {
                             TREE_ROW_HEIGHT as u32,
                         );
                         context.draw_text_fitted_ellipsis(
-                            context.text_line(text_band, font),
+                            crate::widget::base_widgets::measure_cache::text_line(context, text_band, font),
                             "Loading...",
                             font,
                             ink.with_alpha_f32(0.65),
@@ -3402,7 +3402,7 @@ impl Draw for TreeView {
                     TREE_ROW_HEIGHT as u32,
                 );
                 context.draw_text_fitted_ellipsis(
-                    context.text_line(text_band, font),
+                    crate::widget::base_widgets::measure_cache::text_line(context, text_band, font),
                     message,
                     font,
                     Color::ERROR,
@@ -3456,7 +3456,7 @@ impl Draw for TreeView {
                         context.fill_rect(tip, surface.blend(&ink, 0.06));
                         context.draw_rect(tip, border);
                         context.draw_text_fitted_ellipsis(
-                            context.text_line(tip, font),
+                            crate::widget::base_widgets::measure_cache::text_line(context, tip, font),
                             &text,
                             font,
                             ink,

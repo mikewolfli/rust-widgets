@@ -59,6 +59,18 @@ fn input_event(event: &Event) -> Option<InputEvent> {
             button: mouse_button(*button),
             action: MouseAction::Release,
         }),
+        // Stylus and pen hosts deliver the pointer pair instead of the mouse pair; the
+        // interaction machines see the same press/release semantics either way.
+        Event::PointerPress { button, .. } => Some(InputEvent::Mouse {
+            modifiers: Modifiers::NONE,
+            button: mouse_button(*button),
+            action: MouseAction::Press,
+        }),
+        Event::PointerRelease { button, .. } => Some(InputEvent::Mouse {
+            modifiers: Modifiers::NONE,
+            button: mouse_button(*button),
+            action: MouseAction::Release,
+        }),
         Event::MouseDoubleClick { button, modifiers, .. } => Some(InputEvent::Mouse {
             modifiers: modifiers_from_bits(*modifiers),
             button: mouse_button(*button),
@@ -98,6 +110,26 @@ fn canvas_event(event: &Event) -> Option<CanvasEvent> {
                 modifiers: Modifiers::NONE,
             })
         }
+        #[cfg(feature = "touch")]
+        Event::TouchBegin { pos, .. } => Some(CanvasEvent::PointerPress {
+            x: pos.x as f32,
+            y: pos.y as f32,
+            button: MouseButton::Left,
+            modifiers: Modifiers::NONE,
+        }),
+        #[cfg(feature = "touch")]
+        Event::TouchMove { pos, .. } => Some(CanvasEvent::PointerMove {
+            x: pos.x as f32,
+            y: pos.y as f32,
+            modifiers: Modifiers::NONE,
+        }),
+        #[cfg(feature = "touch")]
+        Event::TouchEnd { pos, .. } => Some(CanvasEvent::PointerRelease {
+            x: pos.x as f32,
+            y: pos.y as f32,
+            button: MouseButton::Left,
+            modifiers: Modifiers::NONE,
+        }),
         Event::Wheel { delta, modifiers } => {
             let (x, y) = (0.0, 0.0);
             Some(CanvasEvent::Wheel {
@@ -116,8 +148,14 @@ fn pointer_position(event: &Event) -> Option<Point> {
         Event::MouseMove { pos }
         | Event::PointerMove { pos, .. }
         | Event::MousePress { pos, .. }
+        | Event::PointerPress { pos, .. }
         | Event::MouseRelease { pos, .. }
+        | Event::PointerRelease { pos, .. }
         | Event::MouseDoubleClick { pos, .. } => Some(*pos),
+        #[cfg(feature = "touch")]
+        Event::TouchBegin { pos, .. }
+        | Event::TouchMove { pos, .. }
+        | Event::TouchEnd { pos, .. } => Some(*pos),
         _ => None,
     }
 }
@@ -567,36 +605,59 @@ impl PlotInteractions {
         let input = input_event(event);
         match event {
             Event::MousePress { .. } | Event::PointerPress { .. } => {
-                if input.as_ref().is_some_and(|input| self.pan_pattern.matches(input)) {
-                    if let Some(pos) = pointer_position(event) {
-                        if canvas.contains_point(pos) {
-                            self.pan_origin = Some((pos, mapper.clone()));
-                        }
-                    }
-                }
+                self.begin_pan_press(event, canvas, mapper, input.as_ref());
                 false
             }
-            Event::MouseMove { .. } | Event::PointerMove { .. } | Event::TouchMove { .. } => {
-                let Some(pos) = pointer_position(event) else {
-                    return false;
-                };
-                let Some((origin, start_mapper)) = self.pan_origin.as_ref() else {
-                    return false;
-                };
-                self.pan.apply(
-                    start_mapper,
-                    (origin.x as f32, origin.y as f32),
-                    (pos.x as f32, pos.y as f32),
-                    x_range,
-                    y_range,
-                )
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { .. } => {
+                self.begin_pan_press(event, canvas, mapper, input.as_ref());
+                false
             }
-            Event::MouseRelease { .. } | Event::PointerRelease { .. } | Event::TouchEnd { .. } => {
+            Event::MouseMove { .. } | Event::PointerMove { .. } => {
+                self.pan_move(event, x_range, y_range)
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchMove { .. } => self.pan_move(event, x_range, y_range),
+            Event::MouseRelease { .. } | Event::PointerRelease { .. } => {
                 self.pan_origin.take().is_some()
             }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.pan_origin.take().is_some(),
             Event::MouseLeave { .. } => self.pan_origin.take().is_some(),
             _ => false,
         }
+    }
+
+    fn begin_pan_press(
+        &mut self,
+        event: &Event,
+        canvas: Rect,
+        mapper: &PointMapper,
+        input: Option<&InputEvent>,
+    ) {
+        if input.is_some_and(|input| self.pan_pattern.matches(input)) {
+            if let Some(pos) = pointer_position(event) {
+                if canvas.contains_point(pos) {
+                    self.pan_origin = Some((pos, mapper.clone()));
+                }
+            }
+        }
+    }
+
+    fn pan_move(&mut self, event: &Event, x_range: &mut Interval, y_range: &mut Interval) -> bool {
+        let Some(pos) = pointer_position(event) else {
+            return false;
+        };
+        let Some((origin, start_mapper)) = self.pan_origin.as_ref() else {
+            return false;
+        };
+        self.pan.apply(
+            start_mapper,
+            (origin.x as f32, origin.y as f32),
+            (pos.x as f32, pos.y as f32),
+            x_range,
+            y_range,
+        )
     }
 
     fn handle_zoom(
@@ -1050,6 +1111,58 @@ mod tests {
         assert!(interactions.handle_event(&double, canvas, &map, &mut x, &mut y));
         assert_eq!((x.min, x.max), (0.0, 10.0));
         assert_eq!((y.min, y.max), (0.0, 10.0));
+    }
+
+    #[test]
+    fn pointer_press_move_release_pans_the_ranges() {
+        let canvas = Rect::new(0, 0, 200, 100);
+        let mut x = Interval::new(0.0, 10.0);
+        let mut y = Interval::new(0.0, 10.0);
+        let map = mapper(canvas, x, y);
+        let mut interactions = PlotInteractions::new();
+
+        let press = Event::PointerPress {
+            pos: Point::new(100, 50),
+            button: 1,
+            pressure: 0.5,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        };
+        interactions.handle_event(&press, canvas, &map, &mut x, &mut y);
+        assert!(interactions.is_panning(), "a pen press starts a pan");
+        let before = x;
+        let moved = Event::PointerMove {
+            pos: Point::new(130, 50),
+            pressure: 0.5,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        };
+        assert!(interactions.handle_event(&moved, canvas, &map, &mut x, &mut y));
+        assert_ne!(x, before);
+        let release = Event::PointerRelease { pos: Point::new(130, 50), button: 1, pressure: 0.0 };
+        interactions.handle_event(&release, canvas, &map, &mut x, &mut y);
+        assert!(!interactions.is_panning());
+    }
+
+    #[cfg(feature = "touch")]
+    #[test]
+    fn touch_begin_move_end_pans_the_ranges() {
+        let canvas = Rect::new(0, 0, 200, 100);
+        let mut x = Interval::new(0.0, 10.0);
+        let mut y = Interval::new(0.0, 10.0);
+        let map = mapper(canvas, x, y);
+        let mut interactions = PlotInteractions::new();
+
+        let begin = Event::TouchBegin { pos: Point::new(100, 50), touch_id: 1 };
+        interactions.handle_event(&begin, canvas, &map, &mut x, &mut y);
+        assert!(interactions.is_panning(), "a finger drag starts a pan");
+        let before = x;
+        let moved = Event::TouchMove { pos: Point::new(130, 50), touch_id: 1 };
+        assert!(interactions.handle_event(&moved, canvas, &map, &mut x, &mut y));
+        assert_ne!(x, before);
+        let end = Event::TouchEnd { pos: Point::new(130, 50), touch_id: 1 };
+        interactions.handle_event(&end, canvas, &map, &mut x, &mut y);
+        assert!(!interactions.is_panning());
     }
 
     #[test]

@@ -417,6 +417,9 @@ impl LineEdit {
 
 impl Draw for LineEdit {
     fn draw(&mut self, context: &mut RenderContext) {
+        // Apply edits an attached emoji picker or on-screen keyboard queued before painting
+        // (W25-28/W25-29).
+        self.apply_text_target_edits();
         // Draw base widget
         //
         // The **field**, not the control's rectangle: see `field_rect`. Every measurement

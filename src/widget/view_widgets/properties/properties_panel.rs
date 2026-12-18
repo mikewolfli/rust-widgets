@@ -1517,7 +1517,7 @@ impl PropertiesPanel {
                     return;
                 }
                 let anchor = self.hover_pos.unwrap_or(crate::core::Point::new(geom.x, geom.y));
-                let metrics = context.measure_text(text, font);
+                let metrics = crate::widget::base_widgets::measure_cache::measure_text(context, text, font);
                 let width = (metrics.width + TOOLTIP_PADDING as u32 * 2)
                     .min(geom.width.saturating_sub(4))
                     .max(1);
@@ -2123,9 +2123,12 @@ impl EventHandler for PropertiesPanel {
             Event::Wheel { delta, modifiers: _ } => {
                 // One notch is one row: the old `* 3` had no row semantics and scrolled a
                 // different distance per host.
+                let before = self.scroll_offset;
                 let step = ROW_HEIGHT as i32 * delta.y.signum();
                 self.scroll_offset = (self.scroll_offset - step).clamp(0, self.max_scroll_offset());
-                self.base.request_redraw();
+                if crate::widget::claim_wheel_if_moved(&before, &self.scroll_offset) {
+                    self.base.request_redraw();
+                }
             }
             // IME / keyboard-layout committed text. The previous handler accepted raw key codes
             // in `32..=126` only, so a CJK or accented character — which never arrives as one

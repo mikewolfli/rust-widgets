@@ -33,32 +33,19 @@ impl crate::event::EventHandler for DataGrid {
             // One notch is one row. `WheelScroll` owns the notch normalization, so a
             // legacy 120-unit delta and a modern notch delta both mean a single row.
             let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
-            let lines = scroll.lines_y.unsigned_abs() as usize;
-            let shift = crate::shortcut::Modifiers::from_event_bits(*modifiers)
-                .contains(crate::shortcut::Modifiers::SHIFT);
+            let (lines_y, columns_x) = scroll.axis_lines();
+            let lines = lines_y.unsigned_abs() as usize;
             let before = (self.scroll_row, self.scroll_column);
-            if shift {
-                // Shift makes the wheel horizontal: it **replaces** the axis rather than adding
-                // a second scroll, which used to move the grid on both axes for one notch.
-                if scroll.lines_y < 0 {
-                    let next = self.scroll_column.saturating_add(lines);
-                    self.set_scroll_column(next);
-                } else if scroll.lines_y > 0 {
-                    let up = self.scroll_column.saturating_sub(lines);
-                    self.set_scroll_column(up);
-                }
-            } else {
-                if scroll.lines_y < 0 {
-                    let next = self.scroll_row.saturating_add(lines);
-                    self.set_scroll_row(next);
-                } else if scroll.lines_y > 0 {
-                    let up = self.scroll_row.saturating_sub(lines);
-                    self.set_scroll_row(up);
-                }
-                if scroll.columns_x != 0 {
-                    let next = self.scroll_column.saturating_add_signed(scroll.columns_x as isize);
-                    self.set_scroll_column(next);
-                }
+            if lines_y < 0 {
+                let next = self.scroll_row.saturating_add(lines);
+                self.set_scroll_row(next);
+            } else if lines_y > 0 {
+                let up = self.scroll_row.saturating_sub(lines);
+                self.set_scroll_row(up);
+            }
+            if columns_x != 0 {
+                let next = self.scroll_column.saturating_add_signed(columns_x as isize);
+                self.set_scroll_column(next);
             }
             let after = (self.scroll_row, self.scroll_column);
             crate::widget::claim_wheel_if_moved(&before, &after);

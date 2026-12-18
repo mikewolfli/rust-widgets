@@ -151,6 +151,12 @@ impl Widget for TextArea {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
+
+    /// Escape has no local binding in a plain text area, so it bubbles to the enclosing
+    /// container (modal dialog reject, popup dismiss) rather than being swallowed here.
+    fn accepts_event(&self, event: &Event) -> bool {
+        !matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE)
+    }
     fn set_state_theme_hook(&mut self) {
         crate::style::reapply_active_theme_state(self);
     }
@@ -459,6 +465,7 @@ impl WidgetProperties for TextArea {
 
 impl EventHandler for TextArea {
     fn handle_event(&mut self, event: &Event) {
+        self.apply_text_target_edits();
         // A queued find/replace intent is a shared write, applied before the event is routed so the
         // frame that follows the strip click already reflects it (COMP-A8).
         #[cfg(full_widgets)]

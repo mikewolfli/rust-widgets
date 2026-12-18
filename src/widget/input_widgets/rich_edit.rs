@@ -24,6 +24,7 @@ use crate::widget::capability::coercion::{expect_bool, expect_selection_range, e
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::input_widgets::text_target::{self, TextTargetEdit, TextTargetQueue};
 use crate::widget::metrics::{effective_font, estimate_text_width};
 use crate::widget::text_utils::floor_char_boundary;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
@@ -367,6 +368,8 @@ pub struct RichEdit {
     #[cfg_attr(not(full_widgets), allow(dead_code))]
     find_replace_bar: Option<FindReplaceBinding>,
     composition: Option<String>,
+    /// The queue an attached emoji picker writes glyphs into (W25-28).
+    text_target_queue: Option<TextTargetQueue>,
 }
 
 /// The shared slot and subscriptions an attached `FindReplaceBar` reports through.
@@ -549,6 +552,7 @@ impl RichEdit {
             cursor_blink: crate::style::CursorBlink::new(),
             composition: None,
             find_replace_bar: None,
+            text_target_queue: None,
         }
     }
 
@@ -1807,6 +1811,11 @@ impl Widget for RichEdit {
         &mut self.base
     }
 
+    /// Escape has no local binding in a rich editor, so it bubbles to the enclosing container.
+    fn accepts_event(&self, event: &Event) -> bool {
+        !matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE)
+    }
+
     // Trait-visible so a host holding `&mut dyn Widget` can advance the caret blink (X-003).
     fn tick(&mut self, delta_ms: u32) -> bool {
         RichEdit::tick(self, delta_ms)
@@ -2066,6 +2075,7 @@ impl WidgetProperties for RichEdit {
 }
 impl Draw for RichEdit {
     fn draw(&mut self, context: &mut RenderContext) {
+        self.apply_text_target_edits();
         // Apply an attached find/replace bar's intents before the frame is painted, so a strip
         // click moves the selection on the next frame (W5-12).
         #[cfg(full_widgets)]
@@ -2327,6 +2337,8 @@ impl Draw for RichEdit {
                 );
             }
         }
+        // A hovered editor paints the shared wash so a bare hover is visible (W25-26).
+        self.base.paint_hover_wash(context, body);
         // `read_only` already recesses the border, but that is a different fact from disabled:
         // the document still has to recede when the editor itself is unavailable.
         self.base.paint_disabled_veil(context, rect);
@@ -2447,6 +2459,7 @@ impl RichEdit {
 
 impl crate::event::EventHandler for RichEdit {
     fn handle_event(&mut self, event: &crate::event::Event) {
+        self.apply_text_target_edits();
         #[cfg(full_widgets)]
         self.poll_find_replace_bar();
         self.base.handle_event(event);
@@ -2730,6 +2743,52 @@ impl crate::event::EventHandler for RichEdit {
             }
             _ => {}
         }
+    }
+}
+
+impl RichEdit {
+    /// The host-side handle an attached emoji picker writes glyphs through (W25-28).
+    pub(crate) fn text_target_binding(&mut self) -> text_target::TextTargetBinding {
+        let queue = self.text_target_queue.get_or_insert_with(text_target::new_queue).clone();
+        text_target::TextTargetBinding {
+            queue,
+            redraw: self.base.redraw_requested_signal().clone(),
+        }
+    }
+
+    /// Applies glyphs an attached emoji picker queued at the caret (W25-28).
+    pub(crate) fn apply_text_target_edits(&mut self) -> bool {
+        let Some(queue) = self.text_target_queue.as_ref() else {
+            return false;
+        };
+        let edits = text_target::take(queue);
+        if edits.is_empty() || !self.base.is_enabled() || self.read_only {
+            return false;
+        }
+        let mut applied = false;
+        for edit in edits {
+            match edit {
+                TextTargetEdit::Insert(text) => {
+                    self.insert_committed_text(&text);
+                    applied = true;
+                }
+                TextTargetEdit::Backspace => {
+                    self.handle_event(&crate::event::Event::KeyPress {
+                        key: key_codes::BACKSPACE,
+                        modifiers: 0,
+                    });
+                    applied = true;
+                }
+                TextTargetEdit::Enter => {
+                    self.handle_event(&crate::event::Event::KeyPress {
+                        key: key_codes::ENTER,
+                        modifiers: 0,
+                    });
+                    applied = true;
+                }
+            }
+        }
+        applied
     }
 }
 
@@ -3764,6 +3823,17 @@ mod tests {
             "the B cell bolds the selected run"
         );
         assert_eq!(re.selection(), Some((0, 5)), "a strip press does not disturb the selection");
+    }
+
+    /// Escape bubbles out of the rich editor so an enclosing modal dialog can reject (W25-40).
+    #[test]
+    fn escape_is_declined_so_the_parent_chain_can_handle_it() {
+        let re = RichEdit::new(Rect::new(0, 0, 300, 200));
+        assert!(!re.accepts_event(&crate::event::Event::KeyPress {
+            key: key_codes::ESCAPE,
+            modifiers: 0,
+        }));
+        assert!(re.accepts_event(&crate::event::Event::KeyPress { key: 65, modifiers: 0 }));
     }
 
     /// W5-12: the rich editor consumes the shared find/replace strip.

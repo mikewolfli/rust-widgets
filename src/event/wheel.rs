@@ -81,6 +81,20 @@ impl WheelScroll {
     pub fn is_vertical(&self) -> bool {
         self.lines_y != 0
     }
+
+    /// The `(vertical, horizontal)` line deltas after resolving Shift.
+    ///
+    /// Shift+wheel is the horizontal gesture on every scroll-bearing control (W25-42). It
+    /// **replaces** the axis rather than adding a second scroll, matching the `data_grid`
+    /// convention: a Shift notch maps `-lines_y` onto `columns_x` and leaves the vertical delta
+    /// zero. Every wheel consumer calls this one conversion so no two controls disagree.
+    pub fn axis_lines(&self) -> (i32, i32) {
+        if self.modifiers.contains(Modifiers::SHIFT) {
+            (0, self.columns_x.saturating_sub(self.lines_y))
+        } else {
+            (self.lines_y, self.columns_x)
+        }
+    }
 }
 
 /// Normalises one delta component and scales it to lines.
@@ -192,6 +206,18 @@ mod tests {
         let event = WheelScroll::from_event(Point::new(3, -2), 0, 1);
         assert_eq!(event.columns_x, 3);
         assert_eq!(event.lines_y, -2);
+    }
+
+    /// Shift replaces the axis: a vertical notch becomes the horizontal delta (W25-42).
+    #[test]
+    fn shift_wheel_maps_to_the_horizontal_axis() {
+        let shift = Modifiers::SHIFT.bits() as u32;
+        let down = WheelScroll::from_event(Point::new(0, 1), shift, 1);
+        assert_eq!(down.axis_lines(), (0, -1), "one notch down goes left/back");
+        let up = WheelScroll::from_event(Point::new(0, -1), shift, 1);
+        assert_eq!(up.axis_lines(), (0, 1), "one notch up goes right/forward");
+        let plain = WheelScroll::from_event(Point::new(0, -1), 0, 1);
+        assert_eq!(plain.axis_lines(), (-1, 0), "without Shift the notch stays vertical");
     }
 
     #[test]

@@ -1680,10 +1680,12 @@ impl EventHandler for FileDialog {
                 } else {
                     self.scroll.saturating_sub(step)
                 };
+                let before = self.scroll;
                 if next != self.scroll {
                     self.scroll = next;
                     self.base.request_redraw();
                 }
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll);
             }
             Event::TextInput { text } | Event::ImeCommit { text } => {
                 self.preedit.clear();

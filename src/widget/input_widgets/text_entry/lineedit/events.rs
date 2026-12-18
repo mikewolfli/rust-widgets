@@ -20,6 +20,12 @@ impl Widget for LineEdit {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
+
+    /// Escape bubbles to the enclosing container (modal dialog reject, popup dismiss): a
+    /// single-line field has no local escape action when no transient overlay owns it.
+    fn accepts_event(&self, event: &Event) -> bool {
+        !matches!(event, Event::KeyPress { key, .. } if *key == crate::event::key_codes::ESCAPE)
+    }
     fn set_state_theme_hook(&mut self) {
         crate::style::reapply_active_theme_state(self);
     }
@@ -416,6 +422,7 @@ impl LineEdit {
 
 impl EventHandler for LineEdit {
     fn handle_event(&mut self, event: &Event) {
+        self.apply_text_target_edits();
         self.base.handle_event(event);
         // An input method can deliver into a field that just stopped accepting input: a host can
         // disable the control, or a form can flip it read-only, between the preedit and its

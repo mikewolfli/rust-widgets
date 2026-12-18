@@ -4,7 +4,7 @@
 //! Widget-layer `ParasitePlot` container around the shared-canvas parasite model.
 
 use rust_widgets::core::{Color, Point, Rect, Size};
-use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::event::{key_codes, Event, EventHandler};
 use rust_widgets::render::RenderContext;
 use rust_widgets::signal::Signal1;
 use rust_widgets::widget::capability::properties_trait::{base_property_get, base_property_set};
@@ -117,6 +117,77 @@ impl ParasitePlot {
             .into_iter()
             .find(|placed| placed.rect.contains_point(pos))
             .map(|placed| placed.id)
+    }
+
+    /// Begins an axis drag when `pos` lands on an axis (W25-83).
+    fn begin_axis_press(&mut self, pos: Point) {
+        self.model.set_host_rect(self.base.geometry());
+        if let Some(id) = self.axis_at(pos) {
+            self.dragging_axis = Some((id, pos));
+            self.hovered_axis = Some(id);
+            self.base.request_redraw();
+        }
+    }
+
+    /// Moves the active drag or updates the hover highlight (W25-83).
+    fn handle_pointer_move(&mut self, pos: Point) {
+        self.model.set_host_rect(self.base.geometry());
+        if let Some((id, last)) = self.dragging_axis {
+            let delta = Point::new(pos.x - last.x, pos.y - last.y);
+            self.dragging_axis = Some((id, pos));
+            self.drag_axis(id, delta);
+            if self.hovered_axis != Some(id) {
+                self.hovered_axis = Some(id);
+                self.base.request_redraw();
+            }
+        } else {
+            let hovered = self.axis_at(pos);
+            if self.hovered_axis != hovered {
+                self.hovered_axis = hovered;
+                self.base.request_redraw();
+            }
+        }
+    }
+
+    /// Ends an active axis drag (W25-83).
+    fn end_axis_drag(&mut self) {
+        if self.dragging_axis.take().is_some() {
+            self.base.request_redraw();
+        }
+    }
+
+    /// Maps an arrow key to a drag step on the focused/hovered axis (W25-83).
+    fn handle_axis_key(&mut self, key: u32) -> bool {
+        let Some(id) = self.hovered_axis.or_else(|| self.model.axes().first().map(|axis| axis.id))
+        else {
+            return false;
+        };
+        self.model.set_host_rect(self.base.geometry());
+        let layout = self.model.layout();
+        let Some(placed) = layout.axes.iter().find(|placed| placed.id == id) else {
+            return false;
+        };
+        let vertical = matches!(placed.edge, ParasiteEdge::Left | ParasiteEdge::Right);
+        let extent = match placed.edge {
+            ParasiteEdge::Left | ParasiteEdge::Right => placed.rect.height,
+            ParasiteEdge::Top | ParasiteEdge::Bottom => placed.rect.width,
+        };
+        let step = (extent / 10).max(1) as i32;
+        let delta = if vertical {
+            match key {
+                key_codes::UP => Point::new(0, -step),
+                key_codes::DOWN => Point::new(0, step),
+                _ => return false,
+            }
+        } else {
+            match key {
+                key_codes::LEFT => Point::new(-step, 0),
+                key_codes::RIGHT => Point::new(step, 0),
+                _ => return false,
+            }
+        };
+        self.hovered_axis = Some(id);
+        self.drag_axis(id, delta)
     }
 
     /// Shifts `id`'s range by a pointer delta and emits `axis_range_changed`.
@@ -318,35 +389,29 @@ impl EventHandler for ParasitePlot {
         }
         match event {
             Event::MouseMove { pos } | Event::PointerMove { pos, .. } => {
-                self.model.set_host_rect(self.base.geometry());
-                if let Some((id, last)) = self.dragging_axis {
-                    let delta = Point::new(pos.x - last.x, pos.y - last.y);
-                    self.dragging_axis = Some((id, *pos));
-                    self.drag_axis(id, delta);
-                    if self.hovered_axis != Some(id) {
-                        self.hovered_axis = Some(id);
-                        self.base.request_redraw();
-                    }
-                } else {
-                    let hovered = self.axis_at(*pos);
-                    if self.hovered_axis != hovered {
-                        self.hovered_axis = hovered;
-                        self.base.request_redraw();
-                    }
-                }
+                self.handle_pointer_move(*pos);
             }
-            Event::MousePress { pos, button: 1, .. } => {
-                self.model.set_host_rect(self.base.geometry());
-                if let Some(id) = self.axis_at(*pos) {
-                    self.dragging_axis = Some((id, *pos));
-                    self.hovered_axis = Some(id);
-                    self.base.request_redraw();
-                }
+            Event::MousePress { pos, button: 1, .. }
+            | Event::PointerPress { pos, button: 1, .. } => {
+                self.begin_axis_press(*pos);
             }
-            Event::MouseRelease { button: 1, .. } => {
-                if self.dragging_axis.take().is_some() {
-                    self.base.request_redraw();
-                }
+            Event::MouseRelease { button: 1, .. } | Event::PointerRelease { button: 1, .. } => {
+                self.end_axis_drag();
+            }
+            // Touch and pen share the pointer path (W14-03 precedent); the axis drag machine
+            // receives the same press/move/release sequence (W25-83).
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.begin_axis_press(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => self.handle_pointer_move(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.end_axis_drag(),
+            #[cfg(feature = "touch")]
+            event if rust_widgets::event::translator::is_touch_cancel(event) => {
+                self.end_axis_drag();
+            }
+            Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
+                self.handle_axis_key(*key);
             }
             Event::MouseLeave { .. } => {
                 let changed =

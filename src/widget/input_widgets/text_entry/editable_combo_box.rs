@@ -191,6 +191,9 @@ pub struct EditableComboBox {
     /// The shared pop-up host this combo box keeps in step, when one is attached.
     #[cfg(full_widgets)]
     popup_host: Option<PopupHostBinding>,
+    /// Memoised host rows, keyed by `items_revision` (W25-20).
+    #[cfg(full_widgets)]
+    popup_items_cache: RefCell<(u64, Rc<Vec<crate::widget::companions::PopupItem>>)>,
 }
 
 impl EditableComboBox {
@@ -303,6 +306,8 @@ impl EditableComboBox {
             edit_advance_cache: RefCell::new(None),
             #[cfg(full_widgets)]
             popup_host: None,
+            #[cfg(full_widgets)]
+            popup_items_cache: RefCell::new((u64::MAX, Rc::new(Vec::new()))),
         };
         combo.sync_popup();
         combo
@@ -787,12 +792,38 @@ impl Widget for EditableComboBox {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
+
+    /// An open popup owns Escape (it collapses the list); a closed combo's editing area
+    /// declines it so the enclosing container (modal dialog reject) can handle the key.
+    fn accepts_event(&self, event: &Event) -> bool {
+        if matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE) {
+            return self.expanded;
+        }
+        true
+    }
     fn set_state_theme_hook(&mut self) {
         crate::style::reapply_active_theme_state(self);
     }
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
+    }
+
+    /// Advances the caret blink while the field is focused (W25-22).
+    fn tick(&mut self, delta_ms: u32) -> bool {
+        if self.base.focus_reason().is_none() {
+            return false;
+        }
+        let running = self.cursor_blink.tick(delta_ms);
+        if running {
+            self.base.request_frame_repaint();
+        }
+        running
+    }
+
+    /// A focused field keeps a blinking caret, so the host must keep scheduling frames.
+    fn is_animating(&self) -> bool {
+        self.base.focus_reason().is_some()
     }
 
     /// Keeps the popup's anchor on the field when the control is laid out again.
@@ -1010,9 +1041,9 @@ impl Draw for EditableComboBox {
             .filter(|resolved| *resolved != field)
             .unwrap_or_else(|| field.blend(&ink, 0.3));
 
-        // A disabled field is the resolved palette, one step toward the surface, rather
-        // than a separate literal pair that could only ever suit a light theme.
-        let bg_color = if is_enabled { field } else { field.blend(&ink, 0.08) };
+        // Disabled chrome goes through the shared cloak mechanism at the end of the frame
+        // (W25-25), so this control and its sibling drop-downs cannot drift apart.
+        let bg_color = field;
         // # Why the field acknowledges the pointer
         //
         // A closed combo box is a field the user presses to open a list, so it must read as
@@ -1247,6 +1278,7 @@ impl Draw for EditableComboBox {
                 HorizontalAlignment::Left,
             );
         }
+        self.base.paint_disabled_veil(context, rect);
     }
 }
 
@@ -1436,16 +1468,23 @@ impl EventHandler for EditableComboBox {
                     self.base.request_redraw();
                 }
             }
+            Event::FocusGained { .. } => {
+                self.base.handle_event(event);
+                self.cursor_blink.start();
+                self.base.request_redraw();
+            }
             Event::FocusLost => {
                 // The field finishing an edit is the event a form validates on; the list also
                 // collapses so a focus change cannot leave a popup pinned open. A composition
                 // belongs to the focused field, so it is withdrawn with the focus (WC6-03).
+                self.cursor_blink.stop();
                 self.preedit.clear();
                 self.base.handle_event(event);
                 if self.expanded {
                     self.collapse();
                 }
                 self.editing_finished.emit();
+                self.base.request_redraw();
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 self.press_at(*pos);
@@ -1487,6 +1526,28 @@ impl EventHandler for EditableComboBox {
 mod tests {
     use super::*;
     use crate::widget::svg::render_to_svg;
+
+    /// W25-22: focus starts the caret blink, blur stops it, and tick advances the phase.
+    #[test]
+    fn the_cursor_blink_runs_only_while_focused_and_ticks() {
+        use crate::event::FocusReason;
+        let mut cb = EditableComboBox::new(Rect::new(0, 0, 200, 30));
+        assert!(!cb.is_animating(), "an unfocused field schedules no blink frames");
+        assert!(!cb.tick(10_000), "a stopped blink owes no frame");
+
+        cb.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
+        assert!(cb.is_animating(), "a focused field keeps a blinking caret");
+        assert!(cb.cursor_blink.is_visible());
+        assert!(!cb.tick(crate::style::animation::CURSOR_BLINK_HALF_PERIOD_MS - 1));
+        assert!(cb.cursor_blink.is_visible());
+        assert!(cb.tick(1));
+        assert!(!cb.cursor_blink.is_visible(), "the half period flips the caret");
+
+        cb.handle_event(&Event::FocusLost);
+        assert!(!cb.is_animating());
+        assert!(cb.cursor_blink.is_visible(), "blur returns the caret to the steady visible state");
+        assert!(!cb.tick(10_000), "blur stops the tick chain");
+    }
 
     #[test]
     fn editable_combo_box_default_creation() {
@@ -1774,6 +1835,19 @@ mod tests {
 
         cb.set("scroll_offset", CapabilityValue::UInt(0)).unwrap();
         assert_eq!(cb.get("scroll_offset").unwrap(), CapabilityValue::UInt(0));
+    }
+
+    /// Escape belongs to an open popup; a closed combo declines it so a dialog can reject (W25-40).
+    #[test]
+    fn escape_is_accepted_only_while_the_popup_is_open() {
+        let mut cb = EditableComboBox::new(Rect::new(0, 0, 200, 30));
+        cb.set_items(vec!["a".to_string(), "b".to_string()]);
+        let escape = Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 };
+        assert!(!cb.accepts_event(&escape), "a closed combo bubbles Escape");
+        cb.expand();
+        assert!(cb.accepts_event(&escape), "an open popup owns Escape to collapse");
+        let letter = Event::KeyPress { key: 65, modifiers: 0 };
+        assert!(cb.accepts_event(&letter));
     }
 
     /// W6-19b: the availability signals are edge-triggered, not per keystroke.

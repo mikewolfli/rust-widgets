@@ -57,6 +57,13 @@ impl Widget for TextEdit {
         self.focused
     }
 
+    /// Escape belongs to the enclosing container (a modal dialog's reject, a popup's dismiss)
+    /// when this editor has no local escape action; declining hands the key to the parent chain
+    /// instead of swallowing it.
+    fn accepts_event(&self, event: &Event) -> bool {
+        !matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE)
+    }
+
     /// Reports the caret rectangle an IME candidate window anchors to (I-120).
     fn input_method_query(&self) -> Option<InputMethodQuery> {
         Some(self.caret_query())

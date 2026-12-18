@@ -1974,23 +1974,33 @@ pub fn companion_hosts(control: &str) -> &'static [&'static str] {
         "web_history_panel" => &["web_engine_view"],
         // Chart companions attach to any chart style that owns a series (the generic
         // `ChartWidget`, `LineChart` and `BarChart` all expose the attach points).
-        "chart_data_table" | "zoom_strip" | "chart_crosshair" | "chart_tooltip" => {
+        "chart_data_table" | "chart_crosshair" | "chart_tooltip" => {
             &["chart", "line_chart", "bar_chart"]
         }
-        "axis_picker" | "chart_reference_line" => &["line_chart", "bar_chart"],
+        "zoom_strip" => &["chart", "line_chart", "bar_chart", "image_view"],
+        "axis_picker" => &["line_chart", "bar_chart"],
+        "chart_reference_line" => &["line_chart", "bar_chart", "candlestick_chart"],
         // Map overlays sit on a map view; the two with an attach point also call it directly.
         "map_overview" | "map_attribution" | "tile_loader" | "zoom_control" | "scale_bar"
         | "compass" => &["map_view"],
-        "list_state_host" => &["list_view"],
-        "filter_row" | "grid_status_bar" | "summary_row" | "header_menu" => &["data_grid"],
+        "list_state_host" => &["list_view", "tree_view", "tree_table"],
+        "filter_row" => &["data_grid"],
+        "grid_status_bar" | "header_menu" => {
+            &["data_grid", "grid_table", "tree_table", "table_widget", "virtual_table"]
+        }
+        "summary_row" => &["data_grid", "grid_table", "tree_table"],
         "zoom_pan_controller" => &["image_view"],
+        "tree_find_bar" => &["tree_view", "tree_table"],
+        "column_chooser" => &["data_grid", "grid_table", "tree_table"],
         "color_history" => &["color_well"],
         "layer_panel" => &["canvas"],
         "line_number_gutter" => &["code_editor"],
         "menu_panel" => &["menu"],
         "calendar_mark_layer" => &["calendar"],
-        "find_replace_bar" => &["text_edit", "text_area"],
-        "drop_down_popup_host" => &["combo_box", "dropdown"],
+        "find_replace_bar" => &["text_edit", "text_area", "rich_edit"],
+        "drop_down_popup_host" => {
+            &["combo_box", "dropdown", "cascader", "editable_combo_box", "multi_select_combo_box"]
+        }
         _ => &[],
     }
 }

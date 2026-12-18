@@ -49,7 +49,7 @@ impl EditableComboBox {
         let anchor = self.popup_anchor();
         let open = self.is_expanded();
         let selected = self.selected_index();
-        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        Self::push_popup_host_state(&mut host, items.as_slice(), anchor, open, selected);
         self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
         self.base.request_redraw();
     }
@@ -91,8 +91,13 @@ impl EditableComboBox {
         let Some(binding) = self.popup_host.as_mut() else {
             return false;
         };
-        let mut changed =
-            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let mut changed = Self::push_popup_host_state(
+            &mut binding.host,
+            items.as_slice(),
+            anchor,
+            open,
+            selected,
+        );
         let pending = lock(&binding.clicked).take();
         if let Some(index) = pending {
             let _ = self.select_index(index);
@@ -102,8 +107,13 @@ impl EditableComboBox {
             let anchor = self.popup_anchor();
             let selected = self.selected_index();
             if let Some(binding) = self.popup_host.as_mut() {
-                changed |=
-                    Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+                changed |= Self::push_popup_host_state(
+                    &mut binding.host,
+                    items.as_slice(),
+                    anchor,
+                    false,
+                    selected,
+                );
             }
         }
         changed
@@ -115,7 +125,13 @@ impl EditableComboBox {
         let anchor = self.popup_anchor();
         let selected = self.selected_index();
         if let Some(binding) = self.popup_host.as_mut() {
-            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+            let _ = Self::push_popup_host_state(
+                &mut binding.host,
+                items.as_slice(),
+                anchor,
+                false,
+                selected,
+            );
         }
     }
 
@@ -123,14 +139,14 @@ impl EditableComboBox {
     /// moved. Kept free of `&self` so a poll can hold a mutable borrow of the binding.
     fn push_popup_host_state(
         host: &mut DropDownPopupHost,
-        items: Vec<HostPopupItem>,
+        items: &[HostPopupItem],
         anchor: Rect,
         open: bool,
         selected: Option<usize>,
     ) -> bool {
         let mut changed = false;
-        if host.items() != items.as_slice() {
-            host.set_items(items);
+        if host.items() != items {
+            host.set_items(items.to_vec());
             changed = true;
         }
         if open {
@@ -149,12 +165,21 @@ impl EditableComboBox {
     }
 
     /// The rows this control offers, as host rows keyed by their item index.
-    fn popup_host_items(&self) -> Vec<HostPopupItem> {
-        self.items
-            .iter()
-            .enumerate()
-            .map(|(index, label)| HostPopupItem::new(index.to_string(), label.clone()))
-            .collect()
+    fn popup_host_items(&self) -> crate::compat::Rc<Vec<HostPopupItem>> {
+        let revision = self.items_revision;
+        let mut cache = self.popup_items_cache.borrow_mut();
+        if cache.0 != revision {
+            let items = crate::compat::Rc::make_mut(&mut cache.1);
+            items.clear();
+            items.extend(
+                self.items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, label)| HostPopupItem::new(index.to_string(), label.clone())),
+            );
+            cache.0 = revision;
+        }
+        crate::compat::Rc::clone(&cache.1)
     }
 }
 
@@ -193,5 +218,19 @@ mod tests {
         let _ = cb.detach_drop_down_popup_host().expect("detached");
         assert!(!cb.is_drop_down_popup_host_attached());
         assert!(!cb.poll_drop_down_popup_host(), "a detached host is not polled");
+    }
+
+    /// W25-20: the host row buffer is reused until the item generation moves.
+    #[test]
+    fn popup_host_rows_are_rebuilt_only_when_the_revision_moves() {
+        let mut cb = EditableComboBox::new(Rect::new(0, 0, 200, 30));
+        cb.add_item("Alpha");
+        let first = cb.popup_host_items();
+        let second = cb.popup_host_items();
+        assert!(crate::compat::Rc::ptr_eq(&first, &second));
+        cb.add_item("Beta");
+        let third = cb.popup_host_items();
+        assert!(!crate::compat::Rc::ptr_eq(&second, &third));
+        assert_eq!(third.len(), 2);
     }
 }

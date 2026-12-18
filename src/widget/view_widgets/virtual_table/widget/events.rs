@@ -63,28 +63,47 @@ impl EventHandler for VirtualTable {
                     WheelScrollMode::PerRow => 1,
                     WheelScrollMode::PerPage => self.visible_grid(self.geometry()).0.max(1),
                 };
-                let lines = scroll.lines_y.unsigned_abs() as usize * step;
+                let (lines_y, columns_x) = scroll.axis_lines();
+                let lines = lines_y.unsigned_abs() as usize * step;
                 let before = (self.scroll_row, self.scroll_column);
-                if scroll.lines_y < 0 {
+                if lines_y < 0 {
                     self.set_scroll_row(self.scroll_row.saturating_add(lines));
-                } else if scroll.lines_y > 0 {
+                } else if lines_y > 0 {
                     self.set_scroll_row(self.scroll_row.saturating_sub(lines));
                 }
-                let columns = scroll.columns_x as isize * step as isize;
+                let columns = columns_x as isize * step as isize;
                 if columns != 0 {
                     let next = self.scroll_column.saturating_add_signed(columns);
-                    self.set_scroll_column(next);
-                }
-                let mods = crate::shortcut::Modifiers::from_event_bits(*modifiers);
-                if mods.contains(crate::shortcut::Modifiers::SHIFT) {
-                    let next = self
-                        .scroll_column
-                        .saturating_add_signed(-(scroll.lines_y as isize * step as isize));
                     self.set_scroll_column(next);
                 }
                 let after = (self.scroll_row, self.scroll_column);
                 crate::widget::claim_wheel_if_moved(&before, &after);
             }
+            // Drag pans the viewport, the same single-finger gesture the zoom/pan companion
+            // implements for touch hosts (W14-03, W25-43).
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.drag_last = Some(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if let Some(last) = self.drag_last.replace(*pos) {
+                    let row_height = self.row_height.max(1) as i32;
+                    let column_width = self.column_width.max(1) as i32;
+                    let rows = -((pos.y - last.y) / row_height);
+                    let columns = -((pos.x - last.x) / column_width);
+                    if rows != 0 {
+                        let next = (self.scroll_row as isize + rows as isize).max(0) as usize;
+                        self.set_scroll_row(next);
+                    }
+                    if columns != 0 {
+                        let next = self.scroll_column.saturating_add_signed(columns as isize);
+                        self.set_scroll_column(next);
+                    }
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.drag_last = None,
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => self.drag_last = None,
             Event::KeyPress { key, modifiers } => {
                 let (page_rows, _) = self.visible_grid(self.geometry());
                 let page = page_rows.max(1) as isize;

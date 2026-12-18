@@ -48,10 +48,13 @@ use crate::event::wheel::WheelScroll;
 use crate::event::{Event, EventHandler};
 use crate::render::RenderContext;
 use crate::signal::Signal1;
-use crate::widget::capability::coercion::{expect_string, expect_string_list, expect_usize};
+use crate::widget::capability::coercion::{
+    expect_string, expect_string_list, expect_usize, widget_as_mut,
+};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::input_widgets::text_target::{self, TextTargetBinding, TextTargetEdit};
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
 
@@ -329,6 +332,8 @@ pub struct EmojiPicker {
     /// tooltip and a query agree about what a glyph is called. An empty string
     /// means the pointer is no longer over a glyph.
     pub glyph_hover_changed: Signal1<String>,
+    /// The attached rich-text host a chosen glyph is inserted into (W25-28).
+    text_target: Option<TextTargetBinding>,
 }
 
 impl EmojiPicker {
@@ -380,12 +385,34 @@ impl EmojiPicker {
             visible_indices: Vec::new(),
             glyph_chosen: Signal1::new(),
             glyph_hover_changed: Signal1::new(),
+            text_target: None,
         }
     }
 
     /// Compatibility spelling of [`Self::glyph_hover_changed`] (W-21): the same emitted signal.
     pub fn hovered_glyph_changed(&self) -> &Signal1<String> {
         &self.glyph_hover_changed
+    }
+
+    /// Attaches a rich-text host that receives a chosen glyph at its caret (W25-28).
+    ///
+    /// The supported hosts are `RichEdit` and `Mention`; the chosen glyph's symbol is queued
+    /// into the host and applied on its next paint or event through its own insertion path.
+    /// Returns whether `target` is a supported host; attaching replaces any previous target.
+    pub fn attach_text_target(&mut self, target: &mut dyn Widget) -> bool {
+        let binding = if let Some(editor) =
+            widget_as_mut::<crate::widget::input_widgets::rich_edit::RichEdit>(target)
+        {
+            Some(editor.text_target_binding())
+        } else if let Some(mention) =
+            widget_as_mut::<crate::widget::input_widgets::mention::Mention>(target)
+        {
+            Some(mention.text_target_binding())
+        } else {
+            None
+        };
+        self.text_target = binding;
+        self.text_target.is_some()
     }
 
     /// Replaces the glyph table.
@@ -729,9 +756,11 @@ impl EmojiPicker {
     /// taken by reference, which is what lets the caller pass an id it read from
     /// [`Self::recent`].
     pub fn choose(&mut self, glyph_id: &str) -> Option<String> {
-        if !self.glyphs.iter().any(|glyph| glyph.id == glyph_id) {
+        let Some(symbol) =
+            self.glyphs.iter().find(|glyph| glyph.id == glyph_id).map(|glyph| glyph.symbol.clone())
+        else {
             return None;
-        }
+        };
         // Most recent first, and never twice: a repeat choice moves the entry to the
         // front rather than duplicating it.
         let had_recent = !self.recent.is_empty();
@@ -745,6 +774,10 @@ impl EmojiPicker {
         }
         self.invalidate_visible();
         self.glyph_chosen.emit(glyph_id.to_string());
+        if let Some(binding) = self.text_target.as_ref() {
+            text_target::push(&binding.queue, TextTargetEdit::Insert(symbol));
+            binding.redraw.emit();
+        }
         self.base.request_redraw();
         Some(glyph_id.to_string())
     }

@@ -18,6 +18,14 @@ use crate::widget::companions::FindReplaceBar;
 use crate::widget::metrics::dimensions;
 use crate::widget::{Draw, Widget};
 
+/// Escape bubbles out of the area so an enclosing modal dialog can reject (W25-40).
+#[test]
+fn escape_is_declined_so_the_parent_chain_can_handle_it() {
+    let area = TextArea::new(String::new(), Rect::new(0, 0, 240, 120));
+    assert!(!area.accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
+    assert!(area.accepts_event(&Event::KeyPress { key: 65, modifiers: 0 }));
+}
+
 /// The area turns a context-menu request into its own signal at the requested point.
 #[test]
 fn a_context_menu_request_emits_the_requested_point() {

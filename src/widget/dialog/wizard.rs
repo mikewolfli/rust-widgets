@@ -26,14 +26,9 @@ use crate::widget::capability::coercion::expect_string;
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::companions::{StepEntry, StepStrip, StepStripStyle};
 use crate::widget::metrics::role_font;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
-
-thread_local! {
-    /// Reused step-number label buffer for the indicator strip.
-    static NUMBER_SCRATCH: crate::compat::RefCell<String> =
-        const { crate::compat::RefCell::new(String::new()) };
-}
 
 /// An option that hides or adds one of the wizard's navigation affordances.
 ///
@@ -151,6 +146,8 @@ pub struct WizardDialog {
     watermark_pixmap: Option<crate::image::Image>,
     /// How the steps are presented.
     style: WizardStyle,
+    /// The shared step indicator painted for the top-strip style (W25-44).
+    step_strip: StepStrip,
     /// Per-action label overrides; an absent action keeps its localised default.
     button_texts: Vec<(NavAction, String)>,
     /// Emitted when the user activates a step in the sidebar.
@@ -220,6 +217,7 @@ impl WizardDialog {
             watermark_color: None,
             watermark_pixmap: None,
             style: WizardStyle::TopStrip,
+            step_strip: StepStrip::new(Rect::new(0, 0, 0, 0)),
             button_texts: Vec::new(),
             sidebar_page_activated: Signal1::new(),
             finished: GenericSignal::new(),
@@ -1226,6 +1224,49 @@ impl WidgetProperties for WizardDialog {
     }
 }
 
+/// Mirrors the wizard's steps into its `StepStrip` companion (W25-44).
+///
+/// The strip is a real control, so its geometry, style and enabled state are synced before it
+/// paints. The step list is only rebuilt when it actually differs, so a steady frame neither
+/// allocates nor invalidates the strip's measurement cache.
+fn sync_step_strip(
+    strip: &mut StepStrip,
+    steps: &[WizardStep],
+    current: usize,
+    geometry: Rect,
+    style: &crate::style::WidgetStyle,
+    band_color: Option<Color>,
+    enabled: bool,
+) {
+    if strip.base().geometry() != geometry {
+        strip.base_mut().set_geometry(geometry);
+    }
+    if strip.base().style() != style {
+        strip.base_mut().set_style(style.clone());
+    }
+    if strip.base().is_enabled() != enabled {
+        strip.base_mut().set_enabled(enabled);
+    }
+    strip.set_style(StepStripStyle::TopStrip);
+    strip.set_band_color(band_color);
+    let same = strip.steps().len() == steps.len()
+        && strip.steps().iter().zip(steps).all(|(entry, step)| {
+            entry.title == step.title
+                && entry.optional == step.optional
+                && entry.completed == step.completed
+        });
+    if !same {
+        let entries = steps
+            .iter()
+            .map(|step| {
+                StepEntry::new(step.title.clone()).optional(step.optional).completed(step.completed)
+            })
+            .collect();
+        strip.set_steps(entries);
+    }
+    strip.set_current(current);
+}
+
 impl Draw for WizardDialog {
     fn draw(&mut self, context: &mut RenderContext) {
         self.clamp_current_step();
@@ -1291,12 +1332,6 @@ impl Draw for WizardDialog {
             .map(|active| active.primary)
             .or_else(|| style.background_color.filter(|resolved| *resolved != window_fill))
             .unwrap_or_else(|| surface.blend(&ink, 0.5));
-        let primary_ink = primary.contrast_color();
-        // "Completed" is a *state*, so its green comes from the theme's semantic token
-        // instead of the literal it used to carry. `semantic_color` takes and releases the
-        // lock and returns an owned colour, so no guard outlives the call.
-        let complete = crate::style::semantic_color(crate::style::SemanticColor::Success)
-            .unwrap_or(Color::rgb(52, 199, 89));
 
         // Background
         context.face_with_gradient_corners(
@@ -1345,126 +1380,22 @@ impl Draw for WizardDialog {
 
         // ── Step Indicator ──────────────────────────────────────────────
         if sidebar.is_none() && !self.steps.is_empty() {
-            let total_steps = self.steps.len();
-            let circle_radius = 12u32;
-            let spacing = (rect.width / total_steps as u32).min(120u32);
-            let total_width = total_steps as u32 * spacing;
-            let start_x = rect.x + (rect.width.saturating_sub(total_width) / 2) as i32;
-
-            // One face per role for the whole strip: `role_font` re-derives the font (cloning
-            // its family string) and this loop used to rebuild the number face every step and
-            // the title face once or twice per step.
-            let number_font = role_font(style, 11.0).with_bold(true);
-            let title_font_plain = role_font(style, 9.0);
-            let title_font_active = role_font(style, 9.0).with_bold(true);
-            // One reusable buffer for the step numbers, cleared per step.
-            NUMBER_SCRATCH.with(|cell| {
-                let mut number_scratch = cell.borrow_mut();
-
-                for i in 0..total_steps {
-                    let cx = start_x + (i as u32 * spacing + spacing / 2) as i32;
-                    let cy = rect.y + step_indicator_height as i32 / 2;
-
-                    // Determine circle state
-                    let is_active = i == self.current_step;
-                    let is_completed = self.steps[i].completed;
-
-                    let (circle_color, text_color) = if !is_enabled {
-                        // The label is the ink receding from the surface it sits on; the circle is a
-                        // glyph, so both are derived from the surface rather than blended toward it.
-                        (ink.blend(&surface, 0.25), self.base.disabled_ink_on(ink, surface))
-                    } else if is_active {
-                        (primary, primary_ink)
-                    } else if is_completed {
-                        (complete, complete.contrast_color())
-                    } else {
-                        (surface.blend(&ink, 0.15), ink)
-                    };
-
-                    // Draw circle. The step indicator is the wizard's primary chrome, so it is
-                    // skipped — not clipped — when the frame is too short to hold it: a circle
-                    // that is still painted while the boxes below it are omitted reads as a
-                    // rendering fault rather than as a small dialog.
-                    if rect.height < step_indicator_height {
-                        break;
-                    }
-                    context.fill_circle_aa(Point::new(cx, cy), circle_radius, circle_color);
-
-                    // Step number inside circle. Centred on the circle rather than offset by a
-                    // fixed `-4 / -6` written for a one-digit label: the offset put a two-digit
-                    // step to the right of centre, and the label was never fitted at all.
-                    let label = {
-                        number_scratch.clear();
-                        use core::fmt::Write as _;
-                        let _ = write!(&mut *number_scratch, "{}", i + 1);
-                        number_scratch.as_str()
-                    };
-                    let label_metrics = context.measure_text(label, &number_font);
-                    let label_box = Rect::new(
-                        cx - circle_radius as i32,
-                        cy - circle_radius as i32,
-                        circle_radius * 2,
-                        circle_radius * 2,
-                    );
-                    context.draw_text_fitted_ellipsis(
-                        Rect::new(
-                            label_box.x,
-                            (label_box.y
-                                + (label_box.height as i32 - label_metrics.height as i32) / 2)
-                                .max(label_box.y),
-                            label_box.width,
-                            label_metrics.height.max(1),
-                        ),
-                        label,
-                        &number_font,
-                        text_color,
-                        HorizontalAlignment::Center,
-                    );
-
-                    // Step title below circle. Bounded by the step's own cell, so a long title
-                    // truncates inside its column instead of over the neighbouring step; the
-                    // former byte-slice truncation also panicked on a multi-byte character
-                    // boundary, which a fitted draw cannot.
-                    let title_font: &crate::core::Font =
-                        if is_active { &title_font_active } else { &title_font_plain };
-                    let title_color = if !is_enabled {
-                        self.base.disabled_ink_on(ink, surface)
-                    } else if is_active {
-                        primary
-                    } else {
-                        ink
-                    };
-                    let title_metrics = context.measure_text("M", title_font);
-                    let title_y = cy + circle_radius as i32 + 2;
-                    context.draw_text_fitted_ellipsis(
-                        Rect::new(
-                            cx - (spacing as i32 / 2),
-                            title_y,
-                            spacing,
-                            title_metrics.height.max(1),
-                        ),
-                        &self.steps[i].title,
-                        title_font,
-                        title_color,
-                        HorizontalAlignment::Center,
-                    );
-
-                    // Connect steps with lines
-                    if i < total_steps - 1 {
-                        let next_cx = start_x + ((i + 1) as u32 * spacing + spacing / 2) as i32;
-                        let line_color = if self.steps[i].completed {
-                            complete
-                        } else {
-                            surface.blend(&ink, 0.15)
-                        };
-                        context.draw_line(
-                            Point::new(cx + circle_radius as i32 + 2, cy),
-                            Point::new(next_cx - circle_radius as i32 - 2, cy),
-                            line_color,
-                        );
-                    }
-                }
-            });
+            // The shared `StepStrip` companion owns the top strip instead of a second circle
+            // renderer (W25-44); it is skipped, not clipped, when the frame cannot hold its band.
+            if rect.height >= step_indicator_height {
+                let strip_rect =
+                    Rect::new(rect.x, rect.y, rect.width, step_indicator_height.min(rect.height));
+                sync_step_strip(
+                    &mut self.step_strip,
+                    &self.steps,
+                    self.current_step,
+                    strip_rect,
+                    style,
+                    self.banner_color.or(Some(surface)),
+                    is_enabled,
+                );
+                self.step_strip.draw(context);
+            }
         } else if sidebar.is_none() {
             // No steps — draw placeholder. Confined to the band above the separator, which
             // is also where the navigation row begins when the frame is short.

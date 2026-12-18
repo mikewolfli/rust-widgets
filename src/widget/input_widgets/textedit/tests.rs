@@ -13,6 +13,16 @@ use crate::widget::capability::WidgetProperties;
 use crate::widget::companions::FindReplaceBar;
 use crate::widget::{Widget, WidgetKind};
 
+/// Escape bubbles out of the editor so an enclosing modal dialog can reject (W25-40).
+#[test]
+fn escape_is_declined_so_the_parent_chain_can_handle_it() {
+    let te = TextEdit::new(Rect::new(0, 0, 200, 100));
+    assert!(
+        !te.accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 })
+    );
+    assert!(te.accepts_event(&Event::KeyPress { key: 65, modifiers: 0 }));
+}
+
 /// The wrap table is memoised and re-wrapped when text, width or wrap mode changes (WDGT-01).
 #[test]
 fn the_row_table_is_cached_and_refreshes_when_an_input_changes() {

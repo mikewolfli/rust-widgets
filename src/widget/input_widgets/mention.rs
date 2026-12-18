@@ -48,6 +48,7 @@ use crate::widget::capability::coercion::{expect_string, expect_u32_saturating, 
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
+use crate::widget::input_widgets::text_target::{self, TextTargetEdit, TextTargetQueue};
 use crate::widget::metrics::effective_font;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
@@ -251,6 +252,8 @@ pub struct Mention {
     row_height: u32,
     /// The other end of the pointer selection, or `None` when nothing is selected.
     selection_anchor: Option<usize>,
+    /// Index into `completed` of the mention whose span the pointer is over (W25-26).
+    hovered_mention: Option<usize>,
     /// Whether a pointer drag is extending the selection.
     dragging_selection: bool,
     /// The first candidate row the popup paints, so candidates beyond `max_visible` are
@@ -285,6 +288,8 @@ pub struct Mention {
     /// Held apart from `text`: the mention popup is driven by the token before the caret, so
     /// committing an unfinished composition would open the popup for text the user has not chosen.
     composition: Option<String>,
+    /// The queue an attached emoji picker writes glyphs into (W25-28).
+    text_target_queue: Option<TextTargetQueue>,
 }
 
 impl Mention {
@@ -310,6 +315,7 @@ impl Mention {
             max_visible: MAX_VISIBLE,
             row_height: ROW_HEIGHT,
             selection_anchor: None,
+            hovered_mention: None,
             dragging_selection: false,
             scroll_offset: 0,
             popup_viewport: None,
@@ -325,6 +331,7 @@ impl Mention {
             undo_available_announced: false,
             redo_available_announced: false,
             composition: None,
+            text_target_queue: None,
         }
     }
 
@@ -494,6 +501,23 @@ impl Mention {
     /// Drops the selection, leaving the caret where it is.
     pub fn clear_selection(&mut self) {
         if self.selection_anchor.take().is_some() {
+            self.base.request_redraw();
+        }
+    }
+
+    /// Re-resolves which mention span the pointer is over, without parsing the text again.
+    fn update_hovered_mention(&mut self, mut pos: Option<Point>) {
+        if !self.base.is_enabled() || !self.is_visible() {
+            pos = None;
+        }
+        let next = pos.filter(|pos| self.geometry().contains_point(*pos)).and_then(|pos| {
+            let index = self.byte_index_at_x(pos.x);
+            self.completed.iter().position(|mention| {
+                index >= mention.start && index < mention.end.max(mention.start + 1)
+            })
+        });
+        if next != self.hovered_mention {
+            self.hovered_mention = next;
             self.base.request_redraw();
         }
     }
@@ -1095,6 +1119,15 @@ impl Widget for Mention {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
+
+    /// An open mention popup owns Escape (it closes the list); with the popup closed the
+    /// editor declines the key so the enclosing container can handle it.
+    fn accepts_event(&self, event: &Event) -> bool {
+        if matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE) {
+            return self.is_popup_open();
+        }
+        true
+    }
     fn scrollable_rows(&self) -> Option<&dyn crate::widget::container_widgets::ScrollableRows> {
         Some(self)
     }
@@ -1337,6 +1370,7 @@ impl WidgetProperties for Mention {
 
 impl Draw for Mention {
     fn draw(&mut self, context: &mut RenderContext) {
+        self.apply_text_target_edits();
         let rect = self.geometry();
         if rect.width == 0 || rect.height == 0 {
             return;
@@ -1389,6 +1423,27 @@ impl Draw for Mention {
                 );
             }
         }
+        // The mention underline is the theme's `primary`, the hue a theme varies most, rather
+        // than a literal blue that stayed put on both appearances.
+        let mention_ink = crate::style::palette_shared()
+            .map(|colors| colors.primary)
+            .unwrap_or(Color::rgb(66, 133, 244));
+        // A hovered mention paints the same wash a hovered link does (W25-26); its span comes
+        // from the completed-mention table, so the hit area and the underline share one parse.
+        if let Some(index) = self.hovered_mention {
+            if let Some(mention) = self.completed.get(index) {
+                let start = mention.start.min(self.text.len());
+                let end = mention.end.min(self.text.len());
+                let x0 = rect.x + 8 + width_at(start).min(width_at(end)) as i32;
+                let width = (width_at(end) as i32 - width_at(start) as i32).unsigned_abs();
+                if width > 0 {
+                    context.fill_rect(
+                        Rect::new(x0, field_line.y, width, field_line.height.max(1)),
+                        mention_ink.with_alpha(36),
+                    );
+                }
+            }
+        }
         context.draw_text(
             Point::new(rect.x + 8, field_line.y),
             &self.text,
@@ -1399,11 +1454,6 @@ impl Draw for Mention {
 
         // Completed mentions are underlined, so the user can see which spans the
         // control recognises — including the ones typed by hand rather than chosen.
-        // The underline is the theme's `primary`, the hue a theme varies most, rather than a
-        // literal blue that stayed put on both appearances.
-        let mention_ink = crate::style::palette_shared()
-            .map(|colors| colors.primary)
-            .unwrap_or(Color::rgb(66, 133, 244));
         for mention in &self.completed {
             let start = mention.start.min(self.text.len());
             let end = mention.end.min(self.text.len());
@@ -1621,6 +1671,7 @@ impl Mention {
 
 impl EventHandler for Mention {
     fn handle_event(&mut self, event: &Event) {
+        self.apply_text_target_edits();
         self.base.handle_event(event);
         if !self.base.is_enabled() {
             return;
@@ -1665,14 +1716,15 @@ impl EventHandler for Mention {
                 self.dragging_selection = false;
                 self.base.request_redraw();
             }
-            // A drag extends the press's selection; a bare hover still does nothing because
-            // `dragging_selection` is only raised by a press.
+            // A drag extends the press's selection; a bare hover highlights a mention span.
             Event::MouseMove { pos } => {
                 if self.dragging_selection {
                     self.caret = self.byte_index_at_x(pos.x);
                     self.base.request_redraw();
                 }
+                self.update_hovered_mention(Some(*pos));
             }
+            Event::MouseLeave { .. } => self.update_hovered_mention(None),
             Event::MouseRelease { button, .. } if *button == 1 => {
                 self.dragging_selection = false;
             }
@@ -1802,6 +1854,46 @@ crate::impl_scrollable_rows!(
     visible = |s| s.visible_row_count(),
     height = |s| Some(s.row_height)
 );
+
+impl Mention {
+    /// The host-side handle an attached emoji picker writes glyphs through (W25-28).
+    pub(crate) fn text_target_binding(&mut self) -> text_target::TextTargetBinding {
+        let queue = self.text_target_queue.get_or_insert_with(text_target::new_queue).clone();
+        text_target::TextTargetBinding {
+            queue,
+            redraw: self.base.redraw_requested_signal().clone(),
+        }
+    }
+
+    /// Applies glyphs an attached emoji picker queued at the caret (W25-28).
+    pub(crate) fn apply_text_target_edits(&mut self) -> bool {
+        let Some(queue) = self.text_target_queue.as_ref() else {
+            return false;
+        };
+        let edits = text_target::take(queue);
+        if edits.is_empty() || !self.base.is_enabled() {
+            return false;
+        }
+        let mut applied = false;
+        for edit in edits {
+            match edit {
+                TextTargetEdit::Insert(text) => {
+                    self.insert_str(&text);
+                    applied = true;
+                }
+                TextTargetEdit::Backspace => {
+                    self.backspace();
+                    applied = true;
+                }
+                TextTargetEdit::Enter => {
+                    self.handle_event(&Event::KeyPress { key: key_codes::ENTER, modifiers: 0 });
+                    applied = true;
+                }
+            }
+        }
+        applied
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -2529,6 +2621,17 @@ mod tests {
         m.handle_event(&Event::ImeCommit { text: "に".to_string() });
         assert_eq!(m.composition(), None, "the commit clears the preview");
         assert_eq!(m.text(), "に", "the commit inserts the composed run");
+    }
+
+    /// Escape belongs to an open mention popup; otherwise it bubbles to the parent (W25-40).
+    #[test]
+    fn escape_is_accepted_only_while_the_popup_is_open() {
+        let mut m = Mention::new(Rect::new(0, 0, 240, 30));
+        let escape = Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 };
+        assert!(!m.accepts_event(&escape), "a closed mention editor bubbles Escape");
+        m.set_text("@");
+        assert!(m.is_popup_open(), "a bare @ opens the candidate list");
+        assert!(m.accepts_event(&escape), "the open popup owns Escape to close");
     }
 
     /// W6-19b: the availability signals are edge-triggered, not per keystroke.

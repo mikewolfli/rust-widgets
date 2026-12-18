@@ -95,17 +95,17 @@ struct VarExpansionEntry {
 
 /// `var()` expansions for one palette identity.
 struct VarExpansionCache {
-    /// Address of the palette `Rc` the entries were expanded against. A theme generation hands
-    /// out a new `Rc` (see [`crate::style::theme::palette_shared`]), so a different pointer means
-    /// every stored expansion is stale and the whole table is dropped.
-    palette: usize,
+    /// Monotonic theme generation the entries were expanded against (W25-01). Using the
+    /// revision rather than the palette `Rc` address means a freed-and-reused allocation can
+    /// never make two different generations look like the same cache owner.
+    palette: u64,
     /// Expansions keyed by a hash of the source text.
     entries: HashMap<u64, VarExpansionEntry>,
 }
 
 impl VarExpansionCache {
     fn new() -> Self {
-        Self { palette: 0, entries: HashMap::new() }
+        Self { palette: u64::MAX, entries: HashMap::new() }
     }
 }
 
@@ -1684,17 +1684,15 @@ impl CssParser {
     /// Appends the expansion of `value` to `resolved`.
     ///
     /// A repeat of the same text against the same palette copies the stored expansion instead of
-    /// walking the declaration again. The cache is keyed by `(palette address, text hash)` and
+    /// walking the declaration again. The cache is keyed by `(theme revision, text hash)` and
     /// verifies the stored source text on a hit, so a collision misses (same rule as
     /// [`Self::cached_decl`]). Raw colours and lengths are re-derived from the palette
     /// generation, so a palette change drops the whole table rather than editing entries.
     fn resolve_variables_into(value: &str, resolved: &mut String) -> Result<(), String> {
-        // The palette pointer is the generation: `palette_shared` hands out an `Rc` that is
-        // rebuilt whenever the theme changes. No palette (no theme module in this profile) is
-        // recorded as 0; `var()` cannot resolve in that build anyway, so nothing is stored.
-        let palette = crate::style::theme::palette_shared()
-            .map(|palette| Rc::as_ptr(&palette) as usize)
-            .unwrap_or(0);
+        // The monotonic theme generation is the cache key: `theme_revision()` advances on every
+        // theme change, so a change drops the whole table even if the allocator reuses the old
+        // palette `Rc`'s address for the new one (W25-01).
+        let palette = crate::style::theme::theme_revision();
         let key = declaration_hash(value);
         let hit = VAR_EXPANSION_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
@@ -3334,6 +3332,28 @@ mod tests {
                 ])),
             )
         );
+    }
+
+    /// W25-01: the var() cache records the theme generation, not the palette pointer.
+    #[test]
+    fn the_var_expansion_cache_is_keyed_by_theme_revision() {
+        let mut style = WidgetStyle::default();
+        CssParser::apply_declaration_text("background-color: var(--primary)", &mut style)
+            .expect("a theme token resolves");
+        let revision = crate::style::theme::theme_revision();
+        VAR_EXPANSION_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            assert_eq!(cache.palette, revision, "the cache is keyed by the theme generation");
+            // An entry from an older generation is dropped rather than served as current.
+            cache.palette = revision.wrapping_sub(1);
+        });
+        let mut again = WidgetStyle::default();
+        CssParser::apply_declaration_text("background-color: var(--primary)", &mut again)
+            .expect("a stale generation still resolves from the live palette");
+        assert_eq!(style.background_color, again.background_color);
+        VAR_EXPANSION_CACHE.with(|cache| {
+            assert_eq!(cache.borrow().palette, revision, "the stale table was dropped");
+        });
     }
 
     /// A truncated chain is refused rather than silently degraded into its first compound.

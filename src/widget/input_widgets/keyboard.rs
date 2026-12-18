@@ -7,17 +7,19 @@
 //! a [`Signal1<(u32, u32)>`] with the key code and modifiers on press.
 //! Special keys (Enter, Backspace, Space) also emit dedicated signals.
 
-use crate::compat::{format, vec, RefCell, String, ToString, Vec};
+use crate::compat::atomic::{AtomicBool, Ordering};
+use crate::compat::{format, vec, Arc, RefCell, String, ToString, Vec};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler};
 use crate::render::RenderContext;
-use crate::signal::{GenericSignal, Signal1};
-use crate::widget::capability::coercion::{expect_bool, expect_string};
+use crate::signal::{ConnectionScope, GenericSignal, Signal1};
+use crate::widget::capability::coercion::{expect_bool, expect_string, widget_as_mut};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
 use crate::widget::input_widgets::keyboard_labels::KeyLabelCache;
+use crate::widget::input_widgets::text_target::{self, TextTargetEdit};
 use crate::widget::metrics::effective_font;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
@@ -166,6 +168,16 @@ pub struct Keyboard {
     swipe_text: String,
     /// The repeat and long-press rhythm, configurable per host (I-21).
     timing: KeyboardTiming,
+    /// The text host this board is attached to and its subscriptions (W25-29).
+    text_target: Option<KeyboardTextTargetBinding>,
+}
+
+/// The subscriptions an attached text target owns (W25-29).
+struct KeyboardTextTargetBinding {
+    /// Whether the attached host currently owns focus, which drives the board's visibility.
+    auto_visible: Arc<AtomicBool>,
+    /// Connected host and board signals; dropped to disconnect on re-attach or drop.
+    _scope: ConnectionScope,
 }
 
 /// The repeat and long-press rhythm of the on-screen keyboard (I-21).
@@ -220,6 +232,7 @@ impl Keyboard {
             suggestions: Vec::new(),
             swipe_text: String::new(),
             timing: KeyboardTiming::default(),
+            text_target: None,
         };
         kbd.build_qwerty_layout();
         kbd
@@ -441,6 +454,68 @@ impl Keyboard {
         let width = key_rect.width.saturating_sub(inset * 2).max(1);
         let height = key_rect.height.saturating_sub(inset * 2).max(1);
         Rect::new(key_rect.x + inset as i32, key_rect.y + inset as i32, width, height)
+    }
+
+    /// Attaches a single-line or multi-line text host (W25-29).
+    ///
+    /// Typed keys are queued into the host at its caret, and the host's focus events drive this
+    /// board's visibility: it shows while the host is focused and hides when focus leaves.
+    /// Returns whether `target` is a supported host (`LineEdit` or `TextArea`); attaching
+    /// replaces any previous target.
+    pub fn attach_text_target(&mut self, target: &mut dyn Widget) -> bool {
+        self.text_target = None;
+        let binding = if let Some(edit) =
+            widget_as_mut::<crate::widget::input_widgets::lineedit::LineEdit>(target)
+        {
+            Some(edit.text_target_binding())
+        } else if let Some(area) =
+            widget_as_mut::<crate::widget::input_widgets::textarea::TextArea>(target)
+        {
+            Some(area.text_target_binding())
+        } else {
+            None
+        };
+        let Some(binding) = binding else {
+            return false;
+        };
+        let scope = ConnectionScope::new();
+        let queue = binding.queue.clone();
+        let redraw = binding.redraw.clone();
+        self.text_committed.connect_scoped(&scope, move |text| {
+            text_target::push(&queue, TextTargetEdit::Insert(text.as_str().to_string()));
+            redraw.emit();
+        });
+        let queue = binding.queue.clone();
+        let redraw = binding.redraw.clone();
+        self.backspace_pressed.connect_scoped(&scope, move || {
+            text_target::push(&queue, TextTargetEdit::Backspace);
+            redraw.emit();
+        });
+        let queue = binding.queue.clone();
+        let redraw = binding.redraw.clone();
+        self.enter_pressed.connect_scoped(&scope, move || {
+            text_target::push(&queue, TextTargetEdit::Enter);
+            redraw.emit();
+        });
+        let auto_visible = Arc::new(AtomicBool::new(target.base().focus_reason().is_some()));
+        let keyboard_redraw = self.base.redraw_requested_signal().clone();
+        let shown = Arc::clone(&auto_visible);
+        let wake = keyboard_redraw.clone();
+        target.base().focus_gained_signal().connect_scoped(&scope, move || {
+            shown.store(true, Ordering::Relaxed);
+            crate::widget::runtime::note_structure_changed();
+            wake.emit();
+        });
+        let hidden = Arc::clone(&auto_visible);
+        let wake = keyboard_redraw;
+        target.base().focus_lost_signal().connect_scoped(&scope, move || {
+            hidden.store(false, Ordering::Relaxed);
+            crate::widget::runtime::note_structure_changed();
+            wake.emit();
+        });
+        self.text_target = Some(KeyboardTextTargetBinding { auto_visible, _scope: scope });
+        self.base.request_redraw();
+        true
     }
 
     /// Commits text that did not come from a key code (an emoji, a dead-key composition or
@@ -887,6 +962,16 @@ impl Widget for Keyboard {
         true
     }
 
+    /// An attached text host's focus drives this board's visibility (W25-29); standalone
+    /// boards answer from their own visibility flag.
+    fn is_visible(&self) -> bool {
+        self.base.is_visible()
+            && self
+                .text_target
+                .as_ref()
+                .is_none_or(|binding| binding.auto_visible.load(Ordering::Relaxed))
+    }
+
     /// A held key and a fading press flash both owe frames.
     fn is_animating(&self) -> bool {
         self.held_key.is_some() || self.press_progress > 0.0
@@ -1196,6 +1281,7 @@ impl Draw for Keyboard {
         let row_count = self.keys.len();
         if row_count == 0 {
             // The board itself is painted above, so a disabled keyboard still recedes (W5-03).
+            self.paint_focus_ring(context, rect, board);
             self.base.paint_disabled_veil(context, rect);
             return;
         }
@@ -1410,8 +1496,30 @@ impl Draw for Keyboard {
 
         // The keys answer a press but not a hover, and the board itself paints no disabled
         // colour, so the shared layers carry both states (W5-04, W5-03).
+        self.paint_focus_ring(context, rect, board);
         self.base.paint_hover_wash(context, rect);
         self.base.paint_disabled_veil(context, rect);
+    }
+}
+
+impl Keyboard {
+    /// Draws the keyboard focus ring so Tab navigation is visible (W25-27).
+    fn paint_focus_ring(&self, context: &mut RenderContext, rect: Rect, board: Color) {
+        if !self.base.draws_focus_ring() {
+            return;
+        }
+        let ring = crate::widget::metrics::FocusRing::for_control(
+            rect,
+            self.style().resolved_corner_radii().to_array()[0],
+        );
+        if ring.is_drawable() {
+            context.draw_rounded_rect_stroke(
+                ring.rect,
+                ring.radius,
+                crate::widget::metrics::focus_ring_color(board.contrast_color()),
+                crate::widget::metrics::FOCUS_RING_WIDTH,
+            );
+        }
     }
 }
 

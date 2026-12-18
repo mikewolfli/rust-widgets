@@ -666,6 +666,9 @@ pub(crate) const FIRST_LINE_INSET: i32 = 4;
 
 impl Draw for TextArea {
     fn draw(&mut self, context: &mut RenderContext) {
+        // Apply edits an attached emoji picker or on-screen keyboard queued before painting
+        // (W25-28/W25-29).
+        self.apply_text_target_edits();
         // Drain a queued find/replace intent first, so the caret and the selection this frame
         // paints are the ones the strip asked for (COMP-A8).
         #[cfg(full_widgets)]

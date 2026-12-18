@@ -314,6 +314,9 @@ pub struct Cascader {
     /// The shared pop-up host this cascader keeps in step, when one is attached.
     #[cfg(full_widgets)]
     popup_host: Option<PopupHostBinding>,
+    /// Memoised host rows and highlight, keyed by `levels_revision` (W25-20).
+    #[cfg(full_widgets)]
+    popup_items_cache: RefCell<(u64, crate::compat::Rc<Vec<HostPopupItem>>, Option<usize>)>,
 }
 
 /// The live link between a [`Cascader`] and a [`DropDownPopupHost`].
@@ -379,6 +382,8 @@ impl Cascader {
             level_rows: RefCell::new(LevelRows::default()),
             #[cfg(full_widgets)]
             popup_host: None,
+            #[cfg(full_widgets)]
+            popup_items_cache: RefCell::new((u64::MAX, crate::compat::Rc::new(Vec::new()), None)),
         }
     }
 
@@ -393,42 +398,54 @@ impl Cascader {
 
     /// The rows of the deepest browsed level, plus the highlighted row position.
     #[cfg(full_widgets)]
-    fn popup_host_items(&self) -> (Vec<HostPopupItem>, Option<usize>) {
-        let level = self.expanded_path.len();
-        let Some(siblings) = self.siblings_at(level) else {
-            return (Vec::new(), None);
-        };
-        let browsed = self.expanded_path.get(level).copied();
-        let mut items: Vec<HostPopupItem> = Vec::new();
-        let mut selected: Option<usize> = None;
-        self.with_level_filtered(level, |rows, count| {
-            if rows.is_empty() {
-                for index in 0..count.min(siblings.len()) {
-                    if let Some(option) = siblings.get(index) {
-                        if browsed == Some(index) {
-                            selected = Some(items.len());
+    fn popup_host_items(&self) -> (crate::compat::Rc<Vec<HostPopupItem>>, Option<usize>) {
+        let revision = self.levels_revision;
+        let mut cache = self.popup_items_cache.borrow_mut();
+        if cache.0 != revision {
+            let level = self.expanded_path.len();
+            let mut selected = None;
+            let items = crate::compat::Rc::make_mut(&mut cache.1);
+            items.clear();
+            if let Some(siblings) = self.siblings_at(level) {
+                let browsed = self.expanded_path.get(level).copied();
+                self.with_level_filtered(level, |rows, count| {
+                    if rows.is_empty() {
+                        for index in 0..count.min(siblings.len()) {
+                            if let Some(option) = siblings.get(index) {
+                                if browsed == Some(index) {
+                                    selected = Some(items.len());
+                                }
+                                items.push(
+                                    HostPopupItem::new(
+                                        format!("{level}:{index}"),
+                                        option.label.clone(),
+                                    )
+                                    .with_enabled(option.enabled),
+                                );
+                            }
                         }
-                        items.push(
-                            HostPopupItem::new(format!("{level}:{index}"), option.label.clone())
-                                .with_enabled(option.enabled),
-                        );
-                    }
-                }
-            } else {
-                for &index in rows {
-                    if let Some(option) = siblings.get(index) {
-                        if browsed == Some(index) {
-                            selected = Some(items.len());
+                    } else {
+                        for &index in rows {
+                            if let Some(option) = siblings.get(index) {
+                                if browsed == Some(index) {
+                                    selected = Some(items.len());
+                                }
+                                items.push(
+                                    HostPopupItem::new(
+                                        format!("{level}:{index}"),
+                                        option.label.clone(),
+                                    )
+                                    .with_enabled(option.enabled),
+                                );
+                            }
                         }
-                        items.push(
-                            HostPopupItem::new(format!("{level}:{index}"), option.label.clone())
-                                .with_enabled(option.enabled),
-                        );
                     }
-                }
+                });
             }
-        });
-        (items, selected)
+            cache.0 = revision;
+            cache.2 = selected;
+        }
+        (crate::compat::Rc::clone(&cache.1), cache.2)
     }
 
     /// Follows a [`DropDownPopupHost`] with this control's open state, anchor, rows and highlight.
@@ -458,7 +475,7 @@ impl Cascader {
         let (items, selected) = self.popup_host_items();
         let anchor = self.popup_anchor();
         let open = self.is_expanded();
-        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        Self::push_popup_host_state(&mut host, items.as_slice(), anchor, open, selected);
         self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
         self.base.request_redraw();
     }
@@ -504,8 +521,13 @@ impl Cascader {
         let Some(binding) = self.popup_host.as_mut() else {
             return false;
         };
-        let mut changed =
-            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let mut changed = Self::push_popup_host_state(
+            &mut binding.host,
+            items.as_slice(),
+            anchor,
+            open,
+            selected,
+        );
         let pending = lock(&binding.clicked).take();
         if let Some((level, index)) = pending {
             let _ = self.choose_at(level, index);
@@ -514,8 +536,13 @@ impl Cascader {
             let anchor = self.popup_anchor();
             let open = self.is_expanded();
             if let Some(binding) = self.popup_host.as_mut() {
-                changed |=
-                    Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+                changed |= Self::push_popup_host_state(
+                    &mut binding.host,
+                    items.as_slice(),
+                    anchor,
+                    open,
+                    selected,
+                );
             }
         }
         changed
@@ -527,7 +554,13 @@ impl Cascader {
         let (items, selected) = self.popup_host_items();
         let anchor = self.popup_anchor();
         if let Some(binding) = self.popup_host.as_mut() {
-            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+            let _ = Self::push_popup_host_state(
+                &mut binding.host,
+                items.as_slice(),
+                anchor,
+                false,
+                selected,
+            );
         }
     }
 
@@ -536,14 +569,14 @@ impl Cascader {
     #[cfg(full_widgets)]
     fn push_popup_host_state(
         host: &mut DropDownPopupHost,
-        items: Vec<HostPopupItem>,
+        items: &[HostPopupItem],
         anchor: Rect,
         open: bool,
         selected: Option<usize>,
     ) -> bool {
         let mut changed = false;
-        if host.items() != items.as_slice() {
-            host.set_items(items);
+        if host.items() != items {
+            host.set_items(items.to_vec());
             changed = true;
         }
         if open {
@@ -1832,7 +1865,10 @@ impl Cascader {
         // also fitted to the space left of the chevron: an unbounded label ran into the
         // disclosure arrow (and past the field on a narrow layout).
         let font = crate::widget::metrics::role_font(self.style(), 12.0);
-        let text_h = context.measure_text(display, &font).height as i32;
+        let text_h = crate::widget::base_widgets::measure_cache::measure_text(
+            context, display, &font,
+        )
+        .height as i32;
         let label_width = ((rect.width as i32) - 8 - 22).max(0) as u32;
         let line_rect = Rect::new(
             rect.x + 8,
@@ -1862,10 +1898,17 @@ impl Cascader {
             // The query is painted *fitted*, so its painted end is at most `line_rect`'s right
             // edge; the shared clamp is what states that, and it also keeps the composition from
             // starting under the trailing chevron (a field-edge clamp did).
-            let query_width = context.measure_text(display, &font).width as i32;
+            let query_width =
+                crate::widget::base_widgets::measure_cache::measure_text(context, display, &font)
+                    .width as i32;
             let preedit_x = crate::widget::text_utils::composition_x(query_width, line_rect);
             let max_x = line_rect.right();
-            let width = (context.measure_text(&self.preedit, &font).width as i32)
+            let width = (crate::widget::base_widgets::measure_cache::measure_text(
+                context,
+                &self.preedit,
+                &font,
+            )
+            .width as i32)
                 .min(max_x - preedit_x)
                 .max(0);
             context.push_clip(rect.x, rect.y, rect.width, rect.height);
@@ -3611,5 +3654,20 @@ mod tests {
         let _ = c.detach_drop_down_popup_host().expect("detached");
         assert!(!c.is_drop_down_popup_host_attached());
         assert!(!c.poll_drop_down_popup_host());
+    }
+
+    /// W25-20: the host row buffer is reused until the level generation moves.
+    #[test]
+    #[cfg(full_widgets)]
+    fn popup_host_rows_are_rebuilt_only_when_the_revision_moves() {
+        let mut c = Cascader::new(Rect::new(0, 0, 200, 100));
+        c.set_options(vec![CascaderOption::new("a", "Alpha")]);
+        let (first, selected) = c.popup_host_items();
+        let (second, _) = c.popup_host_items();
+        assert!(crate::compat::Rc::ptr_eq(&first, &second));
+        assert_eq!(selected, None);
+        c.expand();
+        let (third, _) = c.popup_host_items();
+        assert!(!crate::compat::Rc::ptr_eq(&second, &third));
     }
 }

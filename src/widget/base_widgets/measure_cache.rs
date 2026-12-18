@@ -216,6 +216,21 @@ fn fingerprint(text: &str, font: &Font, tag: u64, dpi_bits: u64) -> u64 {
     hash
 }
 
+/// The line box for one line of `font` centred in `band`, using the cached `"M"` height.
+///
+/// Mirrors [`RenderContext::text_line`](crate::render::RenderContext::text_line) while
+/// routing the per-row measurement through [`measure_text`], so a table or tree painting
+/// dozens of rows per frame measures the line height once (W25-68).
+pub(crate) fn text_line(
+    context: &RenderContext,
+    band: crate::core::Rect,
+    font: &Font,
+) -> crate::core::Rect {
+    let height = measure_text(context, "M", font).height.max(1) as i32;
+    let offset = ((band.height as i32 - height) / 2).max(0);
+    crate::core::Rect::new(band.x, band.y.saturating_add(offset), band.width, height as u32)
+}
+
 /// Measures `text` in `font`, reusing the previous answer when the inputs are unchanged.
 pub(crate) fn measure_text(context: &RenderContext, text: &str, font: &Font) -> TextMetrics {
     // The measurement depends on the backend's device scale as well as on the font, so the

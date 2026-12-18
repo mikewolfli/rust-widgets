@@ -129,6 +129,8 @@ pub struct VirtualTable {
     data_source: Option<Arc<dyn IncrementalTableDataSource>>,
     scroll_row: usize,
     scroll_column: usize,
+    /// Pointer position of the last touch pan move (W25-43).
+    drag_last: Option<Point>,
     row_height: u32,
     column_width: u32,
     overscan_rows: usize,
@@ -252,6 +254,7 @@ impl VirtualTable {
             data_source: None,
             scroll_row: 0,
             scroll_column: 0,
+            drag_last: None,
             row_height: 20,
             column_width: 120,
             overscan_rows: 2,

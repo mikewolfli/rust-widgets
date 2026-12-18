@@ -1068,7 +1068,7 @@ impl Draw for ImageGallery {
             // Fitted to the control's width: 20 characters at 14 px is wider than a
             // gallery laid out in a narrow pane, and the label used to be placed from the
             // box centre outward, so half of it fell outside.
-            let metrics = context.measure_text(text, font);
+            let metrics = crate::widget::base_widgets::measure_cache::measure_text(context, text, font);
             let text_y = rect.y + (rect.height as i32 - metrics.height as i32) / 2;
             let line = Rect::new(rect.x, text_y, rect.width, metrics.height);
             // One step from the panel toward the panel's own contrast colour: a placeholder
@@ -1209,7 +1209,7 @@ impl Draw for ImageGallery {
                 .unwrap_or_else(|| image.path.rsplit('/').next().unwrap_or(&image.path));
             // The origin is the glyph box's *top* edge, so the label reads as centred on the
             // band at one third of the preview rather than half a line below its middle.
-            let name_metrics = context.measure_text(display_name, font);
+            let name_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, display_name, font);
             let line_height = name_metrics.height.max(1) as i32;
             // A short preview cannot hold two stacked captions: at the census size the preview is
             // only a couple of lines tall, and the name and dimensions were drawn eight pixels
@@ -1239,7 +1239,7 @@ impl Draw for ImageGallery {
                     let mut meta_text = cell.borrow_mut();
                     meta_text.clear();
                     let _ = write!(meta_text, "{}x{}", image.width, image.height);
-                    let dim_metrics = context.measure_text(&meta_text, font);
+                    let dim_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &meta_text, font);
                     let dim_x =
                         preview_rect.x + (preview_rect.width as i32 - dim_metrics.width as i32) / 2;
                     // The second caption's top edge, from the renderer's own line box rather than
@@ -1269,7 +1269,7 @@ impl Draw for ImageGallery {
                 let mut meta_text = cell.borrow_mut();
                 meta_text.clear();
                 let _ = write!(meta_text, "{}/{}", self.current_index + 1, self.images.len());
-                let index_metrics = context.measure_text(&meta_text, font);
+                let index_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &meta_text, font);
                 let index_x =
                     preview_rect.x + preview_rect.width as i32 - index_metrics.width as i32 - 8;
                 let pill_w = index_metrics.width + 8;
@@ -1421,7 +1421,7 @@ impl Draw for ImageGallery {
                     // shared primitive own the character budget. `label.clone()` copied
                     // every visible caption per frame for the common fitting case.
                     let label_text: Cow<'_, str> = crate::widget::text_utils::elide_end(label, 10);
-                    let label_metrics = context.measure_text(&label_text, font);
+                    let label_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &label_text, font);
                     let label_x = thumb_rect.x
                         + (self.effective_thumbnail_size() as i32 - label_metrics.width as i32) / 2;
                     // Top-aligned caption under the thumbnail, not a centred box: the origin
@@ -1551,6 +1551,7 @@ impl EventHandler for ImageGallery {
                 }
             }
             Event::Wheel { delta, modifiers } => {
+                let before = (self.zoom.to_bits(), self.current_index, self.strip_offset());
                 let mods = crate::shortcut::Modifiers::from_event_bits(*modifiers);
                 if mods.contains(crate::shortcut::Modifiers::CTRL) {
                     let step = if delta.y > 0 { -0.1 } else { 0.1 };
@@ -1582,6 +1583,8 @@ impl EventHandler for ImageGallery {
                         }
                     }
                 }
+                let after = (self.zoom.to_bits(), self.current_index, self.strip_offset());
+                crate::widget::claim_wheel_if_moved(&before, &after);
             }
             // Named key constants instead of the bare 37-40 literals, and a focus gate: an
             // unfocused gallery used to consume every arrow key in the window.

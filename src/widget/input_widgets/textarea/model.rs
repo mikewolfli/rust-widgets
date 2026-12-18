@@ -19,6 +19,7 @@ use crate::undo::UndoStack;
 #[cfg(full_widgets)]
 use crate::widget::companions::FindReplaceBar;
 use crate::widget::input_widgets::input_companions::{ScrollOrientation, Scrollbar};
+use crate::widget::input_widgets::text_target::{self, TextTargetEdit, TextTargetQueue};
 use crate::widget::text_utils::{byte_index_of_char, floor_char_boundary};
 use crate::widget::{BaseWidget, WidgetKind};
 use std::cell::Cell;
@@ -197,6 +198,9 @@ pub struct TextArea {
     /// The `FindReplaceBar` this area follows, when one is attached (COMP-A8).
     #[cfg(full_widgets)]
     find_replace: Option<FindReplaceBinding>,
+    /// The queue an attached emoji picker or on-screen keyboard writes edits into
+    /// (W25-28/W25-29).
+    text_target_queue: Option<TextTargetQueue>,
 }
 
 /// One intent reported by an attached [`FindReplaceBar`] (COMP-A8).
@@ -368,6 +372,7 @@ impl TextArea {
             },
             #[cfg(full_widgets)]
             find_replace: None,
+            text_target_queue: None,
         }
     }
 
@@ -1564,6 +1569,47 @@ impl TextArea {
             }
         }
         matches
+    }
+}
+
+impl TextArea {
+    /// The host-side handle an attached text-target companion writes edits through
+    /// (W25-28/W25-29).
+    pub(crate) fn text_target_binding(&mut self) -> text_target::TextTargetBinding {
+        let queue = self.text_target_queue.get_or_insert_with(text_target::new_queue).clone();
+        text_target::TextTargetBinding {
+            queue,
+            redraw: self.base.redraw_requested_signal().clone(),
+        }
+    }
+
+    /// Applies edits an attached emoji picker or on-screen keyboard queued (W25-28/W25-29).
+    pub(crate) fn apply_text_target_edits(&mut self) -> bool {
+        let Some(queue) = self.text_target_queue.as_ref() else {
+            return false;
+        };
+        let edits = text_target::take(queue);
+        if edits.is_empty() || !self.base.is_enabled() || self.read_only {
+            return false;
+        }
+        let mut applied = false;
+        for edit in edits {
+            match edit {
+                TextTargetEdit::Insert(text) => {
+                    self.insert_committed_text(&text);
+                    applied = true;
+                }
+                TextTargetEdit::Backspace => {
+                    self.delete_char();
+                    applied = true;
+                }
+                TextTargetEdit::Enter => {
+                    self.insert_char('\n');
+                    applied = true;
+                }
+            }
+        }
+        applied
     }
 }
 

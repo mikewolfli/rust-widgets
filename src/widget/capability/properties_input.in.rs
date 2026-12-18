@@ -237,7 +237,6 @@ macro_rules! impl_properties_input {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
         ];
 
-
         #[cfg(not(alloc_frugal))]
         pub(crate) const COMMAND_LINK_PROPERTIES: &[PropertySchema] = &[
             PropertySchema::new("text", PropertyValueKind::String, true, true),
@@ -628,6 +627,13 @@ macro_rules! impl_properties_input {
 
         #[cfg(not(alloc_frugal))]
         pub(crate) const MULTI_SELECT_COMBO_BOX_PROPERTIES: &[PropertySchema] = &[
+            // The candidate rows a document supplies; selected items refer to these rows by id.
+            PropertySchema::records(
+                "items",
+                true,
+                true,
+                &crate::widget::input_widgets::multi_select_combo_box::MULTI_SELECT_ITEM_SCHEMA,
+            ),
             PropertySchema::new("selected_count", PropertyValueKind::UInt, true, false),
             // RW-58: the first visible popup row, in rows.
             PropertySchema::new("scroll_row", PropertyValueKind::UInt, true, true),

@@ -478,6 +478,11 @@ pub fn default_widget_property_default_value(
         (WidgetKind::MultiSelectComboBox, "selected_items" | "placeholder") => {
             Some(CapabilityValue::String(String::new()))
         }
+        (WidgetKind::MultiSelectComboBox, "items") => Some(CapabilityValue::Records(
+            crate::widget::capability::RecordList::new(
+                &crate::widget::input_widgets::multi_select_combo_box::MULTI_SELECT_ITEM_SCHEMA,
+            ),
+        )),
         (WidgetKind::RangeSlider, "step") => Some(CapabilityValue::Float(1.0)),
         (WidgetKind::RangeSlider, "min_range") => Some(CapabilityValue::Float(0.0)),
         (WidgetKind::RangeSlider, "tick_interval") => Some(CapabilityValue::Null),
@@ -2317,6 +2322,9 @@ pub fn default_widget_property_default_value(
             _ => return None,
         },
         WidgetKind::MultiSelectComboBox => match property_name {
+            "items" => CapabilityValue::Records(crate::widget::capability::RecordList::new(
+                &crate::widget::input_widgets::multi_select_combo_box::MULTI_SELECT_ITEM_SCHEMA,
+            )),
             // RW-58: a fresh container is at its first row.
             "scroll_row" => CapabilityValue::UInt(0),
             "selected_count" => CapabilityValue::UInt(0),

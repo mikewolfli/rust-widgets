@@ -854,14 +854,17 @@ RUSTDOCFLAGS="-D warnings" cargo doc -p rust-widgets-cli --no-deps
 
 | 阶段 | 状态 | 说明 |
 |---|---|---|
-| §1 P0 | 完成（`plugin` 除外） | `editor::{syntax, caret, companions}` 建立；旧路径全部保留；`plugin` 待 P1/P2 有消费者时再建（原则 #49） |
-| §1 P1 / P2 | 未开始 | `Editor` 内核抽取与两个门面的委托 |
+| §1 P0 | 完成（`plugin` 除外） | `editor::{syntax, caret, companions, text}` 建立；旧路径全部保留；`plugin` 待 P1/P2 有消费者时再建（原则 #49） |
+| §1 P1 / P2 | 未开始 | `editor/` 在树的部分仅为 P0 的共享层（`syntax`/`caret`/`text`/`companions`）；`Editor` 内核抽取与两门面委托确实尚未落树 |
 | §1 P3 | 完成 | 三个 feature + 全链路门控；6 格编译矩阵实跑通过 |
 | §1 P4 | 完成 | suites 源码不再 import `code_editor` |
 | §1 P5 | 部分 | 快照门禁、编译矩阵、grep 门禁通过；CHANGELOG 已写 “Unreleased” 条目 |
 | §2 P0 | 完成 | `rwui check` + 诊断模型 + 样例零错误 |
-| §2 P1 | 部分 | `json2rust` 与已提交产物逐字节一致；CSS 静态级联未实现，存在样式表时报 `RWCLI-006` |
-| §2 P2–P6 | 未开始 | 共享选择器纯函数、主题/`!important`/`json2css`、反向两种方言、`roundtrip`、CI 接入 |
+| §2 P1 | 完成 | `json2rust` 与已提交产物逐字节一致；静态 CSS 级联在 `crates/rust-widgets-cli/src/css.rs`（`forward::resolve_stylesheets`）实现，`tests/css_cascade_test.rs` 覆盖 |
+| §2 P2 | 完成 | 共享 `CssParser` / `CssSelector` / `ElementRef`（`src/style/css.rs`）由 loader 与 CLI 共用；CLI 不再另写解析 |
+| §2 P3 | 部分 | `!important` 按具名缺口报 `RWCLI-006`；主题层与 `json2css` 聚类未实现 |
+| §2 P4 / P5 | 完成 | `rust2json` 反向（含 stripped 模板与 setter 映射）已在树，`tests/rust2json_test.rs` 覆盖 |
+| §2 P6 | 部分 | CI 已接 `rwui` 测试；`roundtrip` 命令尚未实现 |
 
 已确认的行为边界：`--features desktop` 不再编译两个编辑器；需要它们时显式列出
 `code-editor`/`markdown-editor`，需要语法高亮时再加 `builtin-languages`。

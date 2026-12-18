@@ -11,7 +11,7 @@
 
 #[cfg(full_widgets)]
 use crate::compat::{lock, Arc, Mutex};
-use crate::compat::{Instant, String, ToString, Vec};
+use crate::compat::{Instant, Rc, RefCell, String, ToString, Vec};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler, WheelScroll};
@@ -240,6 +240,11 @@ pub struct Dropdown {
     /// The shared pop-up host this drop-down keeps in step, when one is attached.
     #[cfg(full_widgets)]
     popup_host: Option<PopupHostBinding>,
+    /// Bumped whenever a row's host-visible fields change (W25-20).
+    items_revision: u64,
+    /// Memoised host rows, keyed by `items_revision` (W25-20).
+    #[cfg(full_widgets)]
+    popup_items_cache: RefCell<(u64, Rc<Vec<HostPopupItem>>)>,
 }
 
 /// The live link between a [`Dropdown`] and a [`DropDownPopupHost`].
@@ -284,6 +289,9 @@ impl Dropdown {
             type_ahead_started: None,
             #[cfg(full_widgets)]
             popup_host: None,
+            items_revision: 0,
+            #[cfg(full_widgets)]
+            popup_items_cache: RefCell::new((u64::MAX, Rc::new(Vec::new()))),
         }
     }
 
@@ -352,6 +360,7 @@ impl Dropdown {
     /// [`Self::insert_item`]; this writer is the `Vec<String>` shape the property route carries.
     pub fn set_items(&mut self, new_items: Vec<String>) {
         self.items = new_items.into_iter().map(DropdownItem::new).collect();
+        self.items_revision = self.items_revision.wrapping_add(1);
         self.sync_labels();
         self.selected_index = 0;
         self.window.set_offset(0, self.items.len());
@@ -371,6 +380,7 @@ impl Dropdown {
         }
         let had_items = !self.items.is_empty();
         self.items.insert(index, item);
+        self.items_revision = self.items_revision.wrapping_add(1);
         self.sync_labels();
         if had_items && index <= self.selected_index {
             self.selected_index += 1;
@@ -390,6 +400,7 @@ impl Dropdown {
             return None;
         }
         let removed = self.items.remove(index);
+        self.items_revision = self.items_revision.wrapping_add(1);
         self.sync_labels();
         let mut selection_moved = false;
         if index < self.selected_index {
@@ -417,6 +428,7 @@ impl Dropdown {
             return;
         }
         item.enabled = enabled;
+        self.items_revision = self.items_revision.wrapping_add(1);
         self.base.request_redraw();
     }
 
@@ -453,6 +465,7 @@ impl Dropdown {
             return;
         }
         item.text = text;
+        self.items_revision = self.items_revision.wrapping_add(1);
         self.sync_labels();
         self.base.request_redraw();
     }
@@ -573,7 +586,7 @@ impl Dropdown {
         let anchor = self.popup_anchor();
         let expanded = self.is_expanded();
         let selected = self.selected_index();
-        Self::push_popup_host_state(&mut host, items, anchor, expanded, selected);
+        Self::push_popup_host_state(&mut host, items.as_slice(), anchor, expanded, selected);
         self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
         self.base.request_redraw();
     }
@@ -620,8 +633,13 @@ impl Dropdown {
         let Some(binding) = self.popup_host.as_mut() else {
             return false;
         };
-        let mut changed =
-            Self::push_popup_host_state(&mut binding.host, items, anchor, expanded, selected);
+        let mut changed = Self::push_popup_host_state(
+            &mut binding.host,
+            items.as_slice(),
+            anchor,
+            expanded,
+            selected,
+        );
         let pending = lock(&binding.clicked).take();
         if let Some(index) = pending {
             self.set_selected_index(index);
@@ -633,8 +651,13 @@ impl Dropdown {
             let anchor = self.popup_anchor();
             let selected = self.selected_index();
             if let Some(binding) = self.popup_host.as_mut() {
-                changed |=
-                    Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+                changed |= Self::push_popup_host_state(
+                    &mut binding.host,
+                    items.as_slice(),
+                    anchor,
+                    false,
+                    selected,
+                );
             }
         }
         changed
@@ -645,14 +668,14 @@ impl Dropdown {
     #[cfg(full_widgets)]
     fn push_popup_host_state(
         host: &mut DropDownPopupHost,
-        items: Vec<HostPopupItem>,
+        items: &[HostPopupItem],
         anchor: Rect,
         expanded: bool,
         selected: Option<usize>,
     ) -> bool {
         let mut changed = false;
-        if host.items() != items.as_slice() {
-            host.set_items(items);
+        if host.items() != items {
+            host.set_items(items.to_vec());
             changed = true;
         }
         if expanded {
@@ -672,15 +695,19 @@ impl Dropdown {
 
     /// The rows this control offers, as host rows keyed by their index.
     #[cfg(full_widgets)]
-    fn popup_host_items(&self) -> Vec<HostPopupItem> {
-        self.items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
+    fn popup_host_items(&self) -> Rc<Vec<HostPopupItem>> {
+        let revision = self.items_revision;
+        let mut cache = self.popup_items_cache.borrow_mut();
+        if cache.0 != revision {
+            let items = Rc::make_mut(&mut cache.1);
+            items.clear();
+            items.extend(self.items.iter().enumerate().map(|(index, item)| {
                 HostPopupItem::new(index.to_string(), item.text().to_string())
                     .with_enabled(item.is_enabled())
-            })
-            .collect()
+            }));
+            cache.0 = revision;
+        }
+        Rc::clone(&cache.1)
     }
 
     /// The rectangle the open list hangs from: the field band's bottom edge.
@@ -1465,6 +1492,9 @@ impl Draw for Dropdown {
                 list_border,
             );
         }
+        // The shared cloak makes the disabled cue one mechanism across the drop-down family
+        // (W25-25); the receding ink above stays a semantic colour choice.
+        self.base.paint_disabled_veil(context, geo);
     }
 }
 
@@ -2024,5 +2054,19 @@ mod tests {
         dropdown.set_expanded(true);
         assert!(!dropdown.poll_drop_down_popup_host(), "a detached host is not polled");
         assert!(!host.is_open(), "detach stops updates");
+    }
+
+    /// W25-20: the host row buffer is reused until a row field changes.
+    #[test]
+    #[cfg(full_widgets)]
+    fn popup_host_rows_are_rebuilt_only_when_the_revision_moves() {
+        let mut dropdown = Dropdown::new(vec!["A".to_string()], Rect::new(0, 0, 200, 40));
+        let first = dropdown.popup_host_items();
+        let second = dropdown.popup_host_items();
+        assert!(Rc::ptr_eq(&first, &second), "an unchanged row set is not rebuilt");
+        dropdown.set_item_enabled(0, false);
+        let third = dropdown.popup_host_items();
+        assert!(!Rc::ptr_eq(&second, &third));
+        assert!(!third[0].enabled);
     }
 }

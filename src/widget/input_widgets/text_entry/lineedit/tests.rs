@@ -18,6 +18,14 @@ use crate::widget::input_widgets::validation_bubble::ValidationSeverity;
 use crate::widget::metrics::dimensions;
 use crate::widget::{Widget, WidgetKind};
 
+/// Escape bubbles out of the field so an enclosing modal dialog can reject (W25-40).
+#[test]
+fn escape_is_declined_so_the_parent_chain_can_handle_it() {
+    let field = LineEdit::new(Rect::new(0, 0, 240, 24));
+    assert!(!field.accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
+    assert!(field.accepts_event(&Event::KeyPress { key: 65, modifiers: 0 }));
+}
+
 /// A context-menu request is emitted with the point it asked about, and the field
 /// reports that it handled it. The host supplies the menu; the field supplies the
 /// request.

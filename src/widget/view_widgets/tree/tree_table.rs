@@ -295,6 +295,8 @@ pub struct TreeTable {
     pub expansion_changed: Signal1<(Vec<usize>, bool)>,
     /// First visible row.
     scroll_row: usize,
+    /// Pointer position of the last touch pan move (W25-43).
+    drag_last: Option<Point>,
     /// Indent per depth level, in pixels.
     indent: u32,
     /// Whether a column-title row is painted above the data.
@@ -1202,6 +1204,7 @@ impl TreeTable {
             selection_changed: Signal1::new(),
             expansion_changed: Signal1::new(),
             scroll_row: 0,
+            drag_last: None,
             indent: 14,
             show_header: false,
             sort_column: None,
@@ -3088,7 +3091,9 @@ impl Draw for TreeTable {
                         band.height,
                     );
                     context.draw_text_fitted_ellipsis(
-                        context.text_line(label_band, cell_font),
+                        crate::widget::base_widgets::measure_cache::text_line(
+                            context, label_band, cell_font,
+                        ),
                         label,
                         cell_font,
                         ink,
@@ -3205,7 +3210,9 @@ impl Draw for TreeTable {
                         self.row_height,
                     );
                     context.draw_text_fitted_ellipsis(
-                        context.text_line(band, cell_font),
+                        crate::widget::base_widgets::measure_cache::text_line(
+                            context, band, cell_font,
+                        ),
                         &cell_text,
                         cell_font,
                         ink,
@@ -3243,7 +3250,9 @@ impl Draw for TreeTable {
                         self.row_height,
                     );
                     context.draw_text_fitted_ellipsis(
-                        context.text_line(text_band, cell_font),
+                        crate::widget::base_widgets::measure_cache::text_line(
+                            context, text_band, cell_font,
+                        ),
                         "Loading...",
                         cell_font,
                         ink.with_alpha_f32(0.65),
@@ -3335,18 +3344,45 @@ impl crate::event::EventHandler for TreeTable {
             Event::MouseLeave { .. } => {}
             Event::Wheel { delta, modifiers } => {
                 let scroll = crate::event::WheelScroll::from_event(*delta, *modifiers, 1);
-                let next = self.scroll_row as isize - scroll.lines_y as isize;
+                let (lines_y, columns_x) = scroll.axis_lines();
+                let before = (self.scroll_row, self.scroll_column);
+                let next = self.scroll_row as isize - lines_y as isize;
                 self.set_scroll_row(next.max(0) as usize);
                 // A horizontal notch, and Shift+wheel, move the scrolling column band (V-006).
-                let shift = crate::shortcut::Modifiers::from_event_bits(*modifiers)
-                    .contains(crate::shortcut::Modifiers::SHIFT);
-                let columns =
-                    scroll.columns_x as isize + if shift { -(scroll.lines_y as isize) } else { 0 };
-                if columns != 0 {
-                    let next = self.scroll_column.saturating_add_signed(columns);
+                if columns_x != 0 {
+                    let next = self.scroll_column.saturating_add_signed(columns_x as isize);
                     self.set_scroll_column(next);
                 }
+                crate::widget::claim_wheel_if_moved(
+                    &before,
+                    &(self.scroll_row, self.scroll_column),
+                );
             }
+            // Drag pans the viewport, the same single-finger gesture the zoom/pan companion
+            // implements for touch hosts (W14-03, W25-43).
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.drag_last = Some(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if let Some(last) = self.drag_last.replace(*pos) {
+                    let row_height = self.row_height.max(1) as i32;
+                    let column_width = self.column_width_at(self.scroll_column).max(1) as i32;
+                    let rows = -((pos.y - last.y) / row_height);
+                    let columns = -((pos.x - last.x) / column_width);
+                    if rows != 0 {
+                        let next = (self.scroll_row as isize + rows as isize).max(0) as usize;
+                        self.set_scroll_row(next);
+                    }
+                    if columns != 0 {
+                        let next = self.scroll_column.saturating_add_signed(columns as isize);
+                        self.set_scroll_column(next);
+                    }
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.drag_last = None,
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => self.drag_last = None,
             Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
                 let page = (self.base.geometry().height / self.row_height.max(1)) as usize;
                 let last = self.visible_rows.len().saturating_sub(1);

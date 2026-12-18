@@ -204,6 +204,8 @@ pub struct TableWidget {
     pub focused_row_changed: Signal1<Option<usize>>,
     /// First content row shown; wheel, keyboard and programmatic scrolling move it.
     scroll_row: usize,
+    /// Pointer position of the last touch pan move (W25-43).
+    drag_last: Option<Point>,
     /// First scrolling column shown (V-03).
     ///
     /// The column widths have a 40 px floor, so a multi-column table is wider than its content
@@ -313,6 +315,7 @@ impl TableWidget {
             selection_changed: Signal1::new(),
             focused_row_changed: Signal1::new(),
             scroll_row: 0,
+            drag_last: None,
             scroll_column: 0,
             last_pointed_column: None,
             edit_triggers: TableEditTriggers::NONE,

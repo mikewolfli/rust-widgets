@@ -112,6 +112,62 @@ impl MultiSelectItem {
     }
 }
 
+/// The declared shape of one multi-select item, as a record.
+///
+/// The field names are [`MultiSelectItem`]'s own field names, so the `items` property and the
+/// Rust type cannot drift apart. `enabled` is optional because an omitted field means the same
+/// default [`MultiSelectItem::new`] gives a row (enabled).
+pub const MULTI_SELECT_ITEM_SCHEMA: crate::widget::capability::RecordSchema =
+    crate::widget::capability::RecordSchema {
+        fields: &[
+            crate::widget::capability::RecordField::required(
+                "id",
+                crate::widget::capability::PropertyValueKind::UInt,
+            ),
+            crate::widget::capability::RecordField::required(
+                "text",
+                crate::widget::capability::PropertyValueKind::String,
+            ),
+            crate::widget::capability::RecordField::optional(
+                "enabled",
+                crate::widget::capability::PropertyValueKind::Bool,
+            ),
+        ],
+        // Identity is the item's numeric `id`. As with `LAYER_ENTRY_SCHEMA`, the schema's id
+        // machinery reads a string id, so a `UInt` id is not uniqueness-checked by the validator.
+        id_field: "id",
+        ids_unique: false,
+        ids_required: false,
+    };
+
+/// One row of [`MULTI_SELECT_ITEM_SCHEMA`].
+fn multi_select_item_record(item: &MultiSelectItem) -> crate::widget::capability::RecordValue {
+    crate::widget::capability::RecordValue::new()
+        .with("id", CapabilityValue::UInt(item.id))
+        .with("text", CapabilityValue::String(item.text.clone()))
+        .with("enabled", CapabilityValue::Bool(item.enabled))
+}
+
+/// Rebuilds one [`MultiSelectItem`] from a row of [`MULTI_SELECT_ITEM_SCHEMA`].
+fn multi_select_item_from_record(
+    record: &crate::widget::capability::RecordValue,
+) -> Result<MultiSelectItem, CapabilityAccessError> {
+    let id = match record.get("id") {
+        Some(CapabilityValue::UInt(id)) => *id,
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let text = match record.get("text") {
+        Some(CapabilityValue::String(text)) => text.clone(),
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let enabled = match record.get("enabled") {
+        None | Some(CapabilityValue::Null) => true,
+        Some(CapabilityValue::Bool(enabled)) => *enabled,
+        Some(_) => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    Ok(MultiSelectItem { id, text, enabled })
+}
+
 /// A combo box that allows multiple selections via checkboxes.
 ///
 /// When collapsed, shows either "N selected" or a comma-separated list of
@@ -153,6 +209,9 @@ pub struct MultiSelectComboBox {
     /// The shared pop-up host this combo box keeps in step, when one is attached.
     #[cfg(full_widgets)]
     popup_host: Option<PopupHostBinding>,
+    /// Memoised host rows, keyed by `summary_revision` (W25-20).
+    #[cfg(full_widgets)]
+    popup_items_cache: RefCell<(u64, crate::compat::Rc<Vec<HostPopupItem>>)>,
 }
 
 /// The live link between a [`MultiSelectComboBox`] and a [`DropDownPopupHost`].
@@ -215,7 +274,7 @@ impl MultiSelectComboBox {
         let anchor = self.popup_anchor();
         let open = self.is_expanded();
         let selected = self.popup_host_highlight();
-        Self::push_popup_host_state(&mut host, items, anchor, open, selected);
+        Self::push_popup_host_state(&mut host, items.as_slice(), anchor, open, selected);
         self.popup_host = Some(PopupHostBinding { host, clicked, _scope: scope });
         self.base.request_redraw();
     }
@@ -262,8 +321,13 @@ impl MultiSelectComboBox {
         let Some(binding) = self.popup_host.as_mut() else {
             return false;
         };
-        let mut changed =
-            Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+        let mut changed = Self::push_popup_host_state(
+            &mut binding.host,
+            items.as_slice(),
+            anchor,
+            open,
+            selected,
+        );
         let pending = lock(&binding.clicked).take();
         if let Some(index) = pending {
             self.active_index = index.min(self.items.len().saturating_sub(1));
@@ -274,8 +338,13 @@ impl MultiSelectComboBox {
             let open = self.is_expanded();
             let selected = self.popup_host_highlight();
             if let Some(binding) = self.popup_host.as_mut() {
-                changed |=
-                    Self::push_popup_host_state(&mut binding.host, items, anchor, open, selected);
+                changed |= Self::push_popup_host_state(
+                    &mut binding.host,
+                    items.as_slice(),
+                    anchor,
+                    open,
+                    selected,
+                );
             }
         }
         changed
@@ -288,7 +357,13 @@ impl MultiSelectComboBox {
         let anchor = self.popup_anchor();
         let selected = self.popup_host_highlight();
         if let Some(binding) = self.popup_host.as_mut() {
-            let _ = Self::push_popup_host_state(&mut binding.host, items, anchor, false, selected);
+            let _ = Self::push_popup_host_state(
+                &mut binding.host,
+                items.as_slice(),
+                anchor,
+                false,
+                selected,
+            );
         }
     }
 
@@ -297,14 +372,14 @@ impl MultiSelectComboBox {
     #[cfg(full_widgets)]
     fn push_popup_host_state(
         host: &mut DropDownPopupHost,
-        items: Vec<HostPopupItem>,
+        items: &[HostPopupItem],
         anchor: Rect,
         open: bool,
         selected: Option<usize>,
     ) -> bool {
         let mut changed = false;
-        if host.items() != items.as_slice() {
-            host.set_items(items);
+        if host.items() != items {
+            host.set_items(items.to_vec());
             changed = true;
         }
         if open {
@@ -324,14 +399,18 @@ impl MultiSelectComboBox {
 
     /// The rows this control offers, as host rows keyed by their item index.
     #[cfg(full_widgets)]
-    fn popup_host_items(&self) -> Vec<HostPopupItem> {
-        self.items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
+    fn popup_host_items(&self) -> crate::compat::Rc<Vec<HostPopupItem>> {
+        let revision = self.summary_revision;
+        let mut cache = self.popup_items_cache.borrow_mut();
+        if cache.0 != revision {
+            let items = crate::compat::Rc::make_mut(&mut cache.1);
+            items.clear();
+            items.extend(self.items.iter().enumerate().map(|(index, item)| {
                 HostPopupItem::new(index.to_string(), item.text.clone()).with_enabled(item.enabled)
-            })
-            .collect()
+            }));
+            cache.0 = revision;
+        }
+        crate::compat::Rc::clone(&cache.1)
     }
 
     /// The highlight row the host mirrors: the control's active row when one exists.
@@ -364,6 +443,8 @@ impl MultiSelectComboBox {
             summary_limit: 2,
             #[cfg(full_widgets)]
             popup_host: None,
+            #[cfg(full_widgets)]
+            popup_items_cache: RefCell::new((u64::MAX, crate::compat::Rc::new(Vec::new()))),
         }
     }
 
@@ -924,6 +1005,12 @@ impl Widget for MultiSelectComboBox {
 impl WidgetProperties for MultiSelectComboBox {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
+            "items" => {
+                Ok(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                    &MULTI_SELECT_ITEM_SCHEMA,
+                    self.items.iter().map(multi_select_item_record).collect(),
+                )))
+            }
             "selected_count" => Ok(CapabilityValue::UInt(self.selected_count() as u64)),
             // I-104: the selected values are readable as a comma-joined string (the same
             // list-as-string spelling `tag_input` publishes).
@@ -939,6 +1026,60 @@ impl WidgetProperties for MultiSelectComboBox {
 
     fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
         match name {
+            "items" => {
+                let CapabilityValue::Records(list) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                list.validate_against(&MULTI_SELECT_ITEM_SCHEMA).map_err(|violation| {
+                    log::warn!("multi_select_combo_box.items refused: {violation}; every item must match MULTI_SELECT_ITEM_SCHEMA");
+                    CapabilityAccessError::ConstraintViolation {
+                        property: crate::compat::String::from("items"),
+                        reason: crate::compat::format!("{violation}"),
+                    }
+                })?;
+                let items = list
+                    .items()
+                    .iter()
+                    .map(multi_select_item_from_record)
+                    .collect::<Result<Vec<_>, CapabilityAccessError>>()?;
+                // Selection is held by item identity, so a document that reorders or replaces
+                // the rows keeps the selected items it still carries. Disabled rows cannot be
+                // selected, matching `select`. The signal is raised only when the identity set
+                // actually moved.
+                let mut before: Vec<u64> = self
+                    .selected
+                    .iter()
+                    .filter_map(|&idx| self.items.get(idx).map(|item| item.id))
+                    .collect();
+                before.sort_unstable();
+                let previously_selected: Vec<u64> = before.clone();
+                self.items = items;
+                self.selected.clear();
+                for id in previously_selected {
+                    if let Some(index) =
+                        self.items.iter().position(|item| item.id == id && item.enabled)
+                    {
+                        self.selected.insert(index);
+                    }
+                }
+                let mut after: Vec<u64> = self
+                    .selected
+                    .iter()
+                    .filter_map(|&idx| self.items.get(idx).map(|item| item.id))
+                    .collect();
+                after.sort_unstable();
+                if self.items.is_empty() {
+                    self.set_expanded(false);
+                }
+                self.active_index = self.active_index.min(self.items.len().saturating_sub(1));
+                self.scroll_offset = self.clamp_scroll(self.scroll_offset);
+                self.bump_summary();
+                if before != after {
+                    self.emit_selection_changed();
+                }
+                self.base.request_redraw();
+                Ok(())
+            }
             "expanded" => {
                 self.set_expanded(expect_bool(value)?);
                 Ok(())
@@ -958,6 +1099,7 @@ impl WidgetProperties for MultiSelectComboBox {
 
     fn property_names(&self) -> &'static [&'static str] {
         property_names_of![
+            "items",
             "selected_count",
             "scroll_row",
             "selected_items",
@@ -1029,9 +1171,9 @@ impl Draw for MultiSelectComboBox {
             .filter(|resolved| *resolved != field)
             .unwrap_or_else(|| field.blend(&ink, 0.3));
 
-        // A disabled field is the resolved palette, one step toward the surface, rather
-        // than a separate literal pair that could only ever suit a light theme.
-        let bg_color = if is_enabled { field } else { field.blend(&ink, 0.08) };
+        // Disabled chrome goes through the shared cloak mechanism at the end of the frame
+        // (W25-25), so this control and its sibling drop-downs cannot drift apart.
+        let bg_color = field;
         // # Why the field acknowledges the pointer
         //
         // The same M1 gap as its `editable` sibling and `combo_box`: a closed multi-select is a
@@ -1196,6 +1338,7 @@ impl Draw for MultiSelectComboBox {
                 border,
             );
         }
+        self.base.paint_disabled_veil(context, rect);
     }
 }
 
@@ -1756,5 +1899,53 @@ mod tests {
         let _ = combo.detach_drop_down_popup_host().expect("detached");
         assert!(!combo.is_drop_down_popup_host_attached());
         assert!(!combo.poll_drop_down_popup_host());
+    }
+
+    /// W25-61: the candidate rows publish as records and round-trip through the property route.
+    #[test]
+    fn items_records_round_trip_through_the_property_route() {
+        let mut combo = MultiSelectComboBox::new(Rect::new(0, 0, 200, 40));
+        combo.add_item(MultiSelectItem::new(1, "Alpha".to_string()));
+        combo.add_item(MultiSelectItem::with_enabled(2, "Beta".to_string(), false));
+
+        let records = combo.get("items").expect("items is readable");
+        let CapabilityValue::Records(list) = &records else {
+            panic!("items must be a record list");
+        };
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.schema().id_field, "id");
+
+        let mut restored = MultiSelectComboBox::new(Rect::new(0, 0, 200, 40));
+        restored.set("items", records).expect("the same records are accepted");
+        let items = restored.items();
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].id, items[0].text.as_str(), items[0].enabled), (1, "Alpha", true));
+        assert_eq!((items[1].id, items[1].text.as_str(), items[1].enabled), (2, "Beta", false));
+
+        let malformed = crate::widget::capability::RecordList::from_items(
+            &MULTI_SELECT_ITEM_SCHEMA,
+            vec![crate::widget::capability::RecordValue::new()
+                .with("id", CapabilityValue::String("not-a-uint".to_string()))],
+        );
+        assert!(
+            restored.set("items", CapabilityValue::Records(malformed)).is_err(),
+            "a record that breaks the schema is refused"
+        );
+        assert_eq!(restored.items().len(), 2, "a refused write leaves the rows untouched");
+    }
+
+    /// W25-20: the host row buffer is reused until the item/selection generation moves.
+    #[test]
+    #[cfg(full_widgets)]
+    fn popup_host_rows_are_rebuilt_only_when_the_revision_moves() {
+        let mut combo = MultiSelectComboBox::new(Rect::new(0, 0, 200, 40));
+        combo.add_item(MultiSelectItem::new(1, "A".to_string()));
+        let first = combo.popup_host_items();
+        let second = combo.popup_host_items();
+        assert!(crate::compat::Rc::ptr_eq(&first, &second), "a stable item set is not rebuilt");
+        combo.add_item(MultiSelectItem::new(2, "B".to_string()));
+        let third = combo.popup_host_items();
+        assert!(!crate::compat::Rc::ptr_eq(&second, &third));
+        assert_eq!(third.len(), 2);
     }
 }

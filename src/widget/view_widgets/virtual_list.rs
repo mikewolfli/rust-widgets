@@ -73,6 +73,8 @@ pub struct VirtualList {
     data_source: Option<Arc<dyn IncrementalTableDataSource>>,
     data_source_connection_scope: ConnectionScope,
     scroll_row: usize,
+    /// Pointer position of the last touch pan move (W25-43).
+    drag_last: Option<Point>,
     /// Display order as indices into the bound source.
     ///
     /// Empty means identity: display row `n` is source row `n`. A reorder fills the vector
@@ -151,6 +153,7 @@ impl VirtualList {
             data_source: None,
             data_source_connection_scope: ConnectionScope::new(),
             scroll_row: 0,
+            drag_last: None,
             row_order: Vec::new(),
             order_is_identity: true,
             selection_scrolls_into_view: true,
@@ -1290,6 +1293,24 @@ impl crate::event::EventHandler for VirtualList {
                 // above it can never scroll a nested list.
                 crate::widget::claim_wheel_if_moved(&before, &self.scroll_row);
             }
+            // Drag pans the viewport, the same single-finger gesture the zoom/pan companion
+            // implements for touch hosts (W14-03, W25-43).
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => self.drag_last = Some(*pos),
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                if let Some(last) = self.drag_last.replace(*pos) {
+                    let row_height = self.row_height.max(1) as i32;
+                    let rows = -((pos.y - last.y) / row_height);
+                    if rows != 0 {
+                        self.scroll_by_rows(rows as isize);
+                    }
+                }
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { .. } => self.drag_last = None,
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => self.drag_last = None,
             Event::KeyPress { key, modifiers } if self.base.focus_reason().is_some() => {
                 let page = self.visible_row_capacity().max(1);
                 let last = self.row_count().saturating_sub(1);

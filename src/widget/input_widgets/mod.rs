@@ -58,6 +58,8 @@ pub mod tag_input;
 pub mod text_entry;
 /// Allocation-free case-fold comparisons shared by the input family (I-P05).
 pub(crate) mod text_match;
+/// Shared edit queue between a text host and an attached input companion (W25-28/W25-29).
+pub(crate) mod text_target;
 pub mod textarea;
 #[cfg(widgets_unstripped)]
 pub mod textedit;

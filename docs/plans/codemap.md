@@ -339,6 +339,40 @@ Axis 3: Capabilities (arbitrary composition)
 | MaskedEdit | `widget::input_widgets::masked_edit::MaskedEdit` | struct |
 | ... (208 more) | `view_widgets/*`, `special_widgets/*`, `dialog/*`, etc. | struct/alias |
 
+### 6.1 Plots suite (`crates/rust-widgets-plots`, 24 distinct kinds)
+
+The plotting suite installs into the same factory through `rust_widgets_plots::install`. Its
+capability table registers 35 canonical controls (chart, item, companion, meter, container and 3D
+groups) using these 24 distinct `WidgetKind` variants; shared kinds list every control that borrows
+them so an agent can follow a kind to its control without leaving the map.
+
+| WidgetKind | Module Path | Controls | Type |
+|-----------|-------------|----------|------|
+| LineChart | `rust_widgets_plots::items::line_chart::LineChart` | line_chart, chart_reference_line | struct |
+| BarChart | `rust_widgets_plots::items::bar_chart::BarChart` | bar_chart | struct |
+| PieChart | `rust_widgets_plots::polar::pie_chart::PieChart` | pie_chart | struct |
+| Sparkline | `rust_widgets_plots::items::sparkline::Sparkline` | sparkline | struct |
+| RadarChart | `rust_widgets_plots::polar::radar_chart::RadarChart` | radar_chart | struct |
+| Heatmap | `rust_widgets_plots::items::heatmap::Heatmap` | heatmap | struct |
+| MiniChart | `rust_widgets_plots::items::mini_chart::MiniChart` | mini_chart | struct |
+| Chart | `rust_widgets_plots::engine::chart_surface::chart::ChartWidget` | chart | struct |
+| ChartTooltip | `rust_widgets_plots::engine::chart_surface::chart_crosshair::ChartCrosshair` | chart_crosshair (core `ChartTooltip` companion) | struct |
+| Panel | `rust_widgets_plots::companions::axis_picker::AxisPicker` | axis_picker, scale_widget, scale_display (`figure/scale_widget.rs`), plot_legend (`capability/part_controls.rs`) | struct |
+| Gauge | `rust_widgets_plots::meter::gauge::Gauge` | gauge, range_gauge (`meter/range_gauge.rs`) | struct |
+| Compass | `rust_widgets_plots::meter::compass_rose::CompassRose` | compass_rose | struct |
+| Dial | `rust_widgets_plots::meter::dial::Dial` | dial, dial_needle (`meter/dial_needle.rs`) | struct |
+| Legend | `rust_widgets_plots::engine::legend` | plot_legend | struct |
+| ScaleSlider | `rust_widgets_plots::meter::scale_slider::ScaleSlider` | scale_slider | struct |
+| RotaryWheel | `rust_widgets_plots::meter::rotary_wheel::RotaryWheel` | rotary_wheel | struct |
+| Knob | `rust_widgets_plots::meter::knob::Knob` | knob | struct |
+| Counter | `rust_widgets_plots::meter::counter::Counter` | counter | struct |
+| Thermometer | `rust_widgets_plots::meter::thermometer::Thermometer` | thermometer | struct |
+| Plot2D | `rust_widgets_plots::engine::plot2d_widget::Plot2D` | plot2d | struct |
+| PolarChart | `rust_widgets_plots::polar::polar_chart::PolarChart` | polar_chart | struct |
+| PlotFigure | `rust_widgets_plots::figure::plot_figure_widget::PlotFigure` | plot_figure | struct |
+| ParasitePlot | `rust_widgets_plots::figure::parasite_plot_widget::ParasitePlot` | parasite_plot | struct |
+| Chart3D | `rust_widgets_plots::spatial3d::chart3d_widget::Chart3D` | chart3d | struct |
+
 ---
 
 ## 7. Test Map

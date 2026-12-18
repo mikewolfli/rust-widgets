@@ -1971,15 +1971,14 @@ impl EventHandler for ScrollArea {
                 // line-to-pixel step. The scroll position is clamped by the setter.
                 let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
                 let before = self.scroll_position;
-                // The widget-layer notch convention is the one every list control pins: a
-                // negative `lines_y` (wheel toward the user) advances to later content, so the
-                // vertical position **decreases** the signed line count. This arm used `+`,
-                // which made a ScrollArea scroll the opposite way from the DataGrid, VirtualList,
-                // TreeView and VirtualTable it contains — and made a nested ScrollArea refuse to
-                // chain because a wheel could never move it downward from zero.
+                // One conversion resolves Shift+wheel to the horizontal axis (W25-42). The
+                // widget-layer notch convention is the one every list control pins: a negative
+                // `lines_y` (wheel toward the user) advances to later content, so the vertical
+                // position **decreases** the signed line count.
+                let (lines_y, columns_x) = scroll.axis_lines();
                 self.set_scroll_position(
-                    self.scroll_position.0 + scroll.columns_x * WHEEL_PIXELS_PER_LINE,
-                    self.scroll_position.1 - scroll.lines_y * WHEEL_PIXELS_PER_LINE,
+                    self.scroll_position.0 + columns_x * WHEEL_PIXELS_PER_LINE,
+                    self.scroll_position.1 - lines_y * WHEEL_PIXELS_PER_LINE,
                 );
                 // C2-D0: only a position that actually moved claims the event. A viewport already
                 // at its end leaves the claim unset, so the router offers the notch to the next

@@ -930,10 +930,12 @@ impl EventHandler for FontDialog {
                 let max_scroll = length.saturating_sub(visible);
                 let start = self.scroll(column) as i32;
                 let next = (start + delta.y).clamp(0, max_scroll as i32) as usize;
+                let before = self.scroll(column);
                 if next != self.scroll(column) {
                     *self.scroll_mut(column) = next;
                     self.base.request_redraw();
                 }
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll(column));
             }
             Event::KeyPress { key, modifiers } => {
                 let primary = *modifiers & (2 | 8) != 0;

@@ -73,15 +73,47 @@ impl crate::event::EventHandler for TableWidget {
             }
             crate::event::Event::Wheel { delta, modifiers } => {
                 let scroll = WheelScroll::from_event(*delta, *modifiers, 1);
-                let mods = crate::shortcut::Modifiers::from_event_bits(*modifiers);
-                if mods.contains(crate::shortcut::Modifiers::SHIFT) {
-                    let next = self.scroll_column.saturating_add_signed(-(scroll.lines_y as isize));
+                let (lines_y, columns_x) = scroll.axis_lines();
+                let before = (self.scroll_row, self.scroll_column);
+                let row = self.scroll_row as isize - lines_y as isize;
+                self.set_scroll_row(row.max(0) as usize);
+                if columns_x != 0 {
+                    let next = self.scroll_column.saturating_add_signed(columns_x as isize);
                     self.set_scroll_column(next);
-                } else {
-                    let row = self.scroll_row as isize - scroll.lines_y as isize;
-                    self.set_scroll_row(row.max(0) as usize);
+                }
+                crate::widget::claim_wheel_if_moved(
+                    &before,
+                    &(self.scroll_row, self.scroll_column),
+                );
+            }
+            // Drag pans the viewport, the same single-finger gesture the zoom/pan companion
+            // implements for touch hosts (W14-03, W25-43).
+            #[cfg(feature = "touch")]
+            crate::event::Event::TouchBegin { pos, .. } => self.drag_last = Some(*pos),
+            #[cfg(feature = "touch")]
+            crate::event::Event::TouchMove { pos, .. } => {
+                if let Some(last) = self.drag_last.replace(*pos) {
+                    let row_height = self.resolved_row_height(self.scroll_row).max(1) as i32;
+                    let column_width = self
+                        .column_width(self.scroll_column)
+                        .unwrap_or(TABLE_ROW_HEIGHT * 2)
+                        .max(1) as i32;
+                    let rows = -((pos.y - last.y) / row_height);
+                    let columns = -((pos.x - last.x) / column_width);
+                    if rows != 0 {
+                        let next = (self.scroll_row as isize + rows as isize).max(0) as usize;
+                        self.set_scroll_row(next);
+                    }
+                    if columns != 0 {
+                        let next = self.scroll_column.saturating_add_signed(columns as isize);
+                        self.set_scroll_column(next);
+                    }
                 }
             }
+            #[cfg(feature = "touch")]
+            crate::event::Event::TouchEnd { .. } => self.drag_last = None,
+            #[cfg(feature = "touch")]
+            event if crate::event::translator::is_touch_cancel(event) => self.drag_last = None,
             crate::event::Event::KeyPress { key, .. } if self.base.focus_reason().is_some() => {
                 let page = (self.rows_band().height / TABLE_ROW_HEIGHT.max(1)).max(1) as usize;
                 let last = self.row_count().saturating_sub(1);

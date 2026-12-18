@@ -1728,7 +1728,7 @@ impl QueryBuilder {
         // instead of allocating its family string on every paint.
         static CHIP_FONT: crate::compat::OnceLock<Font> = crate::compat::OnceLock::new();
         let chip_font = CHIP_FONT.get_or_init(|| Font::simple("Sans", 11.0));
-        let chip_text_h = context.measure_text("M", chip_font).height;
+        let chip_text_h = crate::widget::base_widgets::measure_cache::measure_text(context, "M", chip_font).height;
         context.draw_text_fitted_ellipsis(
             Rect::new(
                 chip.x + 6,
@@ -1774,7 +1774,7 @@ impl QueryBuilder {
         context.fill_rounded_rect(add, 4, chrome.button());
         static ADD_FONT: crate::compat::OnceLock<Font> = crate::compat::OnceLock::new();
         let add_font = ADD_FONT.get_or_init(|| Font::simple("Sans", 14.0));
-        let add_text_h = context.measure_text("+", add_font).height;
+        let add_text_h = crate::widget::base_widgets::measure_cache::measure_text(context, "+", add_font).height;
         context.draw_text_fitted_ellipsis(
             Rect::new(
                 add.x,
@@ -1943,8 +1943,10 @@ impl EventHandler for QueryBuilder {
             }
             Event::Wheel { delta, modifiers } => {
                 let scroll = crate::event::WheelScroll::from_event(*delta, *modifiers, 1);
+                let before = self.scroll_offset;
                 let next = self.scroll_offset as isize - scroll.lines_y as isize;
                 self.set_scroll_offset(next.max(0) as usize);
+                crate::widget::claim_wheel_if_moved(&before, &self.scroll_offset);
             }
             Event::MousePress { pos, button, .. } if *button == 1 => {
                 let rect = self.geometry();

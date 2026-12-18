@@ -168,12 +168,15 @@ This file tracks items that are currently not feasible to complete in the presen
   - Tracked in [`blue28.md`](blue28.md) B28.16.
   - Constraint: a `#[cfg(target_os = "...")]`-gated module takes its `#[cfg(test)]` block with it, so those tests are neither run nor type-checked on any other host — a silent zero-coverage state distinct from a failing or `ignored` test.
   - Measured 2026-09-11 (Round 7): 26 tests were in this state (`src/platform/ime_windows.rs` 15, `src/platform/windows/notify.rs` 11). Both are now executable on the host: the `ime_windows` composition state machine is compiled unconditionally (TSF touch points stay internally gated), and the pure Win32 notification-code mapping was moved to the ungated `src/platform/windows_notify.rs` (which the Windows backend now calls, rather than keeping a duplicate copy).
-  - What remains genuinely open: other backends have the same shape — `src/platform/ime_macos.rs` (19 tests, pure state machine), `src/platform/macos_objc2/tests.rs` (17), `src/platform/ios/platform_impl.rs` (6), `src/platform/android/platform_impl.rs` (7) + `types.rs` (3), `src/platform/macos/tests.rs` (4), `src/platform/accessibility/windows.rs` (2), and 2 `target_os`-gated tests in `src/control_backend/routing.rs`. These were not touched in Round 7 because reaching them requires the same refactor per module or an actual Apple/Android host.
+  - What remains genuinely open: `src/platform/macos_objc2/tests.rs` (17), `src/platform/ios/platform_impl.rs` (6), `src/platform/android/platform_impl.rs` (7) + `types.rs` (3), `src/platform/macos/tests.rs` (4), `src/platform/accessibility/windows.rs` (2), and 2 `target_os`-gated tests in `src/control_backend/routing.rs`. These need the same per-module refactor or an actual Apple/Android host.
+  - `src/platform/ime_macos.rs` is no longer part of the open set: `pub mod ime_macos;` is compiled unconditionally in `src/platform/mod.rs` (its 19 pure state-machine tests run on every host; AppKit touch points remain internally gated).
   - Target completion signal: no pure-logic test is left unreachable on the host; each module either compiles its pure logic unconditionally with OS parts gated, or is explicitly marked as requiring its target.
   - Review 2026-11-11 (issue-20261111): reviewed; the list is unchanged except that the two modules
     named above remain the completed half. The rest need either an Apple/Android host or the same
     per-module "pure logic ungated, OS parts gated" refactor. This is a host-limited item, not a
     silent gap: each module's status is recorded in `src/platform/*/status.md`.
+  - Review 2026-12-18 (BLUE34 W25-109): `ime_macos` has since been moved to unconditional compilation
+    and removed from the open list above; the item stays open for the remaining host-gated modules.
 
 ## Notes
 

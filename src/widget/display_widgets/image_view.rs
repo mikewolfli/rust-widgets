@@ -1641,7 +1641,8 @@ impl Draw for ImageView {
             // Horizontal centre from the measured glyph, vertical from the shared line box.
             // The previous `rect.y + rect.height / 2 - 8` put the box's top edge on the
             // placeholder's middle line, with a constant standing in for the missing calc.
-            let glyph_metrics = context.measure_text("?", font);
+            let glyph_metrics =
+                crate::widget::base_widgets::measure_cache::measure_text(context, "?", font);
             let line = context.text_line(rect, font);
             let text_x = rect.x + (rect.width as i32 - glyph_metrics.width as i32) / 2;
             let text_y = line.y;

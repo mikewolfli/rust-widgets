@@ -13,6 +13,7 @@ use crate::widget::capability::types::CapabilityValue;
 use crate::widget::decorations::{DecorationLayout, DecorationSlots};
 use crate::widget::input_widgets::input_validator::{ValidationState, Validator};
 use crate::widget::input_widgets::mask_engine::MaskEngine;
+use crate::widget::input_widgets::text_target::{self, TextTargetEdit, TextTargetQueue};
 use crate::widget::input_widgets::validation_bubble::ValidationBubble;
 use crate::widget::metrics::estimate_text_width;
 use crate::widget::text_utils::{byte_index_of_char, floor_char_boundary};
@@ -137,6 +138,8 @@ pub struct LineEdit {
     /// value must not change (a `text_changed` per keystroke would fire a form's validation on a word
     /// the user has not finished typing), and cancelling must restore the text exactly as it was.
     pub(super) composition: Option<String>,
+    /// The queue an attached emoji picker or on-screen keyboard writes edits into (W25-28/W25-29).
+    pub(super) text_target_queue: Option<TextTargetQueue>,
     /// How the field's value is aligned within its own box.
     ///
     /// Horizontal only: the value is centred vertically in the field band as a matter of the
@@ -510,6 +513,7 @@ impl LineEdit {
             decorations: DecorationSlots::default(),
             cursor_blink: crate::style::CursorBlink::new(),
             composition: None,
+            text_target_queue: None,
             alignment: crate::core::Alignment::Left,
             dragging_selection: false,
             text_changed: Signal1::new(),
@@ -2049,6 +2053,54 @@ impl LineEdit {
         {
             self.base.request_redraw();
         }
+    }
+}
+
+impl LineEdit {
+    /// The host-side handle an attached text-target companion writes edits through
+    /// (W25-28/W25-29).
+    pub(crate) fn text_target_binding(&mut self) -> text_target::TextTargetBinding {
+        let queue = self.text_target_queue.get_or_insert_with(text_target::new_queue).clone();
+        text_target::TextTargetBinding {
+            queue,
+            redraw: self.base.redraw_requested_signal().clone(),
+        }
+    }
+
+    /// Applies edits an attached emoji picker or on-screen keyboard queued (W25-28/W25-29).
+    pub(crate) fn apply_text_target_edits(&mut self) -> bool {
+        let Some(queue) = self.text_target_queue.as_ref() else {
+            return false;
+        };
+        let edits = text_target::take(queue);
+        if edits.is_empty() || !self.base.is_enabled() || self.read_only {
+            return false;
+        }
+        let mut applied = false;
+        for edit in edits {
+            match edit {
+                TextTargetEdit::Insert(text) => {
+                    let revision = self.text_revision;
+                    self.insert_str(&text);
+                    self.announce_value_changed_if_revision_moved(revision);
+                    self.emit_text_edited_if_revision_moved(revision);
+                    applied = true;
+                }
+                TextTargetEdit::Backspace => {
+                    let revision = self.text_revision;
+                    self.backspace();
+                    self.announce_value_changed_if_revision_moved(revision);
+                    self.emit_text_edited_if_revision_moved(revision);
+                    applied = true;
+                }
+                TextTargetEdit::Enter => {
+                    self.return_pressed.emit();
+                    self.editing_finished.emit();
+                    applied = true;
+                }
+            }
+        }
+        applied
     }
 }
 
