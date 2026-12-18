@@ -51,7 +51,18 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCAN_ROOT = ROOT / "src"
+# W25-110: scan the root crate and the nested packages, not only `src/`, so the
+# unactionable-message ratchet covers the whole shipped Rust surface.
+SCAN_ROOTS = (
+    ROOT / "src",
+    ROOT / "crates" / "rust-widgets-suites" / "src",
+    ROOT / "crates" / "rust-widgets-icons" / "src",
+    ROOT / "crates" / "rust-widgets-font" / "src",
+    ROOT / "crates" / "rust-widgets-cli" / "src",
+    ROOT / "crates" / "rust-widgets-plots" / "src",
+    ROOT / "crates" / "mobile-services" / "src",
+)
+
 
 # A string literal that becomes an error the crate returns or panics with.
 LEAVES_THE_CRATE = re.compile(
@@ -290,33 +301,36 @@ def main() -> int:
     total = 0
     invariant_panics = 0
 
-    for path in sorted(SCAN_ROOT.rglob("*.rs")):
-        if is_test_file(path):
+    for scan_root in SCAN_ROOTS:
+        if not scan_root.is_dir():
             continue
-        production = strip_non_production(path.read_text(encoding="utf-8"))
-        for line, message, anchor in collect(production):
-            if INVARIANT_EXPECT.search(message):
+        for path in sorted(scan_root.rglob("*.rs")):
+            if is_test_file(path):
                 continue
-            # `.expect(...)` immediately after constructing a value from literals is a
-            # documented impossibility, not a message a caller acts on.
-            if anchor.startswith("expect") and INVARIANT_CONSTRUCT.search(production):
-                context_line = production.split("\n")[line - 1]
-                invariant_panics += 1
-                del context_line
-                continue
-            total += 1
-            missing = []
-            if not NAMES_INPUT.search(message):
-                missing.append("does not name the input")
-            if not STATES_EXPECTATION.search(message):
-                missing.append("does not state the expected form")
-            if missing:
-                incomplete.append((str(path.relative_to(ROOT)), line, message, missing))
+            production = strip_non_production(path.read_text(encoding="utf-8"))
+            for line, message, anchor in collect(production):
+                if INVARIANT_EXPECT.search(message):
+                    continue
+                # `.expect(...)` immediately after constructing a value from literals is a
+                # documented impossibility, not a message a caller acts on.
+                if anchor.startswith("expect") and INVARIANT_CONSTRUCT.search(production):
+                    context_line = production.split("\n")[line - 1]
+                    invariant_panics += 1
+                    del context_line
+                    continue
+                total += 1
+                missing = []
+                if not NAMES_INPUT.search(message):
+                    missing.append("does not name the input")
+                if not STATES_EXPECTATION.search(message):
+                    missing.append("does not state the expected form")
+                if missing:
+                    incomplete.append((str(path.relative_to(ROOT)), line, message, missing))
 
     if "--json" in sys.argv or "--baseline-out" in sys.argv:
         return emit_machine_readable(findings_payload(total, invariant_panics, incomplete))
 
-    print(f"Scanned {total} error message(s) that leave the crate from src/.")
+    print(f"Scanned {total} error message(s) that leave the crate from src/ and crates/.")
     print(f"{len(incomplete)} do not satisfy both parts of the rule.")
     if invariant_panics:
         print(

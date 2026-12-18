@@ -26,6 +26,12 @@ pub(crate) fn action_capability() -> WidgetCapability {
             "set_command_id",
             "set_shortcut",
             "set_icon_text",
+            "set_icon_visible_in_menu",
+            "set_enabled",
+            "set_visible",
+            "set_menu_role",
+            "set_status_tip",
+            "set_whats_this",
         ],
     }
 }
@@ -56,6 +62,8 @@ pub(crate) fn menu_capability() -> WidgetCapability {
             "set_title",
             "set_direction",
             "set_scroll_row",
+            "set_show_mnemonics",
+            "set_tearoff",
         ],
     }
 }
@@ -91,6 +99,8 @@ pub(crate) fn context_menu_capability() -> WidgetCapability {
             "set_title",
             "set_direction",
             "set_scroll_row",
+            "set_show_mnemonics",
+            "set_tearoff",
         ],
     }
 }
@@ -106,7 +116,7 @@ pub(crate) fn menu_bar_capability() -> WidgetCapability {
         // Audit 20261026: `add_menu`, `remove_menu` stay unpublished — each takes a payload the
         // bare command channel cannot carry. `set_entries` is the published form of a whole-bar
         // write: its rows travel through the `entries` records property (B26.03).
-        commands: &["clear", "set_entries"],
+        commands: &["clear", "set_entries", "set_native"],
     }
 }
 
@@ -130,6 +140,10 @@ pub(crate) fn tool_bar_capability() -> WidgetCapability {
             "set_icon_size",
             "set_movable",
             "set_orientation",
+            "set_collapsed",
+            "set_editable",
+            "set_top_level",
+            "set_visible",
         ],
     }
 }
@@ -144,7 +158,13 @@ pub(crate) fn dropdown_menu_capability() -> WidgetCapability {
         // The widget's signal is `item_selected`; `selected_changed` was never
         // an emitted name, so a subscriber wired by it never fired.
         events: events_of!("dropdown_menu"),
-        commands: &["set_selected_index", "set_expanded", "set_alignment", "set_scroll_row"],
+        commands: &[
+            "set_selected_index",
+            "set_max_visible_rows",
+            "set_expanded",
+            "set_alignment",
+            "set_scroll_row",
+        ],
     }
 }
 
@@ -157,7 +177,7 @@ pub(crate) fn menu_button_capability() -> WidgetCapability {
         properties: MENU_BUTTON_PROPERTIES,
         // `item_triggered` is the real signal; `selected_changed` is not emitted.
         events: events_of!("menu_button"),
-        commands: &["set_text", "set_expanded", "set_scroll_row"],
+        commands: &["set_text", "set_icon", "set_expanded", "set_scroll_row", "set_popup_delay_ms"],
     }
 }
 
@@ -169,7 +189,14 @@ pub(crate) fn tool_button_capability() -> WidgetCapability {
         aliases: &["toolbar_button"],
         properties: TOOL_BUTTON_PROPERTIES,
         events: events_of!("tool_button"),
-        commands: &["set_text", "set_checked", "set_icon_tint"],
+        commands: &[
+            "set_text",
+            "set_checked",
+            "set_icon_tint",
+            "set_auto_raise",
+            "set_checkable",
+            "set_tooltip",
+        ],
     }
 }
 
@@ -181,6 +208,6 @@ pub(crate) fn status_bar_capability() -> WidgetCapability {
         aliases: &["status"],
         properties: STATUS_BAR_PROPERTIES,
         events: events_of!("status_bar"),
-        commands: &["set_message"],
+        commands: &["set_message", "set_size_grip_enabled"],
     }
 }

@@ -776,6 +776,11 @@ impl WidgetProperties for ColorPicker {
                     .collect(),
             )),
             "hue_degrees" => Ok(CapabilityValue::UInt(self.hue_degrees() as u64)),
+            "color" => Ok(CapabilityValue::Color(self.color())),
+            "recent_limit" => Ok(CapabilityValue::UInt(self.recent_limit() as u64)),
+            "show_buttons" => Ok(CapabilityValue::Bool(self.show_buttons())),
+            "hex_editing" => Ok(CapabilityValue::Bool(self.is_hex_editing())),
+            "recent_colors_enabled" => Ok(CapabilityValue::Bool(self.is_recent_colors_enabled())),
             _ => base_property_get(self, name),
         }
     }
@@ -818,6 +823,30 @@ impl WidgetProperties for ColorPicker {
                 self.set_hue_degrees(degrees);
                 Ok(())
             }
+            "color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_color(color);
+                Ok(())
+            }
+            "recent_limit" => {
+                self.set_recent_limit(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "show_buttons" => {
+                self.set_show_buttons(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "hex_editing" => {
+                self.set_hex_editing(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "recent_colors_enabled" => {
+                self.set_recent_colors_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -829,6 +858,11 @@ impl WidgetProperties for ColorPicker {
             "preset_count",
             "presets",
             "hue_degrees",
+            "color",
+            "recent_limit",
+            "show_buttons",
+            "hex_editing",
+            "recent_colors_enabled",
             BASE_PROPERTY_NAMES
         ]
     }

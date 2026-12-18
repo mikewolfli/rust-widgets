@@ -83,6 +83,10 @@ impl SafeArea {
     pub fn insets(&self) -> SafeAreaInsets {
         self.insets
     }
+    /// Returns the colour painted in the four inset margin bars.
+    pub fn margin_color(&self) -> Color {
+        self.margin_color
+    }
     /// Sets the colour painted in the four inset margin bars.
     ///
     /// Requests a redraw on a real change: `draw` fills every inset band with this colour, so a
@@ -175,9 +179,7 @@ impl Widget for SafeArea {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -226,6 +228,7 @@ impl WidgetProperties for SafeArea {
             "bottom_inset" => Ok(CapabilityValue::Float(f64::from(insets.bottom))),
             "left_inset" => Ok(CapabilityValue::Float(f64::from(insets.left))),
             "right_inset" => Ok(CapabilityValue::Float(f64::from(insets.right))),
+            "margin_color" => Ok(CapabilityValue::Color(self.margin_color())),
             _ => base_property_get(self, name),
         }
     }
@@ -248,6 +251,14 @@ impl WidgetProperties for SafeArea {
                 self.set_right_inset(expect_f32(value)? as u32);
                 Ok(())
             }
+            "margin_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_margin_color(color);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -258,6 +269,7 @@ impl WidgetProperties for SafeArea {
             "bottom_inset",
             "left_inset",
             "right_inset",
+            "margin_color",
             BASE_PROPERTY_NAMES
         ]
     }

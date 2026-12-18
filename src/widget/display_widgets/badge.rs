@@ -402,9 +402,7 @@ impl Widget for Badge {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -485,6 +483,7 @@ impl WidgetProperties for Badge {
             "count" => Ok(CapabilityValue::Int(self.count() as i64)),
             "level" => Ok(CapabilityValue::String(badge_level_to_str(self.level()).to_string())),
             "dot_mode" => Ok(CapabilityValue::Bool(self.is_dot_mode())),
+            "max_count" => Ok(CapabilityValue::UInt(self.max_count() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -510,12 +509,16 @@ impl WidgetProperties for Badge {
                 self.set_dot_mode(expect_bool(value)?);
                 Ok(())
             }
+            "max_count" => {
+                self.set_max_count(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "count", "level", "dot_mode", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "count", "level", "dot_mode",  "max_count",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `badge` publishes.

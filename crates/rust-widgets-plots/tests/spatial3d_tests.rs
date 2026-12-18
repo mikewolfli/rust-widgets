@@ -96,13 +96,13 @@ fn navigation_controller_orbits_pans_and_zooms_the_chart3d_widget() {
     assert!(widget.camera_controller().is_some());
 
     widget.handle_event(&Event::MousePress {
-        pos: rust_widgets::core::Point::new(50, 50),
+        pos: rust_widgets::core::Point::new(120, 120),
         button: 1,
         modifiers: 0,
     });
-    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(70, 50) });
+    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(140, 120) });
     widget.handle_event(&Event::MouseRelease {
-        pos: rust_widgets::core::Point::new(70, 50),
+        pos: rust_widgets::core::Point::new(140, 120),
         button: 1,
         modifiers: 0,
     });
@@ -110,18 +110,32 @@ fn navigation_controller_orbits_pans_and_zooms_the_chart3d_widget() {
     assert_ne!(orbited.eye, initial.eye, "left drag orbits the camera");
 
     widget.handle_event(&Event::MousePress {
-        pos: rust_widgets::core::Point::new(50, 50),
+        pos: rust_widgets::core::Point::new(120, 120),
         button: 3,
         modifiers: 0,
     });
-    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(60, 55) });
+    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(130, 125) });
     widget.handle_event(&Event::MouseRelease {
-        pos: rust_widgets::core::Point::new(60, 55),
+        pos: rust_widgets::core::Point::new(130, 125),
         button: 3,
+        modifiers: 0,
+    });
+    let middle_orbited = widget.model().camera();
+    assert_ne!(middle_orbited.eye, orbited.eye, "middle drag orbits the camera");
+
+    widget.handle_event(&Event::MousePress {
+        pos: rust_widgets::core::Point::new(120, 120),
+        button: 2,
+        modifiers: 0,
+    });
+    widget.handle_event(&Event::MouseMove { pos: rust_widgets::core::Point::new(130, 125) });
+    widget.handle_event(&Event::MouseRelease {
+        pos: rust_widgets::core::Point::new(130, 125),
+        button: 2,
         modifiers: 0,
     });
     let panned = widget.model().camera();
-    assert_ne!(panned.target, orbited.target, "right drag pans the target");
+    assert_ne!(panned.target, middle_orbited.target, "right drag pans the target");
 
     let distance_before = widget
         .camera_controller()

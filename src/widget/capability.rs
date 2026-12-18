@@ -180,8 +180,8 @@ use crate::widget::window::Window;
 // this set, so every name needs a row in the concrete-type tie-break below.
 #[cfg(full_widgets)]
 use crate::widget::companions::{
-    CalendarMarkLayer, ChartDataTable, DragGhostLayer, FindReplaceBar,
-    LineNumberGutter, ListStateHost, SummaryRow, TreeFindBar, ZoomStrip,
+    CalendarMarkLayer, ChartDataTable, DragGhostLayer, FindReplaceBar, LineNumberGutter,
+    ListStateHost, SummaryRow, TreeFindBar, ZoomStrip,
 };
 #[cfg(full_widgets)]
 use crate::widget::display_widgets::empty_state::EmptyState;
@@ -2660,6 +2660,14 @@ impl WidgetFactory {
             // `WidgetKind::Panel`: the tree find strip borrows the panel kind, so it needs its own
             // concrete-type row or its properties resolve to another panel control's schema.
             "tree_find_bar" => self::coercion::widget_as::<TreeFindBar>(widget).is_some(),
+            "grid_find_bar" => self::coercion::widget_as::<
+                crate::widget::view_widgets::grid_find_bar::GridFindBar,
+            >(widget)
+            .is_some(),
+            "column_chooser" => self::coercion::widget_as::<
+                crate::widget::view_widgets::column_chooser::ColumnChooser,
+            >(widget)
+            .is_some(),
             "empty_state" => self::coercion::widget_as::<EmptyState>(widget).is_some(),
             "list_state_host" => self::coercion::widget_as::<ListStateHost>(widget).is_some(),
             // ── Controls registered in RW-77/RW-81/RW-100 ──
@@ -2802,9 +2810,9 @@ impl WidgetFactory {
         let mut declared: Vec<&'static str> = Vec::with_capacity(capability.properties.len());
         for property in capability.properties {
             // Resolved through `default_property_value` so a companion that borrows a kind answers
-            // its own canonical-name defaults (`media_scrubber.value`, `thumbnail_cache.max_entries`)
-            // instead of the owner's. The previous kind-only lookup returned the owner's value and
-            // could even disagree with the companion's declared kind.
+            // its own canonical-name defaults (`media_scrubber.value`) instead of the owner's.
+            // The previous kind-only lookup returned the owner's value and could even disagree
+            // with the companion's declared kind.
             let default_value = self
                 .default_property_value(capability.canonical_name, property.name)
                 .map_err(|_| CapabilityAccessError::UnsupportedOnWidget)?;

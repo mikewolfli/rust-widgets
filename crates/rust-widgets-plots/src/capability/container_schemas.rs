@@ -160,6 +160,7 @@ pub(crate) const CHART3D_PROPERTIES: &[PropertySchema] = &[
     PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
     PropertySchema::new("frame_count", PropertyValueKind::UInt, true, false),
     PropertySchema::new("controller_attached", PropertyValueKind::Bool, true, false),
+    PropertySchema::new("toolbar_visible", PropertyValueKind::Bool, true, true),
     PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
     PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
     PropertySchema::new("tooltip", PropertyValueKind::String, true, true),

@@ -1,7 +1,1611 @@
 {
   "schema": 1,
-  "scanned_total": 751,
-  "invariant_panics_skipped": 17,
-  "finding_total": 0,
-  "findings": []
+  "scanned_total": 1065,
+  "invariant_panics_skipped": 50,
+  "finding_total": 242,
+  "findings": [
+    {
+      "file": "crates/rust-widgets-cli/src/app.rs",
+      "message": "could not create {}: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/app.rs",
+      "message": "could not write {}: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/app.rs",
+      "message": "refusing to write {} without the generated marker",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/app.rs",
+      "message": "{} exists but is not a generated file; refusing to overwrite it",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/bundle.rs",
+      "message": "could not read {}: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/bundle.rs",
+      "message": "{}: `{name}` is {number}, above the supported maximum {}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/bundle.rs",
+      "message": "{}: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/cli.rs",
+      "message": "no command given",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/cli.rs",
+      "message": "unknown argument `{other}`",
+      "count": 4,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/cli.rs",
+      "message": "unknown command `{other}`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/cli.rs",
+      "message": "unknown flag `{name}`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "could not create {}: {error}",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "could not write {}: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "non-empty checked above",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "the UI could not be loaded: {{error}}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "the document declared no `root` control",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "the window refused the document's root control",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/create.rs",
+      "message": "{} already exists and is not empty; choose another name or remove it",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/css.rs",
+      "message": "`{raw}` is not a finite number",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/css.rs",
+      "message": "`{raw}` is not a number this stage understands",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/css.rs",
+      "message": "a font-family list has no single `font_family` carrier; declare one family",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/css.rs",
+      "message": "the carrier is not a `Float` or `String` property",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/css.rs",
+      "message": "the value is empty",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ")",
+      "count": 22,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ",",
+      "count": 7,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ".expect(\\\"validated icon token\\\")",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ".key(",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ".to_string()",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": ";",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "CapabilityValue::",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "Node::new(",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "Rect::new(",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "]",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`\\\\u{{{hex}}}` is not a hex code point",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`try_add_child` references `{binding}`, which no `let {binding} = …` statement defines",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`try_add_child` references `{kid}`, which no `let {kid} = …` statement defines",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` has no JSON number form (NaN or infinite)",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` is not a `u32`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` is not a finite float",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` is not an `i32`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` is not an integer that fits a u64",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "`{text}` is not an integer that fits an i64",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "a `RecordList::from_items(..)` expression",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "could not find generated code; expected `let tree = Node::new(\\\"..\\\")…` (default target) \\ or `let mut root = <Control>::new(..)` (stripped target) inside the generated function",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "expected a `let mut root = <Control>::new(..)` statement: the stripped template \\ constructs the root first",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "rust_widgets::core::Color::rgba(",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "rust_widgets::widget::IconName::from_name(",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "rust_widgets::widget::capability::RecordValue::new()",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "rust_widgets::widget::icon_source::IconSpec::Builtin(",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "the generated file contains no tree (`nothing was emitted; see the generation \\ report`); there is nothing to reverse — fix the document's reported gaps and forward \\ it again",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "unknown `CapabilityValue` variant; found `{}`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "unterminated escape sequence",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "unterminated string literal",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "validated icon token\\\")",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "validated icon token\\\")`",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-cli/src/rust2json.rs",
+      "message": "vec![",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "PDF document has no first page",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "PDF export needs a non-zero size, got {width}x{height}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "PDF serialisation failed: {error}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "PNG export needs a non-zero size, got {width}x{height}",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "PNG size {width}x{height} overflows usize",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/export.rs",
+      "message": "raster canvas {width}x{height} overflows memory size",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/engine/scale_draw.rs",
+      "message": "tick label cache is populated",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/figure/export.rs",
+      "message": "rows and columns are positive",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/figure/plot_figure_widget.rs",
+      "message": "1x1 grid is valid",
+      "count": 2,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/figure/scale_widget.rs",
+      "message": "tick label cache is populated",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "attribute '{name}' quote is unterminated",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "attribute '{name}' value is not quoted",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "element outside <svg> root",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "empty tag name",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "incomplete path coordinate",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "missing <svg> root element",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "polygon missing points",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "polygon needs at least three points",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "polygon point missing x",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "polygon point missing y",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "unterminated <text> element",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "unterminated comment",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/items/svg_image.rs",
+      "message": "unterminated tag",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/bars.rs",
+      "message": "bar_width",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/bars.rs",
+      "message": "depth",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/bars.rs",
+      "message": "step_x",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/bars.rs",
+      "message": "value",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/bars.rs",
+      "message": "width",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/codec.rs",
+      "message": "color map",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/codec.rs",
+      "message": "hsv reversed",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "head_length",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "head_radius",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "height",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "length",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "radius",
+      "count": 3,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "rings",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "segments",
+      "count": 3,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "size",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "size.x",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "size.y",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "size.z",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/enrichment.rs",
+      "message": "thickness",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/gpu_raster.rs",
+      "message": "renderer initialized above",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/gpu_raster.rs",
+      "message": "the 3D scene exceeds the u32 vertex limit",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/image_item.rs",
+      "message": "center",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/image_item.rs",
+      "message": "corner",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/image_item.rs",
+      "message": "u axis",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/image_item.rs",
+      "message": "v axis",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/io.rs",
+      "message": "unexpected trailing tokens after index count",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/io.rs",
+      "message": "unexpected trailing tokens after vertex count",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/mesh_item.rs",
+      "message": "quad",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/mesh_item.rs",
+      "message": "triangle",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-plots/src/spatial3d/surface.rs",
+      "message": "z",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "a composition has an anchor",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "a run is selected",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "cursor addressing uses the grid",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "row 0 exists",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "still composing",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "the buffer overflows the pane",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/devtools/terminal/terminal_view.rs",
+      "message": "the parse path measured every painted character",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/quote_board.rs",
+      "message": "quotes",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "a hovered candle has an anchor",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "a hovered depth level has an anchor",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "a hovered indicator bar has an anchor",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "a hovered ladder row has an anchor",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "a hovered volume bar has an anchor",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "left overlay",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "right overlay",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "the sort property is published",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/tests_section210.rs",
+      "message": "zoomed in",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/finance/types.rs",
+      "message": "{violation}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/form_widgets/form.rs",
+      "message": "ensure_layouts stored the boxes",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/maps/map_view/map_marker_detail.rs",
+      "message": "visible",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/maps/map_view/map_view.rs",
+      "message": "map_view.markers refused: {violation}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/audio_visualizer.rs",
+      "message": "the level cache was filled above",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/camera_preview.rs",
+      "message": "a camera frame needs non-zero dimensions",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/camera_preview.rs",
+      "message": "the frame's {:?} layout does not match the negotiated {:?}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/chapter_list_panel.rs",
+      "message": "chapters",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/lottie_widget.rs",
+      "message": "Lottie JSON data is empty ({} bytes); pass the contents of a .json \\ animation file",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/lottie_widget.rs",
+      "message": "Lottie animation declares {span} frames, which exceeds the {MAX_LOTTIE_FRAMES} \\ frame cap; the file is malformed or is not a Lottie composition",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/lottie_widget.rs",
+      "message": "Lottie animation has a non-finite frame range: in-point {ip}, out-point {op}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/lottie_widget.rs",
+      "message": "Lottie animation has zero frames: its in-point {ip} and out-point {op} \\ declare no playable range",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/lottie_widget.rs",
+      "message": "source",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/media_player/subtitle_bar.rs",
+      "message": "the cache was filled above",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "Rive animation \\\"{name}\\\" has empty JSON data ({} bytes); pass the contents \\ of a .json animation file",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "byte length does not fit in usize",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "integer varint exceeds 64 bits",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "length overflow",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "malformed Rive file: the object stream contains no artboard or animation",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "property table is unreasonably large",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "property {property_key} has unknown kind {other}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "this build has no filesystem; pass .riv bytes to load_animation_from_riv",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "unknown property key {property_key} on object type {type_key}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/rive_widget.rs",
+      "message": "value {value} exceeds u32",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/video_player.rs",
+      "message": "a video frame needs non-zero dimensions",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/video_player.rs",
+      "message": "audio track {index} is out of range; the host supplied {} track(s)",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/video_player.rs",
+      "message": "subtitle track {index} is out of range; the host supplied {} track(s)",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/media_playback/video_player.rs",
+      "message": "the cache was filled above",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/gantt/gantt_companions/dependency_editor.rs",
+      "message": "dependency_edges",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/gantt/gantt_widget.rs",
+      "message": "children_index() populates the snapshot",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/gantt/gantt_widget.rs",
+      "message": "gantt_widget.tasks refused: {violation}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/gantt/gantt_widget.rs",
+      "message": "task_depths() populates the snapshot",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/kanban_board/board.rs",
+      "message": "card_positions() populates the index",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/kanban_board/lane.rs",
+      "message": "lane_cache() populates the snapshot",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/kanban_board/properties.rs",
+      "message": "cards",
+      "count": 2,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/kanban_board/properties.rs",
+      "message": "kanban_board.cards refused: {violation}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/project/kanban_board/properties.rs",
+      "message": "kanban_board.columns refused: {violation}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Declaration needs a name",
+      "count": 2,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Expected '(' after 'for'",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Expected '(' after 'if'",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Invalid 'for' loop syntax",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Invalid function syntax",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Missing '(' in console call",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Missing ')' in console call",
+      "count": 1,
+      "missing": [
+        "does not name the input"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Unclosed 'for' condition",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Unclosed condition in 'if'",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Unclosed function body",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "Unclosed parameter list in function definition",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "call stack exceeded {MAX_CALL_DEPTH} frames while calling `{name}`",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "for loop exceeded 10000 iterations",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "global function '{name}' could not be registered (the name may be \\ reserved or already defined): {e}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "script could not be evaluated: {e}; fix the JavaScript syntax or the \\ failing expression",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/js_engine.rs",
+      "message": "while/break/continue are not part of this engine's supported subset",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/plugins.rs",
+      "message": "no plugin with id {id} is installed; call list() to see the installed ids",
+      "count": 3,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_core.rs",
+      "message": "Failed to read response body from '{url}': {e}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_core.rs",
+      "message": "HTTP request failed for",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_core.rs",
+      "message": "HTTP request failed for '{url}': {e}",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_core.rs",
+      "message": "JavaScript is disabled for this view, so the {} byte script was not run; set \\ `settings.javascript_enabled` to true to allow evaluation",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "JavaScript is disabled for this view; call set_javascript_enabled(true) \\ to permit evaluation",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "a cookie needs a name",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "cookie {name} needs a domain",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "cookie {name} needs a value",
+      "count": 1,
+      "missing": [
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "private browsing refuses to restore cookies",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_engine.rs",
+      "message": "the layout was filled above",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    },
+    {
+      "file": "crates/rust-widgets-suites/src/webview/web_history_panel.rs",
+      "message": "entries",
+      "count": 1,
+      "missing": [
+        "does not name the input",
+        "does not state the expected form"
+      ]
+    }
+  ]
 }

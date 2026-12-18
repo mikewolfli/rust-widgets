@@ -693,9 +693,7 @@ impl Widget for ToastStack {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -808,6 +806,10 @@ impl WidgetProperties for ToastStack {
                 }
                 .to_string(),
             )),
+            "animate_exit" => Ok(CapabilityValue::Bool(self.animate_exit())),
+            "overlay_offset" => Ok(CapabilityValue::Int(self.overlay_offset() as i64)),
+            "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
+            "translucent" => Ok(CapabilityValue::Bool(self.is_translucent())),
             _ => base_property_get(self, name),
         }
     }
@@ -859,6 +861,22 @@ impl WidgetProperties for ToastStack {
                 }
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            "animate_exit" => {
+                self.set_animate_exit(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "overlay_offset" => {
+                self.set_overlay_offset(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "translucent" => {
+                self.set_translucent(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -872,6 +890,10 @@ impl WidgetProperties for ToastStack {
             "max_visible",
             "anchor",
             "stacking_direction",
+            "animate_exit",
+            "overlay_offset",
+            "scroll_offset",
+            "translucent",
             BASE_PROPERTY_NAMES
         ]
     }

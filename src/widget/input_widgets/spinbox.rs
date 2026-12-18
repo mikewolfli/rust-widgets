@@ -1666,9 +1666,7 @@ impl Widget for SpinBox {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1836,6 +1834,11 @@ impl WidgetProperties for SpinBox {
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
+            "entry_cursor_position" => Ok(CapabilityValue::UInt(self.entry_cursor_position() as u64)),
+            "maximum_f64" => Ok(CapabilityValue::Float(self.maximum_f64() as f64)),
+            "minimum_f64" => Ok(CapabilityValue::Float(self.minimum_f64() as f64)),
+            "single_step_f64" => Ok(CapabilityValue::Float(self.single_step_f64() as f64)),
+            "value_f64" => Ok(CapabilityValue::Float(self.value_f64() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1950,6 +1953,26 @@ impl WidgetProperties for SpinBox {
             // Both are derived from the value and the two slots, so a writer would be a second way to
             // say something the control already answers — and one of the two could disagree.
             "display_text" | "value_text" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "entry_cursor_position" => {
+                self.set_entry_cursor_position(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "maximum_f64" => {
+                self.set_maximum_f64(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
+            "minimum_f64" => {
+                self.set_minimum_f64(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
+            "single_step_f64" => {
+                self.set_single_step_f64(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
+            "value_f64" => {
+                self.set_value_f64(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1972,6 +1995,11 @@ impl WidgetProperties for SpinBox {
             "alignment",
             "display_text",
             "value_text",
+            "entry_cursor_position",
+            "maximum_f64",
+            "minimum_f64",
+            "single_step_f64",
+            "value_f64",
             BASE_PROPERTY_NAMES
         ]
     }

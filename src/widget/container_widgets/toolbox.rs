@@ -1070,9 +1070,7 @@ impl Widget for ToolBox {
     fn children_clip(&self) -> Option<Rect> {
         Some(self.content_rect())
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1202,6 +1200,9 @@ impl WidgetProperties for ToolBox {
                 Ok(CapabilityValue::String(orientation_to_str(self.orientation()).to_string()))
             }
             "mode" => Ok(CapabilityValue::String(self.mode().as_str().to_string())),
+            "item_height" => Ok(CapabilityValue::UInt(self.item_height() as u64)),
+            "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
+            "smooth_scroll" => Ok(CapabilityValue::Bool(self.smooth_scroll())),
             _ => base_property_get(self, name),
         }
     }
@@ -1225,6 +1226,18 @@ impl WidgetProperties for ToolBox {
             }
             // Derived from the item list.
             "item_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "item_height" => {
+                self.set_item_height(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "smooth_scroll" => {
+                self.set_smooth_scroll(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1237,6 +1250,9 @@ impl WidgetProperties for ToolBox {
             "current_index",
             "orientation",
             "mode",
+            "item_height",
+            "scroll_offset",
+            "smooth_scroll",
             BASE_PROPERTY_NAMES
         ]
     }

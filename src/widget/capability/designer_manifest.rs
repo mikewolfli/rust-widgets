@@ -1966,36 +1966,51 @@ pub fn companion_hosts(control: &str) -> &'static [&'static str] {
     match control {
         // Media chrome attaches to the player it drives (`attach_video_player`,
         // `VideoPlayer::attach_scrubber` / `attach_subtitle_bar`).
-        "media_transport_bar"
-        | "media_scrubber"
-        | "subtitle_bar"
-        | "chapter_list_panel"
-        | "playlist_panel" => &["video_player"],
+        "media_transport_bar" | "media_scrubber" | "subtitle_bar" | "chapter_list_panel" => {
+            &["video_player"]
+        }
+        "playlist_panel" => &["video_player", "media_player"],
         "web_history_panel" => &["web_engine_view"],
         // Chart companions attach to any chart style that owns a series (the generic
-        // `ChartWidget`, `LineChart` and `BarChart` all expose the attach points).
-        "chart_data_table" | "chart_crosshair" | "chart_tooltip" => {
-            &["chart", "line_chart", "bar_chart"]
-        }
-        "zoom_strip" => &["chart", "line_chart", "bar_chart", "image_view"],
-        "axis_picker" => &["line_chart", "bar_chart"],
+        // `ChartWidget`, `LineChart`, `BarChart` and the figure-level `Plot2D` all expose
+        // the attach points; the 3D chart attaches the tooltip in W25-60 / §5 row 7).
+        "chart_data_table" => &["chart", "line_chart", "bar_chart", "plot2d", "candlestick_chart"],
+        "chart_crosshair" => &["chart", "line_chart", "bar_chart", "plot2d"],
+        "chart_tooltip" => &["chart", "line_chart", "bar_chart", "plot2d", "chart3d"],
+        "zoom_strip" => &[
+            "chart",
+            "line_chart",
+            "bar_chart",
+            "plot2d",
+            "image_view",
+            "candlestick_chart",
+            "volume_chart",
+            "indicator_chart",
+        ],
+        "axis_picker" => &["chart", "line_chart", "bar_chart", "plot2d"],
         "chart_reference_line" => &["line_chart", "bar_chart", "candlestick_chart"],
         // Map overlays sit on a map view; the two with an attach point also call it directly.
         "map_overview" | "map_attribution" | "tile_loader" | "zoom_control" | "scale_bar"
         | "compass" => &["map_view"],
         "list_state_host" => &["list_view", "tree_view", "tree_table"],
         "filter_row" => &["data_grid"],
+        "preset_chip_bar" => &["date_range_picker"],
+        "breadcrumb" => &["tree_view", "tree_table"],
+        "drag_ghost_layer" => &["kanban_board"],
+        "gantt_task_grid" => &["gantt_widget"],
         "grid_status_bar" | "header_menu" => {
             &["data_grid", "grid_table", "tree_table", "table_widget", "virtual_table"]
         }
         "summary_row" => &["data_grid", "grid_table", "tree_table"],
-        "zoom_pan_controller" => &["image_view"],
+        "zoom_pan_controller" => &["image_view", "zoom_control"],
         "tree_find_bar" => &["tree_view", "tree_table"],
+        "grid_find_bar" => &["data_grid", "grid_table", "tree_table", "virtual_table"],
         "column_chooser" => &["data_grid", "grid_table", "tree_table"],
         "color_history" => &["color_well"],
         "layer_panel" => &["canvas"],
-        "line_number_gutter" => &["code_editor"],
+        "line_number_gutter" => &["code_editor", "diff_viewer"],
         "menu_panel" => &["menu"],
+        "menu" => &["menu_bar"],
         "calendar_mark_layer" => &["calendar"],
         "find_replace_bar" => &["text_edit", "text_area", "rich_edit"],
         "drop_down_popup_host" => {
@@ -2707,7 +2722,16 @@ mod tests {
         let strip = designer_manifest(&factory, "zoom_strip").expect("zoom_strip exports");
         assert_eq!(
             strip.companion_of,
-            vec![String::from("chart"), String::from("line_chart"), String::from("bar_chart")]
+            vec![
+                String::from("chart"),
+                String::from("line_chart"),
+                String::from("bar_chart"),
+                String::from("plot2d"),
+                String::from("image_view"),
+                String::from("candlestick_chart"),
+                String::from("volume_chart"),
+                String::from("indicator_chart"),
+            ]
         );
         let reloaded =
             DesignerManifest::from_json(&manifest_to_json(&strip)).expect("a companion parses");
@@ -2906,5 +2930,33 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 100, "the table walk must cover the control set, checked {checked}");
+    }
+
+    /// W25-67: the inspector panel and grid read the same defaults the designer manifest exports.
+    #[test]
+    #[cfg(full_widgets)]
+    fn inspector_manifest_defaults_match_a_fresh_control() {
+        let factory = crate::widget::capability::WidgetFactory::new_with_defaults();
+        for name in ["property_grid", "properties_panel", "grid_find_bar", "column_chooser"] {
+            let manifest = designer_manifest(&factory, name).expect("manifest exports");
+            let widget = factory
+                .create(name, Rect::new(0, 0, 300, 300), "")
+                .unwrap_or_else(|| panic!("{name} must be constructible"));
+            for property in &manifest.properties {
+                if !property.readable || property.name == "geometry" {
+                    continue;
+                }
+                let got = crate::widget::capability::properties_trait::widget_property_get(
+                    widget.as_ref(),
+                    &property.name,
+                );
+                assert_eq!(
+                    got.as_ref(),
+                    Ok(&property.default_value),
+                    "{name}.{}: the inspector read disagrees with the designer default",
+                    property.name
+                );
+            }
+        }
     }
 }

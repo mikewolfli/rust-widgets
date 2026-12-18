@@ -311,6 +311,8 @@ impl WidgetFactory {
             self.register(line_number_gutter_capability(), create_line_number_gutter);
             self.register(find_replace_bar_capability(), create_find_replace_bar);
             self.register(tree_find_bar_capability(), create_tree_find_bar);
+            self.register(grid_find_bar_capability(), create_grid_find_bar);
+            self.register(column_chooser_capability(), create_column_chooser);
             self.register(list_state_host_capability(), create_list_state_host);
             self.register(summary_row_capability(), create_summary_row);
             self.register(zoom_strip_capability(), create_zoom_strip);
@@ -325,7 +327,9 @@ impl WidgetFactory {
             self.register(preset_chip_bar_capability(), create_preset_chip_bar);
             // `ThumbnailCache` is deliberately not a factory control: it owns no ink and is a
             // companion a gallery borrows, so registering it would put a non-paintable entry in
-            // the palette (RW-100's "internal companion" branch).
+            // the palette (RW-100's "internal companion" branch). Its orphan canonical-name
+            // defaults were removed from `access.rs` so the defaults table describes only
+            // constructible controls (W25-63).
         }
     }
 }

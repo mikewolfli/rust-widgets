@@ -283,7 +283,8 @@ impl App {
         // Menu effect policy runs one hardware probe (GPU / memory / battery). Doing it
         // here, at startup, keeps the first menu draw from paying for it. The policy is
         // on by default, so menus adapt to this host; a host that wants the pre-adaptive
-        // rendering calls `menu_config::set_enabled(false)` (see `MenuConfig`).
+        // rendering calls `menu_config::set_enabled(false)` after `App::init` (or installs
+        // a pinned policy through `menu_config::install_policy` / `use_verification_policy`).
         #[cfg(feature = "advanced-widgets")]
         crate::menu_config::init();
 

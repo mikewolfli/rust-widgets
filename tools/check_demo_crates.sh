@@ -13,6 +13,11 @@
 # `--all-targets` is deliberate: each demo carries its own unit tests, and those
 # are part of the same contract.
 #
+# Scope note (W25-103): this gate is deliberately **compile-only**. The demo crates
+# are native window applications; running them needs a display session and would
+# block on their event loops. Behavioural/headless smoke coverage is owned by
+# `tools/smoke_demos.sh` (creation/render examples and runtime integration tests).
+#
 # Every `cargo` call is bounded through `rw_run_bounded` (principle #58), and the
 # per-crate line is printed as each one finishes so a wedged build names itself.
 # ============================================================================

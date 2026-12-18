@@ -857,9 +857,7 @@ macro_rules! impl_web_engine_wrapper_traits {
                 fn base(&self) -> &BaseWidget {
                     self.0.base()
                 }
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
                 fn base_mut(&mut self) -> &mut BaseWidget {
                     self.0.base_mut()
@@ -2245,9 +2243,7 @@ impl Widget for WebEngineView {
     fn capability_name(&self) -> Option<&'static str> {
         Some("web_engine_view")
     }
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

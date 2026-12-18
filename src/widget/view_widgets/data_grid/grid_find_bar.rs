@@ -24,7 +24,11 @@
 
 use crate::core::{Color, HorizontalAlignment, Point, Rect};
 use crate::render::RenderContext;
-use crate::signal::Signal1;
+use crate::signal::{EventSignalRef, Signal1};
+use crate::widget::capability::coercion::{expect_bool, expect_number_list, expect_string};
+use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
+use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
+use crate::widget::capability::WidgetProperties;
 use crate::widget::view_widgets::data_source::IncrementalTableDataSource;
 use crate::widget::view_widgets::filter_expr::FilterOperator;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
@@ -327,9 +331,7 @@ impl Widget for GridFindBar {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -337,6 +339,106 @@ impl Widget for GridFindBar {
         crate::core::Size::new(260, 28)
     }
     crate::impl_draw_bridge!();
+    crate::impl_widget_property_hooks!();
+    fn event_signal_dyn(&self, name: &str) -> Option<EventSignalRef> {
+        match name {
+            "match_found" => {
+                Some(EventSignalRef::mapped("match_found", &self.match_found, |row| {
+                    CapabilityValue::UInt(*row as u64)
+                }))
+            }
+            "no_match" => {
+                Some(EventSignalRef::mapped("no_match", &self.no_match, |_| CapabilityValue::Null))
+            }
+            "closed" => {
+                Some(EventSignalRef::mapped("closed", &self.closed, |_| CapabilityValue::Null))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl WidgetProperties for GridFindBar {
+    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
+        match name {
+            "query" => Ok(CapabilityValue::String(self.query.clone())),
+            "case_sensitive" => Ok(CapabilityValue::Bool(self.case_sensitive)),
+            "match_mode" => Ok(CapabilityValue::String(self.match_mode.as_str().to_string())),
+            "auto_wrap" => Ok(CapabilityValue::Bool(self.auto_wrap)),
+            "searchable_columns" => Ok(CapabilityValue::Tuple(
+                self.searchable_columns
+                    .iter()
+                    .map(|column| CapabilityValue::UInt(*column as u64))
+                    .collect(),
+            )),
+            "current_match" => {
+                Ok(CapabilityValue::UInt(self.current_match.map_or(0, |row| row as u64)))
+            }
+            _ => base_property_get(self, name),
+        }
+    }
+
+    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
+        match name {
+            "query" => {
+                self.set_query(expect_string(value)?);
+                Ok(())
+            }
+            "case_sensitive" => {
+                self.set_case_sensitive(expect_bool(value)?);
+                Ok(())
+            }
+            "match_mode" => {
+                let token = expect_string(value)?;
+                let mode =
+                    FilterOperator::from_name(&token).ok_or(CapabilityAccessError::OutOfRange)?;
+                self.set_match_mode(mode);
+                Ok(())
+            }
+            "auto_wrap" => {
+                self.set_auto_wrap(expect_bool(value)?);
+                Ok(())
+            }
+            "searchable_columns" => {
+                let columns = expect_number_list(value)?;
+                let mut parsed = Vec::with_capacity(columns.len());
+                for column in columns {
+                    if !column.is_finite() || column < 0.0 || column.fract() != 0.0 {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    let index = usize::try_from(column as u64)
+                        .map_err(|_| CapabilityAccessError::OutOfRange)?;
+                    parsed.push(index);
+                }
+                self.set_searchable_columns(parsed);
+                Ok(())
+            }
+            "current_match" => {
+                let _ = value;
+                Err(CapabilityAccessError::ReadOnlyProperty)
+            }
+            _ => base_property_set(self, name, value),
+        }
+    }
+
+    fn property_names(&self) -> &'static [&'static str] {
+        crate::property_names_of![
+            "query",
+            "case_sensitive",
+            "match_mode",
+            "auto_wrap",
+            "searchable_columns",
+            "current_match",
+            BASE_PROPERTY_NAMES
+        ]
+    }
+
+    fn property_tokens(&self, name: &str) -> &'static [&'static str] {
+        match name {
+            "match_mode" => FilterOperator::TOKENS,
+            _ => &[],
+        }
+    }
 }
 
 impl Draw for GridFindBar {

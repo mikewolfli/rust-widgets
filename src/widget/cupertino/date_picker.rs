@@ -749,9 +749,7 @@ impl Widget for CupertinoDatePicker {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -840,6 +838,7 @@ impl WidgetProperties for CupertinoDatePicker {
             )),
             "use_24_hour" => Ok(CapabilityValue::Bool(self.use_24_hour())),
             "minute_interval" => Ok(CapabilityValue::UInt(self.minute_interval() as u64)),
+            "selected_second" => Ok(CapabilityValue::UInt(self.selected_second() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -876,6 +875,10 @@ impl WidgetProperties for CupertinoDatePicker {
                 self.set_minute_interval(interval);
                 Ok(())
             }
+            "selected_second" => {
+                self.set_selected_second(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -886,6 +889,7 @@ impl WidgetProperties for CupertinoDatePicker {
             "mode",
             "use_24_hour",
             "minute_interval",
+            "selected_second",
             BASE_PROPERTY_NAMES
         ]
     }

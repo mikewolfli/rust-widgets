@@ -904,9 +904,7 @@ impl Widget for MultiSelectComboBox {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1020,6 +1018,9 @@ impl WidgetProperties for MultiSelectComboBox {
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
+            "active_index" => Ok(CapabilityValue::UInt(self.active_index() as u64)),
+            "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
+            "summary_limit" => Ok(CapabilityValue::UInt(self.summary_limit() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1093,6 +1094,18 @@ impl WidgetProperties for MultiSelectComboBox {
                 self.set_alignment(expect_horizontal_alignment(value)?);
                 Ok(())
             }
+            "active_index" => {
+                self.set_active_index(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "summary_limit" => {
+                self.set_summary_limit(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1106,6 +1119,9 @@ impl WidgetProperties for MultiSelectComboBox {
             "expanded",
             "placeholder",
             "alignment",
+            "active_index",
+            "scroll_offset",
+            "summary_limit",
             BASE_PROPERTY_NAMES
         ]
     }

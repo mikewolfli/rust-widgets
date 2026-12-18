@@ -1136,9 +1136,7 @@ impl Widget for MenuButton {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1244,6 +1242,10 @@ impl WidgetProperties for MenuButton {
             }
             "item_count" => Ok(CapabilityValue::UInt(self.item_count() as u64)),
             "expanded" => Ok(CapabilityValue::Bool(self.is_menu_open())),
+            "icon" => Ok(match self.icon() {
+                Some(icon) => CapabilityValue::String(crate::compat::String::from(icon)),
+                None => CapabilityValue::Null,
+            }),
             "icon_source" => match self.icon_source() {
                 None => Ok(CapabilityValue::Null),
                 Some(IconSource::Builtin(name)) => Ok(CapabilityValue::IconSpec(
@@ -1255,6 +1257,7 @@ impl WidgetProperties for MenuButton {
                     Err(CapabilityAccessError::IconSourceNotPersistable)
                 }
             },
+            "popup_delay_ms" => Ok(CapabilityValue::UInt(self.popup_delay_ms() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1273,6 +1276,17 @@ impl WidgetProperties for MenuButton {
                 }
                 Ok(())
             }
+            "icon" => match value {
+                CapabilityValue::Null => {
+                    self.clear_icon();
+                    Ok(())
+                }
+                other => {
+                    let icon = expect_string(other)?;
+                    self.set_icon(&icon);
+                    Ok(())
+                }
+            },
             "icon_source" => {
                 match value {
                     CapabilityValue::Null => self.set_icon_source(None),
@@ -1294,6 +1308,10 @@ impl WidgetProperties for MenuButton {
             // menu. Refused with the standard read-only error; `add_item` / `set_item_icon_source`
             // are the write paths. See `MENU_BUTTON_ITEM_SCHEMA`.
             "items" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "popup_delay_ms" => {
+                self.set_popup_delay_ms(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1309,11 +1327,13 @@ impl WidgetProperties for MenuButton {
     fn property_names(&self) -> &'static [&'static str] {
         property_names_of![
             "text",
+            "icon",
             "icon_source",
             "items",
             "scroll_row",
             "item_count",
             "expanded",
+            "popup_delay_ms",
             BASE_PROPERTY_NAMES
         ]
     }

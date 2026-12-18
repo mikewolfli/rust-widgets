@@ -96,10 +96,7 @@ DRAW_IMPL = re.compile(r"^impl Draw for ([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 #: `check_mechanism_has_a_consumer.py`'s table does: an acknowledgement without a successor is how
 #: a finding becomes permanent. An entry whose type later becomes registered is reported stale.
 ACKNOWLEDGED = {
-    "ColumnChooser": (
-        "src/widget/view_widgets/data_grid/column_chooser.rs",
-        "Column-visibility companion for table/tree headers; drawn inside its owner's rect, no own census row.",
-    ),
+
     "CupertinoNavigationStack": (
         "src/widget/cupertino/navigation_stack.rs",
         "Cupertino navigation container: exported from `widget/mod.rs`, no `create_*` constructor and no canonical name, so nothing snapshots it.",
@@ -112,10 +109,7 @@ ACKNOWLEDGED = {
         "src/widget/input_widgets/text_entry/input_companions.rs",
         "Rich-text formatting strip; the editor that owns it draws it, so it has no independent census row.",
     ),
-    "GridFindBar": (
-        "src/widget/view_widgets/data_grid/grid_find_bar.rs",
-        "Find strip for grid views; exported companion, unregistered.",
-    ),
+
     "KeyTipBadge": (
         "src/widget/advanced_widgets/key_tip_badge.rs",
         "Key-tip overlay drawn beside a focused control; unregistered companion.",

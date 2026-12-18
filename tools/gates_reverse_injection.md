@@ -884,6 +884,19 @@ equal or smaller. Injected by removing one current finding from the baseline (no
 |---|---|---|
 | `check_error_messages_ratchet.sh` | deleted the `src/action/definition.rs: action JSON has no \`id\` string field` entry from the baseline | `current=271 baseline=270`, `NEW  src/action/definition.rs: action JSON has no \`id\` string field`, `FAIL the unactionable-message set grew: 1 new key(s), 0 grown count(s)`, exit 1. Restored baseline: `current=271 baseline=271`, exit 0 |
 
+## Docs truthfulness (BLUE34 W25-46/W25-100/W25-106/W25-107/W25-108/W25-109, 2026-12-18)
+
+`tools/check_docs_truthfulness.sh` cross-checks the plan/document counts against the tree
+(`TODO`/`FUTURE` checklist totals, BLUE31 status, `control.md` control count and example,
+plots/core counts in `widget_classification.md`, `codemap.md` and `WIDGET_GALLERY.md`, and
+the FUTURE ITEM 7 `ime_macos` review note). Injected by editing a committed document and
+restoring it in the same probe:
+
+| gate | injected | reported |
+|---|---|---|
+| `check_docs_truthfulness.sh` | changed `docs/WIDGET_GALLERY.md` count phrase `covers 232 of the 241` to `covers 231 of the 241` | `FAIL docs/WIDGET_GALLERY.md missing tree-derived count phrase: covers 232 of the` / `docs truthfulness: FAILED (1 finding(s))`, exit 1. Restored: `docs truthfulness: PASS (TODO x=127 open=0, FUTURE x=7 open=5, controls=232, plots=29/24 kinds)` / `check_docs_truthfulness: OK`, exit 0 |
+| `check_companion_hosts.sh` | in-memory mutation (`check_companion_hosts.py --inject`) removes `tree_table` from the `column_chooser` hosts list before comparing | `injection detected: src/widget/view_widgets/tree/tree_table.rs: TreeTable::attach_column_chooser(ColumnChooser) pairs {'column_chooser'} with host {'tree_table'}, but companion_hosts does not state the pair`; the wrapper runs the mutated check and exits 0 only when it finds the mutation |
+
 ## Not yet injected (honest backlog)
 
 None.

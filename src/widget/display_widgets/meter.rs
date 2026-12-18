@@ -662,9 +662,7 @@ impl Widget for Meter {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -713,6 +711,8 @@ impl WidgetProperties for Meter {
             // rather than through a value the property layer would have to encode.
             "threshold_count" => Ok(CapabilityValue::UInt(self.thresholds().len() as u64)),
             "interactive" => Ok(CapabilityValue::Bool(self.is_interactive())),
+            "value_exact" => Ok(CapabilityValue::Float(self.value_exact() as f64)),
+            "discrete" => Ok(CapabilityValue::Bool(self.is_discrete())),
             _ => base_property_get(self, name),
         }
     }
@@ -750,6 +750,14 @@ impl WidgetProperties for Meter {
                 self.set_interactive(expect_bool(value)?);
                 Ok(())
             }
+            "value_exact" => {
+                self.set_value_exact(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "discrete" => {
+                self.set_discrete(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -766,6 +774,8 @@ impl WidgetProperties for Meter {
             "interactive",
             "value_text",
             "threshold_count",
+            "value_exact",
+            "discrete",
             BASE_PROPERTY_NAMES
         ]
     }

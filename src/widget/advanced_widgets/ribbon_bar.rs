@@ -1996,9 +1996,7 @@ impl Widget for RibbonBar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -2136,6 +2134,7 @@ impl WidgetProperties for RibbonBar {
             "quick_access_overflow_menu" => {
                 Ok(CapabilityValue::Bool(self.quick_access_overflow_menu()))
             }
+            "key_tips_visible" => Ok(CapabilityValue::Bool(self.key_tips_visible())),
             _ => base_property_get(self, name),
         }
     }
@@ -2185,6 +2184,10 @@ impl WidgetProperties for RibbonBar {
                 }
                 Ok(())
             }
+            "key_tips_visible" => {
+                self.set_key_tips_visible(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2198,6 +2201,7 @@ impl WidgetProperties for RibbonBar {
             "minimized",
             "quick_access_items",
             "quick_access_overflow_menu",
+            "key_tips_visible",
             BASE_PROPERTY_NAMES
         ]
     }

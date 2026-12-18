@@ -111,7 +111,7 @@ pub(crate) fn tool_box_capability() -> WidgetCapability {
         // `ObjectId` of the page widget it shows, and no property value can carry a widget
         // reference; `item_count`/`current_index` report the list's shape instead (principle
         // #18).
-        commands: &["set_current_index", "set_orientation", "set_mode", "set_scroll_row"],
+        commands: &["set_current_index", "set_orientation", "set_mode", "set_scroll_row", "set_item_height", "set_scroll_offset", "set_smooth_scroll",],
     }
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn stacked_widget_capability() -> WidgetCapability {
         // Audit 20261026: `add_widget`, `remove_widget` stay unpublished — each names a mounted
         // widget (or the `ObjectId` of one), and no property value can carry a widget reference;
         // `current_index` is the writable position property (principle #18).
-        commands: &["set_current_index"],
+        commands: &["set_current_index", "set_transition_duration",],
     }
 }
 
@@ -275,7 +275,7 @@ pub(crate) fn stepper_capability() -> WidgetCapability {
         aliases: &["stepper_widget", "step_control"],
         properties: STEPPER_PROPERTIES,
         events: events_of!("stepper"),
-        commands: &["set_value", "set_minimum", "set_maximum", "set_step"],
+        commands: &["set_value", "set_minimum", "set_maximum", "set_step", "set_auto_repeat", "set_auto_repeat_delay", "set_auto_repeat_interval", "set_max", "set_min", "set_wrapping",],
     }
 }
 
@@ -287,7 +287,7 @@ pub(crate) fn masonry_layout_capability() -> WidgetCapability {
         aliases: &["waterfall_layout"],
         properties: MASONRY_LAYOUT_PROPERTIES,
         events: events_of!("masonry_layout"),
-        commands: &["set_column_count", "set_item_spacing"],
+        commands: &["set_column_count", "set_item_spacing", "set_columns", "set_horizontal_gap",],
     }
 }
 
@@ -299,7 +299,7 @@ pub(crate) fn safe_area_capability() -> WidgetCapability {
         aliases: &["safe_area_insets"],
         properties: SAFE_AREA_PROPERTIES,
         events: &[],
-        commands: &["set_top_inset", "set_bottom_inset", "set_left_inset", "set_right_inset"],
+        commands: &["set_top_inset", "set_bottom_inset", "set_left_inset", "set_right_inset", "set_margin_color",],
     }
 }
 
@@ -317,6 +317,10 @@ pub(crate) fn carousel_capability() -> WidgetCapability {
             "set_indicator_position",
             "set_indicator_style",
             "set_loop",
+            "set_current",
+            "set_page_gap",
+            "set_page_transition",
+            "set_rubber_band",
         ],
     }
 }
@@ -449,7 +453,7 @@ pub(crate) fn flow_layout_capability() -> WidgetCapability {
         aliases: &["flow"],
         properties: FLOW_LAYOUT_PROPERTIES,
         events: events_of!("flow_layout"),
-        commands: &["set_spacing", "set_alignment", "set_direction", "set_padding"],
+        commands: &["set_spacing", "set_alignment", "set_direction", "set_padding", "set_wraps",],
     }
 }
 

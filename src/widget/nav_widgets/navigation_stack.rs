@@ -695,9 +695,7 @@ impl Widget for NavigationStack {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -779,6 +777,7 @@ impl WidgetProperties for NavigationStack {
                 None => Ok(CapabilityValue::Null),
             },
             "back_visible" => Ok(CapabilityValue::Bool(self.back_visible())),
+            "navigation_bar_title" => Ok(CapabilityValue::String(crate::compat::String::from(self.navigation_bar_title()))),
             _ => base_property_get(self, name),
         }
     }
@@ -834,12 +833,17 @@ impl WidgetProperties for NavigationStack {
                 self.set_back_visible(visible);
                 Ok(())
             }
+            "navigation_bar_title" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_navigation_bar_title(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["page_count", "current_page", "back_visible", BASE_PROPERTY_NAMES]
+        property_names_of!["page_count", "current_page", "back_visible",  "navigation_bar_title",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `navigation_stack` publishes.

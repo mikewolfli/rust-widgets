@@ -1316,9 +1316,7 @@ impl Widget for Slider {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1384,6 +1382,10 @@ impl WidgetProperties for Slider {
             "tracking" => Ok(CapabilityValue::Bool(self.tracking())),
             "track_click" => Ok(CapabilityValue::String(self.track_click().token().to_string())),
             "slider_position" => Ok(CapabilityValue::Int(self.slider_position() as i64)),
+            "animated_halo" => Ok(CapabilityValue::Bool(self.animated_halo())),
+            "tick_labels" => Ok(CapabilityValue::Bool(self.tick_labels())),
+            "track_highlight" => Ok(CapabilityValue::Bool(self.track_highlight())),
+            "inverted_appearance" => Ok(CapabilityValue::Bool(self.is_inverted_appearance())),
             _ => base_property_get(self, name),
         }
     }
@@ -1444,6 +1446,22 @@ impl WidgetProperties for Slider {
                 self.set_slider_position(requested);
                 confirm_stored_int(self.get("slider_position")?, requested)
             }
+            "animated_halo" => {
+                self.set_animated_halo(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "tick_labels" => {
+                self.set_tick_labels(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "track_highlight" => {
+                self.set_track_highlight(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "inverted_appearance" => {
+                self.set_inverted_appearance(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1463,6 +1481,10 @@ impl WidgetProperties for Slider {
             "tracking",
             "track_click",
             "slider_position",
+            "animated_halo",
+            "tick_labels",
+            "track_highlight",
+            "inverted_appearance",
             BASE_PROPERTY_NAMES
         ]
     }

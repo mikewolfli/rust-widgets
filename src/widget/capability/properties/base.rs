@@ -40,6 +40,7 @@ pub(crate) fn button_capability() -> WidgetCapability {
             "set_flat",
             "set_pressed",
             "set_text",
+            "set_popup_delay_ms",
         ],
     }
 }
@@ -60,6 +61,8 @@ pub(crate) fn label_capability() -> WidgetCapability {
             "set_indent",
             "set_margin",
             "set_word_wrap",
+            "set_buddy",
+            "set_mnemonic",
         ],
     }
 }
@@ -133,6 +136,7 @@ pub(crate) fn toggle_button_capability() -> WidgetCapability {
             "set_auto_repeat_delay",
             "set_auto_repeat_interval",
             "set_popup_mode",
+            "set_popup_delay_ms",
         ],
     }
 }

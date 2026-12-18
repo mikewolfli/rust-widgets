@@ -35,6 +35,10 @@ pub(crate) fn slider_capability() -> WidgetCapability {
             "set_tick_interval",
             "set_tracking",
             "set_track_click",
+            "set_animated_halo",
+            "set_tick_labels",
+            "set_track_highlight",
+            "set_inverted_appearance",
         ],
     }
 }
@@ -84,6 +88,7 @@ pub(crate) fn scroll_bar_capability() -> WidgetCapability {
             "set_page_step",
             "set_single_step",
             "set_direction",
+            "set_inertia",
         ],
     }
 }
@@ -108,6 +113,8 @@ pub(crate) fn list_box_capability() -> WidgetCapability {
             "set_alignment",
             "set_item_height",
             "set_columns",
+            #[cfg(full_widgets)]
+            "set_empty_text",
         ],
     }
 }
@@ -138,6 +145,11 @@ pub(crate) fn spin_box_capability() -> WidgetCapability {
             "set_special_value_text",
             "set_thousands_grouping",
             "set_wrapping",
+            "set_entry_cursor_position",
+            "set_maximum_f64",
+            "set_minimum_f64",
+            "set_single_step_f64",
+            "set_value_f64",
         ],
     }
 }
@@ -167,7 +179,6 @@ pub(crate) fn combo_box_capability() -> WidgetCapability {
     }
 }
 
-
 #[cfg(not(alloc_frugal))]
 pub(crate) fn command_link_capability() -> WidgetCapability {
     WidgetCapability {
@@ -176,7 +187,7 @@ pub(crate) fn command_link_capability() -> WidgetCapability {
         aliases: &[],
         properties: COMMAND_LINK_PROPERTIES,
         events: events_of!("command_link"),
-        commands: &["set_text", "set_description", "set_enabled", "click"],
+        commands: &["set_text", "set_description", "set_enabled", "click", "set_shield_visible"],
     }
 }
 
@@ -199,6 +210,8 @@ pub(crate) fn font_combo_box_capability() -> WidgetCapability {
             "set_writing_system_filter",
             "set_alignment",
             "set_scroll_row",
+            "set_mru_enabled",
+            "set_scroll_offset",
         ],
     }
 }
@@ -351,6 +364,7 @@ pub(crate) fn markdown_editor_capability() -> WidgetCapability {
             "set_code_highlight",
             "set_gfm_extensions",
             "set_show_scrollbar",
+            "set_show_outline",
         ],
     }
 }
@@ -371,6 +385,7 @@ pub(crate) fn text_edit_capability() -> WidgetCapability {
             "set_read_only",
             "set_line_wrap",
             "set_alignment",
+            "set_cursor",
         ],
     }
 }
@@ -451,6 +466,8 @@ pub(crate) fn text_area_capability() -> WidgetCapability {
             "set_max_block_count",
             "set_max_length",
             "set_soft_wrap",
+            "set_cursor_pos",
+            "set_first_visible_line",
         ],
     }
 }
@@ -462,7 +479,13 @@ pub(crate) fn keyboard_capability() -> WidgetCapability {
         aliases: &["keyboard_widget", "virtual_keyboard"],
         properties: KEYBOARD_PROPERTIES,
         events: events_of!("keyboard"),
-        commands: &["set_layout", "set_lowercase", "toggle_shift", "set_press_animation"],
+        commands: &[
+            "set_layout",
+            "set_lowercase",
+            "toggle_shift",
+            "set_press_animation",
+            "set_caps_lock",
+        ],
     }
 }
 
@@ -517,7 +540,7 @@ pub(crate) fn search_box_capability() -> WidgetCapability {
         aliases: &["search"],
         properties: SEARCH_BOX_PROPERTIES,
         events: events_of!("search_box"),
-        commands: &["set_text", "set_placeholder", "clear", "set_alignment"],
+        commands: &["set_text", "set_placeholder", "clear", "set_alignment", "set_cursor_position"],
     }
 }
 
@@ -533,7 +556,12 @@ pub(crate) fn tag_input_capability() -> WidgetCapability {
         // index the bare command channel cannot carry; the whole committed list is the writable
         // `items` records property, so the two are reachable as a whole-list write (principle
         // #18).
-        commands: &["set_placeholder", "set_multiline", "set_alignment"],
+        commands: &[
+            "set_placeholder",
+            "set_multiline",
+            "set_alignment",
+            "set_input_cursor_position",
+        ],
     }
 }
 
@@ -571,7 +599,13 @@ pub(crate) fn ime_preedit_capability() -> WidgetCapability {
         aliases: &["preedit"],
         properties: IME_PREEDIT_PROPERTIES,
         events: &[],
-        commands: &["set_text", "set_cursor_position"],
+        commands: &[
+            "set_text",
+            "set_cursor_position",
+            "set_text_color",
+            "set_underline_color",
+            "set_underline_thickness",
+        ],
     }
 }
 
@@ -583,7 +617,14 @@ pub(crate) fn inplace_editor_capability() -> WidgetCapability {
         aliases: &["inline_editor"],
         properties: INPLACE_EDITOR_PROPERTIES,
         events: events_of!("inplace_editor"),
-        commands: &["set_text", "start_editing", "finish_editing", "set_edit_triggers"],
+        commands: &[
+            "set_text",
+            "start_editing",
+            "finish_editing",
+            "set_edit_triggers",
+            "set_font_size",
+            "set_padding",
+        ],
     }
 }
 
@@ -607,7 +648,7 @@ pub(crate) fn masked_edit_capability() -> WidgetCapability {
         aliases: &["masked_input"],
         properties: MASKED_EDIT_PROPERTIES,
         events: events_of!("masked_edit"),
-        commands: &["set_text", "set_mask", "set_alignment", "set_read_only"],
+        commands: &["set_text", "set_mask", "set_alignment", "set_read_only", "set_cursor_pos"],
     }
 }
 
@@ -633,6 +674,7 @@ pub(crate) fn auto_complete_edit_capability() -> WidgetCapability {
             "set_placeholder",
             "set_alignment",
             "set_max_visible",
+            "set_cursor_position",
         ],
     }
 }
@@ -645,7 +687,15 @@ pub(crate) fn multi_select_combo_box_capability() -> WidgetCapability {
         aliases: &["multi_combo"],
         properties: MULTI_SELECT_COMBO_BOX_PROPERTIES,
         events: events_of!("multi_select_combo_box"),
-        commands: &["set_expanded", "set_placeholder", "set_alignment", "set_scroll_row"],
+        commands: &[
+            "set_expanded",
+            "set_placeholder",
+            "set_alignment",
+            "set_scroll_row",
+            "set_active_index",
+            "set_scroll_offset",
+            "set_summary_limit",
+        ],
     }
 }
 
@@ -672,6 +722,9 @@ pub(crate) fn range_slider_capability() -> WidgetCapability {
             "set_value_hint_enabled",
             "set_direction",
             "set_orientation",
+            "set_active_handle",
+            "set_lower_value",
+            "set_upper_value",
         ],
     }
 }
@@ -708,7 +761,13 @@ pub(crate) fn cupertino_date_picker_capability() -> WidgetCapability {
         aliases: &["ios_date_picker"],
         properties: CUPERTINO_DATE_PICKER_PROPERTIES,
         events: events_of!("cupertino_date_picker"),
-        commands: &["set_selected_date", "set_minute_interval", "set_mode", "set_use_24_hour"],
+        commands: &[
+            "set_selected_date",
+            "set_minute_interval",
+            "set_mode",
+            "set_use_24_hour",
+            "set_selected_second",
+        ],
     }
 }
 
@@ -747,6 +806,7 @@ pub(crate) fn rich_edit_capability() -> WidgetCapability {
             "set_read_only",
             "set_cursor_position",
             "set_selection",
+            "set_first_visible_line",
         ],
     }
 }
@@ -759,7 +819,15 @@ pub(crate) fn search_bar_capability() -> WidgetCapability {
         aliases: &["search_field"],
         properties: SEARCH_BAR_PROPERTIES,
         events: events_of!("search_bar"),
-        commands: &["set_text", "set_placeholder", "set_alignment"],
+        commands: &[
+            "set_text",
+            "set_placeholder",
+            "set_alignment",
+            "set_cancel_button_visible",
+            "set_cursor_position",
+            "set_active",
+            "set_tokenizing",
+        ],
     }
 }
 
@@ -771,6 +839,6 @@ pub(crate) fn shortcut_editor_capability() -> WidgetCapability {
         aliases: &["keyboard_shortcut_editor"],
         properties: SHORTCUT_EDITOR_PROPERTIES,
         events: events_of!("shortcut_editor"),
-        commands: &["set_filter_text", "set_scroll_row"],
+        commands: &["set_filter_text", "set_scroll_row", "set_blur_commit"],
     }
 }

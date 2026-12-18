@@ -387,9 +387,7 @@ impl Widget for SplashScreen {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -490,6 +488,8 @@ impl WidgetProperties for SplashScreen {
                     Err(CapabilityAccessError::IconSourceNotPersistable)
                 }
             },
+            "auto_hide_on_finish" => Ok(CapabilityValue::Bool(self.auto_hide_on_finish())),
+            "min_display_ms" => Ok(CapabilityValue::UInt(self.min_display_ms() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -536,6 +536,14 @@ impl WidgetProperties for SplashScreen {
                 }) => Err(CapabilityAccessError::ResourceResolutionRequired),
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            "auto_hide_on_finish" => {
+                self.set_auto_hide_on_finish(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "min_display_ms" => {
+                self.set_min_display_ms(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -547,6 +555,8 @@ impl WidgetProperties for SplashScreen {
             "progress",
             "skippable",
             "logo",
+            "auto_hide_on_finish",
+            "min_display_ms",
             BASE_PROPERTY_NAMES
         ]
     }

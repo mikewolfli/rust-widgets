@@ -48,12 +48,57 @@ pub struct WrapCacheKey {
     pub dpi_bits: u32,
 }
 
-/// The per-character byte ranges and measured advances of a line.
+/// Reusable buffers for the per-character ranges and advances of one line.
+///
+/// The visual caret helpers run once per painted field; allocating two fresh vectors per
+/// call was avoidable churn on every RTL field frame. A re-entrant call falls back to local
+/// buffers when the borrow is busy.
+type RangesAndAdvances = (Vec<(usize, usize)>, Vec<f32>);
+
+thread_local! {
+    #[allow(clippy::missing_const_for_thread_local)]
+    static PER_CHAR_SCRATCH: core::cell::RefCell<RangesAndAdvances> =
+        core::cell::RefCell::new((Vec::new(), Vec::new()));
+}
+
+/// Runs `f` with the per-character byte ranges and measured advances of `text`.
 ///
 /// One character per cluster is the ruler every single-line field already uses for its
 /// logical prefix advance (`estimate_text_width` per `char`), so a control that adopts the
 /// visual helpers below keeps the same boundary the pointer hit test would pick.
-fn per_char_ranges_and_advances(text: &str, font: &Font) -> (Vec<(usize, usize)>, Vec<f32>) {
+fn with_per_char_ranges_and_advances<R>(
+    text: &str,
+    font: &Font,
+    f: impl FnOnce(&[(usize, usize)], &[f32]) -> R,
+) -> R {
+    let mut f = Some(f);
+    let mut done: Option<R> = None;
+    let _ = PER_CHAR_SCRATCH.try_with(|cell| {
+        if let Ok(mut scratch) = cell.try_borrow_mut() {
+            let (ranges, advances) = &mut *scratch;
+            ranges.clear();
+            advances.clear();
+            let count = text.chars().count();
+            ranges.reserve(count.saturating_sub(ranges.capacity()));
+            advances.reserve(count.saturating_sub(advances.capacity()));
+            let mut buffer = [0u8; 4];
+            for (start, ch) in text.char_indices() {
+                let end = start + ch.len_utf8();
+                ranges.push((start, end));
+                advances.push(crate::widget::metrics::estimate_text_width(
+                    ch.encode_utf8(&mut buffer),
+                    font,
+                    1.0,
+                ) as f32);
+            }
+            if let Some(f) = f.take() {
+                done = Some(f(ranges, advances));
+            }
+        }
+    });
+    if let Some(result) = done {
+        return result;
+    }
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(text.chars().count());
     let mut advances: Vec<f32> = Vec::with_capacity(text.chars().count());
     let mut buffer = [0u8; 4];
@@ -66,7 +111,10 @@ fn per_char_ranges_and_advances(text: &str, font: &Font) -> (Vec<(usize, usize)>
             1.0,
         ) as f32);
     }
-    (ranges, advances)
+    match f {
+        Some(f) => f(&ranges, &advances),
+        None => unreachable!(),
+    }
 }
 
 /// The **visual** advance of the caret at `byte`, or `None` when the line is all-LTR.
@@ -80,18 +128,19 @@ pub fn visual_caret_advance(text: &str, font: &Font, byte: usize) -> Option<i32>
     if !crate::render::text::bidi::has_rtl_char(text) {
         return None;
     }
-    let (ranges, advances) = per_char_ranges_and_advances(text, font);
-    if ranges.is_empty() {
-        return None;
-    }
-    let levels = crate::render::text::line::line_bidi_levels(text, &ranges, font, 1.0);
-    crate::render::text::bidi::caret_visual_advance_from_levels(
-        levels.as_ref(),
-        &ranges,
-        &advances,
-        byte,
-    )
-    .map(|x| x.round() as i32)
+    with_per_char_ranges_and_advances(text, font, |ranges, advances| {
+        if ranges.is_empty() {
+            return None;
+        }
+        let levels = crate::render::text::line::line_bidi_levels(text, ranges, font, 1.0);
+        crate::render::text::bidi::caret_visual_advance_from_levels(
+            levels.as_ref(),
+            ranges,
+            advances,
+            byte,
+        )
+        .map(|x| x.round() as i32)
+    })
 }
 
 /// The logical byte offset nearest the visual position `x`, or `None` for an all-LTR line.
@@ -102,18 +151,19 @@ pub fn visual_byte_at(text: &str, font: &Font, x: i32) -> Option<usize> {
     if !crate::render::text::bidi::has_rtl_char(text) {
         return None;
     }
-    let (ranges, advances) = per_char_ranges_and_advances(text, font);
-    if ranges.is_empty() {
-        return None;
-    }
-    let levels = crate::render::text::line::line_bidi_levels(text, &ranges, font, 1.0);
-    let boundary = crate::render::text::bidi::caret_boundary_from_visual_advance(
-        levels.as_ref(),
-        &ranges,
-        &advances,
-        x as f32,
-    )?;
-    Some(ranges.get(boundary).map_or(text.len(), |&(start, _)| start))
+    with_per_char_ranges_and_advances(text, font, |ranges, advances| {
+        if ranges.is_empty() {
+            return None;
+        }
+        let levels = crate::render::text::line::line_bidi_levels(text, ranges, font, 1.0);
+        let boundary = crate::render::text::bidi::caret_boundary_from_visual_advance(
+            levels.as_ref(),
+            ranges,
+            advances,
+            x as f32,
+        )?;
+        Some(ranges.get(boundary).map_or(text.len(), |&(start, _)| start))
+    })
 }
 
 /// Case-insensitive substring test, allocating nothing for an ASCII needle.

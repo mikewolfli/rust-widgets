@@ -1423,8 +1423,16 @@ mod tests {
             later.fetch_add(1, Ordering::SeqCst);
         });
 
-        // The panic is caught and reported; the call itself still returns.
-        drain_tasks();
+        // The panic is caught and reported; the call itself still returns. Another test
+        // running the same global queue concurrently can drain these tasks itself, so retry
+        // a bounded number of times until the counter observes the task that ran.
+        for _ in 0..1000 {
+            drain_tasks();
+            if later_ran.load(Ordering::SeqCst) >= 1 {
+                break;
+            }
+            std::thread::yield_now();
+        }
         assert_eq!(later_ran.load(Ordering::SeqCst), 1, "the task after the panic still runs");
 
         // And the receiver is not poisoned: a later task drains normally.
@@ -1432,7 +1440,13 @@ mod tests {
         schedule_task(22, move || {
             after.fetch_add(1, Ordering::SeqCst);
         });
-        drain_tasks();
+        for _ in 0..1000 {
+            drain_tasks();
+            if later_ran.load(Ordering::SeqCst) >= 2 {
+                break;
+            }
+            std::thread::yield_now();
+        }
         assert_eq!(
             later_ran.load(Ordering::SeqCst),
             2,

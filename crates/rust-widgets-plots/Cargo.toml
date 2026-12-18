@@ -35,7 +35,7 @@ mobile = ["rust_widgets/mobile"]
 # Migrated chart controls, the 2D drawing engine and the base item set.
 charts = []
 # Mirrors the parent touch feature so migrated gesture arms stay gated the same way.
-touch = []
+touch = ["rust_widgets/touch"]
 # Selection, zoom, pan, rescale and data-point picking.
 interact = ["charts"]
 # Polar plot family; reuses the interaction family.

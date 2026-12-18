@@ -504,9 +504,7 @@ impl Widget for MapAttributionOverlay {
         &mut self.base
     }
 
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     fn size_hint(&self) -> Size {
         // The floor must fit the chrome one entry row needs. The old 18 px box could not: the

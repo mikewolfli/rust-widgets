@@ -813,9 +813,7 @@ impl Widget for VirtualList {
     ) -> Option<&mut dyn crate::widget::container_widgets::ScrollableRows> {
         Some(self)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1017,6 +1015,8 @@ impl WidgetProperties for VirtualList {
             "selection_mode" => Ok(CapabilityValue::String(
                 selection_mode_to_str(self.selection_mode()).to_string(),
             )),
+            "selection_scrolls_into_view" => Ok(CapabilityValue::Bool(self.selection_scrolls_into_view())),
+            "show_scrollbar" => Ok(CapabilityValue::Bool(self.show_scrollbar())),
             _ => base_property_get(self, name),
         }
     }
@@ -1044,6 +1044,14 @@ impl WidgetProperties for VirtualList {
             "row_count" => Err(CapabilityAccessError::ReadOnlyProperty),
             "selected_row" => Err(CapabilityAccessError::ReadOnlyProperty),
             "selected_rows" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "selection_scrolls_into_view" => {
+                self.set_selection_scrolls_into_view(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_scrollbar" => {
+                self.set_show_scrollbar(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1058,6 +1066,8 @@ impl WidgetProperties for VirtualList {
             "selected_row",
             "selected_rows",
             "selection_mode",
+            "selection_scrolls_into_view",
+            "show_scrollbar",
             BASE_PROPERTY_NAMES
         ]
     }

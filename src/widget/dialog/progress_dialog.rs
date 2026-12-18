@@ -544,9 +544,7 @@ impl Widget for ProgressDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     /// Mutable access to the shared base-widget state.
     fn base_mut(&mut self) -> &mut BaseWidget {
@@ -630,6 +628,9 @@ impl WidgetProperties for ProgressDialog {
             "minimum_duration" => Ok(CapabilityValue::UInt(self.minimum_duration())),
             "animated" => Ok(CapabilityValue::Bool(self.is_animated())),
             "accent_fill" => Ok(CapabilityValue::Bool(self.uses_accent_fill())),
+            "auto_close" => Ok(CapabilityValue::Bool(self.auto_close())),
+            "busy" => Ok(CapabilityValue::Bool(self.is_busy())),
+            "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
             _ => base_property_get(self, name),
         }
     }
@@ -695,6 +696,18 @@ impl WidgetProperties for ProgressDialog {
                 self.set_accent_fill(expect_bool(value)?);
                 Ok(())
             }
+            "auto_close" => {
+                self.set_auto_close(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "busy" => {
+                self.set_busy(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "modal" => {
+                self.set_modal(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -712,6 +725,9 @@ impl WidgetProperties for ProgressDialog {
             "minimum_duration",
             "animated",
             "accent_fill",
+            "auto_close",
+            "busy",
+            "modal",
             BASE_PROPERTY_NAMES
         ]
     }

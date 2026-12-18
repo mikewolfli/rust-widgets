@@ -763,9 +763,7 @@ impl Widget for InplaceEditor {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -842,6 +840,8 @@ impl WidgetProperties for InplaceEditor {
             "text" => Ok(CapabilityValue::String(self.text().to_string())),
             "editing" => Ok(CapabilityValue::Bool(self.is_editing())),
             "edit_triggers" => Ok(CapabilityValue::String(triggers_token(self.edit_triggers))),
+            "font_size" => Ok(CapabilityValue::Float(self.font_size() as f64)),
+            "padding" => Ok(CapabilityValue::Int(self.padding() as i64)),
             _ => base_property_get(self, name),
         }
     }
@@ -866,12 +866,20 @@ impl WidgetProperties for InplaceEditor {
                 self.set_edit_triggers(triggers);
                 Ok(())
             }
+            "font_size" => {
+                self.set_font_size(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "padding" => {
+                self.set_padding(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "editing", "edit_triggers", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "editing", "edit_triggers",  "font_size", "padding",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `inplace_editor` publishes.

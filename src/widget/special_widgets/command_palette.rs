@@ -493,9 +493,9 @@ impl CommandPalette {
             }
         }
         core::cell::Ref::map(cache.borrow(), |entries| {
-            entries[entry_index]
-                .as_ref()
-                .expect("the advance table for `entry_index` must be filled by the measure step above")
+            entries[entry_index].as_ref().expect(
+                "the advance table for `entry_index` must be filled by the measure step above",
+            )
         })
     }
 
@@ -1106,9 +1106,7 @@ impl Widget for CommandPalette {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1175,6 +1173,10 @@ impl WidgetProperties for CommandPalette {
             },
             "row_height" => Ok(CapabilityValue::UInt(self.row_height() as u64)),
             "group_by_category" => Ok(CapabilityValue::Bool(self.group_by_category())),
+            "show_hints" => Ok(CapabilityValue::Bool(self.show_hints())),
+            "empty_text" => {
+                Ok(CapabilityValue::String(crate::compat::String::from(self.empty_text())))
+            }
             _ => base_property_get(self, name),
         }
     }
@@ -1228,6 +1230,15 @@ impl WidgetProperties for CommandPalette {
                 self.set_entries(entries);
                 Ok(())
             }
+            "show_hints" => {
+                self.set_show_hints(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "empty_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_empty_text(text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1242,6 +1253,8 @@ impl WidgetProperties for CommandPalette {
             "highlighted_index",
             "row_height",
             "group_by_category",
+            "show_hints",
+            "empty_text",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1678,6 +1691,26 @@ mod tests {
         palette.set_query("file");
         assert_eq!(palette.filtered_count(), 2);
         assert_eq!(palette.filtered_entry(0).map(|entry| entry.id.as_str()), Some("file.open"));
+    }
+
+    #[test]
+    fn the_empty_text_property_round_trips_and_empty_resets_the_default() {
+        use crate::widget::capability::types::CapabilityValue;
+        use crate::widget::capability::WidgetProperties;
+
+        let mut palette = CommandPalette::new(Rect::new(0, 0, 320, 160));
+        assert_eq!(
+            palette.get("empty_text").unwrap(),
+            CapabilityValue::String("No matching commands".to_string())
+        );
+        palette
+            .set("empty_text", CapabilityValue::String("Nothing here".to_string()))
+            .unwrap();
+        assert_eq!(palette.empty_text(), "Nothing here");
+        palette
+            .set("empty_text", CapabilityValue::String(String::new()))
+            .unwrap();
+        assert_eq!(palette.empty_text(), "No matching commands");
     }
 
     #[test]

@@ -400,9 +400,7 @@ impl Widget for MacSourceList {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -471,6 +469,7 @@ impl WidgetProperties for MacSourceList {
                 Some(row) => Ok(CapabilityValue::UInt(row as u64)),
                 None => Ok(CapabilityValue::Null),
             },
+            "scroll_offset" => Ok(CapabilityValue::Int(self.scroll_offset() as i64)),
             _ => base_property_get(self, name),
         }
     }
@@ -495,6 +494,10 @@ impl WidgetProperties for MacSourceList {
             "section_count" | "row_count" | "row_height" => {
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -506,6 +509,7 @@ impl WidgetProperties for MacSourceList {
             "scroll_row",
             "row_height",
             "selected_row",
+            "scroll_offset",
             BASE_PROPERTY_NAMES
         ]
     }

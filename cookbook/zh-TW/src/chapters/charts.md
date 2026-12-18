@@ -708,3 +708,22 @@ fn main() {
 ![scene_multi_axes](../images/scene_multi_axes.svg)
 ![scene_dials_compass](../images/scene_dials_compass.svg)
 ![scene_interaction](../images/scene_interaction.svg)
+
+## 縮放堆疊回溯
+
+`PlotInteractions` 透過 `ZoomStackTool` 記錄檢視範圍，因此右鍵或 Backspace 可以回溯到上一個縮放/平移檢視。堆疊有最大深度限制，並在成功彈出後發出 `view_rolled`。
+
+```rust
+use rust_widgets_plots::base::Interval;
+use rust_widgets_plots::interact::ZoomStackTool;
+
+let mut stack = ZoomStackTool::new().with_max_depth(8);
+let view = (Interval::new(0.0, 10.0), Interval::new(-1.0, 1.0));
+stack.push(view);
+assert_eq!(stack.depth(), 1);
+let previous = stack.pop();
+assert_eq!(previous, Some(view));
+assert!(stack.is_empty());
+```
+
+透過 `PlotInteractions::with_zoom_stack` 附加設定好的堆疊（或之後用 `PlotInteractions::set_zoom_stack` 取代），並透過 `PlotInteractions::zoom_stack` 讀取目前的堆疊。

@@ -90,6 +90,9 @@ macro_rules! impl_properties_container {
                 true,
                 &["exclusive", "non_exclusive", "popup"],
             ),
+            PropertySchema::new("item_height", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("smooth_scroll", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const SCROLL_AREA_PROPERTIES: &[PropertySchema] = &[
@@ -194,6 +197,7 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("transition_duration", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -283,6 +287,12 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_repeat", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("auto_repeat_delay", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("auto_repeat_interval", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("max", PropertyValueKind::Int, true, true),
+            PropertySchema::new("min", PropertyValueKind::Int, true, true),
+            PropertySchema::new("wrapping", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -294,6 +304,8 @@ macro_rules! impl_properties_container {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("item_spacing", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("columns", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("horizontal_gap", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -306,6 +318,7 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("margin_color", PropertyValueKind::Color, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -335,6 +348,10 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("current", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("page_gap", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("page_transition", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("rubber_band", PropertyValueKind::Bool, true, true),
         ];
 
         // ── Layout family ──────────────────────────────────────────────────
@@ -534,6 +551,7 @@ macro_rules! impl_properties_container {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("wraps", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]

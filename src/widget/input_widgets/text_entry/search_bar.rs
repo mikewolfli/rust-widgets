@@ -745,9 +745,7 @@ impl Widget for SearchBar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -839,6 +837,10 @@ impl WidgetProperties for SearchBar {
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
+            "cancel_button_visible" => Ok(CapabilityValue::Bool(self.cancel_button_visible())),
+            "cursor_position" => Ok(CapabilityValue::UInt(self.cursor_position() as u64)),
+            "active" => Ok(CapabilityValue::Bool(self.is_active())),
+            "tokenizing" => Ok(CapabilityValue::Bool(self.is_tokenizing())),
             _ => base_property_get(self, name),
         }
     }
@@ -857,13 +859,29 @@ impl WidgetProperties for SearchBar {
                 self.set_alignment(expect_horizontal_alignment(value)?);
                 Ok(())
             }
+            "cancel_button_visible" => {
+                self.set_cancel_button_visible(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "cursor_position" => {
+                self.set_cursor_position(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "active" => {
+                self.set_active(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "tokenizing" => {
+                self.set_tokenizing(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
         // Mirrors `SEARCH_BAR_PROPERTIES`.
-        property_names_of!["text", "placeholder", "alignment", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "placeholder", "alignment",  "cancel_button_visible", "cursor_position", "active", "tokenizing",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `search_bar` publishes.

@@ -755,9 +755,7 @@ impl Widget for Clock {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -804,6 +802,8 @@ impl WidgetProperties for Clock {
                 Some(minutes) => CapabilityValue::Int(i64::from(minutes)),
                 None => CapabilityValue::Null,
             }),
+            "hand_shading" => Ok(CapabilityValue::Bool(self.hand_shading())),
+            "show_numerals" => Ok(CapabilityValue::Bool(self.show_numerals())),
             _ => base_property_get(self, name),
         }
     }
@@ -853,6 +853,14 @@ impl WidgetProperties for Clock {
                 }
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            "hand_shading" => {
+                self.set_hand_shading(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_numerals" => {
+                self.set_show_numerals(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -866,6 +874,8 @@ impl WidgetProperties for Clock {
             "time_source",
             "display",
             "utc_offset",
+            "hand_shading",
+            "show_numerals",
             BASE_PROPERTY_NAMES
         ]
     }

@@ -50,10 +50,11 @@ pub(crate) fn clock_capability() -> WidgetCapability {
             "set_second",
             "set_show_seconds",
             "set_time_source",
+            "set_hand_shading",
+            "set_show_numerals",
         ],
     }
 }
-
 
 // ── Menus and dialogs ───────────────────────────────────────────────────────
 
@@ -113,7 +114,7 @@ pub(crate) fn mac_source_list_capability() -> WidgetCapability {
         aliases: &[],
         properties: MAC_SOURCE_LIST_PROPERTIES,
         events: events_of!("mac_source_list"),
-        commands: &["set_selected_row", "set_scroll_row"],
+        commands: &["set_selected_row", "set_scroll_row", "set_scroll_offset",],
     }
 }
 
@@ -282,6 +283,7 @@ pub(crate) fn find_bar_capability() -> WidgetCapability {
             "set_replace_visible",
             "set_whole_word",
             "set_query",
+            "set_text",
         ],
     }
 }
@@ -500,7 +502,42 @@ pub(crate) fn tree_find_bar_capability() -> WidgetCapability {
         events: events_of!("tree_find_bar"),
         // The three value-carrying setters travel through the property route; publishing their
         // command names keeps them visible to a designer and satisfies the setter census.
-        commands: &["set_auto_scroll", "set_case_sensitive", "set_match_mode"],
+        commands: &[
+            "set_auto_scroll", "set_case_sensitive", "set_match_mode",
+            "set_query",
+        ],
+    }
+}
+
+#[cfg(not(alloc_frugal))]
+/// `grid_find_bar` — the query strip for the table family (`COMP-F02`).
+pub(crate) fn grid_find_bar_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Panel,
+        canonical_name: "grid_find_bar",
+        aliases: &[],
+        properties: GRID_FIND_BAR_PROPERTIES,
+        events: events_of!("grid_find_bar"),
+        commands: &[
+            "set_auto_wrap",
+            "set_case_sensitive",
+            "set_match_mode",
+            "set_query",
+            "set_searchable_columns",
+        ],
+    }
+}
+
+#[cfg(not(alloc_frugal))]
+/// `column_chooser` — the column visibility/reorder chooser for tables (`COMP-F03`).
+pub(crate) fn column_chooser_capability() -> WidgetCapability {
+    WidgetCapability {
+        kind: WidgetKind::Panel,
+        canonical_name: "column_chooser",
+        aliases: &[],
+        properties: COLUMN_CHOOSER_PROPERTIES,
+        events: events_of!("column_chooser"),
+        commands: &["set_allow_reorder", "set_search_text"],
     }
 }
 
@@ -542,7 +579,6 @@ pub(crate) fn zoom_strip_capability() -> WidgetCapability {
         commands: &["set_fit_actions", "set_show_percentage", "set_step"],
     }
 }
-
 
 #[cfg(not(alloc_frugal))]
 /// `chart_data_table` — the tabular view of a chart's series data (`COMP-27`).

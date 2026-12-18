@@ -503,6 +503,7 @@ impl Keyboard {
         let wake = keyboard_redraw.clone();
         target.base().focus_gained_signal().connect_scoped(&scope, move || {
             shown.store(true, Ordering::Relaxed);
+            #[cfg(not(alloc_frugal))]
             crate::widget::runtime::note_structure_changed();
             wake.emit();
         });
@@ -510,6 +511,7 @@ impl Keyboard {
         let wake = keyboard_redraw;
         target.base().focus_lost_signal().connect_scoped(&scope, move || {
             hidden.store(false, Ordering::Relaxed);
+            #[cfg(not(alloc_frugal))]
             crate::widget::runtime::note_structure_changed();
             wake.emit();
         });
@@ -935,9 +937,7 @@ impl Widget for Keyboard {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1031,6 +1031,7 @@ impl WidgetProperties for Keyboard {
             }
             "lowercase" => Ok(CapabilityValue::Bool(self.lowercase())),
             "press_animation" => Ok(CapabilityValue::Bool(self.press_animation())),
+            "caps_lock" => Ok(CapabilityValue::Bool(self.caps_lock())),
             _ => base_property_get(self, name),
         }
     }
@@ -1057,13 +1058,17 @@ impl WidgetProperties for Keyboard {
                 self.set_press_animation(expect_bool(value)?);
                 Ok(())
             }
+            "caps_lock" => {
+                self.set_caps_lock(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
         // Mirrors `KEYBOARD_PROPERTIES`.
-        property_names_of!["layout", "lowercase", "press_animation", BASE_PROPERTY_NAMES]
+        property_names_of!["layout", "lowercase", "press_animation",  "caps_lock",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `keyboard` publishes.

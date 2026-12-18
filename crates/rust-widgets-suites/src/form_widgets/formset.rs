@@ -883,7 +883,8 @@ impl FormSet {
         context.fill_rounded_rect(rect, 4, ink.with_alpha(fill_alpha));
         context.draw_rounded_rect_stroke(rect, 4, ink.with_alpha(stroke_alpha), 1);
         let font = role_font(self.base.style(), 12.0);
-        context.draw_text_fitted_ellipsis(rect, label, &font, ink, HorizontalAlignment::Center);
+        // Buttons centre their label both ways; the fitted helper only centres horizontally.
+        context.draw_text_line_ellipsis(rect, label, &font, ink, HorizontalAlignment::Center);
     }
 }
 
@@ -941,9 +942,7 @@ impl Widget for FormSet {
         }
     }
 
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     /// The name a screen reader announces: the active page's title.
     ///
@@ -1207,7 +1206,7 @@ impl Draw for FormSet {
                         if active {
                             context.fill_rounded_rect(cell, 4, ink.with_alpha(20));
                         }
-                        context.draw_text_fitted_ellipsis(
+                        context.draw_text_line_ellipsis(
                             cell,
                             page.title(),
                             &font,
@@ -1249,7 +1248,7 @@ impl Draw for FormSet {
                             STEP_RADIUS,
                             circle_fill,
                         );
-                        context.draw_text_fitted_ellipsis(
+                        context.draw_text_line_ellipsis(
                             Rect::new(
                                 center_x - STEP_RADIUS as i32,
                                 center_y - STEP_RADIUS as i32,
@@ -1268,7 +1267,7 @@ impl Draw for FormSet {
                             cell.width.saturating_sub(STEP_RADIUS * 2 + 10),
                             cell.height,
                         );
-                        context.draw_text_fitted_ellipsis(
+                        context.draw_text_line_ellipsis(
                             title,
                             page.title(),
                             &font,

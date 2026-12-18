@@ -86,9 +86,7 @@ impl Widget for CupertinoSwitch {
     fn base(&self) -> &BaseWidget {
         self.0.base()
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         self.0.base_mut()
@@ -322,9 +320,7 @@ impl Widget for CupertinoAlertDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -374,6 +370,8 @@ impl WidgetProperties for CupertinoAlertDialog {
         match name {
             "title" => Ok(CapabilityValue::String(self.title().to_string())),
             "message" => Ok(CapabilityValue::String(self.message().to_string())),
+            "cancel_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.cancel_text()))),
+            "confirm_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.confirm_text()))),
             _ => base_property_get(self, name),
         }
     }
@@ -388,12 +386,22 @@ impl WidgetProperties for CupertinoAlertDialog {
                 self.set_message(&expect_string(value)?);
                 Ok(())
             }
+            "cancel_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_cancel_text(&text);
+                Ok(())
+            }
+            "confirm_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_confirm_text(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["title", "message", BASE_PROPERTY_NAMES]
+        property_names_of!["title", "message",  "cancel_text", "confirm_text",BASE_PROPERTY_NAMES]
     }
 }
 
@@ -760,9 +768,7 @@ impl Widget for CupertinoSlider {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base

@@ -1152,9 +1152,7 @@ impl Widget for MenuBar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1274,6 +1272,7 @@ impl WidgetProperties for MenuBar {
                 Some(idx) => Ok(CapabilityValue::UInt(idx as u64)),
                 None => Ok(CapabilityValue::Null),
             },
+            "native" => Ok(CapabilityValue::Bool(self.is_native())),
             _ => base_property_get(self, name),
         }
     }
@@ -1312,6 +1311,10 @@ impl WidgetProperties for MenuBar {
                 }
                 Ok(())
             }
+            "native" => {
+                self.set_native(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1322,6 +1325,7 @@ impl WidgetProperties for MenuBar {
             "entry_count",
             "active_index",
             "hovered_index",
+            "native",
             BASE_PROPERTY_NAMES
         ]
     }

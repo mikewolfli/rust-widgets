@@ -1583,9 +1583,7 @@ impl Widget for QRCode {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1636,6 +1634,7 @@ impl WidgetProperties for QRCode {
                 }
             },
             "logo_size_modules" => Ok(CapabilityValue::UInt(u64::from(self.logo_modules))),
+            "module_size" => Ok(CapabilityValue::UInt(self.module_size() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1710,6 +1709,10 @@ impl WidgetProperties for QRCode {
                 self.set_logo_size_modules(expect_u32_saturating(value)?);
                 Ok(())
             }
+            "module_size" => {
+                self.set_module_size(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1726,6 +1729,7 @@ impl WidgetProperties for QRCode {
             "background_color",
             "logo",
             "logo_size_modules",
+            "module_size",
             BASE_PROPERTY_NAMES
         ]
     }

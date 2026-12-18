@@ -283,6 +283,10 @@ pub use widget::GalleryImage;
 #[cfg(full_widgets)]
 pub use widget::Grid;
 #[cfg(full_widgets)]
+pub use widget::GridCellContent;
+#[cfg(full_widgets)]
+pub use widget::GridCellKind;
+#[cfg(full_widgets)]
 pub use widget::GridTable;
 #[cfg(full_widgets)]
 pub use widget::GridTableWidget;

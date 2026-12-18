@@ -1126,10 +1126,42 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
         },
         "grid" => match widget_as_mut::<GridWidget>(widget) {
             Some(grid) => {
-                grid.set_rows(4);
-                grid.set_columns(6);
-                grid.set_spacing(2);
-                grid.set_line_color(Some(Some(Color::rgb(120, 120, 120))));
+                // A spreadsheet-like sample: headings, numbered rows, mixed text and numeric
+                // cells (numbers right-align), a selected cell and theme-following separators.
+                grid.set_rows(6);
+                grid.set_columns(4);
+                grid.set_spacing(0);
+                grid.set_line_color(Some(None));
+                grid.set_headers(vec![
+                    "Item".to_string(),
+                    "Qty".to_string(),
+                    "Price".to_string(),
+                    "Status".to_string(),
+                ]);
+                grid.set_row_headers((1..=6).map(|row| row.to_string()).collect());
+                let rows = [
+                    ("Apple", "12", "1.20", "OK"),
+                    ("Banana", "8", "0.75", "OK"),
+                    ("Cherry", "25", "3.40", "Low"),
+                    ("Date", "5", "4.10", "OK"),
+                    ("Elderberry", "0", "2.60", "Out"),
+                    ("Fig", "17", "1.95", "OK"),
+                ];
+                for (row, cells) in rows.iter().enumerate() {
+                    let row = row as u32;
+                    for (column, text) in [cells.0, cells.1, cells.2, cells.3].iter().enumerate() {
+                        grid.set_cell_text(row, column as u32, *text);
+                    }
+                    grid.set_cell_kind(row, 1, crate::widget::GridCellKind::Number);
+                    grid.set_cell_kind(row, 2, crate::widget::GridCellKind::Number);
+                    grid.set_cell_kind(row, 3, crate::widget::GridCellKind::Choice);
+                    grid.set_cell_choices(
+                        row,
+                        3,
+                        vec!["OK".to_string(), "Low".to_string(), "Out".to_string()],
+                    );
+                }
+                grid.select_cell((2, 2));
                 true
             }
             None => false,
@@ -1247,6 +1279,33 @@ pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
             Some(bar) => {
                 bar.set_query("widget");
                 bar.open();
+                true
+            }
+            None => false,
+        },
+        // Open the grid find strip with a query so its painted field and text are exercised
+        // by the census/snapshot rather than skipped as closed.
+        "grid_find_bar" => {
+            match widget_as_mut::<crate::widget::view_widgets::grid_find_bar::GridFindBar>(widget) {
+                Some(bar) => {
+                    bar.set_query("widget");
+                    bar.open();
+                    true
+                }
+                None => false,
+            }
+        }
+        // Give the column chooser real columns so its row list and visibility state paint.
+        "column_chooser" => match widget_as_mut::<
+            crate::widget::view_widgets::column_chooser::ColumnChooser,
+        >(widget)
+        {
+            Some(chooser) => {
+                chooser.set_columns(vec![
+                    crate::widget::view_widgets::data_grid::ColumnSpec::new("Name", 120),
+                    crate::widget::view_widgets::data_grid::ColumnSpec::new("Size", 80),
+                    crate::widget::view_widgets::data_grid::ColumnSpec::new("Owner", 100),
+                ]);
                 true
             }
             None => false,

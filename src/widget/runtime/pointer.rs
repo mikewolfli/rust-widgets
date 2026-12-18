@@ -544,20 +544,66 @@ impl DragCoordinator {
     /// `viewport` bounds the hit test. A point outside it resolves to no control, which
     /// is what stops a drag from targeting a widget in another surface.
     pub fn on_event(&mut self, event: &Event, viewport: Rect) -> Option<DropEffect> {
+        #[cfg(feature = "touch")]
+        if crate::event::translator::is_touch_cancel(event) {
+            return self.cancel();
+        }
         match event {
-            Event::MousePress { pos, button, .. }
+            Event::MousePress { pos, button, .. } | Event::PointerPress { pos, button, .. }
                 if *button == crate::event::mouse_button::PRIMARY =>
             {
                 self.begin(*pos, viewport);
                 None
             }
-            Event::MouseMove { pos } => {
+            Event::MouseMove { pos } | Event::PointerMove { pos, .. } => {
                 self.update(*pos, viewport);
                 None
             }
-            Event::MouseRelease { pos, .. } => self.finish(*pos, viewport),
+            Event::MouseRelease { pos, .. } | Event::PointerRelease { pos, .. } => {
+                self.finish(*pos, viewport)
+            }
+            Event::KeyPress { key: crate::event::key_codes::ESCAPE, .. } => self.cancel(),
+            #[cfg(feature = "touch")]
+            Event::TouchBegin { pos, .. } => {
+                self.begin(*pos, viewport);
+                None
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchMove { pos, .. } => {
+                self.update(*pos, viewport);
+                None
+            }
+            #[cfg(feature = "touch")]
+            Event::TouchEnd { pos, .. } => self.finish(*pos, viewport),
             _ => None,
         }
+    }
+
+    /// Aborts the current drag and clears every piece of coordinator state.
+    ///
+    /// The hovered target receives its leave report and the source receives
+    /// [`DropEffect::None`], the same completion contract [`Self::finish`] uses for a
+    /// release outside every control. Returns `Some(DropEffect::None)` when a session was
+    /// active, and `None` when there was nothing to cancel.
+    pub fn cancel(&mut self) -> Option<DropEffect> {
+        let session = self.session.take()?;
+        let _ = session;
+        let source = self.source.take();
+        if let Some(previous) = self.hovered.take() {
+            let _ = with_widget_mut(previous, |widget| {
+                if let Some(target) = widget.drop_target_mut() {
+                    target.report_leave();
+                }
+            });
+        }
+        if let Some(source) = source {
+            let _ = with_widget_mut(source, |widget| {
+                if let Some(source) = widget.drag_source_mut() {
+                    source.on_drag_finished(DropEffect::None);
+                }
+            });
+        }
+        Some(DropEffect::None)
     }
 
     /// Starts a session when the press landed on a control that offers a payload.

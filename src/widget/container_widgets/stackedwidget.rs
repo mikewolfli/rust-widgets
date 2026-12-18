@@ -339,9 +339,7 @@ impl Widget for StackedWidget {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     /// Advances the page slide; `true` while it is still moving.
     fn tick(&mut self, delta_ms: u32) -> bool {
@@ -446,6 +444,7 @@ impl WidgetProperties for StackedWidget {
         match name {
             "widget_count" => Ok(CapabilityValue::UInt(self.widget_count() as u64)),
             "current_index" => Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64)),
+            "transition_duration" => Ok(CapabilityValue::UInt(self.transition_duration() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -458,13 +457,17 @@ impl WidgetProperties for StackedWidget {
             }
             // Derived from the child list.
             "widget_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "transition_duration" => {
+                self.set_transition_duration(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
         // Mirrors `STACKED_WIDGET_PROPERTIES`.
-        property_names_of!["widget_count", "current_index", BASE_PROPERTY_NAMES]
+        property_names_of!["widget_count", "current_index",  "transition_duration",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `stacked_widget` publishes.

@@ -221,6 +221,7 @@ fn fingerprint(text: &str, font: &Font, tag: u64, dpi_bits: u64) -> u64 {
 /// Mirrors [`RenderContext::text_line`](crate::render::RenderContext::text_line) while
 /// routing the per-row measurement through [`measure_text`], so a table or tree painting
 /// dozens of rows per frame measures the line height once (W25-68).
+#[cfg(full_widgets)]
 pub(crate) fn text_line(
     context: &RenderContext,
     band: crate::core::Rect,

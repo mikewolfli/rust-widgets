@@ -942,9 +942,7 @@ impl Widget for ColorDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1043,6 +1041,7 @@ impl WidgetProperties for ColorDialog {
             "show_hue_rail" => Ok(CapabilityValue::Bool(self.show_hue_rail)),
             "show_screen_picker" => Ok(CapabilityValue::Bool(self.show_screen_picker)),
             "custom_color_count" => Ok(CapabilityValue::UInt(self.custom_colors.len() as u64)),
+            "initial_color" => Ok(CapabilityValue::Color(self.initial_color())),
             _ => base_property_get(self, name),
         }
     }
@@ -1098,6 +1097,14 @@ impl WidgetProperties for ColorDialog {
             // `color_selected`. Making it writable through a generic property write
             // would be a second path that skips that signal.
             "current_color" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "initial_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_initial_color(color);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1114,6 +1121,7 @@ impl WidgetProperties for ColorDialog {
             "show_hue_rail",
             "show_screen_picker",
             "custom_color_count",
+            "initial_color",
             BASE_PROPERTY_NAMES
         ]
     }

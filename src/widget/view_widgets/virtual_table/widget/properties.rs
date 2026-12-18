@@ -54,6 +54,10 @@ impl WidgetProperties for VirtualTable {
                     column_start.saturating_add(column_len)
                 )))
             }
+            "alternating_rows" => Ok(CapabilityValue::Bool(self.alternating_rows())),
+            "show_header" => Ok(CapabilityValue::Bool(self.show_header())),
+            "show_scrollbar" => Ok(CapabilityValue::Bool(self.show_scrollbar())),
+            "sorting_enabled" => Ok(CapabilityValue::Bool(self.sorting_enabled())),
             _ => base_property_get(self, name),
         }
     }
@@ -102,6 +106,22 @@ impl WidgetProperties for VirtualTable {
             // is the live selection: it is changed by selecting, not by writing.
             "has_data_source" | "row_count" | "column_count" | "selected_cells"
             | "visible_window" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "alternating_rows" => {
+                self.set_alternating_rows(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_header" => {
+                self.set_show_header(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_scrollbar" => {
+                self.set_show_scrollbar(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "sorting_enabled" => {
+                self.set_sorting_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -124,6 +144,10 @@ impl WidgetProperties for VirtualTable {
             "visible_window",
             "selection_mode",
             "selected_cells",
+            "alternating_rows",
+            "show_header",
+            "show_scrollbar",
+            "sorting_enabled",
             BASE_PROPERTY_NAMES
         ]
     }

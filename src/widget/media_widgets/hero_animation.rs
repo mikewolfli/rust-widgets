@@ -357,9 +357,7 @@ impl Widget for HeroAnimation {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -414,6 +412,7 @@ impl WidgetProperties for HeroAnimation {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "animation_progress" => Ok(CapabilityValue::Float(self.progress() as f64)),
+            "progress" => Ok(CapabilityValue::Float(self.progress() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -424,12 +423,16 @@ impl WidgetProperties for HeroAnimation {
                 self.set_progress(expect_f32(value)?);
                 Ok(())
             }
+            "progress" => {
+                self.set_progress(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["animation_progress", BASE_PROPERTY_NAMES]
+        property_names_of!["animation_progress",  "progress",BASE_PROPERTY_NAMES]
     }
 }
 

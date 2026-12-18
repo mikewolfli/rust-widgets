@@ -1121,9 +1121,7 @@ impl Widget for MaskedEdit {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1208,6 +1206,7 @@ impl WidgetProperties for MaskedEdit {
             )),
             "read_only" => Ok(CapabilityValue::Bool(self.is_read_only())),
             "cursor_position" => Ok(CapabilityValue::UInt(self.cursor_pos() as u64)),
+            "cursor_pos" => Ok(CapabilityValue::UInt(self.cursor_pos() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1234,6 +1233,10 @@ impl WidgetProperties for MaskedEdit {
                 self.set_cursor_pos(expect_usize(value)?);
                 Ok(())
             }
+            "cursor_pos" => {
+                self.set_cursor_pos(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1245,6 +1248,7 @@ impl WidgetProperties for MaskedEdit {
             "alignment",
             "read_only",
             "cursor_position",
+            "cursor_pos",
             BASE_PROPERTY_NAMES
         ]
     }

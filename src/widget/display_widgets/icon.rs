@@ -1623,9 +1623,7 @@ impl Widget for Icon {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1727,6 +1725,10 @@ impl WidgetProperties for Icon {
                 }
                 .to_string(),
             )),
+            "frame_interval_ms" => Ok(CapabilityValue::UInt(self.frame_interval_ms() as u64)),
+            "icon" => Ok(CapabilityValue::String(crate::compat::String::from(self.icon()))),
+            "rtl_mirror" => Ok(CapabilityValue::Bool(self.rtl_mirror())),
+            "scale_factor" => Ok(CapabilityValue::Float(self.scale_factor() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1789,6 +1791,23 @@ impl WidgetProperties for Icon {
                 self.set_icon_flip(horizontal, vertical);
                 Ok(())
             }
+            "frame_interval_ms" => {
+                self.set_frame_interval_ms(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "icon" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_icon(&text);
+                Ok(())
+            }
+            "rtl_mirror" => {
+                self.set_rtl_mirror(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "scale_factor" => {
+                self.set_scale_factor(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1801,6 +1820,10 @@ impl WidgetProperties for Icon {
             "color",
             "icon_rotation",
             "icon_flip",
+            "frame_interval_ms",
+            "icon",
+            "rtl_mirror",
+            "scale_factor",
             BASE_PROPERTY_NAMES
         ]
     }

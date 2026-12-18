@@ -824,9 +824,7 @@ impl Widget for Tooltip {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -918,6 +916,8 @@ impl WidgetProperties for Tooltip {
             "text" => Ok(CapabilityValue::String(self.text().to_string())),
             "shown" => Ok(CapabilityValue::Bool(self.is_shown())),
             "wrap" => Ok(CapabilityValue::Bool(self.wrap())),
+            "background_color" => Ok(CapabilityValue::Color(self.background_color())),
+            "text_color" => Ok(CapabilityValue::Color(self.text_color())),
             _ => base_property_get(self, name),
         }
     }
@@ -936,12 +936,28 @@ impl WidgetProperties for Tooltip {
                 self.set_wrap(expect_bool(value)?);
                 Ok(())
             }
+            "background_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_background_color(color);
+                Ok(())
+            }
+            "text_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_text_color(color);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "shown", "wrap", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "shown", "wrap",  "background_color", "text_color",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `tooltip` publishes.

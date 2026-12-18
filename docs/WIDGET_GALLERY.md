@@ -21,12 +21,15 @@ existing links still resolve.
   [`docs/PRESENTATION_ONLY_CONTROLS.md`](PRESENTATION_ONLY_CONTROLS.md)
 - Snapshot assets: `snapshots/svg/`
 - Plot/chart controls live in [`crates/rust-widgets-plots`](../crates/rust-widgets-plots/README.md)
-  and register through `rust_widgets_plots::install`; the core registry covers 230 of the 241
-  `WidgetKind` variants, while the 11 kind-only plot entries (`Plot2D`, `PolarChart`, `Chart3D`,
-  `PlotFigure`, `ParasitePlot`, `ScaleSlider`, `RotaryWheel`, `Knob`, `Counter`, `Thermometer`,
-  and the migrated chart kinds) are constructed by that package.
+  and register through `rust_widgets_plots::install`. Tree-derived counts: the core registry
+  covers 232 of the 241 `WidgetKind` variants (232 canonical controls); the plots package
+  registers 29 controls (canonical names) using 24 distinct `WidgetKind` variants —
+  4 of those kinds are shared with the core registry and 20 are plot-only kinds. Of the 29 plot
+  controls, 23 have standalone dark/light snapshots and 6 are composition parts shown inside
+  their host scenes (`axis_picker`, `chart_crosshair`, `chart_reference_line`, `plot_legend`,
+  `scale_widget`, `scale_display`).
 - Regenerate with the full control set (the editor controls are independent features, so a
-  profile-only build would silently export fewer than all 230 cards):
+  profile-only build would silently export fewer than all 232 cards):
   `cargo run --no-default-features --features "desktop,code-editor,markdown-editor,builtin-languages" --example export_control_svgs`,
   then `python3 tools/generate_control_index.py`. Suite and plot control snapshots are regenerated
   with `cargo run --manifest-path crates/rust-widgets-suites/Cargo.toml --no-default-features --features "form,finance,maps,project,devtools,media-playback,webview" --example export_suite_svgs`

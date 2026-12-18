@@ -566,3 +566,29 @@ fn main() {
     event_loop.stop();
 }
 ```
+
+## Headless touch input
+
+Touch events are available when the `touch` feature is enabled (`desktop`, `tablet` and
+`mobile` profiles enable it). The same `EventHandler` path used by the platform is driven
+directly in tests and headless demos by sending `TouchBegin`/`TouchMove`/`TouchEnd`:
+
+```rust
+use rust_widgets::core::{Point, Rect};
+use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::widget::input_widgets::listbox::ListBox;
+
+let mut list = ListBox::new(Rect::new(0, 0, 200, 120));
+list.set_item_height(24.0);
+list.add_item("Alpha".to_string());
+list.add_item("Beta".to_string());
+list.handle_event(&Event::TouchBegin { pos: Point::new(20, 30), touch_id: 1 });
+assert_eq!(list.selected_indices(), &[1]);
+```
+
+The repository example `examples/touch_input.rs` runs this flow headlessly and prints the
+selected row plus the rendered SVG length:
+
+```bash
+cargo run --example touch_input --features touch
+```

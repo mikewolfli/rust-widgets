@@ -128,6 +128,21 @@ impl ValidationBubble {
         self.base.request_redraw();
     }
 
+    /// Replaces the message text while keeping the current severity.
+    ///
+    /// A non-empty message follows the same showing rule as `Snackbar::show`; an empty
+    /// message clears the bubble and hides it.
+    pub fn set_message(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        if message.is_empty() {
+            self.message.clear();
+            self.hide();
+            return;
+        }
+        let severity = self.severity;
+        self.show_message(&message, severity);
+    }
+
     /// The message being shown.
     pub fn message(&self) -> &str {
         &self.message
@@ -164,6 +179,15 @@ impl ValidationBubble {
     /// The host's available area, if one was supplied.
     pub fn viewport(&self) -> Option<Rect> {
         self.viewport
+    }
+
+    /// Shows or hides the bubble by a boolean, keeping the current message.
+    pub fn set_visible(&mut self, visible: bool) {
+        if visible {
+            self.show();
+        } else {
+            self.hide();
+        }
     }
 
     /// Shows the current message.
@@ -372,9 +396,7 @@ impl Widget for ValidationBubble {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -422,8 +444,7 @@ impl WidgetProperties for ValidationBubble {
         match name {
             "message" => {
                 let message = expect_string(value)?;
-                let severity = self.severity;
-                self.show_message(&message, severity);
+                self.set_message(message);
                 Ok(())
             }
             "severity" => {
@@ -456,11 +477,7 @@ impl WidgetProperties for ValidationBubble {
                 }
             },
             "visible" => {
-                if matches!(value, CapabilityValue::Bool(true)) {
-                    self.show();
-                } else {
-                    self.hide();
-                }
+                self.set_visible(matches!(value, CapabilityValue::Bool(true)));
                 Ok(())
             }
             _ => base_property_set(self, name, value),
@@ -482,6 +499,20 @@ impl WidgetProperties for ValidationBubble {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_message_and_visibility_setters_drive_the_minimal_contract() {
+        let mut bubble = ValidationBubble::new(Rect::new(0, 0, 160, 1));
+        bubble.set_message("required field");
+        assert!(bubble.is_visible());
+        assert_eq!(bubble.message(), "required field");
+        bubble.set_visible(false);
+        assert!(!bubble.is_visible());
+        bubble.set_visible(true);
+        assert!(bubble.is_visible());
+        bubble.set_message("");
+        assert!(!bubble.is_visible(), "an empty message clears the bubble");
+    }
 
     #[test]
     fn a_message_shows_and_reports_its_severity() {
@@ -575,5 +606,4 @@ mod tests {
         let svg = crate::widget::svg::render_to_svg(&mut bubble);
         assert!(svg.starts_with("<svg"));
     }
-
 }

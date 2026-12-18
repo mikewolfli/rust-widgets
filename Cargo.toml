@@ -58,6 +58,7 @@ include = [
     # tarball even though `Cargo.toml` announces it.
     "examples/view_counter.rs",
     "examples/view_adaptive.rs",
+    "examples/touch_input.rs",
     "examples/uat_screenshots.rs",
     "examples/paradigm_selection.rs",
     "examples/control_rendering_census.rs",
@@ -1227,6 +1228,12 @@ harness = false
 [[example]]
 name = "view_counter"
 path = "examples/view_counter.rs"
+
+# Headless touch-input demo (W25-104): delivers TouchBegin to a ListBox.
+[[example]]
+name = "touch_input"
+path = "examples/touch_input.rs"
+required-features = ["desktop", "touch"]
 
 # The adaptive counterpart: one view, three viewports, three different trees.
 #

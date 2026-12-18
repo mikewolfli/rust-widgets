@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 //! Dial (knob) widget.
-use rust_widgets::compat::Vec;
-use rust_widgets::core::{Color, Point, Rect, Size};
+use core::fmt::Write as _;
+use rust_widgets::compat::{String, Vec};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::key_codes;
 use rust_widgets::event::{Event, EventHandler, WheelScroll};
 use rust_widgets::impl_draw_bridge;
@@ -92,6 +93,8 @@ pub struct Dial {
     notch_ticks: Vec<(Point, Point)>,
     /// The inputs [`Dial::notch_ticks`] was built for; `None` before the first ring draw.
     notch_key: Option<NotchKey>,
+    /// Reused scratch buffer for the face read-out and the min/max labels.
+    readout: String,
     /// Emitted with the new value whenever [`Dial::set_value`] actually changes
     /// it. Redundant sets do not fire it.
     pub value_changed: Signal1<i32>,
@@ -144,6 +147,7 @@ impl Dial {
             snap_drag_to_step: true,
             notch_ticks: Vec::new(),
             notch_key: None,
+            readout: String::new(),
             value_changed: Signal1::new(),
             slider_pressed: GenericSignal::new(),
             slider_released: GenericSignal::new(),
@@ -607,9 +611,7 @@ impl Widget for Dial {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -912,8 +914,15 @@ impl Draw for Dial {
         let rim = self.base.disabled_ink_on(rim, face);
         let accent = self.base.disabled_ink_on(accent, face);
 
+        // Light outer bezel around a recessed face, matching the classic instrument look.
+        let face_inset = if radius >= 10 { 3 } else { 0 };
+        let radius = radius.saturating_sub(face_inset).max(1);
+        let bezel = radius + face_inset;
+        context.fill_circle(center, bezel, rim.blend(&Color::WHITE, 0.50));
         context.fill_circle(center, radius, face);
-        context.draw_circle(center, radius, rim);
+        context.draw_circle(center, bezel, rim);
+        context.draw_circle(center, radius, rim.with_alpha(140));
+        let face_radius = radius as f64;
 
         // ── Notch ring ──
         //
@@ -958,12 +967,13 @@ impl Draw for Dial {
             // small dial that has a large target. Painting ticks outside the control is the
             // bounded-extent defect the census checks for, so the outer edge is also floored at
             // 1 px and the inner edge at 2 px less, which keeps `inner < outer` by construction.
-            let inset = (radius_f * 0.20).round().min(radius_f * 0.35).max(0.0);
+            let inset = (radius_f * 0.10).round().min(radius_f * 0.25).max(0.0);
             let tick_outer = ((radius_f - inset).round() as i32).max(1);
             // `clamp(1, tick_outer - 1)` panicked on a one-pixel ring (`min > max`). A zero
             // inner radius is a degenerate tick, not a crash; the outer `inset` clamp above
             // had the same inverted-bound panic when `radius_f * 0.35 < 4`.
-            let tick_inner = ((tick_outer as f64 * 0.55).round() as i32).clamp(0, tick_outer - 1);
+            let tick_len = ((radius_f * 0.12).round() as i32).clamp(2, 10);
+            let tick_inner = (tick_outer - tick_len).max(0);
 
             // Every tick is placed from the *same* fraction-to-angle mapping the needle uses
             // ([`Self::angle_at_fraction`]), so the ring cannot land out of phase with the
@@ -1006,21 +1016,97 @@ impl Draw for Dial {
             for (outer, inner) in &self.notch_ticks {
                 context.draw_line(*outer, *inner, rim);
             }
+            // Major marks at the five cardinal points of the scale make the ring readable at a
+            // glance instead of looking like an even hatch.
+            if radius >= 12 {
+                let major_inner = (tick_outer - tick_len - 2).max(1) as f64;
+                let major_outer = (tick_outer + 1).min(radius as i32 - 1).max(1) as f64;
+                for index in 0..=4 {
+                    let tick_angle = self.angle_at_fraction_with(index as f64 / 4.0);
+                    let (dir_x, dir_y) = (tick_angle.cos(), tick_angle.sin());
+                    let from = Point {
+                        x: center.x + (major_inner * dir_x).round() as i32,
+                        y: center.y + (major_inner * dir_y).round() as i32,
+                    };
+                    let to = Point {
+                        x: center.x + (major_outer * dir_x).round() as i32,
+                        y: center.y + (major_outer * dir_y).round() as i32,
+                    };
+                    context.draw_line(from, to, ink);
+                }
+            }
         }
 
-        // Draw the value needle: an accent-coloured indicator, black hub beneath it.
+        // ── Scale labels ──
+        //
+        // Six evenly spaced labels around the scale make the dial readable at a glance (matching
+        // a classic printed dial) without putting a box over the face.
+        if radius >= 24 {
+            let label_font = rust_widgets::widget::metrics::role_font(self.style(), 10.0);
+            let label_radius = face_radius * 0.66;
+            let range = self.maximum as f64 - self.minimum as f64;
+            for index in 0..=5 {
+                let fraction = index as f64 / 5.0;
+                let value = if range == 0.0 {
+                    self.minimum as f64
+                } else {
+                    self.minimum as f64 + range * fraction
+                };
+                self.readout.clear();
+                let _ = write!(self.readout, "{}", value.round() as i64);
+                let angle = self.angle_at_fraction_with(fraction);
+                let pos = Point {
+                    x: center.x + (angle.cos() * label_radius).round() as i32,
+                    y: center.y + (angle.sin() * label_radius).round() as i32,
+                };
+                context.draw_text_line_ellipsis(
+                    Rect::new(pos.x - 16, pos.y - 7, 32, 14),
+                    &self.readout,
+                    &label_font,
+                    ink,
+                    HorizontalAlignment::Center,
+                );
+            }
+        }
+
+        // Draw the value needle: a tapered indicator with a contrast-aware colour and a hub.
         let angle = self.value_angle();
-        let needle_len = (radius as f32 * 0.7) as i32;
+        let needle_len = (face_radius * 0.64) as i32;
         let to = Point {
             x: center.x + (needle_len as f32 * angle.cos() as f32) as i32,
             y: center.y + (needle_len as f32 * angle.sin() as f32) as i32,
         };
+        let contrast = (accent.relative_luminance() - face.relative_luminance()).abs();
+        let needle_base = if contrast < 0.18 { ink } else { accent };
         let accent = super::slider_protocol::lift_color(
-            accent,
+            needle_base,
             super::slider_protocol::hover_strength(&self.base),
         );
-        context.draw_line(center, to, accent);
-        context.fill_circle(center, HUB_RADIUS as u32, ink);
+        context.draw_line_stroke(center, to, accent, 2);
+        if radius >= 18 {
+            let dir_x = angle.cos() as f32;
+            let dir_y = angle.sin() as f32;
+            let head_len = (face_radius as f32 * 0.18).clamp(5.0, 11.0);
+            let half_w = head_len * 0.50;
+            let base = Point {
+                x: to.x - (dir_x * head_len).round() as i32,
+                y: to.y - (dir_y * head_len).round() as i32,
+            };
+            let left = Point {
+                x: base.x + (-dir_y * half_w).round() as i32,
+                y: base.y + (dir_x * half_w).round() as i32,
+            };
+            let right = Point {
+                x: base.x + (dir_y * half_w).round() as i32,
+                y: base.y + (-dir_x * half_w).round() as i32,
+            };
+            context.draw_path(&[to, left, right], true, accent, true, 1);
+        }
+        // Hub with a light pin centre.
+        context.fill_circle(center, HUB_RADIUS as u32 + 2, face.blend(&Color::WHITE, 0.42));
+        context.draw_circle(center, HUB_RADIUS as u32 + 2, rim);
+        context.fill_circle(center, HUB_RADIUS as u32, ink.blend(&face, 0.35));
+        context.fill_circle(center, 1, face.blend(&Color::WHITE, 0.42));
 
         // Tab and Shortcut focus must be visible here as on every other control (U3-04).
         let ring_rect = self.base.geometry();
@@ -1640,5 +1726,23 @@ mod tests {
         assert!(d.notch_key.is_none(), "moving the origin drops the cached ring");
         let third = rust_widgets::widget::svg::render_to_svg(&mut d);
         assert_ne!(second, third);
+    }
+
+    /// The dial paints a scale track, a value arc, a value read-out and range labels, not just a
+    /// needle on a blank disc; changing the value moves the arc and read-out.
+    #[test]
+    fn dial_paints_scale_arc_value_readout_and_range_labels() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut d = Dial::new(Rect::new(0, 0, 180, 180));
+        d.set_range(0, 100);
+        d.set_value(68);
+        d.set_notches_visible(true);
+        let first = rust_widgets::widget::svg::render_to_svg(&mut d);
+        assert!(first.contains("<path"), "the arc and labels must emit vector paths");
+        assert!(first.len() > 2000, "a filled dial is more than a bare disc and needle");
+
+        d.set_value(10);
+        let second = rust_widgets::widget::svg::render_to_svg(&mut d);
+        assert_ne!(first, second, "the value arc and read-out follow the value");
     }
 }

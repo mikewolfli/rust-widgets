@@ -1708,9 +1708,7 @@ impl Widget for AdaptiveScaffold {
     fn accepts_wheel(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1770,6 +1768,9 @@ impl WidgetProperties for AdaptiveScaffold {
             "bottom_nav_style" => {
                 Ok(CapabilityValue::String(self.bottom_nav_style().token().to_string()))
             }
+            "action_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.action_text()))),
+            "selected_nav_index" => Ok(CapabilityValue::UInt(self.selected_nav_index() as u64)),
+            "show_back" => Ok(CapabilityValue::Bool(self.show_back())),
             _ => base_property_get(self, name),
         }
     }
@@ -1825,6 +1826,19 @@ impl WidgetProperties for AdaptiveScaffold {
                 self.set_bottom_nav_style(style);
                 Ok(())
             }
+            "action_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_action_text(&text);
+                Ok(())
+            }
+            "selected_nav_index" => {
+                self.set_selected_nav_index(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "show_back" => {
+                self.set_show_back(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1838,6 +1852,9 @@ impl WidgetProperties for AdaptiveScaffold {
             "page_transition",
             "show_bottom_nav",
             "bottom_nav_style",
+            "action_text",
+            "selected_nav_index",
+            "show_back",
             BASE_PROPERTY_NAMES
         ]
     }

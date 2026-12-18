@@ -1266,9 +1266,7 @@ impl Widget for Canvas {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1409,6 +1407,9 @@ impl WidgetProperties for Canvas {
                 ])))
             }
             "zoom_step" => Ok(CapabilityValue::Float(self.zoom_step() as f64)),
+            "command_limit" => Ok(CapabilityValue::UInt(self.command_limit() as u64)),
+            "pan_enabled" => Ok(CapabilityValue::Bool(self.is_pan_enabled())),
+            "zoom_enabled" => Ok(CapabilityValue::Bool(self.is_zoom_enabled())),
             _ => base_property_get(self, name),
         }
     }
@@ -1473,6 +1474,18 @@ impl WidgetProperties for Canvas {
                 self.set_zoom_step(step);
                 Ok(())
             }
+            "command_limit" => {
+                self.set_command_limit(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "pan_enabled" => {
+                self.set_pan_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "zoom_enabled" => {
+                self.set_zoom_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1490,6 +1503,9 @@ impl WidgetProperties for Canvas {
             "ruler_unit",
             "zoom_range",
             "zoom_step",
+            "command_limit",
+            "pan_enabled",
+            "zoom_enabled",
             BASE_PROPERTY_NAMES
         ]
     }

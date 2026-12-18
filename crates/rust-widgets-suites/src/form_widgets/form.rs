@@ -1779,7 +1779,10 @@ impl Form {
         context.fill_rounded_rect(rect, 4, ink.with_alpha(fill_alpha));
         context.draw_rounded_rect_stroke(rect, 4, ink.with_alpha(stroke_alpha), 1);
         let font = role_font(self.base.style(), 12.0);
-        context.draw_text_fitted_ellipsis(rect, label, &font, ink, HorizontalAlignment::Center);
+        // `draw_text_fitted_ellipsis` pins the glyph box to the top of its bounds, so a button
+        // label read as sitting above the centre line. Fit the line box inside the button first;
+        // the ellipsis path still handles a label wider than the button.
+        context.draw_text_line_ellipsis(rect, label, &font, ink, HorizontalAlignment::Center);
     }
 }
 
@@ -1881,9 +1884,7 @@ impl Widget for Form {
         }
     }
 
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     /// Reports the form's meaning: `Error` while any field carries a message.
     ///
@@ -2196,7 +2197,7 @@ impl Draw for Form {
                 TITLE_H,
             );
             let title_font = role_font(style, 14.0);
-            context.draw_text_fitted_ellipsis(
+            context.draw_text_line_ellipsis(
                 band,
                 &self.title,
                 &title_font,
@@ -2223,7 +2224,7 @@ impl Draw for Form {
                     if field.is_required() && !self.required_mark.is_empty() {
                         label.push_str(&self.required_mark);
                     }
-                    context.draw_text_fitted_ellipsis(
+                    context.draw_text_line_ellipsis(
                         layout.label,
                         &label,
                         &label_font,
@@ -2233,7 +2234,7 @@ impl Draw for Form {
                 }
                 if let Some(error) = field.error() {
                     if self.show_errors {
-                        context.draw_text_fitted_ellipsis(
+                        context.draw_text_line_ellipsis(
                             layout.error,
                             error,
                             &label_font,
@@ -2242,7 +2243,7 @@ impl Draw for Form {
                         );
                     }
                 } else if !field.help().is_empty() {
-                    context.draw_text_fitted_ellipsis(
+                    context.draw_text_line_ellipsis(
                         layout.error,
                         field.help(),
                         &label_font,

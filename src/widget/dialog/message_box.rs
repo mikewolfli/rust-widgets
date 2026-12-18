@@ -742,9 +742,7 @@ impl Widget for MessageBox {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -857,6 +855,7 @@ impl WidgetProperties for MessageBox {
             "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
             "informative_text" => Ok(CapabilityValue::String(self.informative_text.clone())),
             "detailed_text" => Ok(CapabilityValue::String(self.detailed_text.clone())),
+            "detailed_text_expanded" => Ok(CapabilityValue::Bool(self.is_detailed_text_expanded())),
             "check_box" => Ok(CapabilityValue::String(self.check_box_text.clone())),
             "check_box_checked" => Ok(CapabilityValue::Bool(self.check_box_checked)),
             "default_button" => Ok(match self.default_button {
@@ -903,6 +902,14 @@ impl WidgetProperties for MessageBox {
             }
             "detailed_text" => {
                 self.set_detailed_text(expect_string(value)?);
+                Ok(())
+            }
+            "detailed_text_expanded" => {
+                let expanded = expect_bool(value)?;
+                if expanded && self.detailed_text.is_empty() {
+                    return Err(CapabilityAccessError::OutOfRange);
+                }
+                self.set_detailed_text_expanded(expanded);
                 Ok(())
             }
             "check_box" => {
@@ -953,6 +960,7 @@ impl WidgetProperties for MessageBox {
             "modal",
             "informative_text",
             "detailed_text",
+            "detailed_text_expanded",
             "check_box",
             "check_box_checked",
             "default_button",

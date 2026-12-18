@@ -22,6 +22,11 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("presets", PropertyValueKind::StringList, true, true),
             PropertySchema::new("hue_degrees", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("recent_limit", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("show_buttons", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("hex_editing", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("recent_colors_enabled", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -47,6 +52,7 @@ macro_rules! impl_properties_dialog {
             // are read and written through the box's own accessors.
             PropertySchema::new("informative_text", PropertyValueKind::String, true, true),
             PropertySchema::new("detailed_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("detailed_text_expanded", PropertyValueKind::Bool, true, true),
             PropertySchema::new("check_box", PropertyValueKind::String, true, true),
             PropertySchema::new("check_box_checked", PropertyValueKind::Bool, true, true),
             // A standard-button token (for example `ok` or `cancel`), or `Null` for none; the
@@ -88,6 +94,17 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::enumerated("view_mode", true, true, &["list", "details"]),
             PropertySchema::new("sidebar_urls", PropertyValueKind::StringList, true, true),
+            PropertySchema::new("overwrite_confirmation", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("sort_direction", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("current_filter", PropertyValueKind::UInt, true, true),
+            // The configured filter list is part of the dialog's design state, so a document
+            // can spell it as records instead of only through `set_name_filters`.
+            PropertySchema::records(
+                "name_filters",
+                true,
+                true,
+                &crate::widget::dialog::file_dialog::FILE_FILTER_SCHEMA,
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -136,6 +153,9 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("double_step", PropertyValueKind::Float, true, true),
+            PropertySchema::new("line_count", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -161,6 +181,9 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_close", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("busy", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -198,6 +221,8 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("resizable", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("default_button", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -234,6 +259,9 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("sidebar_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("banner_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("watermark_color", PropertyValueKind::Color, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -244,6 +272,8 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cancel_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("confirm_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -262,6 +292,8 @@ macro_rules! impl_properties_dialog {
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("background_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("text_color", PropertyValueKind::Color, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]

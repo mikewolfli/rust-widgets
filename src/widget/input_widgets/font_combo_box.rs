@@ -1087,9 +1087,7 @@ impl Widget for FontComboBox {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1242,6 +1240,8 @@ impl WidgetProperties for FontComboBox {
                 Some(sample) => Ok(CapabilityValue::String(sample.to_string())),
                 None => Ok(CapabilityValue::Null),
             },
+            "mru_enabled" => Ok(CapabilityValue::Bool(self.mru_enabled())),
+            "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1289,6 +1289,14 @@ impl WidgetProperties for FontComboBox {
             }
             // Derived from the font list.
             "current_font_family" | "item_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "mru_enabled" => {
+                self.set_mru_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1306,6 +1314,8 @@ impl WidgetProperties for FontComboBox {
             "font_filters",
             "writing_system_filter",
             "sample_text",
+            "mru_enabled",
+            "scroll_offset",
             BASE_PROPERTY_NAMES
         ]
     }

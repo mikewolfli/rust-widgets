@@ -1758,9 +1758,7 @@ impl Widget for TabBar {
     fn accepts_wheel(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1862,6 +1860,9 @@ impl WidgetProperties for TabBar {
             "direction" => {
                 Ok(CapabilityValue::String(text_direction_to_str(self.direction()).to_string()))
             }
+            "auto_hide" => Ok(CapabilityValue::Bool(self.auto_hide())),
+            "expanding" => Ok(CapabilityValue::Bool(self.expanding())),
+            "scroll_buttons" => Ok(CapabilityValue::Bool(self.has_scroll_buttons())),
             _ => base_property_get(self, name),
         }
     }
@@ -1945,6 +1946,18 @@ impl WidgetProperties for TabBar {
                 Ok(())
             }
             "tab_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "auto_hide" => {
+                self.set_auto_hide(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "expanding" => {
+                self.set_expanding(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "scroll_buttons" => {
+                self.set_scroll_buttons(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1959,6 +1972,9 @@ impl WidgetProperties for TabBar {
             "tab_min_width",
             "tab_max_width",
             "direction",
+            "auto_hide",
+            "expanding",
+            "scroll_buttons",
             BASE_PROPERTY_NAMES
         ]
     }

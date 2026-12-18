@@ -418,9 +418,7 @@ impl Widget for DrumColumn {
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn size_hint(&self) -> Size {
         Size::new(80, self.row_height * self.visible_rows)
     }
@@ -662,6 +660,19 @@ impl WidgetProperties for DrumColumn {
             "items" => Ok(CapabilityValue::Tuple(
                 self.items.iter().map(|item| CapabilityValue::String(item.clone())).collect(),
             )),
+            "visible_rows" => Ok(CapabilityValue::UInt(self.visible_rows() as u64)),
+            "divider_color" => Ok(match self.divider_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
+            "highlight_color" => Ok(match self.highlight_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
+            "ink" => Ok(match self.ink() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -697,6 +708,43 @@ impl WidgetProperties for DrumColumn {
                 Ok(())
             }
             "item_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "visible_rows" => {
+                self.set_visible_rows(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "divider_color" => match value {
+                CapabilityValue::Null => {
+                    self.set_divider_color(None);
+                    Ok(())
+                }
+                CapabilityValue::Color(color) => {
+                    self.set_divider_color(Some(color));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
+            "highlight_color" => match value {
+                CapabilityValue::Null => {
+                    self.set_highlight_color(None);
+                    Ok(())
+                }
+                CapabilityValue::Color(color) => {
+                    self.set_highlight_color(Some(color));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
+            "ink" => match value {
+                CapabilityValue::Null => {
+                    self.set_ink(None);
+                    Ok(())
+                }
+                CapabilityValue::Color(color) => {
+                    self.set_ink(Some(color));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -708,6 +756,10 @@ impl WidgetProperties for DrumColumn {
             "item_count",
             "loop_wrap",
             "row_height",
+            "visible_rows",
+            "divider_color",
+            "highlight_color",
+            "ink",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -740,6 +792,34 @@ mod tests {
         column.set_selected_index(4);
         assert!(column.scroll_by(1));
         assert_eq!(column.selected_index(), 0);
+    }
+
+    #[test]
+    fn the_colour_properties_round_trip_and_clear() {
+        use crate::widget::capability::types::CapabilityValue;
+        use crate::widget::capability::WidgetProperties;
+
+        let mut column = column();
+        let divider = Color::rgb(1, 2, 3);
+        let highlight = Color::rgb(4, 5, 6);
+        let ink = Color::rgb(7, 8, 9);
+        column
+            .set("divider_color", CapabilityValue::Color(divider))
+            .unwrap();
+        column
+            .set("highlight_color", CapabilityValue::Color(highlight))
+            .unwrap();
+        column.set("ink", CapabilityValue::Color(ink)).unwrap();
+        assert_eq!(column.divider_color(), Some(divider));
+        assert_eq!(column.highlight_color(), Some(highlight));
+        assert_eq!(column.ink(), Some(ink));
+        assert_eq!(column.get("divider_color").unwrap(), CapabilityValue::Color(divider));
+        column.set("divider_color", CapabilityValue::Null).unwrap();
+        column.set("highlight_color", CapabilityValue::Null).unwrap();
+        column.set("ink", CapabilityValue::Null).unwrap();
+        assert_eq!(column.divider_color(), None);
+        assert_eq!(column.highlight_color(), None);
+        assert_eq!(column.ink(), None);
     }
 
     #[test]

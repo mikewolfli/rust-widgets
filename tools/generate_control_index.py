@@ -484,7 +484,8 @@ def main() -> int:
         f"以及 **2** 张图标雪碧图，核心目录磁盘合计 **{len(list(SNAPSHOTS.glob('*.svg')))}** 张 SVG。\n"
         "这些名字来自控件注册表（`factory.widget_names()`），每行是一个**规范名**（不含别名）。\n"
         f"快照名数多于 `WidgetKind` 的枚举数（**{widget_kind_count()}**），是因为多个控件可以共用一个 kind"
-        "（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。"
+        "（例如 `table` / `table_widget` / `data_grid` / `virtual_table` 共享 `WidgetKind::Table`，"
+        "`line_edit` / `password_edit` / `phone_input` / `email_input` 共享 `WidgetKind::LineEdit`），而不是因为别名。"
     )
     if suite_controls:
         out.append("")

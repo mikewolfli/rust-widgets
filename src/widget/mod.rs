@@ -561,7 +561,8 @@ pub use view_widgets::{
 #[cfg(full_widgets)]
 pub use special_widgets::{
     Breadcrumb, BreadcrumbSegment, Canvas, Chip, ChipItem, ColorPicker, CommandEntry,
-    CommandPalette, FreeformShapeWidget, GridWidget, NotificationCenter, NotificationItem,
+    CommandPalette, FreeformShapeWidget, GridCellContent, GridCellKind, GridWidget,
+    NotificationCenter, NotificationItem,
     NotificationLevel, SegmentItem, SegmentedControl, ShapeCanvas, SignaturePad, SignatureStroke,
     Snackbar, SplitAction, SplitButton, TimelineItem, TimelineWidget, Toast, ToastItem, ToastLevel,
     ToastStack,

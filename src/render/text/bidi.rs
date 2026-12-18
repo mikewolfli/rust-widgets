@@ -29,7 +29,18 @@
 //! direction is a property of the line's own content, which a control holding a label cannot
 //! know in advance, so it is resolved from the text here (UAX #9 P2/P3) rather than passed in.
 
-use crate::compat::{Rc, Vec};
+use crate::compat::{Rc, RefCell, Vec};
+
+thread_local! {
+    /// Reused visual-order buffer for the per-frame caret mapping paths.
+    ///
+    /// `caret_visual_advance_from_levels` and `caret_boundary_from_visual_advance` run
+    /// once per painted row; allocating a fresh permutation vector on every call was pure
+    /// per-frame churn for RTL rows. A re-entrant call that cannot borrow this buffer falls
+    /// back to a local vector, so correctness never depends on the borrow succeeding.
+    #[allow(clippy::missing_const_for_thread_local)]
+    static VISUAL_ORDER_SCRATCH: RefCell<Vec<usize>> = RefCell::new(Vec::new());
+}
 
 /// The per-row tables a caret/selection mapping needs.
 ///
@@ -104,9 +115,20 @@ pub fn levels_for(text: &str, clusters: &[(usize, usize)]) -> Vec<u8> {
 ///
 /// `Some(order)` is always a permutation of `0..levels.len()`.
 pub fn visual_order_from_levels(levels: &[u8]) -> Option<Vec<usize>> {
+    let mut order = Vec::new();
+    visual_order_into(levels, &mut order)?;
+    Some(order)
+}
+
+/// Writes the visual permutation into `order`, returning `None` for an all-even level list.
+///
+/// The caller-owned buffer is cleared only on the reordering path, so an LTR line pays no
+/// allocation and leaves ``order`` untouched.
+fn visual_order_into(levels: &[u8], order: &mut Vec<usize>) -> Option<()> {
     let highest = levels.iter().copied().max().unwrap_or(0);
     let lowest_odd = levels.iter().copied().filter(|level| level % 2 == 1).min()?;
-    let mut order: Vec<usize> = (0..levels.len()).collect();
+    order.clear();
+    order.extend(0..levels.len());
 
     // UAX #9 L2, applied to the permutation instead of to the string: from the highest level
     // present down to the lowest *odd* level, reverse every contiguous span at or above that
@@ -126,7 +148,31 @@ pub fn visual_order_from_levels(levels: &[u8]) -> Option<Vec<usize>> {
             order[start..i].reverse();
         }
     }
-    Some(order)
+    Some(())
+}
+
+/// Runs `f` with the visual order of `levels`, reusing the thread-local scratch buffer.
+fn with_visual_order<R>(levels: &[u8], f: impl FnOnce(&[usize]) -> R) -> Option<R> {
+    let mut f = Some(f);
+    let mut computed: Option<Option<R>> = None;
+    let _ = VISUAL_ORDER_SCRATCH.try_with(|cell| {
+        if let Ok(mut order) = cell.try_borrow_mut() {
+            if visual_order_into(levels, &mut order).is_some() {
+                if let Some(f) = f.take() {
+                    computed = Some(Some(f(&order)));
+                }
+            } else {
+                computed = Some(None);
+            }
+        }
+    });
+    if let Some(result) = computed {
+        return result;
+    }
+    let mut order = Vec::new();
+    visual_order_into(levels, &mut order)?;
+    let f = f.take()?;
+    Some(f(&order))
 }
 
 /// Whether `text` contains a character that can make a line right-to-left.
@@ -196,28 +242,34 @@ pub fn caret_visual_advance_from_levels(
     if n == 0 || levels.len() != n || advances.len() != n {
         return None;
     }
-    let order = visual_order_from_levels(levels)?;
-    // Visual start of every cluster's box, indexed by the cluster's *logical* index.
-    let mut start = crate::compat::vec![0.0f32; n];
-    let mut pen = 0.0f32;
-    for &logical in &order {
-        start[logical] = pen;
-        pen += advances[logical];
-    }
     // The boundary index: how many clusters lie entirely before the caret.
     let k = clusters.partition_point(|&(cluster_start, _)| cluster_start < caret_byte);
-    Some(if k < n {
-        if levels[k] % 2 == 1 {
-            start[k] + advances[k]
-        } else {
-            start[k]
+    let last = n - 1;
+    with_visual_order(levels, |order| {
+        // Only the two boundary clusters need their visual start; tracking those in one
+        // pass avoids allocating a per-cluster scratch vector on every painted row.
+        let mut pen = 0.0f32;
+        let mut start_k = 0.0f32;
+        let mut start_last = 0.0f32;
+        for &logical in order {
+            if logical == k {
+                start_k = pen;
+            }
+            if logical == last {
+                start_last = pen;
+            }
+            pen += advances[logical];
         }
-    } else {
-        let last = n - 1;
-        if levels[last] % 2 == 1 {
-            start[last]
+        if k < n {
+            if levels[k] % 2 == 1 {
+                start_k + advances[k]
+            } else {
+                start_k
+            }
+        } else if levels[last] % 2 == 1 {
+            start_last
         } else {
-            start[last] + advances[last]
+            start_last + advances[last]
         }
     })
 }
@@ -238,35 +290,37 @@ pub fn caret_boundary_from_visual_advance(
     if n == 0 || levels.len() != n || advances.len() != n {
         return None;
     }
-    let order = visual_order_from_levels(levels)?;
-    let total: f32 = advances.iter().sum();
-    if x <= 0.0 {
-        // The visual left edge belongs to logical boundary 0 in an LTR run and to the end of the
-        // run in an RTL one, because the first logical cluster is painted rightmost.
-        return Some(if levels[order[0]] % 2 == 1 { n } else { 0 });
-    }
-    if x >= total {
-        let last_visual = order[n - 1];
-        return Some(if levels[last_visual] % 2 == 1 { 0 } else { n });
-    }
-    let mut pen = 0.0f32;
-    for &logical in &order {
-        let next = pen + advances[logical];
-        if x < next {
-            let nearer_left = (x - pen) <= (next - x);
-            let odd = levels[logical] % 2 == 1;
-            // The forward rule maps an odd cluster's *right* edge to boundary `logical` and its
-            // left edge to `logical + 1`; an even cluster is the other way round.
-            return Some(match (odd, nearer_left) {
-                (true, true) => logical + 1,
-                (true, false) => logical,
-                (false, true) => logical,
-                (false, false) => logical + 1,
-            });
+    with_visual_order(levels, |order| {
+        let total: f32 = advances.iter().sum();
+        if x <= 0.0 {
+            // The visual left edge belongs to logical boundary 0 in an LTR run and to the end of the
+            // run in an RTL one, because the first logical cluster is painted rightmost.
+            return Some(if levels[order[0]] % 2 == 1 { n } else { 0 });
         }
-        pen = next;
-    }
-    Some(n)
+        if x >= total {
+            let last_visual = order[n - 1];
+            return Some(if levels[last_visual] % 2 == 1 { 0 } else { n });
+        }
+        let mut pen = 0.0f32;
+        for &logical in order {
+            let next = pen + advances[logical];
+            if x < next {
+                let nearer_left = (x - pen) <= (next - x);
+                let odd = levels[logical] % 2 == 1;
+                // The forward rule maps an odd cluster's *right* edge to boundary `logical` and its
+                // left edge to `logical + 1`; an even cluster is the other way round.
+                return Some(match (odd, nearer_left) {
+                    (true, true) => logical + 1,
+                    (true, false) => logical,
+                    (false, true) => logical,
+                    (false, false) => logical + 1,
+                });
+            }
+            pen = next;
+        }
+        Some(n)
+    })
+    .flatten()
 }
 
 #[cfg(test)]

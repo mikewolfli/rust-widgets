@@ -566,9 +566,7 @@ impl Widget for ProgressCircle {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -630,6 +628,8 @@ impl WidgetProperties for ProgressCircle {
             "center_text_format" => {
                 Ok(CapabilityValue::String(self.center_text_format().to_string()))
             }
+            "stroke_width" => Ok(CapabilityValue::Float(self.stroke_width() as f64)),
+            "track_color" => Ok(CapabilityValue::Color(self.track_color())),
             _ => base_property_get(self, name),
         }
     }
@@ -674,6 +674,18 @@ impl WidgetProperties for ProgressCircle {
                 self.set_center_text_format(expect_string(value)?);
                 Ok(())
             }
+            "stroke_width" => {
+                self.set_stroke_width(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "track_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_track_color(color);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -687,6 +699,8 @@ impl WidgetProperties for ProgressCircle {
             "indeterminate",
             "show_center_text",
             "center_text_format",
+            "stroke_width",
+            "track_color",
             BASE_PROPERTY_NAMES
         ]
     }

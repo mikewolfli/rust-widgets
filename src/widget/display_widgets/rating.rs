@@ -440,9 +440,7 @@ impl Widget for Rating {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -519,6 +517,9 @@ impl WidgetProperties for Rating {
             // "3 of 5" — the announcement text, derived once here so a screen reader, a tooltip and a
             // snapshot all say the same thing.
             "display_text" => Ok(CapabilityValue::String(self.display_text())),
+            "max_rating" => Ok(CapabilityValue::UInt(self.max_rating() as u64)),
+            "rating" => Ok(CapabilityValue::UInt(self.rating() as u64)),
+            "rating_exact" => Ok(CapabilityValue::Float(self.rating_exact() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -552,6 +553,18 @@ impl WidgetProperties for Rating {
             // Derived from `value` and `max`, so writing either would be a second way to say the same
             // thing — and one of the two would be able to disagree.
             "fill" | "display_text" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "max_rating" => {
+                self.set_max_rating(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "rating" => {
+                self.set_rating(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "rating_exact" => {
+                self.set_rating_exact(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -565,6 +578,9 @@ impl WidgetProperties for Rating {
             "read_only",
             "fill",
             "display_text",
+            "max_rating",
+            "rating",
+            "rating_exact",
             BASE_PROPERTY_NAMES
         ]
     }

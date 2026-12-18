@@ -90,7 +90,7 @@
 | `media_widgets/` | 2 | animated_image, hero_animation |
 | `menu_toolbar/` | 9 | action, context_menu, dropdown_menu, menu, menu_bar, menu_button, status_bar, tool_bar, tool_button |
 | `overlay_widgets/` | 5 | banner, fab, refresh_control, splash_screen, swipe_to_dismiss |
-| `view_widgets/` | 15 | data_grid, data_view, grid_table, grid_view_header, image_gallery, list_view, properties_panel, property_grid, query_builder, table, table_widget, tree_table, tree_view, virtual_list, virtual_table |
+| `view_widgets/` | 17 | column_chooser, data_grid, data_view, grid_find_bar, grid_table, grid_view_header, image_gallery, list_view, properties_panel, property_grid, query_builder, table, table_widget, tree_table, tree_view, virtual_list, virtual_table |
 | `special_widgets/` | 22 | breadcrumb, canvas, chip, chip_input, code_editor, color_picker, command_palette, find_bar, freeform_shape, grid, markdown_editor, markdown_outline_panel, markdown_toolbar, notification_center, segmented_control, shape_canvas, signature_pad, snackbar, split_button, timeline_widget, toast, toast_stack |
 | `advanced_widgets/` | 9 | calendar, date_edit, date_time_edit, key_sequence_editor, pie_menu, ribbon_bar, tab_bar, time_edit, time_picker |
 | `cupertino/` | 8 | cupertino_alert_dialog, cupertino_date_picker, cupertino_navigation_bar, cupertino_segmented_control, cupertino_slider, cupertino_switch, material_navigation_rail, material_snackbar |
@@ -342,7 +342,7 @@ Axis 3: Capabilities (arbitrary composition)
 ### 6.1 Plots suite (`crates/rust-widgets-plots`, 24 distinct kinds)
 
 The plotting suite installs into the same factory through `rust_widgets_plots::install`. Its
-capability table registers 35 canonical controls (chart, item, companion, meter, container and 3D
+capability table registers 29 canonical controls (chart, item, companion, meter, container and 3D
 groups) using these 24 distinct `WidgetKind` variants; shared kinds list every control that borrows
 them so an agent can follow a kind to its control without leaving the map.
 
@@ -408,7 +408,7 @@ Rust API → extern "C" (C ABI)
 
 | Category | Count |
 |----------|-------|
-| Rust source files | 1,005 |
+| Rust source files | 1,006 |
 | Widget kinds (`WidgetKind` variants) | 241 |
 | Layout managers | 15 |
 | Platform backends | 12 |

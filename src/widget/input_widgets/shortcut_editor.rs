@@ -854,9 +854,7 @@ impl Widget for ShortcutEditor {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -946,6 +944,7 @@ impl WidgetProperties for ShortcutEditor {
             "empty" => Ok(CapabilityValue::Bool(self.is_empty())),
             "can_undo" => Ok(CapabilityValue::Bool(self.can_undo())),
             "can_redo" => Ok(CapabilityValue::Bool(self.can_redo())),
+            "blur_commit" => Ok(CapabilityValue::Bool(self.blur_commit())),
             _ => base_property_get(self, name),
         }
     }
@@ -961,6 +960,10 @@ impl WidgetProperties for ShortcutEditor {
             // writing one would be a second way to say something the control already answers.
             "shortcut_count" | "visible_count" | "category_count" | "categories" | "empty"
             | "can_undo" | "can_redo" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "blur_commit" => {
+                self.set_blur_commit(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -977,6 +980,7 @@ impl WidgetProperties for ShortcutEditor {
             "empty",
             "can_undo",
             "can_redo",
+            "blur_commit",
             BASE_PROPERTY_NAMES
         ]
     }

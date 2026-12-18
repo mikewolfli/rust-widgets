@@ -1339,7 +1339,7 @@ fn slider_setters_are_visible_as_commands() {
         );
     }
     // A setter with no schema property stays unpublished rather than inventing one.
-    for absent in ["set_range", "set_link_mode", "set_track_highlight"] {
+    for absent in ["set_range", "set_link_mode"] {
         assert!(
             !capability.commands.contains(&absent),
             "`{absent}` has no property carrier and must not be published"
@@ -1761,8 +1761,7 @@ fn presentation_only_controls_are_the_declared_set() {
     ];
     // Presentation-only controls whose interaction is a gesture the control owns rather than a
     // method a document could call: a history list, an avatar, a fixed-size box, a padding box.
-    let expected_without_commands =
-        ["color_history", "group_avatar", "intrinsic_width", "padding", "sized_box"];
+    let expected_without_commands = ["intrinsic_width", "padding", "sized_box"];
 
     assert_eq!(
         without_events, expected_without_events,

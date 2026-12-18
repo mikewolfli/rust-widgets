@@ -251,6 +251,9 @@ impl GestureRegistry {
             self.engines.remove(&target);
             return None;
         }
+        if !event_needs_gesture_engine(event) {
+            return None;
+        }
         let entry = self.engines.entry(target).or_insert_with(|| GestureEngineEntry {
             engine: GestureEngine::new(),
             last_active_ms: now_ms,
@@ -277,6 +280,28 @@ impl GestureRegistry {
     fn len(&self) -> usize {
         self.engines.len()
     }
+}
+
+/// Whether `event` is an input the gesture chain can act on.
+///
+/// Non-gesture traffic (paint, wheel, key, focus, custom application events) is routed to
+/// the same targets on every frame; constructing an eleven-recogniser engine for those
+/// targets is pure overhead. The engine is created only when the first gesture-capable
+/// event arrives, so a target that never sees touch or pointer input never allocates one.
+#[cfg(all(feature = "touch", not(alloc_frugal)))]
+fn event_needs_gesture_engine(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::TouchBegin { .. }
+            | Event::TouchEnd { .. }
+            | Event::TouchMove { .. }
+            | Event::MousePress { .. }
+            | Event::MouseRelease { .. }
+            | Event::MouseMove { .. }
+            | Event::Tap { .. }
+            | Event::DoubleTap { .. }
+            | Event::Timer { .. }
+    )
 }
 
 /// Canonical event name for animation frame requests.
@@ -1950,6 +1975,17 @@ mod tests {
         assert!(feeds_the_gesture_engine(&Event::mouse_press(1, 1, 1)));
         assert!(feeds_the_gesture_engine(&Event::mouse_release(1, 1, 1, 0)));
         assert!(feeds_the_gesture_engine(&Event::MouseMove { pos: Point::new(1, 1) }));
+    }
+
+    /// W25-02: non-gesture traffic must not construct an eleven-recogniser engine per target.
+    #[test]
+    #[cfg(all(feature = "touch", not(alloc_frugal)))]
+    fn non_gesture_events_do_not_construct_an_engine() {
+        let mut registry = GestureRegistry::new();
+        assert!(registry.process(1, &Event::Paint, 0).is_none());
+        assert_eq!(registry.len(), 0, "a paint event must not allocate a gesture engine");
+        assert!(registry.process(1, &Event::touch_begin(1, 1, 7), 0).is_none());
+        assert_eq!(registry.len(), 1, "the first gesture event constructs the engine");
     }
 
     /// RW-95: a mouse press/drag/release reaches the recognisers as the touch stream they

@@ -673,9 +673,7 @@ impl Widget for Accordion {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

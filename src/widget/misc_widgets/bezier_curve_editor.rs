@@ -876,9 +876,7 @@ impl Widget for BezierCurveEditor {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -930,6 +928,9 @@ impl WidgetProperties for BezierCurveEditor {
             // not observe (or restore) the curve the control exists to edit.
             "segments" => Ok(CapabilityValue::UInt(self.segment_count() as u64)),
             "curve_points" => Ok(CapabilityValue::String(self.curve_points_token())),
+            "grid_size" => Ok(CapabilityValue::Float(self.grid_size() as f64)),
+            "show_grid" => Ok(CapabilityValue::Bool(self.show_grid())),
+            "symmetric_handles" => Ok(CapabilityValue::Bool(self.symmetric_handles())),
             _ => base_property_get(self, name),
         }
     }
@@ -945,12 +946,24 @@ impl WidgetProperties for BezierCurveEditor {
                 let token = crate::widget::capability::coercion::expect_string(value)?;
                 self.set_curve_points_token(&token)
             }
+            "grid_size" => {
+                self.set_grid_size(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "show_grid" => {
+                self.set_show_grid(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "symmetric_handles" => {
+                self.set_symmetric_handles(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["snap_to_grid", "segments", "curve_points", BASE_PROPERTY_NAMES]
+        property_names_of!["snap_to_grid", "segments", "curve_points",  "grid_size", "show_grid", "symmetric_handles",BASE_PROPERTY_NAMES]
     }
 }
 

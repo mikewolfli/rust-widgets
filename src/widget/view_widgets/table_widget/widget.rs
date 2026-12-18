@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Table widget.
-use crate::core::Color;
-use crate::core::Rect;
+use crate::core::{Color, Point, Rect};
 use crate::event::WheelScroll;
 use crate::render::RenderContext;
 use crate::signal::{ConnectionScope, GenericSignal, Signal1};
@@ -1549,9 +1548,7 @@ impl Widget for TableWidget {
     ) -> Option<&mut dyn crate::widget::container_widgets::ScrollableRows> {
         Some(self)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

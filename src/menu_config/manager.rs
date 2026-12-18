@@ -63,7 +63,7 @@ pub fn set_enabled(enabled: bool) {
     init();
     let mut slot = lock(&GLOBAL_MENU_CONFIG);
     if let Some(manager) = slot.as_mut() {
-        manager.config_mut().set_enabled(enabled);
+        manager.set_enabled(enabled);
     }
 }
 
@@ -103,14 +103,6 @@ impl MenuConfigManager {
     /// Gets mutable access to configuration.
     pub fn config_mut(&mut self) -> &mut MenuConfig {
         &mut self.config
-    }
-    /// Enables or disables automatic adjustment based on hardware changes.
-    pub fn set_auto_adjust(&mut self, enabled: bool) {
-        self.auto_adjust = enabled;
-    }
-    /// Returns true if auto-adjustment is enabled.
-    pub fn auto_adjust(&self) -> bool {
-        self.auto_adjust
     }
     /// Re-detects hardware and updates configuration if auto-adjust is enabled.
     pub fn refresh_hardware_detection(&mut self) {

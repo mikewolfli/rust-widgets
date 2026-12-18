@@ -721,3 +721,27 @@ These scenes are rendered through the composed plot models (axes, ticks, grid, l
 ![scene_multi_axes](../images/scene_multi_axes.svg)
 ![scene_dials_compass](../images/scene_dials_compass.svg)
 ![scene_interaction](../images/scene_interaction.svg)
+
+## Zoom-stack rollback
+
+`PlotInteractions` records view ranges on a `ZoomStackTool`, so right-click or
+Backspace rolls back to a previous zoom/pan view. The stack is bounded and emits
+`view_rolled` after a successful pop.
+
+```rust
+use rust_widgets_plots::base::Interval;
+use rust_widgets_plots::interact::ZoomStackTool;
+
+let mut stack = ZoomStackTool::new().with_max_depth(8);
+let view = (Interval::new(0.0, 10.0), Interval::new(-1.0, 1.0));
+stack.push(view);
+assert_eq!(stack.depth(), 1);
+let previous = stack.pop();
+assert_eq!(previous, Some(view));
+assert!(stack.is_empty());
+```
+
+Attach a configured stack to the interaction machine with
+`PlotInteractions::with_zoom_stack` (or replace it later with
+`PlotInteractions::set_zoom_stack`), and read the active stack through
+`PlotInteractions::zoom_stack`.

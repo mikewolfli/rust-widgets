@@ -12,7 +12,7 @@
 | Item | Value | Derivation |
 |---|---|---|
 | `WidgetKind` variants | 241 | `pub enum WidgetKind` in `src/widget/kind.rs` |
-| Registered controls (canonical names) | 230 | `canonical_name:` rows in `src/widget/capability/properties/` |
+| Registered controls (canonical names) | 232 | `canonical_name:` rows in `src/widget/capability/properties/` |
 | Alias names | 189 | `aliases: &[...]` rows in the same tables |
 | Families | 17 | directories under `src/widget/` that own a control |
 
@@ -44,7 +44,7 @@ kinds that package constructs). `docs/WIDGET_GALLERY.md` records the kind split 
 | `media_widgets/` | 2 | animated_image, hero_animation |
 | `menu_toolbar/` | 9 | action, context_menu, dropdown_menu, menu, menu_bar, menu_button, status_bar, tool_bar, tool_button |
 | `overlay_widgets/` | 5 | banner, fab, refresh_control, splash_screen, swipe_to_dismiss |
-| `view_widgets/` | 15 | data_grid, data_view, grid_table, grid_view_header, image_gallery, list_view, properties_panel, property_grid, query_builder, table, table_widget, tree_table, tree_view, virtual_list, virtual_table |
+| `view_widgets/` | 17 | column_chooser, data_grid, data_view, grid_find_bar, grid_table, grid_view_header, image_gallery, list_view, properties_panel, property_grid, query_builder, table, table_widget, tree_table, tree_view, virtual_list, virtual_table |
 | `special_widgets/` | 22 | breadcrumb, canvas, chip, chip_input, code_editor, color_picker, command_palette, find_bar, freeform_shape, grid, markdown_editor, markdown_outline_panel, markdown_toolbar, notification_center, segmented_control, shape_canvas, signature_pad, snackbar, split_button, timeline_widget, toast, toast_stack |
 | `advanced_widgets/` | 9 | calendar, date_edit, date_time_edit, key_sequence_editor, pie_menu, ribbon_bar, tab_bar, time_edit, time_picker |
 | `cupertino/` | 8 | cupertino_alert_dialog, cupertino_date_picker, cupertino_navigation_bar, cupertino_segmented_control, cupertino_slider, cupertino_switch, material_navigation_rail, material_snackbar |

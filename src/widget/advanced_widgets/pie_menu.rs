@@ -1394,9 +1394,7 @@ impl Widget for PieMenu {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1488,6 +1486,9 @@ impl WidgetProperties for PieMenu {
             "radius" => Ok(CapabilityValue::Float(self.radius() as f64)),
             "inner_radius" => Ok(CapabilityValue::Float(self.inner_radius() as f64)),
             "current_index" => Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64)),
+            "animation_progress" => Ok(CapabilityValue::Float(self.animation_progress() as f64)),
+            "hover_color" => Ok(CapabilityValue::Color(self.hover_color())),
+            "text_color" => Ok(CapabilityValue::Color(self.text_color())),
             _ => base_property_get(self, name),
         }
     }
@@ -1555,6 +1556,26 @@ impl WidgetProperties for PieMenu {
                 self.base.request_redraw();
                 Ok(())
             }
+            "animation_progress" => {
+                self.set_animation_progress(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "hover_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_hover_color(color);
+                Ok(())
+            }
+            "text_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_text_color(color);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1566,6 +1587,9 @@ impl WidgetProperties for PieMenu {
             "radius",
             "inner_radius",
             "current_index",
+            "animation_progress",
+            "hover_color",
+            "text_color",
             BASE_PROPERTY_NAMES
         ]
     }

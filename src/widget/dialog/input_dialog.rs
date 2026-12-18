@@ -664,9 +664,7 @@ impl Widget for InputDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -755,6 +753,9 @@ impl WidgetProperties for InputDialog {
             "int_step" => Ok(CapabilityValue::Int(self.int_step())),
             "current_item" => Ok(CapabilityValue::UInt(self.current_item() as u64)),
             "dropdown_open" => Ok(CapabilityValue::Bool(self.is_dropdown_open())),
+            "double_step" => Ok(CapabilityValue::Float(self.double_step() as f64)),
+            "line_count" => Ok(CapabilityValue::UInt(self.line_count() as u64)),
+            "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
             _ => base_property_get(self, name),
         }
     }
@@ -826,6 +827,18 @@ impl WidgetProperties for InputDialog {
                 self.set_dropdown_open(expect_bool(value)?);
                 Ok(())
             }
+            "double_step" => {
+                self.set_double_step(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
+            "line_count" => {
+                self.set_line_count(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "modal" => {
+                self.set_modal(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -841,6 +854,9 @@ impl WidgetProperties for InputDialog {
             "int_step",
             "current_item",
             "dropdown_open",
+            "double_step",
+            "line_count",
+            "modal",
             BASE_PROPERTY_NAMES
         ]
     }

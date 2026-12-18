@@ -32,6 +32,12 @@ pub struct SoftwareSurface {
     /// stacks stay the same height and a `PopClip` always releases exactly one of each. A `Some`
     /// entry carries the path's coverage mask and the backdrop it must restore on pop.
     pub(crate) path_clips: Vec<Option<PathClip>>,
+    /// Popped path-clip buffers kept for the next rounded clip.
+    ///
+    /// A rounded clip's coverage mask and backdrop were allocated fresh on every push because
+    /// `pop_clip` dropped the `PathClip`; the next frame's clip reallocated both buffers. Keeping
+    /// the two `Vec`s (and their capacity) makes a steady-state rounded clip allocation-free.
+    pub(crate) path_clip_pool: Vec<PathClip>,
     /// The blend mode the next pixel write composites through.
     ///
     /// Set by [`SoftwareSurface::set_blend_mode`] (driven by

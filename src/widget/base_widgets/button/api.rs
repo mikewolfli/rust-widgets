@@ -1470,9 +1470,7 @@ impl Widget for Button {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1691,6 +1689,8 @@ impl WidgetProperties for Button {
                 Some(color) => CapabilityValue::Color(color),
                 None => CapabilityValue::Null,
             }),
+            #[cfg(full_widgets)]
+            "popup_delay_ms" => Ok(CapabilityValue::UInt(self.popup_delay_ms() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1806,6 +1806,11 @@ impl WidgetProperties for Button {
                 }
                 Ok(())
             }
+            #[cfg(full_widgets)]
+            "popup_delay_ms" => {
+                self.set_popup_delay_ms(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1844,6 +1849,7 @@ impl WidgetProperties for Button {
             "auto_repeat_interval",
             "menu_open",
             "menu_item_count",
+            "popup_delay_ms",
             BASE_PROPERTY_NAMES
         ];
         #[cfg(not(full_widgets))]

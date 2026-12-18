@@ -198,6 +198,8 @@ impl WidgetProperties for Menu {
             }
             "show_heading" => Ok(CapabilityValue::Bool(self.shows_heading())),
             "column_count" => Ok(CapabilityValue::UInt(self.columns() as u64)),
+            "show_mnemonics" => Ok(CapabilityValue::Bool(self.shows_mnemonics())),
+            "tearoff" => Ok(CapabilityValue::Bool(self.tears_off())),
             _ => base_property_get(self, name),
         }
     }
@@ -247,6 +249,14 @@ impl WidgetProperties for Menu {
                 }
                 Ok(())
             }
+            "show_mnemonics" => {
+                self.set_show_mnemonics(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "tearoff" => {
+                self.set_tearoff(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -261,6 +271,8 @@ impl WidgetProperties for Menu {
             "direction",
             "show_heading",
             "column_count",
+            "show_mnemonics",
+            "tearoff",
             BASE_PROPERTY_NAMES
         ]
     }

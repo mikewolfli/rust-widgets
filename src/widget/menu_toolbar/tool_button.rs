@@ -852,9 +852,7 @@ impl Widget for ToolButton {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -963,6 +961,8 @@ impl WidgetProperties for ToolButton {
                 Some(color) => CapabilityValue::Color(color),
                 None => CapabilityValue::Null,
             }),
+            "auto_raise" => Ok(CapabilityValue::Bool(self.auto_raise())),
+            "checkable" => Ok(CapabilityValue::Bool(self.is_checkable())),
             _ => base_property_get(self, name),
         }
     }
@@ -998,6 +998,14 @@ impl WidgetProperties for ToolButton {
                 }
                 Ok(())
             }
+            "auto_raise" => {
+                self.set_auto_raise(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "checkable" => {
+                self.set_checkable(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1011,7 +1019,7 @@ impl WidgetProperties for ToolButton {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "checked", "icon_source", "icon_tint", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "checked", "icon_source", "icon_tint",  "auto_raise", "checkable",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `tool_button` publishes.

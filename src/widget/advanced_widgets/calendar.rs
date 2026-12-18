@@ -1705,9 +1705,7 @@ impl Widget for Calendar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1839,6 +1837,9 @@ impl WidgetProperties for Calendar {
                 Ok(CapabilityValue::Bool(self.is_vertical_header_visible()))
             }
             "date_format" => Ok(CapabilityValue::String(self.date_format().to_string())),
+            "dropdown_navigation" => Ok(CapabilityValue::Bool(self.is_dropdown_navigation_enabled())),
+            "page_animation" => Ok(CapabilityValue::Bool(self.is_page_animation_enabled())),
+            "today_button_visible" => Ok(CapabilityValue::Bool(self.is_today_button_visible())),
             _ => base_property_get(self, name),
         }
     }
@@ -1905,6 +1906,18 @@ impl WidgetProperties for Calendar {
                 self.set_date_format(expect_string(value)?);
                 Ok(())
             }
+            "dropdown_navigation" => {
+                self.set_dropdown_navigation(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "page_animation" => {
+                self.set_page_animation(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "today_button_visible" => {
+                self.set_today_button_visible(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1923,6 +1936,9 @@ impl WidgetProperties for Calendar {
             "horizontal_header_visible",
             "vertical_header_visible",
             "date_format",
+            "dropdown_navigation",
+            "page_animation",
+            "today_button_visible",
             BASE_PROPERTY_NAMES
         ]
     }

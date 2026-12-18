@@ -2289,9 +2289,7 @@ impl Widget for ToolBar {
     fn children_clip(&self) -> Option<Rect> {
         Some(self.band_rect())
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -2402,6 +2400,9 @@ impl WidgetProperties for ToolBar {
             "floatable" => Ok(CapabilityValue::Bool(self.is_floatable())),
             "movable" => Ok(CapabilityValue::Bool(self.is_movable())),
             "item_count" => Ok(CapabilityValue::UInt(self.items().len() as u64)),
+            "collapsed" => Ok(CapabilityValue::Bool(self.is_collapsed())),
+            "editable" => Ok(CapabilityValue::Bool(self.is_editable())),
+            "top_level" => Ok(CapabilityValue::Bool(self.is_top_level())),
             _ => base_property_get(self, name),
         }
     }
@@ -2454,6 +2455,18 @@ impl WidgetProperties for ToolBar {
                 }
                 Ok(())
             }
+            "collapsed" => {
+                self.set_collapsed(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "editable" => {
+                self.set_editable(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "top_level" => {
+                self.set_top_level(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2466,6 +2479,9 @@ impl WidgetProperties for ToolBar {
             "movable",
             "floatable",
             "item_count",
+            "collapsed",
+            "editable",
+            "top_level",
             BASE_PROPERTY_NAMES
         ]
     }

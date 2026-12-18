@@ -25,7 +25,15 @@ pub(crate) fn color_picker_capability() -> WidgetCapability {
         // Audit 20261026: `set_hex` and `apply_preset` stay unpublished — the writable `hex_rgba`
         // property is the colour write, and a preset is applied by writing that property to the
         // preset's value, so both are reachable through the property route (principle #18).
-        commands: &["set_hue_degrees", "set_show_alpha"],
+        commands: &[
+            "set_hue_degrees",
+            "set_show_alpha",
+            "set_color",
+            "set_recent_limit",
+            "set_show_buttons",
+            "set_hex_editing",
+            "set_recent_colors_enabled",
+        ],
     }
 }
 
@@ -50,6 +58,7 @@ pub(crate) fn message_box_capability() -> WidgetCapability {
             "set_check_box_checked",
             "set_default_button",
             "set_detailed_text",
+            "set_detailed_text_expanded",
             "set_escape_button",
             "set_informative_text",
             "set_modal",
@@ -74,6 +83,10 @@ pub(crate) fn file_dialog_capability() -> WidgetCapability {
             "set_title",
             "set_view_mode",
             "set_modal",
+            "set_overwrite_confirmation",
+            "set_sort_direction",
+            "set_current_filter",
+            "set_name_filters",
         ],
     }
 }
@@ -89,7 +102,14 @@ pub(crate) fn font_dialog_capability() -> WidgetCapability {
         // Audit 20261026: `set_current_font` stays unpublished — the selected font is a `Font`
         // value and the dialog publishes no property that carries one (only the option bits); the
         // control's own `set_current_font` API is the write path (principle #18).
-        commands: &["accept", "reject", "set_strikethrough", "set_underline", "set_modal"],
+        commands: &[
+            "accept",
+            "reject",
+            "set_strikethrough",
+            "set_underline",
+            "set_modal",
+            "set_current_font",
+        ],
     }
 }
 
@@ -110,6 +130,9 @@ pub(crate) fn input_dialog_capability() -> WidgetCapability {
             "set_int_step",
             "set_label_text",
             "set_title",
+            "set_double_step",
+            "set_line_count",
+            "set_modal",
         ],
     }
 }
@@ -135,6 +158,9 @@ pub(crate) fn progress_dialog_capability() -> WidgetCapability {
             "set_minimum",
             "set_minimum_duration",
             "set_animated",
+            "set_auto_close",
+            "set_busy",
+            "set_modal",
         ],
     }
 }
@@ -161,7 +187,15 @@ pub(crate) fn dialog_capability() -> WidgetCapability {
         aliases: &[],
         properties: DIALOG_PROPERTIES,
         events: events_of!("dialog"),
-        commands: &["accept", "reject", "set_closable", "set_title", "set_modal"],
+        commands: &[
+            "accept",
+            "reject",
+            "set_closable",
+            "set_title",
+            "set_modal",
+            "set_resizable",
+            "set_default_button",
+        ],
     }
 }
 
@@ -173,7 +207,7 @@ pub(crate) fn bottom_sheet_capability() -> WidgetCapability {
         aliases: &["sheet"],
         properties: BOTTOM_SHEET_PROPERTIES,
         events: events_of!("bottom_sheet"),
-        commands: &["set_expanded", "set_peek_height"],
+        commands: &["set_expanded", "set_peek_height", "set_attachment", "set_content_height"],
     }
 }
 
@@ -190,7 +224,16 @@ pub(crate) fn wizard_dialog_capability() -> WidgetCapability {
         // it is no longer published, since an index needs a payload the command
         // channel cannot carry. `finish` runs the same path the Finish button
         // does: every step is marked completed and `finished` is emitted.
-        commands: &["next", "back", "finish", "set_title", "set_subtitle"],
+        commands: &[
+            "next",
+            "back",
+            "finish",
+            "set_title",
+            "set_subtitle",
+            "set_sidebar_visible",
+            "set_banner_color",
+            "set_watermark_color",
+        ],
     }
 }
 
@@ -202,7 +245,7 @@ pub(crate) fn cupertino_alert_dialog_capability() -> WidgetCapability {
         aliases: &["ios_alert"],
         properties: CUPERTINO_ALERT_DIALOG_PROPERTIES,
         events: events_of!("cupertino_alert_dialog"),
-        commands: &["set_title", "set_message"],
+        commands: &["set_title", "set_message", "set_cancel_text", "set_confirm_text"],
     }
 }
 
@@ -214,7 +257,15 @@ pub(crate) fn tooltip_capability() -> WidgetCapability {
         aliases: &["tooltip_widget", "hover_tip"],
         properties: TOOLTIP_PROPERTIES,
         events: &[],
-        commands: &["set_text", "show", "hide", "set_shown", "set_wrap"],
+        commands: &[
+            "set_text",
+            "show",
+            "hide",
+            "set_shown",
+            "set_wrap",
+            "set_background_color",
+            "set_text_color",
+        ],
     }
 }
 

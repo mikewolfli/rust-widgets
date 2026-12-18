@@ -551,9 +551,7 @@ impl Widget for Snackbar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -662,6 +660,11 @@ impl WidgetProperties for Snackbar {
             "queued_count" => Ok(CapabilityValue::UInt(self.queued_count() as u64)),
             "max_queued" => Ok(CapabilityValue::UInt(self.max_queued() as u64)),
             "anchor" => Ok(CapabilityValue::String(self.anchor().as_str().to_string())),
+            "duration" => Ok(CapabilityValue::UInt(self.duration() as u64)),
+            "overlay_offset" => Ok(CapabilityValue::Int(self.overlay_offset() as i64)),
+            "indeterminate" => Ok(CapabilityValue::Bool(self.is_indeterminate())),
+            "queueing" => Ok(CapabilityValue::Bool(self.is_queueing())),
+            "swipe_to_dismiss" => Ok(CapabilityValue::Bool(self.is_swipe_to_dismiss())),
             _ => base_property_get(self, name),
         }
     }
@@ -690,6 +693,26 @@ impl WidgetProperties for Snackbar {
                 self.set_anchor(anchor);
                 Ok(())
             }
+            "duration" => {
+                self.set_duration(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "overlay_offset" => {
+                self.set_overlay_offset(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "indeterminate" => {
+                self.set_indeterminate(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "queueing" => {
+                self.set_queueing(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "swipe_to_dismiss" => {
+                self.set_swipe_to_dismiss(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -701,6 +724,11 @@ impl WidgetProperties for Snackbar {
             "queued_count",
             "max_queued",
             "anchor",
+            "duration",
+            "overlay_offset",
+            "indeterminate",
+            "queueing",
+            "swipe_to_dismiss",
             BASE_PROPERTY_NAMES
         ]
     }

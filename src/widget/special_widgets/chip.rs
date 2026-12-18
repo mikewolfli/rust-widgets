@@ -1012,9 +1012,7 @@ impl Widget for Chip {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1163,6 +1161,10 @@ impl WidgetProperties for Chip {
                 None => Ok(CapabilityValue::Null),
             },
             "selected_count" => Ok(CapabilityValue::UInt(self.selected_ids().len() as u64)),
+            "animate_selection" => Ok(CapabilityValue::Bool(self.animate_selection())),
+            "reorder_enabled" => Ok(CapabilityValue::Bool(self.reorder_enabled())),
+            "show_close" => Ok(CapabilityValue::Bool(self.show_close())),
+            "wrap" => Ok(CapabilityValue::Bool(self.wrap())),
             _ => base_property_get(self, name),
         }
     }
@@ -1227,6 +1229,22 @@ impl WidgetProperties for Chip {
                     }
                 }
             },
+            "animate_selection" => {
+                self.set_animate_selection(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "reorder_enabled" => {
+                self.set_reorder_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_close" => {
+                self.set_show_close(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "wrap" => {
+                self.set_wrap(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1238,6 +1256,10 @@ impl WidgetProperties for Chip {
             "multi_select",
             "focused_index",
             "selected_count",
+            "animate_selection",
+            "reorder_enabled",
+            "show_close",
+            "wrap",
             BASE_PROPERTY_NAMES
         ]
     }

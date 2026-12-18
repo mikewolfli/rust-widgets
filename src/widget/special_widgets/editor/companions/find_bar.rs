@@ -521,9 +521,7 @@ impl Widget for FindBar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -586,6 +584,7 @@ impl WidgetProperties for FindBar {
                 Some((start, end)) => CapabilityValue::String(format!("{start},{end}")),
                 None => CapabilityValue::Null,
             }),
+            "text" => Ok(CapabilityValue::String(crate::compat::String::from(self.text()))),
             _ => base_property_get(self, name),
         }
     }
@@ -621,6 +620,11 @@ impl WidgetProperties for FindBar {
                 Ok(())
             }
             "match_count" | "current_range" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_text(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -635,6 +639,7 @@ impl WidgetProperties for FindBar {
             "replace_visible",
             "match_count",
             "current_range",
+            "text",
             BASE_PROPERTY_NAMES
         ]
     }

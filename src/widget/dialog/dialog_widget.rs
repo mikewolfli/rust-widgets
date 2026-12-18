@@ -477,6 +477,15 @@ impl Dialog {
         self.base.request_redraw();
     }
 
+    /// Removes the explicit default marker so Enter falls back to the role-derived button.
+    pub fn clear_default_button(&mut self) {
+        if self.default_button.is_none() {
+            return;
+        }
+        self.default_button = None;
+        self.base.request_redraw();
+    }
+
     /// The index Enter activates, or `None` when the row is empty (DLG-004).
     ///
     /// The explicit default marker wins; without one, the button whose role is
@@ -870,9 +879,7 @@ impl Widget for Dialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -950,6 +957,11 @@ impl WidgetProperties for Dialog {
             "accepted" => Ok(CapabilityValue::Bool(self.was_accepted())),
             "rejected" => Ok(CapabilityValue::Bool(self.was_rejected())),
             "closable" => Ok(CapabilityValue::Bool(self.is_closable())),
+            "resizable" => Ok(CapabilityValue::Bool(self.is_resizable())),
+            "default_button" => Ok(match self.default_button {
+                Some(index) => CapabilityValue::UInt(index as u64),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -978,6 +990,24 @@ impl WidgetProperties for Dialog {
                 }
                 _ => Err(CapabilityAccessError::TypeMismatch),
             },
+            "resizable" => {
+                self.set_resizable(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "default_button" => match value {
+                CapabilityValue::Null => {
+                    self.clear_default_button();
+                    Ok(())
+                }
+                other => {
+                    let index = crate::widget::capability::coercion::expect_usize(other)?;
+                    if index >= self.buttons.len() {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    self.set_default_button(index);
+                    Ok(())
+                }
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -991,6 +1021,8 @@ impl WidgetProperties for Dialog {
             "accepted",
             "rejected",
             "closable",
+            "resizable",
+            "default_button",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -2052,5 +2084,4 @@ mod tests {
         dialog.close();
         assert_eq!(closes.load(Ordering::SeqCst), 1);
     }
-
 }

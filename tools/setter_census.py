@@ -61,7 +61,7 @@ REGISTER = re.compile(
 CAP_FN = re.compile(r"fn\s+([A-Za-z0-9_]+)_capability\s*\(\s*\)\s*->\s*WidgetCapability\s*\{")
 CANONICAL = re.compile(r'canonical_name\s*:\s*"([^"]+)"')
 PROPERTIES = re.compile(r"properties\s*:\s*([A-Za-z0-9_]+)")
-COMMANDS = re.compile(r"commands\s*:\s*&\[(.*?)\]", re.S)
+COMMANDS = re.compile(r"commands\s*:\s*&\[", re.S)
 STRING = re.compile(r'"([^"]+)"')
 CONST = re.compile(
     r"const\s+([A-Za-z0-9_]+)\s*:\s*&\[PropertySchema\]\s*=\s*&\["
@@ -151,10 +151,13 @@ def parse_capabilities() -> dict[str, dict]:
                 continue
             props = PROPERTIES.search(body)
             commands = COMMANDS.search(body)
+            command_names = []
+            if commands:
+                command_names = STRING.findall(bracket_block(body, commands.end() - 1))
             caps[name] = {
                 "canonical": canonical.group(1),
                 "properties": props.group(1) if props else "",
-                "commands": STRING.findall(commands.group(1)) if commands else [],
+                "commands": command_names,
                 "file": str(path.relative_to(REPO)),
             }
     return caps
@@ -285,6 +288,11 @@ def parse_property_names() -> dict[str, set[str]]:
                 continue
             fn_body = brace_block(body, body.index("{", function.end() - 1))
             found = set(STRING.findall(fn_body))
+            # The `property_names_of!` macro's `BASE_PROPERTY_NAMES` tail expands these
+            # shared names at compile time; the source scan only sees the marker, so add
+            # them explicitly or every shared-property setter is misclassified.
+            if "BASE_PROPERTY_NAMES" in fn_body:
+                found.update(("enabled", "visible", "tooltip", "geometry", "a11y_role"))
             if found:
                 names.setdefault(struct, set()).update(found)
     return names

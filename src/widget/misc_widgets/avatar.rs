@@ -335,9 +335,7 @@ impl Widget for Avatar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -394,6 +392,8 @@ impl WidgetProperties for Avatar {
             "ring_width" => Ok(CapabilityValue::UInt(u64::from(self.ring_width()))),
             "square" => Ok(CapabilityValue::Bool(self.is_square())),
             "size" => Ok(CapabilityValue::UInt(u64::from(self.size()))),
+            "bg_color" => Ok(CapabilityValue::Color(self.bg_color())),
+            "text" => Ok(CapabilityValue::String(crate::compat::String::from(self.text()))),
             _ => base_property_get(self, name),
         }
     }
@@ -455,6 +455,19 @@ impl WidgetProperties for Avatar {
                 self.set_size(expect_u32(value)?);
                 Ok(())
             }
+            "bg_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_bg_color(color);
+                Ok(())
+            }
+            "text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_text(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -468,6 +481,8 @@ impl WidgetProperties for Avatar {
             "ring_width",
             "square",
             "size",
+            "bg_color",
+            "text",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1011,9 +1026,7 @@ impl Widget for GroupAvatar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1034,16 +1047,26 @@ impl Widget for GroupAvatar {
 }
 
 impl WidgetProperties for GroupAvatar {
-    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
-        base_property_get(self, name)
-    }
+    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {match name {
+            "max_visible" => Ok(CapabilityValue::UInt(self.max_visible() as u64)),
+            "spacing" => Ok(CapabilityValue::Int(self.spacing() as i64)),
+            _ => base_property_get(self, name),
+        }}
 
-    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
-        base_property_set(self, name, value)
+    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {match name {
+                "max_visible" => {
+        self.set_max_visible(crate::widget::capability::coercion::expect_usize(value)?);
+        Ok(())
     }
+            "spacing" => {
+                self.set_spacing(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            _ => base_property_set(self, name, value),
+        }}
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of![BASE_PROPERTY_NAMES]
+        property_names_of![ "max_visible", "spacing",BASE_PROPERTY_NAMES]
     }
 }
 

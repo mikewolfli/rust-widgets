@@ -715,9 +715,7 @@ impl Widget for NavigationDrawer {
     fn accepts_wheel(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -783,6 +781,12 @@ impl WidgetProperties for NavigationDrawer {
                 Ok(CapabilityValue::Bool(self.section_separator_visible()))
             }
             "title" => Ok(CapabilityValue::String(self.title().to_string())),
+            "auto_close_on_select" => Ok(CapabilityValue::Bool(self.auto_close_on_select())),
+            "panel_width" => Ok(CapabilityValue::UInt(self.panel_width() as u64)),
+            "selected_index" => Ok(match self.selected_index() {
+                Some(index) => CapabilityValue::UInt(index as u64),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -817,6 +821,33 @@ impl WidgetProperties for NavigationDrawer {
                 self.set_title(expect_string(value)?);
                 Ok(())
             }
+            "auto_close_on_select" => {
+                self.set_auto_close_on_select(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "panel_width" => {
+                self.set_panel_width(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "selected_index" => match value {
+                CapabilityValue::Null => {
+                    if self.items.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(CapabilityAccessError::OutOfRange)
+                    }
+                }
+                other => {
+                    let index = crate::widget::capability::coercion::expect_usize(other)?;
+                    if index >= self.items.len() {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    self.set_selected_index(index);
+                    Ok(())
+                }
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -827,6 +858,10 @@ impl WidgetProperties for NavigationDrawer {
             "width",
             "section_separator_visible",
             "title",
+            "auto_close_on_select",
+            "panel_width",
+            "selected_index",
+            "modal",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -2056,5 +2091,4 @@ mod tests {
         drawer.close();
         assert_eq!(closes.load(Ordering::SeqCst), 1);
     }
-
 }

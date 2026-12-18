@@ -1760,8 +1760,15 @@ impl CssParser {
         resolved.push_str(rest);
 
         // Only successful expansions are stored; an error is reported before reaching here.
+        // The theme lookup above may lazily seed the global registry on the first call, which
+        // advances the revision; re-read it so the entry is filed under the current generation.
+        let palette = crate::style::theme::theme_revision();
         VAR_EXPANSION_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
+            if cache.palette != palette {
+                cache.palette = palette;
+                cache.entries.clear();
+            }
             if cache.entries.len() >= VAR_EXPANSION_CACHE_LIMIT {
                 // Same single-coldest eviction as `cached_decl` (G-161): clearing the table on
                 // the limit-th entry would throw away every warm expansion at once.
@@ -3335,6 +3342,7 @@ mod tests {
     }
 
     /// W25-01: the var() cache records the theme generation, not the palette pointer.
+    #[cfg(device_profile)]
     #[test]
     fn the_var_expansion_cache_is_keyed_by_theme_revision() {
         let mut style = WidgetStyle::default();

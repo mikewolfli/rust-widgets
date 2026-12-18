@@ -813,6 +813,11 @@ impl ListBox {
     /// Selects item at a pixel position (maps screen coords to item index).
     fn select_at_pos(&mut self, pos: Point, modifiers: u32) {
         if let Some(item_index) = self.item_index_at_y(pos) {
+            // A row carrying a check box toggles it on the whole-row press, as the paint path
+            // promises: the row is the hit target, so the box does not need a separate rect.
+            if self.item_meta.get(item_index).is_some_and(|meta| meta.checked.is_some()) {
+                let _ = self.toggle_item_checked(item_index);
+            }
             // `Event::MousePress` does carry a modifier mask (`modifiers`), so an `Extended`
             // selection can honour Shift/Ctrl here after all; before this it replaced the whole
             // selection on every click, making the mode's documented pointer behaviour
@@ -1506,9 +1511,7 @@ impl Widget for ListBox {
         true
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1715,6 +1718,10 @@ impl WidgetProperties for ListBox {
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
             )),
+            #[cfg(full_widgets)]
+            "empty_text" => {
+                Ok(CapabilityValue::String(self.placeholder.empty_text().unwrap_or("").to_string()))
+            }
             _ => base_property_get(self, name),
         }
     }
@@ -1759,6 +1766,15 @@ impl WidgetProperties for ListBox {
                 self.set_alignment(expect_horizontal_alignment(value)?);
                 Ok(())
             }
+            #[cfg(full_widgets)]
+            "empty_text" => {
+                let text = match value {
+                    CapabilityValue::Null => String::new(),
+                    other => crate::widget::capability::coercion::expect_string(other)?,
+                };
+                self.set_empty_text(text);
+                Ok(())
+            }
             // A whole-list replacement: the control's own `clear` + `add_items` is the path, so the
             // per-row meta is reset to its default exactly as `add_items` does, and the row caches
             // are invalidated in one place rather than restated here.
@@ -1779,21 +1795,43 @@ impl WidgetProperties for ListBox {
 
     fn property_names(&self) -> &'static [&'static str] {
         // Mirrors `LIST_BOX_PROPERTIES`.
-        property_names_of![
-            "items",
-            "item_count",
-            "selection_mode",
-            "current_row",
-            "scroll_row",
-            "item_height",
-            "columns",
-            "selected_count",
-            "selected_indices",
-            "hovered_row",
-            "font_size",
-            "alignment",
-            BASE_PROPERTY_NAMES
-        ]
+        #[cfg(full_widgets)]
+        {
+            property_names_of![
+                "items",
+                "item_count",
+                "selection_mode",
+                "current_row",
+                "scroll_row",
+                "item_height",
+                "columns",
+                "selected_count",
+                "selected_indices",
+                "hovered_row",
+                "font_size",
+                "alignment",
+                "empty_text",
+                BASE_PROPERTY_NAMES
+            ]
+        }
+        #[cfg(not(full_widgets))]
+        {
+            property_names_of![
+                "items",
+                "item_count",
+                "selection_mode",
+                "current_row",
+                "scroll_row",
+                "item_height",
+                "columns",
+                "selected_count",
+                "selected_indices",
+                "hovered_row",
+                "font_size",
+                "alignment",
+                BASE_PROPERTY_NAMES
+            ]
+        }
     }
 
     /// Runs one of the commands `list_box` publishes.
@@ -3102,6 +3140,19 @@ mod tests {
         assert_eq!(list.item_meta(0).and_then(|meta| meta.icon()), Some("*"));
     }
 
+    /// A press on a row carrying a check box flips that check box as well as selecting the row.
+    #[test]
+    fn a_row_press_toggles_its_check_box() {
+        let mut list = listbox_with(3);
+        list.set_item_meta(0, ListBoxItem::new().with_checked(false));
+        list.handle_event(&Event::MousePress { pos: Point::new(20, 20), button: 1, modifiers: 0 });
+        assert_eq!(list.item_meta(0).and_then(ListBoxItem::checked), Some(true));
+        assert_eq!(list.checked_indices(), vec![0]);
+        assert_eq!(list.selected_indices(), &[0], "the row still selects");
+        list.handle_event(&Event::MousePress { pos: Point::new(20, 20), button: 1, modifiers: 0 });
+        assert_eq!(list.item_meta(0).and_then(ListBoxItem::checked), Some(false));
+    }
+
     /// Shift and Ctrl modify keyboard movement, exactly as they modify a pointer press.
     #[test]
     fn modified_arrow_keys_extend_and_toggle_the_selection() {
@@ -3286,5 +3337,24 @@ mod tests {
         assert_eq!(list.selected_indices(), &[2], "the menu acts on the pointed-at row");
         assert_eq!(*seen.lock().expect("the test slot locks"), Some(point));
         assert!(!Widget::context_menu_event(&mut list, Point::new(-10, -10)));
+    }
+
+    #[cfg(full_widgets)]
+    #[test]
+    fn the_empty_text_property_round_trips_and_clears() {
+        use crate::widget::capability::types::CapabilityValue;
+        use crate::widget::capability::WidgetProperties;
+
+        let mut list = ListBox::new(Rect::new(0, 0, 200, 100));
+        assert_eq!(list.get("empty_text").unwrap(), CapabilityValue::String(String::new()));
+        list.set("empty_text", CapabilityValue::String("No items".to_string())).unwrap();
+        assert_eq!(list.placeholder().empty_text(), Some("No items"));
+        assert_eq!(
+            list.get("empty_text").unwrap(),
+            CapabilityValue::String("No items".to_string())
+        );
+        list.set("empty_text", CapabilityValue::Null).unwrap();
+        assert!(list.placeholder().empty_text().is_none());
+        assert_eq!(list.get("empty_text").unwrap(), CapabilityValue::String(String::new()));
     }
 }

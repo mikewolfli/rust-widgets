@@ -367,9 +367,7 @@ impl Widget for EmptyState {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -419,6 +417,7 @@ impl WidgetProperties for EmptyState {
             }
             "icon" => Ok(CapabilityValue::String(self.icon().to_string())),
             "action_text" => Ok(CapabilityValue::String(self.action_text().to_string())),
+            "title" => Ok(CapabilityValue::String(crate::compat::String::from(self.title()))),
             _ => base_property_get(self, name),
         }
     }
@@ -445,6 +444,11 @@ impl WidgetProperties for EmptyState {
                 self.set_action_text(&expect_string(value)?);
                 Ok(())
             }
+            "title" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_title(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -456,6 +460,7 @@ impl WidgetProperties for EmptyState {
             "secondary_action_text",
             "icon",
             "action_text",
+            "title",
             BASE_PROPERTY_NAMES
         ]
     }

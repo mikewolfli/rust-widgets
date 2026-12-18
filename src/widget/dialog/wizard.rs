@@ -1071,9 +1071,7 @@ impl Widget for WizardDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1155,6 +1153,15 @@ impl WidgetProperties for WizardDialog {
             // the schema's wording while reading the real state.
             "can_go_back" => Ok(CapabilityValue::Bool(!self.is_first())),
             "can_go_forward" => Ok(CapabilityValue::Bool(!self.is_last())),
+            "sidebar_visible" => Ok(CapabilityValue::Bool(self.is_sidebar_visible())),
+            "banner_color" => Ok(match self.banner_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
+            "watermark_color" => Ok(match self.watermark_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -1175,6 +1182,32 @@ impl WidgetProperties for WizardDialog {
             "step_count" | "current_step" | "can_go_back" | "can_go_forward" => {
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "sidebar_visible" => {
+                self.set_sidebar_visible(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "banner_color" => match value {
+                CapabilityValue::Null => {
+                    self.set_banner_color(None);
+                    Ok(())
+                }
+                CapabilityValue::Color(color) => {
+                    self.set_banner_color(Some(color));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
+            "watermark_color" => match value {
+                CapabilityValue::Null => {
+                    self.set_watermark_color(None);
+                    Ok(())
+                }
+                CapabilityValue::Color(color) => {
+                    self.set_watermark_color(Some(color));
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -1187,6 +1220,9 @@ impl WidgetProperties for WizardDialog {
             "current_step",
             "can_go_back",
             "can_go_forward",
+            "sidebar_visible",
+            "banner_color",
+            "watermark_color",
             BASE_PROPERTY_NAMES
         ]
     }

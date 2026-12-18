@@ -11,7 +11,9 @@
 
 #[cfg(full_widgets)]
 use crate::compat::{lock, Arc, Mutex};
-use crate::compat::{Instant, Rc, RefCell, String, ToString, Vec};
+use crate::compat::{Instant, String, ToString, Vec};
+#[cfg(full_widgets)]
+use crate::compat::{Rc, RefCell};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler, WheelScroll};
@@ -873,9 +875,7 @@ impl Widget for Dropdown {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base

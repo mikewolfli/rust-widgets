@@ -2643,9 +2643,7 @@ impl Widget for TreeTable {
     ) -> Option<&mut dyn crate::widget::container_widgets::ScrollableRows> {
         Some(self)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -2821,6 +2819,10 @@ impl WidgetProperties for TreeTable {
                     selected
                 )))
             }
+            "indent" => Ok(CapabilityValue::UInt(self.indent() as u64)),
+            "scroll_column" => Ok(CapabilityValue::UInt(self.scroll_column() as u64)),
+            "show_header" => Ok(CapabilityValue::Bool(self.show_header())),
+            "windowed_projection" => Ok(CapabilityValue::Bool(self.windowed_projection())),
             _ => base_property_get(self, name),
         }
     }
@@ -2894,6 +2896,22 @@ impl WidgetProperties for TreeTable {
             "has_model" | "row_count" | "column_count" | "projection_state" => {
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "indent" => {
+                self.set_indent(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "scroll_column" => {
+                self.set_scroll_column(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "show_header" => {
+                self.set_show_header(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "windowed_projection" => {
+                self.set_windowed_projection(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2916,6 +2934,10 @@ impl WidgetProperties for TreeTable {
             "lazy_loading",
             "loading_indicator_visible",
             "fetch_timeout_ms",
+            "indent",
+            "scroll_column",
+            "show_header",
+            "windowed_projection",
             BASE_PROPERTY_NAMES
         ]
     }

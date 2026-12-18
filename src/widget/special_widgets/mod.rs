@@ -46,7 +46,7 @@ pub use command_palette::{CommandEntry, CommandPalette};
 #[cfg(any(feature = "code-editor", feature = "markdown-editor"))]
 pub use editor::companions::FindBar;
 pub use freeform_shape::{FreeformShapeWidget, ShapeCanvas};
-pub use grid::GridWidget;
+pub use grid::{GridCellContent, GridCellKind, GridWidget};
 #[cfg(feature = "markdown-editor")]
 pub use markdown_editor::{
     MarkdownBlockRender, MarkdownBlockRenderer, MarkdownBlockSpec, MarkdownEditor,

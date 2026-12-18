@@ -30,9 +30,7 @@ impl Widget for DataGrid {
     ) -> Option<&mut dyn crate::widget::container_widgets::ScrollableRows> {
         Some(self)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -258,6 +256,10 @@ impl WidgetProperties for DataGrid {
                 None => Ok(CapabilityValue::Null),
             },
             "summary_text" => Ok(CapabilityValue::String(self.summary_text())),
+            "alternating_rows" => Ok(CapabilityValue::Bool(self.alternating_rows())),
+            "default_column_width" => Ok(CapabilityValue::UInt(self.default_column_width() as u64)),
+            "full_model_projection" => Ok(CapabilityValue::Bool(self.full_model_projection())),
+            "show_scrollbars" => Ok(CapabilityValue::Bool(self.show_scrollbars())),
             _ => base_property_get(self, name),
         }
     }
@@ -316,6 +318,22 @@ impl WidgetProperties for DataGrid {
             // `DATA_GRID_PROPERTIES`' `writable: false` entries.
             "has_data_source" | "row_count" | "column_count" | "sort_spec_count"
             | "filter_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "alternating_rows" => {
+                self.set_alternating_rows(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "default_column_width" => {
+                self.set_default_column_width(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "full_model_projection" => {
+                self.set_full_model_projection(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_scrollbars" => {
+                self.set_show_scrollbars(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -340,6 +358,10 @@ impl WidgetProperties for DataGrid {
             "section_resize_mode",
             "current_cell",
             "summary_text",
+            "alternating_rows",
+            "default_column_width",
+            "full_model_projection",
+            "show_scrollbars",
             BASE_PROPERTY_NAMES
         ]
     }

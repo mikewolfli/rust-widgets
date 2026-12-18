@@ -819,9 +819,7 @@ impl Widget for ToggleButton {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1097,6 +1095,8 @@ impl WidgetProperties for ToggleButton {
             "menu_open" => Ok(CapabilityValue::Bool(self.is_menu_open())),
             #[cfg(full_widgets)]
             "menu_item_count" => Ok(CapabilityValue::UInt(self.menu_items.len() as u64)),
+            #[cfg(full_widgets)]
+            "popup_delay_ms" => Ok(CapabilityValue::UInt(self.popup_delay_ms() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1189,6 +1189,11 @@ impl WidgetProperties for ToggleButton {
             }
             #[cfg(full_widgets)]
             "menu_item_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            #[cfg(full_widgets)]
+            "popup_delay_ms" => {
+                self.set_popup_delay_ms(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1218,6 +1223,7 @@ impl WidgetProperties for ToggleButton {
             "popup_mode",
             "menu_open",
             "menu_item_count",
+            "popup_delay_ms",
             BASE_PROPERTY_NAMES
         ];
         #[cfg(not(full_widgets))]

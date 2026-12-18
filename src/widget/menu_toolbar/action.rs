@@ -711,9 +711,7 @@ impl Widget for Action {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -776,6 +774,10 @@ impl WidgetProperties for Action {
                 Some(id) => Ok(CapabilityValue::String(id.to_string())),
                 None => Ok(CapabilityValue::Null),
             },
+            "icon_visible_in_menu" => Ok(CapabilityValue::Bool(self.is_icon_visible_in_menu())),
+            "menu_role" => Ok(CapabilityValue::String(self.menu_role().as_str().to_string())),
+            "status_tip" => Ok(CapabilityValue::String(self.status_tip().to_string())),
+            "whats_this" => Ok(CapabilityValue::String(self.whats_this().to_string())),
             _ => base_property_get(self, name),
         }
     }
@@ -823,6 +825,28 @@ impl WidgetProperties for Action {
                 Ok(())
             }
             "separator" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "icon_visible_in_menu" => {
+                self.set_icon_visible_in_menu(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "menu_role" => {
+                let token = expect_string(value)?;
+                let Some(role) = MenuRole::from_token(&token) else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                self.set_menu_role(role);
+                Ok(())
+            }
+            "status_tip" => {
+                self.set_status_tip(expect_string(value)?);
+                Ok(())
+            }
+            "whats_this" => {
+                self.set_whats_this(expect_string(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -845,6 +869,10 @@ impl WidgetProperties for Action {
             "icon_source",
             "separator",
             "command_id",
+            "icon_visible_in_menu",
+            "menu_role",
+            "status_tip",
+            "whats_this",
             BASE_PROPERTY_NAMES
         ]
     }

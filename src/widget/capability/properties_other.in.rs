@@ -20,6 +20,11 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("opacity", PropertyValueKind::Float, true, true),
+            PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("always_on_top", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("decorated", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("icon", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -37,6 +42,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("bezel", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(feature = "code-editor")]
@@ -120,6 +126,10 @@ macro_rules! impl_properties_other {
             // `SyntaxPalette`, which is a colour table with no scalar identity to read or
             // write. Publishing a token would invent a second palette vocabulary that the
             // getter could not answer, so the palette stays a programmatic setter.
+            PropertySchema::new("code_lenses_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("inlay_hints_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_inline_diff", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("undo_redo_enabled", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -133,6 +143,11 @@ macro_rules! impl_properties_other {
             PropertySchema::new("queued_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("max_queued", PropertyValueKind::UInt, true, true),
             PropertySchema::enumerated("anchor", true, true, &["top", "center", "bottom"]),
+            PropertySchema::new("duration", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("overlay_offset", PropertyValueKind::Int, true, true),
+            PropertySchema::new("indeterminate", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("queueing", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("swipe_to_dismiss", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -154,6 +169,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("collapsed_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("separator", PropertyValueKind::String, true, true),
+            PropertySchema::new("caret_pos", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -178,6 +194,9 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("smooth_strokes", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tilt_affects_width", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("stroke_limit", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -272,6 +291,10 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("animate_selection", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("reorder_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_close", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("wrap", PropertyValueKind::Bool, true, true),
         ];
 
         // `TimelineWidget` publishes the shared four plus its own viewport and row
@@ -303,6 +326,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("show_time_labels", PropertyValueKind::Bool, true, true),
             PropertySchema::enumerated("lane_mode", true, true, &["row", "lane_packed"]),
+            PropertySchema::new("animate_entry", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("auto_time_step", PropertyValueKind::Bool, true, true),
         ];
 
         // `CommandPalette` is a queryable command list: the filtered result set,
@@ -329,6 +354,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("group_by_category", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_hints", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("empty_text", PropertyValueKind::String, true, true),
         ];
 
         // `NotificationCenter` publishes its unread state and selection, and the item list as
@@ -359,6 +386,11 @@ macro_rules! impl_properties_other {
                 &["all", "info", "warning", "error"],
             ),
             PropertySchema::new("max_items", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("do_not_disturb", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("group_by_day", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_clear_all", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_mark_all_read", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_timestamps", PropertyValueKind::Bool, true, true),
         ];
 
         // `DiffViewer` compares two snapshots. Both texts are readable and
@@ -392,6 +424,10 @@ macro_rules! impl_properties_other {
                 true,
                 &["newest_at_bottom", "newest_at_top"],
             ),
+            PropertySchema::new("animate_exit", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("overlay_offset", PropertyValueKind::Int, true, true),
+            PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("translucent", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -413,6 +449,21 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("page_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("headers", PropertyValueKind::StringList, true, true),
+            PropertySchema::new("row_headers", PropertyValueKind::StringList, true, true),
+            PropertySchema::new("editable", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("frozen_columns", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("frozen_rows", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("multi_select", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("scroll_column", PropertyValueKind::UInt, true, true),
+            // Every cell's content property is a record addressed by `(row, column)`: its kind,
+            // displayed text and combo-box choices travel together so a designer/JSON document
+            // can spell a complete spreadsheet-like grid.
+            PropertySchema::records(
+                "cells",
+                true,
+                true,
+                &crate::widget::special_widgets::grid::GRID_CELL_SCHEMA,
+            ),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -431,6 +482,10 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("movable", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("fill_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("snap_step", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("z_index", PropertyValueKind::Int, true, true),
+            PropertySchema::new("editable", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const ARC_PROPERTIES: &[PropertySchema] = &[
@@ -453,6 +508,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("signed_value", PropertyValueKind::Int, true, true),
+            PropertySchema::new("true_arc", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -547,6 +604,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("live_update", PropertyValueKind::Bool, true, true),
             PropertySchema::new("commit_delay_ms", PropertyValueKind::UInt, true, true),
             PropertySchema::new("has_pending_commit", PropertyValueKind::Bool, true, false),
+            PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -576,6 +634,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("change_on_any_level", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const TAG_GROUP_PROPERTIES: &[PropertySchema] = &[
@@ -618,6 +677,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("value_exact", PropertyValueKind::Float, true, true),
+            PropertySchema::new("discrete", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const MINI_CANVAS_PROPERTIES: &[PropertySchema] = &[
@@ -625,6 +686,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_flush", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("max_commands", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -651,6 +714,9 @@ macro_rules! impl_properties_other {
             PropertySchema::new("ruler_unit", PropertyValueKind::UInt, true, true),
             PropertySchema::new("zoom_range", PropertyValueKind::NumberList, true, true),
             PropertySchema::new("zoom_step", PropertyValueKind::Float, true, true),
+            PropertySchema::new("command_limit", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("pan_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("zoom_enabled", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -681,6 +747,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_count", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -693,6 +760,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("shimmer", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -703,6 +771,11 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("accent_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("elevation", PropertyValueKind::Float, true, true),
+            PropertySchema::new("icon_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("mini", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("hide_on_scroll", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -731,6 +804,10 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("section_separator_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("auto_close_on_select", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("panel_width", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("modal", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("selected_index", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -776,6 +853,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("inset", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -797,6 +875,9 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_rating", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("rating", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("rating_exact", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -813,6 +894,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("badge", PropertyValueKind::String, true, true),
             PropertySchema::new("ring_color", PropertyValueKind::Color, true, true),
             PropertySchema::new("ring_width", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("bg_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -830,6 +913,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("title", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -839,6 +923,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_colors", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -875,6 +960,7 @@ macro_rules! impl_properties_other {
             // the same representation `Icon` uses, so a document can round-trip it.
             PropertySchema::new("logo", PropertyValueKind::IconSpec, true, true),
             PropertySchema::new("logo_size_modules", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("module_size", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -887,6 +973,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("duration_ms", PropertyValueKind::UInt, true, true),
             PropertySchema::new("slide_progress", PropertyValueKind::Float, true, false),
+            PropertySchema::new("max_queued", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("queueing", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -905,6 +993,9 @@ macro_rules! impl_properties_other {
             PropertySchema::new("drawer_animated", PropertyValueKind::Bool, true, true),
             PropertySchema::new("scrim_opacity", PropertyValueKind::Float, true, true),
             PropertySchema::new("page_transition", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("action_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("selected_nav_index", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("show_back", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -933,6 +1024,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("back_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("navigation_bar_title", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -957,6 +1049,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("stroke_width", PropertyValueKind::Float, true, true),
+            PropertySchema::new("track_color", PropertyValueKind::Color, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -983,6 +1077,10 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("frame_interval_ms", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("icon", PropertyValueKind::String, true, true),
+            PropertySchema::new("rtl_mirror", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("scale_factor", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -997,6 +1095,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("scroll_offset", PropertyValueKind::Int, true, true),
+            PropertySchema::new("show_weights", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1009,6 +1109,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("prompt", PropertyValueKind::String, true, true),
             PropertySchema::new("collapse_offset", PropertyValueKind::Float, true, true),
+            PropertySchema::new("back_button_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1018,6 +1119,16 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("indicator_scale", PropertyValueKind::Float, true, true),
+            PropertySchema::new("is_refreshing", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("pull_distance", PropertyValueKind::Float, true, true),
+            PropertySchema::new("threshold", PropertyValueKind::Float, true, true),
+            PropertySchema::new("elastic_indicator", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("elastic_pull", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("accent_color", PropertyValueKind::Color, true, true),
+            PropertySchema::enumerated("direction", true, true, &["top", "bottom"]),
+            PropertySchema::new("loading_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("release_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1041,6 +1152,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("selected", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1059,6 +1171,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("keyboard_navigation_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("current_index", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1068,6 +1181,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("action_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("dismiss_threshold", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1080,6 +1195,9 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("grid_size", PropertyValueKind::Float, true, true),
+            PropertySchema::new("show_grid", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("symmetric_handles", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1089,6 +1207,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("show_viewfinder", PropertyValueKind::Bool, true, true),
         ];
         // ── Small display controls ────────────────────────────────────────
 
@@ -1133,6 +1252,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("hand_shading", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_numerals", PropertyValueKind::Bool, true, true),
         ];
 
         // ── macOS (desktop) component set ───────────────────────────────
@@ -1194,6 +1315,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("scroll_offset", PropertyValueKind::Int, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -1222,10 +1344,14 @@ macro_rules! impl_properties_other {
             PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("loop_wrap", PropertyValueKind::Bool, true, true),
             PropertySchema::new("row_height", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("divider_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("highlight_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("ink", PropertyValueKind::Color, true, true),
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("visible_rows", PropertyValueKind::UInt, true, true),
         ];
 
         /// A row of preset chips (RW-100). Registered under `Chip`, with its own canonical name.
@@ -1555,6 +1681,8 @@ macro_rules! impl_properties_other {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_visible", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("spacing", PropertyValueKind::Int, true, true),
         ];
 
         /// Grid status strip (COMP-A23). Counts are read-only summaries of the grid's model; the
@@ -1590,6 +1718,7 @@ macro_rules! impl_properties_other {
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("text", PropertyValueKind::String, true, true),
         ];
 
         /// Scene container for free-form shapes (`COMP-17`).
@@ -1871,6 +2000,48 @@ macro_rules! impl_properties_other {
             // The total match count is the search's output; it is not a writable input.
             PropertySchema::new("match_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("auto_scroll", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+            PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+        ];
+
+        /// Find strip for a grid's rows (`COMP-F02`).
+        #[cfg(not(alloc_frugal))]
+        pub(crate) const GRID_FIND_BAR_PROPERTIES: &[PropertySchema] = &[
+            PropertySchema::new("query", PropertyValueKind::String, true, true),
+            PropertySchema::new("case_sensitive", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated(
+                "match_mode",
+                true,
+                true,
+                &[
+                    "contains",
+                    "equals",
+                    "starts_with",
+                    "ends_with",
+                    "not_contains",
+                    "equals_number",
+                    "greater_than",
+                    "greater_or_equal",
+                    "less_than",
+                    "less_or_equal",
+                ],
+            ),
+            PropertySchema::new("auto_wrap", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("searchable_columns", PropertyValueKind::NumberList, true, true),
+            PropertySchema::new("current_match", PropertyValueKind::UInt, true, false),
+            PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
+            PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+        ];
+
+        /// Column visibility/reorder chooser for a table (`COMP-F03`).
+        #[cfg(not(alloc_frugal))]
+        pub(crate) const COLUMN_CHOOSER_PROPERTIES: &[PropertySchema] = &[
+            PropertySchema::new("search_text", PropertyValueKind::String, true, true),
+            PropertySchema::new("allow_reorder", PropertyValueKind::Bool, true, true),
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),

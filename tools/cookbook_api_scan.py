@@ -33,6 +33,9 @@ SOURCE_ROOTS = (
     REPO_ROOT / "src",
     REPO_ROOT / "crates/rust-widgets-suites/src",
     REPO_ROOT / "crates/rust-widgets-icons/src",
+    REPO_ROOT / "crates/rust-widgets-font/src",
+    REPO_ROOT / "crates/rust-widgets-cli/src",
+    REPO_ROOT / "crates/rust-widgets-plots/src",
 )
 
 # A claim is a `Owner::Member` pair, but not every such pair is a claim that the member *exists*.

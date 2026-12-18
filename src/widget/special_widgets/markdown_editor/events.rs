@@ -21,9 +21,7 @@ impl Widget for MarkdownEditor {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -110,6 +108,7 @@ impl WidgetProperties for MarkdownEditor {
             "gfm_extensions" => Ok(CapabilityValue::Bool(self.gfm_extensions)),
             "code_highlight" => Ok(CapabilityValue::Bool(self.code_highlight)),
             "undo_stack_limit" => Ok(CapabilityValue::UInt(self.undo_stack_limit as u64)),
+            "show_outline" => Ok(CapabilityValue::Bool(self.show_outline())),
             _ => base_property_get(self, name),
         }
     }
@@ -149,6 +148,10 @@ impl WidgetProperties for MarkdownEditor {
                 self.set_undo_limit(expect_usize(value)?);
                 Ok(())
             }
+            "show_outline" => {
+                self.set_show_outline(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -165,6 +168,7 @@ impl WidgetProperties for MarkdownEditor {
             "gfm_extensions",
             "code_highlight",
             "undo_stack_limit",
+            "show_outline",
             BASE_PROPERTY_NAMES
         ]
     }

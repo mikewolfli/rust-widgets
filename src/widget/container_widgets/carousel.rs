@@ -950,9 +950,7 @@ impl Widget for Carousel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1071,6 +1069,9 @@ impl WidgetProperties for Carousel {
             // fields. It is deliberately absent from `property_names` until the schema table
             // (owned by the capability layer) declares it, so the two lists cannot disagree.
             "page_gap" => Ok(CapabilityValue::UInt(u64::from(self.page_gap()))),
+            "current" => Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64)),
+            "page_transition" => Ok(CapabilityValue::Bool(self.page_transition())),
+            "rubber_band" => Ok(CapabilityValue::Bool(self.rubber_band())),
             _ => base_property_get(self, name),
         }
     }
@@ -1121,6 +1122,18 @@ impl WidgetProperties for Carousel {
             }
             // Derived from the mounted pages.
             "item_count" | "current_page_title" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "current" => {
+                self.set_current(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "page_transition" => {
+                self.set_page_transition(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "rubber_band" => {
+                self.set_rubber_band(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1135,6 +1148,10 @@ impl WidgetProperties for Carousel {
             "autoplay_interval",
             "indicator_style",
             "indicator_position",
+            "current",
+            "page_gap",
+            "page_transition",
+            "rubber_band",
             BASE_PROPERTY_NAMES
         ]
     }

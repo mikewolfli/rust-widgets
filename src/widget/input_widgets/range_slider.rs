@@ -628,9 +628,7 @@ impl Widget for RangeSlider {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -758,6 +756,9 @@ impl WidgetProperties for RangeSlider {
             "direction" => {
                 Ok(CapabilityValue::String(text_direction_to_str(self.direction()).to_string()))
             }
+            "active_handle" => Ok(CapabilityValue::Bool(self.active_handle())),
+            "lower_value" => Ok(CapabilityValue::Float(self.lower_value() as f64)),
+            "upper_value" => Ok(CapabilityValue::Float(self.upper_value() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -823,6 +824,18 @@ impl WidgetProperties for RangeSlider {
                 self.set_direction(expect_text_direction(value)?);
                 Ok(())
             }
+            "active_handle" => {
+                self.set_active_handle(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "lower_value" => {
+                self.set_lower_value(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
+            "upper_value" => {
+                self.set_upper_value(crate::widget::capability::coercion::expect_f64(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -840,6 +853,9 @@ impl WidgetProperties for RangeSlider {
             "value_hint_enabled",
             "orientation",
             "direction",
+            "active_handle",
+            "lower_value",
+            "upper_value",
             BASE_PROPERTY_NAMES
         ]
     }

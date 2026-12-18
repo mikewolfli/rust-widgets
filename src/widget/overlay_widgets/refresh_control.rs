@@ -499,9 +499,7 @@ impl Widget for RefreshControl {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -553,6 +551,29 @@ impl WidgetProperties for RefreshControl {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "refreshing" => Ok(CapabilityValue::Bool(self.is_refreshing())),
+            "indicator_scale" => Ok(CapabilityValue::Float(self.indicator_scale() as f64)),
+            "is_refreshing" => Ok(CapabilityValue::Bool(self.is_refreshing())),
+            "pull_distance" => Ok(CapabilityValue::Float(self.pull_distance() as f64)),
+            "threshold" => Ok(CapabilityValue::Float(self.threshold() as f64)),
+            "elastic_indicator" => Ok(CapabilityValue::Bool(self.is_indicator_elastic())),
+            "elastic_pull" => Ok(CapabilityValue::Bool(self.is_pull_elastic())),
+            "accent_color" => Ok(match self.accent_color() {
+                Some(color) => CapabilityValue::Color(color),
+                None => CapabilityValue::Null,
+            }),
+            "direction" => Ok(CapabilityValue::String(
+                match self.direction() {
+                    RefreshDirection::Top => "top",
+                    RefreshDirection::Bottom => "bottom",
+                }
+                .to_string(),
+            )),
+            "loading_text" => {
+                Ok(CapabilityValue::String(crate::compat::String::from(self.loading_text())))
+            }
+            "release_text" => {
+                Ok(CapabilityValue::String(crate::compat::String::from(self.release_text())))
+            }
             _ => base_property_get(self, name),
         }
     }
@@ -563,12 +584,78 @@ impl WidgetProperties for RefreshControl {
                 self.set_is_refreshing(expect_bool(value)?);
                 Ok(())
             }
+            "indicator_scale" => {
+                self.set_indicator_scale(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "is_refreshing" => {
+                self.set_is_refreshing(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "pull_distance" => {
+                self.set_pull_distance(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "threshold" => {
+                self.set_threshold(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "elastic_indicator" => {
+                self.set_elastic_indicator(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "elastic_pull" => {
+                self.set_elastic_pull(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "accent_color" => {
+                match value {
+                    CapabilityValue::Null => self.set_accent_color(None),
+                    CapabilityValue::Color(color) => self.set_accent_color(Some(color)),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
+            "direction" => {
+                let token = crate::widget::capability::coercion::expect_string(value)?;
+                match token.as_str() {
+                    "top" => self.set_direction(RefreshDirection::Top),
+                    "bottom" => self.set_direction(RefreshDirection::Bottom),
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                }
+                Ok(())
+            }
+            "loading_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_loading_text(text);
+                Ok(())
+            }
+            "release_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_release_text(text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["refreshing", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "refreshing",
+            "indicator_scale",
+            "is_refreshing",
+            "pull_distance",
+            "threshold",
+            "elastic_indicator",
+            "elastic_pull",
+            "accent_color",
+            "direction",
+            "loading_text",
+            "release_text",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 
@@ -1323,6 +1410,28 @@ mod tests {
         assert_eq!(control.indicator_scale(), 4.0, "the scale is bounded to keep the band usable");
         control.set_indicator_scale(f32::NAN);
         assert_eq!(control.indicator_scale(), 4.0, "a non-finite write is ignored");
+    }
+
+    #[test]
+    fn the_style_and_label_properties_round_trip() {
+        use crate::widget::capability::types::CapabilityValue;
+        use crate::widget::capability::WidgetProperties;
+
+        let mut control = make_refresh_control();
+        assert_eq!(control.get("accent_color").unwrap(), CapabilityValue::Null);
+        assert_eq!(control.get("direction").unwrap(), CapabilityValue::String("top".to_string()));
+        let color = crate::core::Color::rgb(10, 20, 30);
+        control.set("accent_color", CapabilityValue::Color(color)).unwrap();
+        assert_eq!(control.accent_color(), Some(color));
+        control.set("direction", CapabilityValue::String("bottom".to_string())).unwrap();
+        assert_eq!(control.direction(), RefreshDirection::Bottom);
+        assert!(control.set("direction", CapabilityValue::String("sideways".to_string())).is_err());
+        control.set("loading_text", CapabilityValue::String("Working".to_string())).unwrap();
+        control.set("release_text", CapabilityValue::String("Let go".to_string())).unwrap();
+        assert_eq!(control.loading_text(), "Working");
+        assert_eq!(control.release_text(), "Let go");
+        control.set("accent_color", CapabilityValue::Null).unwrap();
+        assert_eq!(control.accent_color(), None);
     }
 
     /// OV-002: the bottom direction grows as the pointer moves up and puts the band at the foot.

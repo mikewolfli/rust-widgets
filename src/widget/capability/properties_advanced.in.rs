@@ -35,6 +35,9 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_hide", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("expanding", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("scroll_buttons", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -64,6 +67,9 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("show_week_numbers", PropertyValueKind::Bool, true, true),
             PropertySchema::enumerated("selection_mode", true, true, &["single", "multi", "range"]),
             PropertySchema::new("selected_dates", PropertyValueKind::StringList, true, true),
+            PropertySchema::new("dropdown_navigation", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("page_animation", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("today_button_visible", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -84,6 +90,8 @@ macro_rules! impl_properties_advanced {
                 true,
                 &["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             ),
+            PropertySchema::new("calendar_open", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("spin_buttons", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -117,6 +125,7 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("quick_access_items", PropertyValueKind::StringList, true, true),
             PropertySchema::new("quick_access_overflow_menu", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("key_tips_visible", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -140,6 +149,9 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("animation_progress", PropertyValueKind::Float, true, true),
+            PropertySchema::new("hover_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("text_color", PropertyValueKind::Color, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -162,6 +174,8 @@ macro_rules! impl_properties_advanced {
                 true,
                 &["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             ),
+            PropertySchema::new("calendar_open", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("spin_buttons", PropertyValueKind::Bool, true, true),
         ];
         /// The base contract `KeySequenceEdit` publishes.
         ///
@@ -178,6 +192,7 @@ macro_rules! impl_properties_advanced {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_chords", PropertyValueKind::UInt, true, true),
         ];
     };
 }

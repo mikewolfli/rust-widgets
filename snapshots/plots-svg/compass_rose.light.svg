@@ -3,9 +3,100 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
   <rect x="0" y="0" width="240" height="120" fill="rgba(240,240,240,1.00)" />
   <rect x="0" y="0" width="240" height="120" fill="rgba(243,237,247,1.00)" />
-  <circle cx="120" cy="60" r="48" fill="none" stroke="rgba(0,0,0,1.00)" stroke-width="1" />
-  <circle cx="120" cy="60" r="24" fill="none" stroke="rgba(158,158,158,1.00)" stroke-width="1" />
-  <path d="M 147 21 L 137 49 L 167 52 L 140 64 L 159 87 L 131 77 L 128 107 L 116 80 L 93 99 L 103 71 L 73 68 L 100 56 L 81 33 L 109 43 L 112 13 L 124 40 Z" fill="rgba(158,158,158,0.35)" stroke="none" stroke-width="1" />
-  <path d="M 147 21 L 137 49 L 167 52 L 140 64 L 159 87 L 131 77 L 128 107 L 116 80 L 93 99 L 103 71 L 73 68 L 100 56 L 81 33 L 109 43 L 112 13 L 124 40 Z" fill="none" stroke="rgba(0,0,0,1.00)" stroke-width="1" />
-  <circle cx="120" cy="60" r="2" fill="rgba(158,158,158,1.00)" />
+  <circle cx="120" cy="60" r="56" fill="rgba(190,190,191,1.00)" />
+  <circle cx="120" cy="60" r="53" fill="rgba(238,232,242,1.00)" />
+  <circle cx="120" cy="60" r="53" fill="none" stroke="rgba(85,83,86,0.71)" stroke-width="1" />
+  <circle cx="120" cy="60" r="56" fill="none" stroke="rgba(85,83,86,1.00)" stroke-width="1" />
+  <line x1="146" y1="22" x2="149" y2="18" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <line x1="155" y1="25" x2="156" y2="24" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="160" y1="32" x2="162" y2="31" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="164" y1="40" x2="166" y2="38" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="168" y1="47" x2="169" y2="47" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="169" y1="56" x2="171" y2="56" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="168" y1="64" x2="171" y2="64" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="168" y1="73" x2="169" y2="73" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="165" y1="81" x2="166" y2="82" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="158" y1="86" x2="162" y2="89" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <line x1="155" y1="95" x2="156" y2="96" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="148" y1="100" x2="149" y2="102" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="140" y1="104" x2="142" y2="106" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="133" y1="108" x2="133" y2="109" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="124" y1="109" x2="124" y2="111" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="116" y1="108" x2="116" y2="111" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="107" y1="108" x2="107" y2="109" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="99" y1="105" x2="98" y2="106" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="94" y1="98" x2="91" y2="102" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <line x1="85" y1="95" x2="84" y2="96" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="80" y1="88" x2="78" y2="89" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="76" y1="80" x2="74" y2="82" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="72" y1="73" x2="71" y2="73" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="71" y1="64" x2="69" y2="64" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="72" y1="56" x2="69" y2="56" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="72" y1="47" x2="71" y2="47" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="75" y1="39" x2="74" y2="38" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="82" y1="34" x2="78" y2="31" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <line x1="85" y1="25" x2="84" y2="24" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="92" y1="20" x2="91" y2="18" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="100" y1="16" x2="98" y2="14" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="107" y1="12" x2="107" y2="11" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="116" y1="11" x2="116" y2="9" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="124" y1="12" x2="124" y2="9" stroke="rgba(85,83,86,0.59)" stroke-width="1" />
+  <line x1="133" y1="12" x2="133" y2="11" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <line x1="141" y1="15" x2="142" y2="14" stroke="rgba(158,158,158,0.47)" stroke-width="1" />
+  <path d="M 120 60 L 127 54 L 138 48 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 138 48 L 128 56 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 127 54 L 138 48 L 128 56 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 129 61 L 141 65 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 141 65 L 129 63 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 129 61 L 141 65 L 129 63 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 126 67 L 132 78 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 132 78 L 124 68 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 126 67 L 132 78 L 124 68 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 119 69 L 115 81 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 115 81 L 117 69 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 119 69 L 115 81 L 117 69 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 113 66 L 102 72 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 102 72 L 112 64 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 113 66 L 102 72 L 112 64 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 111 59 L 99 55 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 99 55 L 111 57 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 111 59 L 99 55 L 111 57 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 114 53 L 108 42 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 108 42 L 116 52 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 114 53 L 108 42 L 116 52 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 121 51 L 125 39 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 125 39 L 123 51 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 121 51 L 125 39 L 123 51 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 137 49 L 149 55 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 149 55 L 140 64 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 137 49 L 149 55 L 140 64 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 131 77 L 125 89 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 125 89 L 116 80 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 131 77 L 125 89 L 116 80 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 103 71 L 91 65 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 91 65 L 100 56 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 103 71 L 91 65 L 100 56 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 109 43 L 115 31 Z" fill="rgba(167,162,169,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 115 31 L 124 40 Z" fill="rgba(209,204,213,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 109 43 L 115 31 L 124 40 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 124 40 L 147 21 Z" fill="rgba(124,121,126,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 147 21 L 137 49 Z" fill="rgba(186,181,189,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 124 40 L 147 21 L 137 49 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 140 64 L 159 87 Z" fill="rgba(124,121,126,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 159 87 L 131 77 Z" fill="rgba(186,181,189,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 140 64 L 159 87 L 131 77 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 116 80 L 93 99 Z" fill="rgba(124,121,126,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 93 99 L 103 71 Z" fill="rgba(186,181,189,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 116 80 L 93 99 L 103 71 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <path d="M 120 60 L 100 56 L 81 33 Z" fill="rgba(124,121,126,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 81 33 L 109 43 Z" fill="rgba(186,181,189,1.00)" stroke="none" stroke-width="1" />
+  <path d="M 120 60 L 100 56 L 81 33 L 109 43 Z" fill="none" stroke="rgba(67,65,68,1.00)" stroke-width="1" />
+  <circle cx="120" cy="60" r="5" fill="rgba(190,190,191,1.00)" />
+  <circle cx="120" cy="60" r="5" fill="none" stroke="rgba(85,83,86,1.00)" stroke-width="1" />
+  <circle cx="120" cy="60" r="4" fill="rgba(83,81,85,1.00)" />
+  <circle cx="120" cy="60" r="2" fill="rgba(190,190,191,1.00)" />
+  <path d="M142.99 21.27L143.86 22.93L146.80 28.02L147.84 28.02L147.84 19.96L146.87 19.96L146.87 24.15L147.02 26.70L146.96 26.70L146.09 25.04L143.15 19.96L142.11 19.96L142.11 28.02L143.07 28.02L143.07 23.78L142.95 21.27Z" fill="rgba(0,0,0,1.00)" fill-rule="nonzero" data-text="1" />
+  <path d="M154.12 84.21L157.18 84.21L157.18 83.35L154.12 83.35L154.12 80.82L157.75 80.82L157.75 79.96L153.11 79.96L153.11 88.02L157.87 88.02L157.87 87.15L154.12 87.15Z" fill="rgba(0,0,0,1.00)" fill-rule="nonzero" data-text="1" />
+  <path d="M98.08 95.88L97.95 95.09L97.60 94.50L97.08 94.06L96.42 93.72L95.28 93.22L94.37 92.75L94.06 92.38L93.94 91.87L94.04 91.39L94.35 91.02L94.82 90.79L95.44 90.71L96.46 90.91L97.28 91.45L97.81 90.80L96.77 90.09L95.44 89.81L94.43 89.97L93.62 90.41L93.09 91.09L92.90 91.95L93.05 92.72L93.44 93.30L94.54 94.02L95.70 94.52L96.66 95.06L96.95 95.43L97.05 95.96L96.93 96.50L96.60 96.91L96.07 97.18L95.36 97.27L94.14 97.00L93.13 96.27L92.53 96.97L93.10 97.47L93.77 97.84L94.52 98.08L95.34 98.16L95.34 98.16L96.48 97.98L97.34 97.50L97.89 96.77Z" fill="rgba(0,0,0,1.00)" fill-rule="nonzero" data-text="1" />
+  <path d="M84.85 31.32L85.25 33.16L86.47 38.02L87.70 38.02L89.36 29.96L88.39 29.96L87.52 34.35L87.08 36.96L87.02 36.96L86.45 34.35L85.32 29.96L84.39 29.96L83.28 34.35L82.71 36.96L82.66 36.96L82.18 34.35L81.33 29.96L80.29 29.96L81.99 38.02L83.20 38.02L84.40 33.16L84.81 31.32Z" fill="rgba(0,0,0,1.00)" fill-rule="nonzero" data-text="1" />
 </svg>

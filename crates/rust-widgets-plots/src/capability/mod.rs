@@ -544,7 +544,22 @@ fn chart3d_capability() -> WidgetCapability {
         aliases: &["chart_3d"],
         properties: CHART3D_PROPERTIES,
         events: EV_CHART3D,
-        commands: &["set_title", "clear_camera_controller"],
+        commands: &[
+            "set_title",
+            "set_toolbar_visible",
+            "clear_camera_controller",
+            "reset_camera",
+            "zoom_in",
+            "zoom_out",
+            "rotate_left",
+            "rotate_right",
+            "rotate_up",
+            "rotate_down",
+            "pan_left",
+            "pan_right",
+            "pan_up",
+            "pan_down",
+        ],
     }
 }
 
@@ -1032,6 +1047,7 @@ pub fn default_property_value(canonical_name: &str, property: &str) -> Option<Ca
         }
         ("parasite_plot", "title") => Some(CapabilityValue::String(String::new())),
         ("chart3d", "title") => Some(CapabilityValue::String(String::new())),
+        ("chart3d", "toolbar_visible") => Some(CapabilityValue::Bool(true)),
         ("range_gauge", "maximum") => Some(CapabilityValue::Float(100.0)),
         ("range_gauge", "value") | ("range_gauge", "minimum") => Some(CapabilityValue::Float(0.0)),
         ("compass_rose", "style") => Some(CapabilityValue::String("circle".to_string())),

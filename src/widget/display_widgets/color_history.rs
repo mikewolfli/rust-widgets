@@ -389,9 +389,7 @@ impl Widget for ColorHistory {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -463,6 +461,7 @@ impl WidgetProperties for ColorHistory {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "color_count" => Ok(CapabilityValue::UInt(self.colors().len() as u64)),
+            "max_colors" => Ok(CapabilityValue::UInt(self.max_colors() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -470,12 +469,16 @@ impl WidgetProperties for ColorHistory {
     fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
         match name {
             "color_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "max_colors" => {
+                self.set_max_colors(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["color_count", BASE_PROPERTY_NAMES]
+        property_names_of!["color_count",  "max_colors",BASE_PROPERTY_NAMES]
     }
 }
 

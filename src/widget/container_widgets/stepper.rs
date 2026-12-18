@@ -275,9 +275,7 @@ impl Widget for Stepper {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -348,6 +346,12 @@ impl WidgetProperties for Stepper {
             "minimum" => Ok(CapabilityValue::Int(self.min() as i64)),
             "maximum" => Ok(CapabilityValue::Int(self.max() as i64)),
             "step" => Ok(CapabilityValue::Int(self.step() as i64)),
+            "auto_repeat" => Ok(CapabilityValue::Bool(self.auto_repeat())),
+            "auto_repeat_delay" => Ok(CapabilityValue::UInt(self.auto_repeat_delay() as u64)),
+            "auto_repeat_interval" => Ok(CapabilityValue::UInt(self.auto_repeat_interval() as u64)),
+            "max" => Ok(CapabilityValue::Int(self.max() as i64)),
+            "min" => Ok(CapabilityValue::Int(self.min() as i64)),
+            "wrapping" => Ok(CapabilityValue::Bool(self.wrapping())),
             _ => base_property_get(self, name),
         }
     }
@@ -370,12 +374,36 @@ impl WidgetProperties for Stepper {
                 self.set_step(expect_i32_saturating(value)?);
                 Ok(())
             }
+            "auto_repeat" => {
+                self.set_auto_repeat(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "auto_repeat_delay" => {
+                self.set_auto_repeat_delay(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "auto_repeat_interval" => {
+                self.set_auto_repeat_interval(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "max" => {
+                self.set_max(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "min" => {
+                self.set_min(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "wrapping" => {
+                self.set_wrapping(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["value", "minimum", "maximum", "step", BASE_PROPERTY_NAMES]
+        property_names_of!["value", "minimum", "maximum", "step",  "auto_repeat", "auto_repeat_delay", "auto_repeat_interval", "max", "min", "wrapping",BASE_PROPERTY_NAMES]
     }
 }
 

@@ -449,8 +449,7 @@ impl ImageGallery {
             self.current_index = new_index;
             // A new image is read at its natural scale, so the previous image's pan is not
             // carried over to a picture it never described.
-            self.pan_x = 0;
-            self.pan_y = 0;
+            self.reset_pan();
             // The new image **arrives** rather than replacing the old one between two frames. Every
             // navigation path funnels through here (`next_image`/`previous_image` call this), so the
             // reveal is aimed at the one choke point instead of at each of the three -- which is how
@@ -819,9 +818,7 @@ impl Widget for ImageGallery {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     /// Disabling the gallery drops a pan that is still latched.
     ///
@@ -938,6 +935,8 @@ impl WidgetProperties for ImageGallery {
             "arrow_key_navigation_enabled" => {
                 Ok(CapabilityValue::Bool(self.arrow_key_navigation_enabled()))
             }
+            "multi_select" => Ok(CapabilityValue::Bool(self.multi_select())),
+            "zoom" => Ok(CapabilityValue::Float(self.zoom() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1005,6 +1004,14 @@ impl WidgetProperties for ImageGallery {
                 self.set_arrow_key_navigation_enabled(expect_bool(value)?);
                 Ok(())
             }
+            "multi_select" => {
+                self.set_multi_select(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "zoom" => {
+                self.set_zoom(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1019,6 +1026,8 @@ impl WidgetProperties for ImageGallery {
             "strip_scroll_enabled",
             "wheel_mode",
             "arrow_key_navigation_enabled",
+            "multi_select",
+            "zoom",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1068,7 +1077,8 @@ impl Draw for ImageGallery {
             // Fitted to the control's width: 20 characters at 14 px is wider than a
             // gallery laid out in a narrow pane, and the label used to be placed from the
             // box centre outward, so half of it fell outside.
-            let metrics = crate::widget::base_widgets::measure_cache::measure_text(context, text, font);
+            let metrics =
+                crate::widget::base_widgets::measure_cache::measure_text(context, text, font);
             let text_y = rect.y + (rect.height as i32 - metrics.height as i32) / 2;
             let line = Rect::new(rect.x, text_y, rect.width, metrics.height);
             // One step from the panel toward the panel's own contrast colour: a placeholder
@@ -1209,7 +1219,11 @@ impl Draw for ImageGallery {
                 .unwrap_or_else(|| image.path.rsplit('/').next().unwrap_or(&image.path));
             // The origin is the glyph box's *top* edge, so the label reads as centred on the
             // band at one third of the preview rather than half a line below its middle.
-            let name_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, display_name, font);
+            let name_metrics = crate::widget::base_widgets::measure_cache::measure_text(
+                context,
+                display_name,
+                font,
+            );
             let line_height = name_metrics.height.max(1) as i32;
             // A short preview cannot hold two stacked captions: at the census size the preview is
             // only a couple of lines tall, and the name and dimensions were drawn eight pixels
@@ -1239,7 +1253,9 @@ impl Draw for ImageGallery {
                     let mut meta_text = cell.borrow_mut();
                     meta_text.clear();
                     let _ = write!(meta_text, "{}x{}", image.width, image.height);
-                    let dim_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &meta_text, font);
+                    let dim_metrics = crate::widget::base_widgets::measure_cache::measure_text(
+                        context, &meta_text, font,
+                    );
                     let dim_x =
                         preview_rect.x + (preview_rect.width as i32 - dim_metrics.width as i32) / 2;
                     // The second caption's top edge, from the renderer's own line box rather than
@@ -1269,7 +1285,9 @@ impl Draw for ImageGallery {
                 let mut meta_text = cell.borrow_mut();
                 meta_text.clear();
                 let _ = write!(meta_text, "{}/{}", self.current_index + 1, self.images.len());
-                let index_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &meta_text, font);
+                let index_metrics = crate::widget::base_widgets::measure_cache::measure_text(
+                    context, &meta_text, font,
+                );
                 let index_x =
                     preview_rect.x + preview_rect.width as i32 - index_metrics.width as i32 - 8;
                 let pill_w = index_metrics.width + 8;
@@ -1421,7 +1439,11 @@ impl Draw for ImageGallery {
                     // shared primitive own the character budget. `label.clone()` copied
                     // every visible caption per frame for the common fitting case.
                     let label_text: Cow<'_, str> = crate::widget::text_utils::elide_end(label, 10);
-                    let label_metrics = crate::widget::base_widgets::measure_cache::measure_text(context, &label_text, font);
+                    let label_metrics = crate::widget::base_widgets::measure_cache::measure_text(
+                        context,
+                        &label_text,
+                        font,
+                    );
                     let label_x = thumb_rect.x
                         + (self.effective_thumbnail_size() as i32 - label_metrics.width as i32) / 2;
                     // Top-aligned caption under the thumbnail, not a centred box: the origin

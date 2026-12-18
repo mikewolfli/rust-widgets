@@ -979,9 +979,7 @@ impl Widget for TabView {
     fn children_clip(&self) -> Option<Rect> {
         Some(self.content_rect())
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1049,6 +1047,7 @@ impl WidgetProperties for TabView {
             "closable" => Ok(CapabilityValue::Bool(self.closable())),
             "movable" => Ok(CapabilityValue::Bool(self.movable())),
             "strip_scrollable" => Ok(CapabilityValue::Bool(self.is_strip_scrollable())),
+            "current_index" => Ok(CapabilityValue::UInt(self.selected_index().unwrap_or(0) as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1081,6 +1080,10 @@ impl WidgetProperties for TabView {
                 self.set_strip_scrollable(expect_bool(value)?);
                 Ok(())
             }
+            "current_index" => {
+                self.set_current_index(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1093,6 +1096,7 @@ impl WidgetProperties for TabView {
             "closable",
             "movable",
             "strip_scrollable",
+            "current_index",
             BASE_PROPERTY_NAMES
         ]
     }

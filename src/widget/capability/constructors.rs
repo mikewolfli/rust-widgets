@@ -124,7 +124,6 @@ pub fn create_combo_box(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(ComboBox::new(geometry)))
 }
 
-
 /// Creates a top-level window whose title is `text`, or `"Window"` when `text`
 /// is empty.
 pub fn create_window(geometry: Rect, text: &str) -> Box<dyn Widget> {
@@ -679,8 +678,6 @@ pub fn create_meter(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Meter::new(geometry)))
 }
 
-
-
 #[cfg(full_widgets)]
 /// Creates an empty cascader. `text` is applied as the control's label.
 ///
@@ -717,7 +714,6 @@ pub fn create_emoji_picker(geometry: Rect, text: &str) -> Box<dyn Widget> {
 pub fn create_mention(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Mention::new(geometry)))
 }
-
 
 /// Creates an image view with no image loaded. `text` is applied as the
 /// control's label.
@@ -892,7 +888,6 @@ pub fn create_canvas(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(Canvas::new(geometry)))
 }
 
-
 #[cfg(full_widgets)]
 /// Creates a search box with an empty query. `text` is applied as the control's
 /// label.
@@ -1041,7 +1036,6 @@ pub fn create_command_palette_host(geometry: Rect, text: &str) -> Box<dyn Widget
 pub fn create_header_menu(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(crate::widget::companions::HeaderMenu::new(geometry)))
 }
-
 
 #[cfg(full_widgets)]
 /// Creates a chip input: a text line whose committed tokens become chips (SP-121).
@@ -1397,10 +1391,6 @@ pub fn create_swipe_to_dismiss(geometry: Rect, text: &str) -> Box<dyn Widget> {
     Box::new(wrapper)
 }
 
-
-
-
-
 #[cfg(full_widgets)]
 /// Creates a view for a multi-frame image with no frames loaded. `text` is
 /// applied as the control's label.
@@ -1663,7 +1653,6 @@ pub fn create_clock(geometry: Rect, text: &str) -> Box<dyn Widget> {
     label(geometry, text, Box::new(crate::widget::display_widgets::clock::Clock::new(geometry)))
 }
 
-
 #[cfg(full_widgets)]
 /// Creates the role-spelled name of the menu: the same control `menu` builds.
 ///
@@ -1857,6 +1846,18 @@ pub fn create_tree_find_bar(geometry: Rect, _text: &str) -> Box<dyn Widget> {
 }
 
 #[cfg(full_widgets)]
+/// Creates a closed grid find bar with no data source bound (`COMP-F02`).
+pub fn create_grid_find_bar(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(crate::widget::view_widgets::grid_find_bar::GridFindBar::new(geometry))
+}
+
+#[cfg(full_widgets)]
+/// Creates an empty column chooser (`COMP-F03`).
+pub fn create_column_chooser(geometry: Rect, _text: &str) -> Box<dyn Widget> {
+    Box::new(crate::widget::view_widgets::column_chooser::ColumnChooser::new(geometry))
+}
+
+#[cfg(full_widgets)]
 /// Creates an idle list-state host with no empty or error content (`COMP-23`).
 pub fn create_list_state_host(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(crate::widget::companions::ListStateHost::new(geometry))
@@ -1873,7 +1874,6 @@ pub fn create_summary_row(geometry: Rect, _text: &str) -> Box<dyn Widget> {
 pub fn create_zoom_strip(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(crate::widget::companions::ZoomStrip::new(geometry))
 }
-
 
 #[cfg(full_widgets)]
 /// Creates an empty chart data table in preview mode (`COMP-27`).
@@ -1892,7 +1892,6 @@ pub fn create_calendar_mark_layer(geometry: Rect, _text: &str) -> Box<dyn Widget
 pub fn create_drag_ghost_layer(geometry: Rect, _text: &str) -> Box<dyn Widget> {
     Box::new(crate::widget::companions::DragGhostLayer::new(geometry))
 }
-
 
 #[cfg(full_widgets)]
 /// Creates an empty picker drum column (RW-100).

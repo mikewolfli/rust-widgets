@@ -1149,6 +1149,27 @@
         "material": null,
         "hairline": null
       },
+      "column_chooser:disabled": {
+        "background": null,
+        "foreground": {
+          "r": 132,
+          "g": 132,
+          "b": 132,
+          "a": 255
+        },
+        "border": null,
+        "border_width": null,
+        "radius": null,
+        "padding": null,
+        "font": null,
+        "opacity": null,
+        "shadow": "Inherit",
+        "touch_target": null,
+        "elevation": null,
+        "bevel": "inherit",
+        "material": null,
+        "hairline": null
+      },
       "combo_box:disabled": {
         "background": null,
         "foreground": {
@@ -2158,6 +2179,27 @@
         "hairline": null
       },
       "grid:disabled": {
+        "background": null,
+        "foreground": {
+          "r": 132,
+          "g": 132,
+          "b": 132,
+          "a": 255
+        },
+        "border": null,
+        "border_width": null,
+        "radius": null,
+        "padding": null,
+        "font": null,
+        "opacity": null,
+        "shadow": "Inherit",
+        "touch_target": null,
+        "elevation": null,
+        "bevel": "inherit",
+        "material": null,
+        "hairline": null
+      },
+      "grid_find_bar:disabled": {
         "background": null,
         "foreground": {
           "r": 132,

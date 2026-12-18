@@ -388,6 +388,11 @@ impl SignaturePad {
         true
     }
 
+    /// Returns how many committed strokes the pad retains.
+    pub fn stroke_limit(&self) -> usize {
+        self.stroke_limit
+    }
+
     /// Sets how many committed strokes the pad retains (clamped to at least one).
     ///
     /// The undo and redo histories share the bound, so neither can grow without limit. Lowering
@@ -825,9 +830,7 @@ impl Widget for SignaturePad {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -886,6 +889,9 @@ impl WidgetProperties for SignaturePad {
             "last_pressure" => Ok(CapabilityValue::Float(self.last_pressure() as f64)),
             "last_tilt_x" => Ok(CapabilityValue::Float(self.last_tilt().0 as f64)),
             "last_tilt_y" => Ok(CapabilityValue::Float(self.last_tilt().1 as f64)),
+            "smooth_strokes" => Ok(CapabilityValue::Bool(self.smooth_strokes())),
+            "tilt_affects_width" => Ok(CapabilityValue::Bool(self.tilt_affects_width())),
+            "stroke_limit" => Ok(CapabilityValue::UInt(self.stroke_limit() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -924,6 +930,20 @@ impl WidgetProperties for SignaturePad {
             "last_pressure" | "last_tilt_x" | "last_tilt_y" => {
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "smooth_strokes" => {
+                self.set_smooth_strokes(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "tilt_affects_width" => {
+                self.set_tilt_affects_width(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "stroke_limit" => {
+                self.set_stroke_limit(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -939,6 +959,9 @@ impl WidgetProperties for SignaturePad {
             "last_pressure",
             "last_tilt_x",
             "last_tilt_y",
+            "smooth_strokes",
+            "tilt_affects_width",
+            "stroke_limit",
             BASE_PROPERTY_NAMES
         ]
     }

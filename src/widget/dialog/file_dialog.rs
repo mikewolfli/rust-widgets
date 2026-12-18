@@ -79,6 +79,59 @@ impl FileFilter {
         Self::new(tr!("dialog.file_dialog.all_files_filter"), vec!["*"])
     }
 }
+
+/// The declared shape of one row in the file dialog's `name_filters` list.
+///
+/// A filter's description is its identity roughly — several filters may share a description
+/// across locales, so uniqueness is deliberately off — and both fields are required because
+/// `FileFilter::new` requires them.
+pub const FILE_FILTER_SCHEMA: crate::widget::capability::RecordSchema =
+    crate::widget::capability::RecordSchema {
+        fields: &[
+            crate::widget::capability::RecordField::required(
+                "description",
+                crate::widget::capability::PropertyValueKind::String,
+            ),
+            crate::widget::capability::RecordField::required(
+                "extensions",
+                crate::widget::capability::PropertyValueKind::StringList,
+            ),
+        ],
+        id_field: "description",
+        ids_unique: false,
+        ids_required: false,
+    };
+
+fn file_filter_record(filter: &FileFilter) -> crate::widget::capability::RecordValue {
+    crate::widget::capability::RecordValue::new()
+        .with("description", CapabilityValue::String(filter.description.clone()))
+        .with(
+            "extensions",
+            CapabilityValue::Tuple(
+                filter.extensions.iter().cloned().map(CapabilityValue::String).collect(),
+            ),
+        )
+}
+
+fn file_filter_from_record(
+    record: &crate::widget::capability::RecordValue,
+) -> Result<FileFilter, CapabilityAccessError> {
+    let description = match record.get("description") {
+        Some(CapabilityValue::String(description)) => description.clone(),
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let extensions = match record.get("extensions") {
+        Some(CapabilityValue::Tuple(items)) => items
+            .iter()
+            .map(|item| match item {
+                CapabilityValue::String(extension) => Ok(extension.clone()),
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            })
+            .collect::<Result<Vec<_>, CapabilityAccessError>>()?,
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    Ok(FileFilter { description, extensions })
+}
 impl std::fmt::Display for FileFilter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let exts: Vec<String> = self.extensions.iter().map(|e| format!("*.{e}")).collect();
@@ -1308,9 +1361,7 @@ impl Widget for FileDialog {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1450,6 +1501,23 @@ impl WidgetProperties for FileDialog {
                     .map(|favorite| CapabilityValue::String(favorite.clone()))
                     .collect(),
             )),
+            "name_filters" => {
+                Ok(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                    &FILE_FILTER_SCHEMA,
+                    self.name_filters().iter().map(file_filter_record).collect(),
+                )))
+            }
+            "overwrite_confirmation" => Ok(CapabilityValue::Bool(self.overwrite_confirmation())),
+            "sort_direction" => Ok(CapabilityValue::Bool(self.sort_direction_descending())),
+            "current_filter" => Ok(match self.current_filter() {
+                None => CapabilityValue::Null,
+                Some(current) => CapabilityValue::UInt(
+                    self.name_filters()
+                        .iter()
+                        .position(|filter| core::ptr::eq(filter, current))
+                        .unwrap_or(0) as u64,
+                ),
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -1534,6 +1602,59 @@ impl WidgetProperties for FileDialog {
             "file_count" | "can_go_back" | "can_go_forward" => {
                 Err(CapabilityAccessError::ReadOnlyProperty)
             }
+            "overwrite_confirmation" => {
+                self.set_overwrite_confirmation(crate::widget::capability::coercion::expect_bool(
+                    value,
+                )?);
+                Ok(())
+            }
+            "sort_direction" => {
+                self.set_sort_direction(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "name_filters" => {
+                let CapabilityValue::Records(list) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                list.validate_against(&FILE_FILTER_SCHEMA).map_err(|violation| {
+                    CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `name_filters` list must match FILE_FILTER_SCHEMA: {violation}"
+                        ),
+                        property: crate::compat::String::from("name_filters"),
+                    }
+                })?;
+                let mut filters = Vec::with_capacity(list.len());
+                for record in list.items() {
+                    filters.push(file_filter_from_record(record)?);
+                }
+                self.set_name_filters(filters);
+                Ok(())
+            }
+            "current_filter" => match value {
+                // No filter list: there is no filter to select, so `null` is the only valid write.
+                CapabilityValue::Null => Ok(()),
+                other => {
+                    let index = crate::widget::capability::coercion::expect_usize(other)?;
+                    if index >= self.name_filters().len() {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    if self.set_current_filter(index) {
+                        Ok(())
+                    } else if self.current_filter().is_some()
+                        && self.name_filters().get(index).is_some_and(|filter| {
+                            self.current_filter()
+                                .is_some_and(|current| core::ptr::eq(filter, current))
+                        })
+                    {
+                        // Same filter: the setter treats it as a no-op, but the property write
+                        // succeeded in reaching the state the caller asked for.
+                        Ok(())
+                    } else {
+                        Err(CapabilityAccessError::OutOfRange)
+                    }
+                }
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -1552,6 +1673,10 @@ impl WidgetProperties for FileDialog {
             "can_go_forward",
             "view_mode",
             "sidebar_urls",
+            "overwrite_confirmation",
+            "sort_direction",
+            "current_filter",
+            "name_filters",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -3495,5 +3620,46 @@ mod tests {
         dialog.handle_event(&Event::key_press(27, 0));
         assert_eq!(*accepted.lock().expect("accepted lock"), 0, "a hidden dialog must not accept");
         assert_eq!(*rejected.lock().expect("rejected lock"), 0, "a hidden dialog must not reject");
+    }
+
+    #[test]
+    fn name_filters_property_round_trips_and_rejects_malformed_records() {
+        use crate::widget::capability::types::CapabilityValue as V;
+        use crate::widget::capability::{RecordList, RecordValue};
+        let mut dialog = FileDialog::new(Rect::new(0, 0, 400, 300));
+        let list = RecordList::from_items(
+            &FILE_FILTER_SCHEMA,
+            vec![RecordValue::new().with("description", V::String("Images".to_string())).with(
+                "extensions",
+                V::Tuple(vec![V::String("png".to_string()), V::String("jpg".to_string())]),
+            )],
+        );
+        dialog.set("name_filters", V::Records(list)).expect("name_filters is writable");
+        assert_eq!(dialog.name_filters().len(), 1);
+        assert_eq!(dialog.name_filters()[0].description, "Images");
+        assert_eq!(dialog.name_filters()[0].extensions, vec!["png", "jpg"]);
+        assert_eq!(
+            dialog.current_filter().map(|filter| filter.description.as_str()),
+            Some("Images")
+        );
+        match dialog.get("name_filters").expect("name_filters is readable") {
+            V::Records(read) => {
+                assert_eq!(read.len(), 1);
+                assert_eq!(
+                    read.items()[0].get("description"),
+                    Some(&V::String("Images".to_string()))
+                );
+            }
+            other => panic!("name_filters should read back as Records, got {other:?}"),
+        }
+        let malformed = RecordList::from_items(
+            &FILE_FILTER_SCHEMA,
+            vec![RecordValue::new().with("description", V::String("No extensions".to_string()))],
+        );
+        assert!(matches!(
+            dialog.set("name_filters", V::Records(malformed)),
+            Err(CapabilityAccessError::ConstraintViolation { .. })
+        ));
+        assert_eq!(dialog.name_filters().len(), 1, "a refused write leaves the dialog untouched");
     }
 }

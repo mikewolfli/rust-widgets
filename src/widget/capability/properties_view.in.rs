@@ -67,6 +67,12 @@ macro_rules! impl_properties_view {
             PropertySchema::new("lazy_loading", PropertyValueKind::Bool, true, true),
             PropertySchema::new("loading_indicator_visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("fetch_timeout_ms", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("animated", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("auto_scroll_to_expanded", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("header_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("indent_lines", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_scrollbar", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("source_list", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -94,6 +100,7 @@ macro_rules! impl_properties_view {
             // A bitset of gestures; the published tokens are `none`, `double_clicked`,
             // `edit_key` and the union `all` (or any `+`-joined combination).
             PropertySchema::new("edit_triggers", PropertyValueKind::String, true, true),
+            PropertySchema::new("scroll_column", PropertyValueKind::UInt, true, true),
         ];
 
         // `GridTableWidget` is the feature-rich virtualised table (grid lines,
@@ -144,6 +151,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("max_text_lines", PropertyValueKind::UInt, true, true),
         ];
 
         // `Pagination` holds no content, only the index into somebody else's data:
@@ -275,6 +283,10 @@ macro_rules! impl_properties_view {
             ),
             PropertySchema::new("current_cell", PropertyValueKind::String, true, false),
             PropertySchema::new("summary_text", PropertyValueKind::String, true, false),
+            PropertySchema::new("alternating_rows", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("default_column_width", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("full_model_projection", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_scrollbars", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -300,6 +312,10 @@ macro_rules! impl_properties_view {
             PropertySchema::new("lazy_loading", PropertyValueKind::Bool, true, true),
             PropertySchema::new("loading_indicator_visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("fetch_timeout_ms", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("indent", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("scroll_column", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("show_header", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("windowed_projection", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -331,6 +347,10 @@ macro_rules! impl_properties_view {
             // Row-major `(row, column)` pairs of the live selection, flattened
             // into one number list; read-only, written by the pointer/keyboard.
             PropertySchema::new("selected_cells", PropertyValueKind::NumberList, true, false),
+            PropertySchema::new("alternating_rows", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_header", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_scrollbar", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("sorting_enabled", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -352,6 +372,8 @@ macro_rules! impl_properties_view {
                 true,
                 &["single", "multi", "extended", "none"],
             ),
+            PropertySchema::new("selection_scrolls_into_view", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("show_scrollbar", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const IMAGE_VIEW_PROPERTIES: &[PropertySchema] = &[
@@ -409,6 +431,8 @@ macro_rules! impl_properties_view {
                 true,
                 &["single_click", "double_click"],
             ),
+            PropertySchema::new("scroll_offset", PropertyValueKind::Int, true, true),
+            PropertySchema::new("filter_text", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -438,6 +462,8 @@ macro_rules! impl_properties_view {
                 true,
                 true,
             ),
+            PropertySchema::new("multi_select", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("zoom", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -498,6 +524,8 @@ macro_rules! impl_properties_view {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_hide_on_finish", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("min_display_ms", PropertyValueKind::UInt, true, true),
         ];
 
         // `ColorPicker` split out of `ColorDialog` in BLUE16 phase E-6. The property
@@ -523,6 +551,7 @@ macro_rules! impl_properties_view {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("show_screen_picker", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("initial_color", PropertyValueKind::Color, true, true),
         ];
     };
 }

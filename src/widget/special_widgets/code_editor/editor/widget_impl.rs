@@ -320,6 +320,10 @@ impl WidgetProperties for CodeEditor {
             "language" => {
                 Ok(CapabilityValue::String(language_token(self.active_language()).to_string()))
             }
+            "code_lenses_enabled" => Ok(CapabilityValue::Bool(self.code_lenses_enabled())),
+            "inlay_hints_enabled" => Ok(CapabilityValue::Bool(self.inlay_hints_enabled())),
+            "show_inline_diff" => Ok(CapabilityValue::Bool(self.show_inline_diff())),
+            "undo_redo_enabled" => Ok(CapabilityValue::Bool(self.undo_redo_enabled())),
             _ => base_property_get(self, name),
         }
     }
@@ -446,6 +450,22 @@ impl WidgetProperties for CodeEditor {
                 self.set_language(language);
                 Ok(())
             }
+            "code_lenses_enabled" => {
+                self.set_code_lenses_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "inlay_hints_enabled" => {
+                self.set_inlay_hints_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_inline_diff" => {
+                self.set_show_inline_diff(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "undo_redo_enabled" => {
+                self.set_undo_redo_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -476,6 +496,10 @@ impl WidgetProperties for CodeEditor {
             "caret_style",
             "overwrite_mode",
             "language",
+            "code_lenses_enabled",
+            "inlay_hints_enabled",
+            "show_inline_diff",
+            "undo_redo_enabled",
             BASE_PROPERTY_NAMES
         ]
     }

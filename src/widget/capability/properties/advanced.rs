@@ -29,6 +29,9 @@ pub(crate) fn tab_bar_capability() -> WidgetCapability {
             "set_tab_max_width",
             "set_tab_min_width",
             "set_direction",
+            "set_auto_hide",
+            "set_expanding",
+            "set_scroll_buttons",
         ],
     }
 }
@@ -57,6 +60,9 @@ pub(crate) fn calendar_capability() -> WidgetCapability {
             "set_vertical_header_visible",
             "set_maximum_date",
             "set_minimum_date",
+            "set_dropdown_navigation",
+            "set_page_animation",
+            "set_today_button_visible",
         ],
     }
 }
@@ -83,6 +89,8 @@ pub(crate) fn date_edit_capability() -> WidgetCapability {
             "set_calendar_first_day",
             "set_calendar_popup",
             "set_alignment",
+            "set_calendar_open",
+            "set_spin_buttons",
         ],
     }
 }
@@ -129,6 +137,7 @@ pub(crate) fn ribbon_bar_capability() -> WidgetCapability {
             "set_minimized",
             "set_quick_access_overflow_menu",
             "set_expanded",
+            "set_key_tips_visible",
         ],
     }
 }
@@ -146,7 +155,7 @@ pub(crate) fn pie_menu_capability() -> WidgetCapability {
         // command channel cannot carry, and a whole-list write covers the same ground. `set_items`
         // is the published form of that write: its value travels through the `items` records
         // property (B26.03).
-        commands: &["set_radius", "set_current_index", "set_items", "set_inner_radius"],
+        commands: &["set_radius", "set_current_index", "set_items", "set_inner_radius", "set_animation_progress", "set_hover_color", "set_text_color",],
     }
 }
 
@@ -166,6 +175,8 @@ pub(crate) fn date_time_edit_capability() -> WidgetCapability {
             "set_calendar_popup",
             "set_calendar_first_day",
             "set_alignment",
+            "set_calendar_open",
+            "set_spin_buttons",
         ],
     }
 }
@@ -185,7 +196,7 @@ pub(crate) fn key_sequence_editor_capability() -> WidgetCapability {
         aliases: &["key_sequence_edit"],
         properties: KEY_SEQUENCE_EDITOR_PROPERTIES,
         events: events_of!("key_sequence_editor"),
-        commands: &["set_key_sequence"],
+        commands: &["set_key_sequence", "set_max_chords",],
     }
 }
 

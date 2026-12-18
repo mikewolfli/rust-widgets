@@ -78,7 +78,7 @@ registry name, so the pair can be found from the control it extends.
 | 39 | `pair_zoom_pan_controller` | `image_view` | `ZoomPanController` | `pair_zoom_pan_controller.svg` | `pair_zoom_pan_controller.light.svg` |
 | 40 | `pair_zoom_strip` | `image_view` | `ZoomStrip` | `pair_zoom_strip.svg` | `pair_zoom_strip.light.svg` |
 
-## Controls (203)
+## Controls (205)
 
 | # | Control | Dark | Light |
 |---|---|---|---|
@@ -283,5 +283,7 @@ registry name, so the pair can be found from the control it extends.
 | 199 | `shape_canvas` | `shape_canvas.svg` | `shape_canvas.light.svg` |
 | 200 | `range_preset_bar` | `range_preset_bar.svg` | `range_preset_bar.light.svg` |
 | 201 | `grid_view_header` | `grid_view_header.svg` | `grid_view_header.light.svg` |
-| 202 | `drum_column` | `drum_column.svg` | `drum_column.light.svg` |
-| 203 | `preset_chip_bar` | `preset_chip_bar.svg` | `preset_chip_bar.light.svg` |
+| 202 | `grid_find_bar` | `grid_find_bar.svg` | `grid_find_bar.light.svg` |
+| 203 | `column_chooser` | `column_chooser.svg` | `column_chooser.light.svg` |
+| 204 | `drum_column` | `drum_column.svg` | `drum_column.light.svg` |
+| 205 | `preset_chip_bar` | `preset_chip_bar.svg` | `preset_chip_bar.light.svg` |

@@ -598,6 +598,8 @@ impl WidgetProperties for SwipeToDismiss {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "is_dismissed" => Ok(CapabilityValue::Bool(self.is_dismissed())),
+            "action_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.action_text()))),
+            "dismiss_threshold" => Ok(CapabilityValue::Float(self.dismiss_threshold() as f64)),
             _ => base_property_get(self, name),
         }
     }
@@ -609,12 +611,21 @@ impl WidgetProperties for SwipeToDismiss {
             // `UnsupportedOnWidget` here would claim the control has no such
             // property at all, which is not true — `get` answers it.
             "is_dismissed" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "action_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_action_text(&text);
+                Ok(())
+            }
+            "dismiss_threshold" => {
+                self.set_dismiss_threshold(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["is_dismissed", BASE_PROPERTY_NAMES]
+        property_names_of!["is_dismissed",  "action_text", "dismiss_threshold",BASE_PROPERTY_NAMES]
     }
 
     /// RW-104: the two operations a design document can drive.

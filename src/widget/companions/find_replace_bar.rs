@@ -578,9 +578,7 @@ impl Widget for FindReplaceBar {
     fn contains_point(&self, point: Point) -> bool {
         self.open && self.base.contains_point_with_touch_expansion(point)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

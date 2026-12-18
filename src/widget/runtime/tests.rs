@@ -2849,6 +2849,69 @@ fn the_source_learns_the_effect_of_the_drop() {
     assert_eq!(*finished.lock().unwrap(), Some(DropEffect::Copy));
 }
 
+/// An interrupted drag clears all coordinator state and reports `None` to the source.
+#[cfg(full_widgets)]
+#[test]
+fn cancelling_a_drag_clears_state_and_finishes_the_source() {
+    use crate::event::dnd::{DragPayload, DragSource};
+
+    struct ProbeSource {
+        base: crate::widget::BaseWidget,
+        finished: std::sync::Arc<std::sync::Mutex<Option<DropEffect>>>,
+    }
+    impl crate::widget::Widget for ProbeSource {
+        fn base(&self) -> &crate::widget::BaseWidget {
+            &self.base
+        }
+        fn base_mut(&mut self) -> &mut crate::widget::BaseWidget {
+            &mut self.base
+        }
+        fn drag_source_mut(&mut self) -> Option<&mut dyn DragSource> {
+            Some(self)
+        }
+    }
+    impl DragSource for ProbeSource {
+        fn drag_payload(&self, _pos: Point) -> Option<DragPayload> {
+            Some(DragPayload::new("probe", "p1"))
+        }
+        fn on_drag_finished(&mut self, effect: DropEffect) {
+            *self.finished.lock().unwrap() = Some(effect);
+        }
+    }
+    impl crate::event::EventHandler for ProbeSource {
+        fn handle_event(&mut self, _event: &Event) {}
+    }
+
+    let finished = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let source = ProbeSource {
+        base: crate::widget::BaseWidget::new(
+            crate::widget::WidgetKind::Label,
+            Rect::new(0, 0, 100, 40),
+            "ProbeSource",
+        ),
+        finished: std::sync::Arc::clone(&finished),
+    };
+    let source_id = register(Box::new(source)).expect("registry");
+    let _source_guard = MountGuard(source_id);
+
+    let viewport = Rect::new(0, 0, 400, 200);
+    let mut coordinator = DragCoordinator::new();
+    let _ = coordinator
+        .on_event(&Event::mouse_press(10, 10, crate::event::mouse_button::PRIMARY), viewport);
+    let _ = coordinator.on_event(&Event::mouse_move(60, 20), viewport);
+    assert!(coordinator.session().is_some(), "the drag started");
+
+    let cancelled = coordinator.on_event(
+        &Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 },
+        viewport,
+    );
+    assert_eq!(cancelled, Some(DropEffect::None), "Escape aborts the drag");
+    assert!(coordinator.session().is_none(), "no session survives cancellation");
+    assert_eq!(coordinator.hovered(), None, "no target stays hovered");
+    assert_eq!(*finished.lock().unwrap(), Some(DropEffect::None));
+    assert_eq!(coordinator.cancel(), None, "cancelling an idle coordinator is a no-op");
+}
+
 // -----------------------------------------------------------------------
 // Hit testing (point -> widget)
 // -----------------------------------------------------------------------

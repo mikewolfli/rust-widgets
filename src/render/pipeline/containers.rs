@@ -473,6 +473,7 @@ impl SoftwareSurface {
             aa_samples_per_axis: config.aa_samples_per_axis,
             clip_stack: Vec::new(),
             path_clips: Vec::new(),
+            path_clip_pool: Vec::new(),
             nonzero_intersections: Vec::new(),
             text_coverage_scratch: Vec::new(),
             blend_mode: BlendMode::Normal,
@@ -888,6 +889,11 @@ impl SoftwareSurface {
         let Some(Some(clip)) = self.path_clips.pop() else { return };
         let size = self.buffer.size();
         apply_path_clip(&mut self.buffer.back, size, &clip);
+        // Keep the coverage and backdrop allocations for the next rounded clip. A small bound
+        // stops a pathological nesting depth from pinning an unbounded amount of pixel memory.
+        if self.path_clip_pool.len() < PATH_CLIP_POOL_LIMIT {
+            self.path_clip_pool.push(clip);
+        }
     }
 
     /// Pushes a path clip: a rectangle clip over the path's bounds plus an exact coverage mask.
@@ -909,14 +915,21 @@ impl SoftwareSurface {
         let Some(rect) = visible_path_region(self.current_clip(), size) else {
             return;
         };
-        let coverage = path_coverage(points, rect);
-        let backdrop = crate::render::backend::paint::capture_region(
+        let mut clip = self.path_clip_pool.pop().unwrap_or(PathClip {
+            rect,
+            coverage: Vec::new(),
+            backdrop: Vec::new(),
+        });
+        clip.rect = rect;
+        path_coverage_into(points, rect, &mut clip.coverage);
+        crate::render::backend::paint::capture_region_into(
             self.buffer.back.as_slice(),
             size.width as usize,
             rect,
+            &mut clip.backdrop,
         );
         if let Some(slot) = self.path_clips.last_mut() {
-            *slot = Some(PathClip { rect, coverage, backdrop });
+            *slot = Some(clip);
         }
     }
     /// Returns the current effective clip rect, or `None` if the clip stack is empty.
@@ -983,6 +996,9 @@ fn visible_path_region(
 /// Vertical sub-samples per pixel row used to antialias a path clip's edge.
 const PATH_CLIP_SUBSAMPLES: usize = 4;
 
+/// How many popped path-clip buffer pairs a surface keeps for reuse.
+const PATH_CLIP_POOL_LIMIT: usize = 4;
+
 /// Rasterises `points` (implicitly closed) into per-pixel coverage over `rect`.
 ///
 /// Each pixel row is sampled on [`PATH_CLIP_SUBSAMPLES`] sub-scanlines. On each sub-scanline the
@@ -990,12 +1006,21 @@ const PATH_CLIP_SUBSAMPLES: usize = 4;
 /// accumulated. Four sub-rows therefore give 4×1 horizontal resolution (the horizontal overlap is
 /// analytic, not sampled), which is the same order of antialiasing the geometry rasteriser uses
 /// for a polygon edge.
+#[cfg(test)]
 fn path_coverage(points: &[Point], rect: (i32, i32, u32, u32)) -> Vec<u8> {
+    let mut coverage = Vec::new();
+    path_coverage_into(points, rect, &mut coverage);
+    coverage
+}
+
+/// Writes the coverage mask into `coverage`, reusing its allocation.
+fn path_coverage_into(points: &[Point], rect: (i32, i32, u32, u32), coverage: &mut Vec<u8>) {
     let (x0, y0, width, height) = rect;
     let pixel_count = width as usize * height as usize;
-    let mut coverage = vec![0u8; pixel_count];
+    coverage.clear();
+    coverage.resize(pixel_count, 0);
     if points.len() < 3 || width == 0 || height == 0 {
-        return coverage;
+        return;
     }
     // Coordinate contract: mask byte `(row, column)` is the coverage of the absolute pixel
     // `(x0 + column, y0 + row)` — the same mapping `apply_path_clip` uses when it composites
@@ -1067,7 +1092,6 @@ fn path_coverage(points: &[Point], rect: (i32, i32, u32, u32)) -> Vec<u8> {
     for (slot, value) in coverage.iter_mut().zip(accumulated.iter()) {
         *slot = (f32::from_bits(*value as u32) * scale).round().clamp(0.0, 255.0) as u8;
     }
-    coverage
 }
 
 /// Adds the horizontal overlap of the span `start..end` with each pixel of `row`.

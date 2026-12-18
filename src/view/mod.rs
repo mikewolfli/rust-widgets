@@ -70,7 +70,7 @@
 //!
 //! # Reachability
 //!
-//! **State:** Production callers: `src/event/loop.rs:1817` posts `crate::view::REACTIVE_PUMP_EVENT` to wake the host that drives this engine, and `src/designer/generator.rs:2952` aliases `crate::view::GENERATED_WIRE_PROP_PREFIX`, so the wire carrier has a single definition that the stripping layer owns. The engine's own mounting entry points are `ViewEngine::mount`, `ViewEngine::update`, and — for a caller that already owns a `Node` tree — `ViewEngine::mount_tree` / `ViewEngine::update_tree`.
+//! **State:** Production callers: `src/event/loop.rs:1862` posts `crate::view::REACTIVE_PUMP_EVENT` to wake the host that drives this engine, and `src/designer/generator.rs:2952` aliases `crate::view::GENERATED_WIRE_PROP_PREFIX`, so the wire carrier has a single definition that the stripping layer owns. The engine's own mounting entry points are `ViewEngine::mount`, `ViewEngine::update`, and — for a caller that already owns a `Node` tree — `ViewEngine::mount_tree` / `ViewEngine::update_tree`.
 //!
 //! Not duplicated by `crate::json`: the JSON loader parses *one* tree and instantiates it once,
 //! with no previous tree to compare against, so it cannot preserve an identity across an

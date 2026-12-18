@@ -336,9 +336,7 @@ impl Widget for MaterialSnackbar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -425,6 +423,8 @@ impl WidgetProperties for MaterialSnackbar {
             "action_text" => Ok(CapabilityValue::String(self.action_text().to_string())),
             "duration_ms" => Ok(CapabilityValue::UInt(self.duration_ms())),
             "slide_progress" => Ok(CapabilityValue::Float(self.slide_progress() as f64)),
+            "max_queued" => Ok(CapabilityValue::UInt(self.max_queued() as u64)),
+            "queueing" => Ok(CapabilityValue::Bool(self.is_queueing())),
             _ => base_property_get(self, name),
         }
     }
@@ -448,6 +448,14 @@ impl WidgetProperties for MaterialSnackbar {
                 Ok(())
             }
             "slide_progress" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "max_queued" => {
+                self.set_max_queued(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "queueing" => {
+                self.set_queueing(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -458,6 +466,8 @@ impl WidgetProperties for MaterialSnackbar {
             "action_text",
             "duration_ms",
             "slide_progress",
+            "max_queued",
+            "queueing",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1054,9 +1064,7 @@ impl Widget for MaterialNavigationRail {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1106,6 +1114,7 @@ impl WidgetProperties for MaterialNavigationRail {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "selected_index" => Ok(CapabilityValue::UInt(self.selected() as u64)),
+            "selected" => Ok(CapabilityValue::UInt(self.selected() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1116,12 +1125,16 @@ impl WidgetProperties for MaterialNavigationRail {
                 self.set_selected(expect_usize(value)?);
                 Ok(())
             }
+            "selected" => {
+                self.set_selected(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["selected_index", BASE_PROPERTY_NAMES]
+        property_names_of!["selected_index",  "selected",BASE_PROPERTY_NAMES]
     }
 }
 

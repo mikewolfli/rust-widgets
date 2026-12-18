@@ -384,9 +384,7 @@ impl Widget for LCDNumber {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -440,6 +438,7 @@ impl WidgetProperties for LCDNumber {
             "segment_style" => {
                 Ok(CapabilityValue::String(segment_style_to_str(self.segment_style()).to_string()))
             }
+            "bezel" => Ok(CapabilityValue::Bool(self.bezel())),
             _ => base_property_get(self, name),
         }
     }
@@ -474,6 +473,10 @@ impl WidgetProperties for LCDNumber {
                 self.set_segment_style(expect_segment_style(value)?);
                 Ok(())
             }
+            "bezel" => {
+                self.set_bezel(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -487,6 +490,7 @@ impl WidgetProperties for LCDNumber {
             "small_decimal_point",
             "mode",
             "segment_style",
+            "bezel",
             BASE_PROPERTY_NAMES
         ]
     }

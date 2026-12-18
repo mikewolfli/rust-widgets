@@ -708,3 +708,22 @@ fn main() {
 ![scene_multi_axes](../images/scene_multi_axes.svg)
 ![scene_dials_compass](../images/scene_dials_compass.svg)
 ![scene_interaction](../images/scene_interaction.svg)
+
+## 缩放栈回滚
+
+`PlotInteractions` 通过 `ZoomStackTool` 记录视图范围，因此右键或 Backspace 可以回滚到上一个缩放/平移视图。栈有最大深度限制，并在成功弹出后发出 `view_rolled`。
+
+```rust
+use rust_widgets_plots::base::Interval;
+use rust_widgets_plots::interact::ZoomStackTool;
+
+let mut stack = ZoomStackTool::new().with_max_depth(8);
+let view = (Interval::new(0.0, 10.0), Interval::new(-1.0, 1.0));
+stack.push(view);
+assert_eq!(stack.depth(), 1);
+let previous = stack.pop();
+assert_eq!(previous, Some(view));
+assert!(stack.is_empty());
+```
+
+通过 `PlotInteractions::with_zoom_stack` 附加配置好的栈（或在之后用 `PlotInteractions::set_zoom_stack` 替换），并通过 `PlotInteractions::zoom_stack` 读取当前栈。

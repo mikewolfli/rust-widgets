@@ -55,6 +55,12 @@ pub(crate) fn tree_view_capability() -> WidgetCapability {
             "set_lazy_loading",
             "set_loading_indicator_visible",
             "set_scroll_row",
+            "set_animated",
+            "set_auto_scroll_to_expanded",
+            "set_header_visible",
+            "set_indent_lines",
+            "set_show_scrollbar",
+            "set_source_list",
         ],
     }
 }
@@ -75,6 +81,7 @@ pub(crate) fn table_widget_capability() -> WidgetCapability {
             "set_selection_mode",
             "set_edit_triggers",
             "set_editable",
+            "set_scroll_column",
         ],
     }
 }
@@ -112,6 +119,7 @@ pub(crate) fn table_capability() -> WidgetCapability {
             "set_selection_mode",
             "set_edit_triggers",
             "set_editable",
+            "set_scroll_column",
         ],
     }
 }
@@ -143,6 +151,10 @@ pub(crate) fn data_grid_capability() -> WidgetCapability {
             "set_selection_mode",
             "set_sort_indicator_visible",
             "set_sort_specs",
+            "set_alternating_rows",
+            "set_default_column_width",
+            "set_full_model_projection",
+            "set_show_scrollbars",
         ],
     }
 }
@@ -173,6 +185,10 @@ pub(crate) fn tree_table_capability() -> WidgetCapability {
             "set_scroll_row",
             "set_sort_role",
             "set_column_width",
+            "set_indent",
+            "set_scroll_column",
+            "set_show_header",
+            "set_windowed_projection",
         ],
     }
 }
@@ -200,6 +216,10 @@ pub(crate) fn virtual_table_capability() -> WidgetCapability {
             "clear_selection",
             "set_selection_mode",
             "set_wheel_scroll_mode",
+            "set_alternating_rows",
+            "set_show_header",
+            "set_show_scrollbar",
+            "set_sorting_enabled",
         ],
     }
 }
@@ -219,6 +239,8 @@ pub(crate) fn virtual_list_capability() -> WidgetCapability {
             "set_row_height",
             "set_scroll_row",
             "set_selection_mode",
+            "set_selection_scrolls_into_view",
+            "set_show_scrollbar",
         ],
     }
 }
@@ -260,6 +282,8 @@ pub(crate) fn data_view_capability() -> WidgetCapability {
             "set_row_height",
             "set_scroll_row",
             "set_selection_mode",
+            "set_selection_scrolls_into_view",
+            "set_show_scrollbar",
         ],
     }
 }
@@ -290,7 +314,7 @@ pub(crate) fn color_dialog_capability() -> WidgetCapability {
         // writable `hex_rgba` and `preset_index` properties, which are exactly the colour and the
         // preset a caller writes, so both names are reachable through the property route
         // (principle #18).
-        commands: &["set_options_alpha", "set_show_screen_picker", "set_modal"],
+        commands: &["set_options_alpha", "set_show_screen_picker", "set_modal", "set_initial_color",],
     }
 }
 
@@ -340,6 +364,7 @@ pub(crate) fn banner_capability() -> WidgetCapability {
             "set_dismissible",
             "set_severity",
             "set_text",
+            "set_max_text_lines",
         ],
     }
 }
@@ -376,6 +401,8 @@ pub(crate) fn splash_screen_capability() -> WidgetCapability {
             "set_logo",
             "set_skippable",
             "set_subtitle",
+            "set_auto_hide_on_finish",
+            "set_min_display_ms",
         ],
     }
 }
@@ -456,6 +483,11 @@ pub(crate) fn grid_table_capability() -> WidgetCapability {
             "set_header_bg",
             "set_header_text_color",
             "set_selected_bg",
+            "set_alternating_rows",
+            "set_header_height",
+            "set_multi_select",
+            "set_section_resize_mode",
+            "set_show_scrollbar",
         ],
     }
 }
@@ -493,7 +525,7 @@ pub(crate) fn properties_panel_capability() -> WidgetCapability {
         aliases: &["property_panel"],
         properties: PROPERTIES_PANEL_PROPERTIES,
         events: events_of!("properties_panel"),
-        commands: &["set_description_mode", "set_edit_trigger", "set_scroll_row"],
+        commands: &["set_description_mode", "set_edit_trigger", "set_scroll_row", "set_scroll_offset", "set_filter_text",],
     }
 }
 
@@ -513,6 +545,8 @@ pub(crate) fn image_gallery_capability() -> WidgetCapability {
             "set_strip_scroll_enabled",
             "set_thumbnail_size",
             "set_wheel_mode",
+            "set_multi_select",
+            "set_zoom",
         ],
     }
 }

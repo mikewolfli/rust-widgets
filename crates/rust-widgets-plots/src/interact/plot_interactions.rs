@@ -81,6 +81,24 @@ fn input_event(event: &Event) -> Option<InputEvent> {
             button: MouseButton::Left,
             action: MouseAction::Move,
         }),
+        #[cfg(feature = "touch")]
+        Event::TouchBegin { .. } => Some(InputEvent::Mouse {
+            modifiers: Modifiers::NONE,
+            button: MouseButton::Left,
+            action: MouseAction::Press,
+        }),
+        #[cfg(feature = "touch")]
+        Event::TouchMove { .. } => Some(InputEvent::Mouse {
+            modifiers: Modifiers::NONE,
+            button: MouseButton::Left,
+            action: MouseAction::Move,
+        }),
+        #[cfg(feature = "touch")]
+        Event::TouchEnd { .. } => Some(InputEvent::Mouse {
+            modifiers: Modifiers::NONE,
+            button: MouseButton::Left,
+            action: MouseAction::Release,
+        }),
         Event::Wheel { delta, modifiers } => Some(InputEvent::Wheel {
             modifiers: modifiers_from_bits(*modifiers),
             delta: delta.y as f64,

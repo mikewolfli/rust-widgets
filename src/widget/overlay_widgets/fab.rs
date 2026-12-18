@@ -230,6 +230,11 @@ impl FAB {
         self.extended_label.as_deref()
     }
 
+    /// Returns whether the button hides while the page scrolls down.
+    pub fn is_hide_on_scroll(&self) -> bool {
+        self.hide_on_scroll
+    }
+
     /// Enables hiding the button while the page scrolls down.
     ///
     /// Turning the mode off restores the button: the scroll handler hid it by aiming
@@ -358,9 +363,7 @@ impl Widget for FAB {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -439,6 +442,13 @@ impl WidgetProperties for FAB {
                     Err(CapabilityAccessError::IconSourceNotPersistable)
                 }
             },
+            "accent_color" => Ok(CapabilityValue::Color(self.accent_color())),
+            "elevation" => Ok(CapabilityValue::Float(self.elevation() as f64)),
+            "icon_text" => {
+                Ok(CapabilityValue::String(crate::compat::String::from(self.icon_text())))
+            }
+            "mini" => Ok(CapabilityValue::Bool(self.is_mini())),
+            "hide_on_scroll" => Ok(CapabilityValue::Bool(self.is_hide_on_scroll())),
             _ => base_property_get(self, name),
         }
     }
@@ -464,6 +474,31 @@ impl WidgetProperties for FAB {
                 }
                 Ok(())
             }
+            "accent_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_accent_color(color);
+                Ok(())
+            }
+            "elevation" => {
+                self.set_elevation(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "icon_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_icon_text(&text);
+                Ok(())
+            }
+            "mini" => {
+                self.set_mini(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "hide_on_scroll" => {
+                self.set_hide_on_scroll(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -477,7 +512,16 @@ impl WidgetProperties for FAB {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["icon", "icon_source", BASE_PROPERTY_NAMES]
+        property_names_of![
+            "icon",
+            "icon_source",
+            "accent_color",
+            "elevation",
+            "icon_text",
+            "mini",
+            "hide_on_scroll",
+            BASE_PROPERTY_NAMES
+        ]
     }
 }
 

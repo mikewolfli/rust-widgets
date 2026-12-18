@@ -449,9 +449,7 @@ impl Widget for Flex {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -864,9 +862,7 @@ impl Widget for FlowLayout {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -931,6 +927,7 @@ impl WidgetProperties for FlowLayout {
             "spacing" => Ok(CapabilityValue::UInt(u64::from(self.spacing))),
             "padding" => Ok(CapabilityValue::UInt(u64::from(self.padding))),
             "wrap" => Ok(CapabilityValue::Bool(self.wrap)),
+            "wraps" => Ok(CapabilityValue::Bool(self.wraps())),
             _ => base_property_get(self, name),
         }
     }
@@ -964,6 +961,10 @@ impl WidgetProperties for FlowLayout {
                 self.set_wraps(expect_bool(value)?);
                 Ok(())
             }
+            "wraps" => {
+                self.set_wraps(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -976,6 +977,7 @@ impl WidgetProperties for FlowLayout {
             "spacing",
             "padding",
             "wrap",
+            "wraps",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1263,9 +1265,7 @@ impl Widget for WrapLayout {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

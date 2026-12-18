@@ -1077,9 +1077,7 @@ impl Widget for ScrollBar {
     fn accepts_wheel(&self) -> bool {
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1159,6 +1157,7 @@ impl WidgetProperties for ScrollBar {
             "slider_position" => Ok(CapabilityValue::Float(self.slider_position() as f64)),
             "idle_delay_ms" => Ok(CapabilityValue::UInt(u64::from(self.idle_delay_ms()))),
             "idle_opacity" => Ok(CapabilityValue::Float(f64::from(self.idle_opacity()))),
+            "inertia" => Ok(CapabilityValue::Bool(self.inertia())),
             _ => base_property_get(self, name),
         }
     }
@@ -1203,6 +1202,10 @@ impl WidgetProperties for ScrollBar {
                 self.set_idle_opacity(expect_f32(value)?);
                 Ok(())
             }
+            "inertia" => {
+                self.set_inertia(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1221,6 +1224,7 @@ impl WidgetProperties for ScrollBar {
             "slider_position",
             "idle_delay_ms",
             "idle_opacity",
+            "inertia",
             BASE_PROPERTY_NAMES
         ]
     }

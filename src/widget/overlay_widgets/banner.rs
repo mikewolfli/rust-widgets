@@ -586,9 +586,7 @@ impl Widget for Banner {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -658,6 +656,7 @@ impl WidgetProperties for Banner {
             "dismissible" => Ok(CapabilityValue::Bool(self.dismissible())),
             "dismissed" => Ok(CapabilityValue::Bool(self.is_dismissed())),
             "action_count" => Ok(CapabilityValue::UInt(self.action_count() as u64)),
+            "max_text_lines" => Ok(CapabilityValue::UInt(self.max_text_lines() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -685,6 +684,10 @@ impl WidgetProperties for Banner {
             }
             // A record of what the user did, and a derived count.
             "dismissed" | "action_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "max_text_lines" => {
+                self.set_max_text_lines(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -697,6 +700,7 @@ impl WidgetProperties for Banner {
             "dismissible",
             "dismissed",
             "action_count",
+            "max_text_lines",
             BASE_PROPERTY_NAMES
         ]
     }

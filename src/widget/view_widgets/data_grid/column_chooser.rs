@@ -12,7 +12,11 @@ use core::cell::RefCell;
 
 use crate::core::{Color, HorizontalAlignment, Point, Rect};
 use crate::render::RenderContext;
-use crate::signal::Signal1;
+use crate::signal::{EventSignalRef, Signal1};
+use crate::widget::capability::coercion::{expect_bool, expect_string};
+use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
+use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
+use crate::widget::capability::WidgetProperties;
 use crate::widget::view_widgets::data_grid::ColumnSpec;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 
@@ -250,9 +254,7 @@ impl Widget for ColumnChooser {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -260,6 +262,64 @@ impl Widget for ColumnChooser {
         crate::core::Size::new(220, 260)
     }
     crate::impl_draw_bridge!();
+    crate::impl_widget_property_hooks!();
+    fn event_signal_dyn(&self, name: &str) -> Option<EventSignalRef> {
+        match name {
+            "column_visibility_changed" => Some(EventSignalRef::mapped(
+                "column_visibility_changed",
+                &self.column_visibility_changed,
+                |(token, visible)| {
+                    CapabilityValue::Tuple(vec![
+                        CapabilityValue::String(token.clone()),
+                        CapabilityValue::Bool(*visible),
+                    ])
+                },
+            )),
+            "column_order_changed" => Some(EventSignalRef::mapped(
+                "column_order_changed",
+                &self.column_order_changed,
+                |order| {
+                    CapabilityValue::Tuple(
+                        order.iter().map(|token| CapabilityValue::String(token.clone())).collect(),
+                    )
+                },
+            )),
+            "chooser_closed" => {
+                Some(EventSignalRef::mapped("chooser_closed", &self.chooser_closed, |_| {
+                    CapabilityValue::Null
+                }))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl WidgetProperties for ColumnChooser {
+    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
+        match name {
+            "search_text" => Ok(CapabilityValue::String(self.search_text.clone())),
+            "allow_reorder" => Ok(CapabilityValue::Bool(self.allow_reorder)),
+            _ => base_property_get(self, name),
+        }
+    }
+
+    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
+        match name {
+            "search_text" => {
+                self.set_search_text(expect_string(value)?);
+                Ok(())
+            }
+            "allow_reorder" => {
+                self.set_allow_reorder(expect_bool(value)?);
+                Ok(())
+            }
+            _ => base_property_set(self, name, value),
+        }
+    }
+
+    fn property_names(&self) -> &'static [&'static str] {
+        crate::property_names_of!["search_text", "allow_reorder", BASE_PROPERTY_NAMES]
+    }
 }
 
 impl Draw for ColumnChooser {

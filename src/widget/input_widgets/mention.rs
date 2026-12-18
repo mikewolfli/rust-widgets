@@ -1137,9 +1137,7 @@ impl Widget for Mention {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -2629,6 +2627,11 @@ mod tests {
         let mut m = Mention::new(Rect::new(0, 0, 240, 30));
         let escape = Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 };
         assert!(!m.accepts_event(&escape), "a closed mention editor bubbles Escape");
+        m.set_candidates(vec![MentionCandidate {
+            id: "alice".to_string(),
+            display: "Alice".to_string(),
+            description: String::new(),
+        }]);
         m.set_text("@");
         assert!(m.is_popup_open(), "a bare @ opens the candidate list");
         assert!(m.accepts_event(&escape), "the open popup owns Escape to close");

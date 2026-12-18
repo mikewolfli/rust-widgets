@@ -87,6 +87,7 @@
     "src/widget/input_widgets/combobox.rs",
     "src/widget/input_widgets/dropdown.rs",
     "src/widget/input_widgets/font_combo_box.rs",
+    "src/widget/input_widgets/keyboard.rs",
     "src/widget/input_widgets/listbox.rs",
     "src/widget/input_widgets/mention.rs",
     "src/widget/input_widgets/range_slider.rs",
@@ -124,7 +125,8 @@
     "src/widget/view_widgets/properties/property_grid.rs",
     "src/widget/view_widgets/query_builder.rs",
     "src/widget/view_widgets/tree/tree_table.rs",
-    "src/widget/view_widgets/tree/tree_view.rs"
+    "src/widget/view_widgets/tree/tree_view.rs",
+    "src/widget/view_widgets/virtual_list.rs"
   ],
   "production_lines_over_2000": [
     "crates/rust-widgets-icons/src/data.rs",
@@ -189,6 +191,7 @@
     "src/widget/metrics.rs",
     "src/widget/nav_widgets/adaptive_scaffold.rs",
     "src/widget/special_widgets/freeform_shape/shape.rs",
+    "src/widget/special_widgets/grid.rs",
     "src/widget/view_widgets/grid_table.rs",
     "src/widget/view_widgets/list_view.rs",
     "src/widget/view_widgets/properties/properties_panel.rs",

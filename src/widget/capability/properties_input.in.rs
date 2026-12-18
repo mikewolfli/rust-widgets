@@ -40,6 +40,10 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("animated_halo", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tick_labels", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("track_highlight", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("inverted_appearance", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const PROGRESS_BAR_PROPERTIES: &[PropertySchema] = &[
@@ -88,6 +92,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("inertia", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const LIST_BOX_PROPERTIES: &[PropertySchema] = &[
@@ -133,6 +138,10 @@ macro_rules! impl_properties_input {
             // label is centred vertically in its band by the row's own layout, so a `top`/`bottom`
             // write would be one the control could never honour.
             PropertySchema::enumerated("alignment", true, true, &["left", "centre", "right"]),
+            // The empty-state caption; an empty string clears it, matching the other
+            // collection views' spelling of an unset placeholder.
+            #[cfg(full_widgets)]
+            PropertySchema::new("empty_text", PropertyValueKind::String, true, true),
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
@@ -176,6 +185,11 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("entry_cursor_position", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("maximum_f64", PropertyValueKind::Float, true, true),
+            PropertySchema::new("minimum_f64", PropertyValueKind::Float, true, true),
+            PropertySchema::new("single_step_f64", PropertyValueKind::Float, true, true),
+            PropertySchema::new("value_f64", PropertyValueKind::Float, true, true),
         ];
 
         pub(crate) const COMBO_BOX_PROPERTIES: &[PropertySchema] = &[
@@ -247,6 +261,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("shield_visible", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -268,6 +283,8 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("mru_enabled", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
         ];
 
         pub(crate) const LINE_EDIT_PROPERTIES: &[PropertySchema] = &[
@@ -346,6 +363,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cursor", PropertyValueKind::UInt, true, true),
         ];
 
         pub(crate) const SPINNER_PROPERTIES: &[PropertySchema] = &[
@@ -427,6 +445,8 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cursor_pos", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("first_visible_line", PropertyValueKind::UInt, true, true),
         ];
 
         pub(crate) const KEYBOARD_PROPERTIES: &[PropertySchema] = &[
@@ -438,6 +458,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("caps_lock", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(feature = "markdown-editor")]
@@ -460,6 +481,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("gfm_extensions", PropertyValueKind::Bool, true, true),
             PropertySchema::new("code_highlight", PropertyValueKind::Bool, true, true),
             PropertySchema::new("undo_stack_limit", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("show_outline", PropertyValueKind::Bool, true, true),
         ];
 
         pub(crate) const SWITCH_PROPERTIES: &[PropertySchema] = &[
@@ -492,6 +514,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cursor_position", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -505,6 +528,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("input_cursor_position", PropertyValueKind::UInt, true, true),
         ];
 
         /// The chip input's own contract (SP-121). It is a distinct control from `tag_input`:
@@ -541,6 +565,9 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("text_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("underline_color", PropertyValueKind::Color, true, true),
+            PropertySchema::new("underline_thickness", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -554,6 +581,8 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("font_size", PropertyValueKind::Float, true, true),
+            PropertySchema::new("padding", PropertyValueKind::Int, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -584,6 +613,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cursor_pos", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -623,6 +653,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cursor_position", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -646,6 +677,9 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("active_index", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("scroll_offset", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("summary_limit", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -670,6 +704,9 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("active_handle", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("lower_value", PropertyValueKind::Float, true, true),
+            PropertySchema::new("upper_value", PropertyValueKind::Float, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -723,6 +760,7 @@ macro_rules! impl_properties_input {
             ),
             PropertySchema::new("use_24_hour", PropertyValueKind::Bool, true, true),
             PropertySchema::new("minute_interval", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("selected_second", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -757,6 +795,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("first_visible_line", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -771,6 +810,10 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("cancel_button_visible", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("cursor_position", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("active", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tokenizing", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -791,6 +834,7 @@ macro_rules! impl_properties_input {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("blur_commit", PropertyValueKind::Bool, true, true),
         ];
     };
 }

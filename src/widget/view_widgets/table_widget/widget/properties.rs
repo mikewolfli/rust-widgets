@@ -30,6 +30,7 @@ impl WidgetProperties for TableWidget {
             "edit_triggers" => {
                 Ok(CapabilityValue::String(edit_triggers_to_str(self.edit_triggers()).to_string()))
             }
+            "scroll_column" => Ok(CapabilityValue::UInt(self.scroll_column() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -56,6 +57,10 @@ impl WidgetProperties for TableWidget {
             "has_delegate" => Err(CapabilityAccessError::ReadOnlyProperty),
             "has_model" => Err(CapabilityAccessError::ReadOnlyProperty),
             "row_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "scroll_column" => {
+                self.set_scroll_column(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -71,6 +76,7 @@ impl WidgetProperties for TableWidget {
             "header_visible",
             "editable",
             "edit_triggers",
+            "scroll_column",
             BASE_PROPERTY_NAMES
         ]
     }

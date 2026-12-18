@@ -1165,9 +1165,7 @@ impl Widget for DateTimeEdit {
             || (self.calendar_open
                 && super::date_edit::calendar_popup_rect(self.geometry()).contains_point(point))
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1279,6 +1277,8 @@ impl WidgetProperties for DateTimeEdit {
             // ADV2-01: same spelling `datetime` uses, so both bounds round-trip.
             "minimum" => Ok(CapabilityValue::String(self.minimum_datetime().to_string())),
             "maximum" => Ok(CapabilityValue::String(self.maximum_datetime().to_string())),
+            "calendar_open" => Ok(CapabilityValue::Bool(self.calendar_open())),
+            "spin_buttons" => Ok(CapabilityValue::Bool(self.spin_buttons())),
             _ => base_property_get(self, name),
         }
     }
@@ -1313,6 +1313,14 @@ impl WidgetProperties for DateTimeEdit {
                 self.set_maximum_datetime(expect_datetime(value)?);
                 Ok(())
             }
+            "calendar_open" => {
+                self.set_calendar_open(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "spin_buttons" => {
+                self.set_spin_buttons(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1326,6 +1334,8 @@ impl WidgetProperties for DateTimeEdit {
             "alignment",
             "minimum",
             "maximum",
+            "calendar_open",
+            "spin_buttons",
             BASE_PROPERTY_NAMES
         ]
     }

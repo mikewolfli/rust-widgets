@@ -598,9 +598,7 @@ impl Widget for Arc {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -660,6 +658,8 @@ impl WidgetProperties for Arc {
             "rounded" => Ok(CapabilityValue::Bool(self.rounded())),
             "show_value" => Ok(CapabilityValue::Bool(self.show_value())),
             "value_format" => Ok(CapabilityValue::String(self.format().to_string())),
+            "signed_value" => Ok(CapabilityValue::Int(self.signed_value() as i64)),
+            "true_arc" => Ok(CapabilityValue::Bool(self.true_arc())),
             _ => base_property_get(self, name),
         }
     }
@@ -706,6 +706,14 @@ impl WidgetProperties for Arc {
                 self.set_format(expect_string(value)?);
                 Ok(())
             }
+            "signed_value" => {
+                self.set_signed_value(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "true_arc" => {
+                self.set_true_arc(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -722,6 +730,8 @@ impl WidgetProperties for Arc {
             "rounded",
             "show_value",
             "value_format",
+            "signed_value",
+            "true_arc",
             BASE_PROPERTY_NAMES
         ]
     }

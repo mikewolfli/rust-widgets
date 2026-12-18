@@ -1602,18 +1602,8 @@ fn clipped_region(clip: Option<(i32, i32, u32, u32)>, size: Size) -> Option<(i32
 ///
 /// Exposed at crate visibility so `pipeline::containers` can reuse this implementation instead of
 /// keeping a second copy (G-201); the destination-owning form below is what the paint paths use.
-pub(crate) fn capture_region(
-    back: &[u8],
-    surface_width: usize,
-    rect: (i32, i32, u32, u32),
-) -> crate::compat::Vec<u8> {
-    let mut out = crate::compat::Vec::new();
-    capture_region_into(back, surface_width, rect, &mut out);
-    out
-}
-
 /// Copies a clipped region out of `back` into `out`, reusing its allocation (G-06).
-fn capture_region_into(
+pub(crate) fn capture_region_into(
     back: &[u8],
     surface_width: usize,
     rect: (i32, i32, u32, u32),

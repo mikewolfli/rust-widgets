@@ -562,9 +562,7 @@ impl Widget for KeySequenceEdit {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -941,6 +939,7 @@ impl WidgetProperties for KeySequenceEdit {
             "recording" => Ok(CapabilityValue::Bool(self.recording)),
             "can_undo" => Ok(CapabilityValue::Bool(self.can_undo())),
             "can_redo" => Ok(CapabilityValue::Bool(self.can_redo())),
+            "max_chords" => Ok(CapabilityValue::UInt(self.max_chords() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -963,12 +962,16 @@ impl WidgetProperties for KeySequenceEdit {
                 Ok(())
             }
             "can_undo" | "can_redo" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "max_chords" => {
+                self.set_max_chords(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["key_sequence", "recording", "can_undo", "can_redo", BASE_PROPERTY_NAMES]
+        property_names_of!["key_sequence", "recording", "can_undo", "can_redo",  "max_chords",BASE_PROPERTY_NAMES]
     }
 }
 

@@ -334,9 +334,7 @@ impl Widget for MiniCanvas {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -383,16 +381,26 @@ impl Widget for MiniCanvas {
 /// no derived count worth exposing: `commands()` is the retained command list,
 /// which callers read directly rather than through reflection.
 impl WidgetProperties for MiniCanvas {
-    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
-        base_property_get(self, name)
-    }
+    fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {match name {
+            "auto_flush" => Ok(CapabilityValue::Bool(self.auto_flush())),
+            "max_commands" => Ok(CapabilityValue::UInt(self.max_commands() as u64)),
+            _ => base_property_get(self, name),
+        }}
 
-    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {
-        base_property_set(self, name, value)
+    fn set(&mut self, name: &str, value: CapabilityValue) -> Result<(), CapabilityAccessError> {match name {
+                "auto_flush" => {
+        self.set_auto_flush(crate::widget::capability::coercion::expect_bool(value)?);
+        Ok(())
     }
+            "max_commands" => {
+                self.set_max_commands(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            _ => base_property_set(self, name, value),
+        }}
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of![BASE_PROPERTY_NAMES]
+        property_names_of![ "auto_flush", "max_commands",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `mini_canvas` publishes.

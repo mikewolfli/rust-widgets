@@ -144,9 +144,7 @@ impl Widget for CommandLink {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -198,6 +196,7 @@ impl WidgetProperties for CommandLink {
             "description" => Ok(CapabilityValue::String(self.description().to_string())),
             "shield" => Ok(CapabilityValue::Bool(self.shield_visible())),
             "enabled" => Ok(CapabilityValue::Bool(self.is_enabled())),
+            "shield_visible" => Ok(CapabilityValue::Bool(self.shield_visible())),
             _ => base_property_get(self, name),
         }
     }
@@ -220,13 +219,17 @@ impl WidgetProperties for CommandLink {
                 self.set_enabled(expect_bool(value)?);
                 Ok(())
             }
+            "shield_visible" => {
+                self.set_shield_visible(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
         // Mirrors `COMMAND_LINK_PROPERTIES`.
-        property_names_of!["text", "description", "shield", "enabled", BASE_PROPERTY_NAMES]
+        property_names_of!["text", "description", "shield", "enabled",  "shield_visible",BASE_PROPERTY_NAMES]
     }
 
     /// Runs one of the commands `command_link` publishes.

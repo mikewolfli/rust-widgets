@@ -98,9 +98,7 @@ impl Widget for KanbanBoard {
     fn capability_name(&self) -> Option<&'static str> {
         Some("kanban_board")
     }
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base

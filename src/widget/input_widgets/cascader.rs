@@ -1475,9 +1475,7 @@ impl Widget for Cascader {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1607,6 +1605,7 @@ impl WidgetProperties for Cascader {
                     .map(|index| CapabilityValue::UInt(*index as u64))
                     .collect(),
             )),
+            "change_on_any_level" => Ok(CapabilityValue::Bool(self.change_on_any_level())),
             _ => base_property_get(self, name),
         }
     }
@@ -1687,6 +1686,10 @@ impl WidgetProperties for Cascader {
             // atomically; a flat carrier cannot carry path boundaries, so the read-only row is the
             // only honest property spelling (IN2-06).
             "selected_paths" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "change_on_any_level" => {
+                self.set_change_on_any_level(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1705,6 +1708,7 @@ impl WidgetProperties for Cascader {
             "filter",
             "max_visible",
             "placeholder",
+            "change_on_any_level",
             BASE_PROPERTY_NAMES
         ]
     }

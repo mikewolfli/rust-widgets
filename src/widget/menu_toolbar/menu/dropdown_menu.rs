@@ -547,6 +547,16 @@ impl DropdownMenu {
         self.base.request_redraw();
     }
 
+    /// Removes the caller-configured cap so the default visible-row count applies again.
+    pub fn clear_max_visible_rows(&mut self) {
+        if self.max_visible_rows.is_none() {
+            return;
+        }
+        self.max_visible_rows = None;
+        self.clamp_scroll();
+        self.base.request_redraw();
+    }
+
     /// The `value -> IconSource` index for the current icon assignments.
     ///
     /// Built once per assignment revision rather than once per painted list, which is what the
@@ -1463,9 +1473,7 @@ impl Widget for DropdownMenu {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1584,6 +1592,10 @@ impl WidgetProperties for DropdownMenu {
                 Some(index) => Ok(CapabilityValue::UInt(index as u64)),
                 None => Ok(CapabilityValue::Null),
             },
+            "max_visible_rows" => Ok(match self.max_visible_rows() {
+                Some(rows) => CapabilityValue::UInt(rows as u64),
+                None => CapabilityValue::Null,
+            }),
             "expanded" => Ok(CapabilityValue::Bool(self.is_expanded())),
             "alignment" => Ok(CapabilityValue::String(
                 horizontal_alignment_to_str(self.alignment()).to_string(),
@@ -1602,6 +1614,20 @@ impl WidgetProperties for DropdownMenu {
                     Ok(())
                 }
                 other => self.set_selected_index(expect_usize(other)?),
+            },
+            "max_visible_rows" => match value {
+                CapabilityValue::Null => {
+                    self.clear_max_visible_rows();
+                    Ok(())
+                }
+                other => {
+                    let rows = expect_usize(other)?;
+                    if rows == 0 {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    self.set_max_visible_rows(rows);
+                    Ok(())
+                }
             },
             "expanded" => {
                 if expect_bool(value)? {
@@ -1632,6 +1658,7 @@ impl WidgetProperties for DropdownMenu {
             "scroll_row",
             "item_count",
             "selected_index",
+            "max_visible_rows",
             "expanded",
             "alignment",
             BASE_PROPERTY_NAMES

@@ -881,9 +881,7 @@ impl Widget for NotificationCenter {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -996,6 +994,11 @@ impl WidgetProperties for NotificationCenter {
                 .to_string(),
             )),
             "max_items" => Ok(CapabilityValue::UInt(self.max_items() as u64)),
+            "do_not_disturb" => Ok(CapabilityValue::Bool(self.do_not_disturb())),
+            "group_by_day" => Ok(CapabilityValue::Bool(self.group_by_day())),
+            "show_clear_all" => Ok(CapabilityValue::Bool(self.show_clear_all())),
+            "show_mark_all_read" => Ok(CapabilityValue::Bool(self.show_mark_all_read())),
+            "show_timestamps" => Ok(CapabilityValue::Bool(self.show_timestamps())),
             _ => base_property_get(self, name),
         }
     }
@@ -1059,6 +1062,26 @@ impl WidgetProperties for NotificationCenter {
                 self.end_bulk();
                 Ok(())
             }
+            "do_not_disturb" => {
+                self.set_do_not_disturb(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "group_by_day" => {
+                self.set_group_by_day(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_clear_all" => {
+                self.set_show_clear_all(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_mark_all_read" => {
+                self.set_show_mark_all_read(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "show_timestamps" => {
+                self.set_show_timestamps(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1073,6 +1096,11 @@ impl WidgetProperties for NotificationCenter {
             "row_height",
             "level_filter",
             "max_items",
+            "do_not_disturb",
+            "group_by_day",
+            "show_clear_all",
+            "show_mark_all_read",
+            "show_timestamps",
             BASE_PROPERTY_NAMES
         ]
     }

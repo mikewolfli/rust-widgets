@@ -25,6 +25,26 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("icon_visible_in_menu", PropertyValueKind::Bool, true, true),
+            PropertySchema::enumerated(
+                "menu_role",
+                true,
+                true,
+                &[
+                    "none",
+                    "about",
+                    "preferences",
+                    "quit",
+                    "hide",
+                    "hide_others",
+                    "show_all",
+                    "services",
+                    "window",
+                    "help",
+                ],
+            ),
+            PropertySchema::new("status_tip", PropertyValueKind::String, true, true),
+            PropertySchema::new("whats_this", PropertyValueKind::String, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -53,6 +73,8 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
             PropertySchema::new("column_count", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("show_mnemonics", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("tearoff", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -72,6 +94,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("native", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -93,6 +116,9 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("collapsed", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("editable", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("top_level", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -110,6 +136,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("scroll_row", PropertyValueKind::UInt, true, true),
             PropertySchema::new("item_count", PropertyValueKind::UInt, true, false),
             PropertySchema::new("selected_index", PropertyValueKind::UInt, true, true),
+            PropertySchema::new("max_visible_rows", PropertyValueKind::UInt, true, true),
             PropertySchema::new("expanded", PropertyValueKind::Bool, true, true),
             PropertySchema::enumerated("alignment", true, true, &["left", "centre", "right"]),
             PropertySchema::new("enabled", PropertyValueKind::Bool, true, true),
@@ -121,6 +148,7 @@ macro_rules! impl_properties_menu {
         #[cfg(not(alloc_frugal))]
         pub(crate) const MENU_BUTTON_PROPERTIES: &[PropertySchema] = &[
             PropertySchema::new("text", PropertyValueKind::String, true, true),
+            PropertySchema::new("icon", PropertyValueKind::String, true, true),
             PropertySchema::new("icon_source", PropertyValueKind::IconSpec, true, true),
             // The rows are a **view** of the menu items, keyed by `MenuItem::id`; the write side is
             // refused because a row cannot express `MenuItem::submenu` (see `MENU_BUTTON_ITEM_SCHEMA`).
@@ -138,6 +166,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("popup_delay_ms", PropertyValueKind::UInt, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -152,6 +181,8 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("auto_raise", PropertyValueKind::Bool, true, true),
+            PropertySchema::new("checkable", PropertyValueKind::Bool, true, true),
         ];
 
         #[cfg(not(alloc_frugal))]
@@ -161,6 +192,7 @@ macro_rules! impl_properties_menu {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("size_grip_enabled", PropertyValueKind::Bool, true, true),
         ];
     };
 }

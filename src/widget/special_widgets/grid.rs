@@ -20,23 +20,549 @@
 //! }
 //! ```
 
-use crate::core::{Color, HorizontalAlignment};
+use crate::core::{Color, Font, HorizontalAlignment};
 use crate::core::{Point, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::render::RenderContext;
 use crate::signal::Signal1;
-use crate::widget::capability::coercion::expect_u32;
+use crate::widget::capability::coercion::{expect_string_list, expect_u32};
 use crate::widget::capability::properties_trait::{base_property_get, base_property_set};
 use crate::widget::capability::types::{CapabilityAccessError, CapabilityValue};
 use crate::widget::capability::WidgetProperties;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
+use core::fmt::Write as _;
 
 /// The height reserved for the column-heading band, when headings are present.
 const GRID_HEADER_HEIGHT: u32 = 22;
 
 /// The width reserved for the row-heading column, when row headings are present.
 const GRID_ROW_HEADER_WIDTH: u32 = 60;
+
+/// The kind of content a grid cell holds.
+///
+/// The kind selects both how the value is aligned and which editor the cell opens:
+/// text uses a text field, number a numeric field with step buttons, date/time/date-time a
+/// picker with a calendar popup, and choice a combo box backed by the cell's own options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridCellKind {
+    /// Free text (a text input box).
+    #[default]
+    Text,
+    /// A finite number (a numeric input box).
+    Number,
+    /// A calendar date `yyyy-MM-dd` (a date picker).
+    Date,
+    /// A time of day `HH:mm` (a time picker).
+    Time,
+    /// A combined date and time `yyyy-MM-dd HH:mm` (a date and time picker).
+    DateTime,
+    /// One of a fixed list of choices (a combo box).
+    Choice,
+}
+
+impl GridCellKind {
+    /// The token published for this kind.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Date => "date",
+            Self::Time => "time",
+            Self::DateTime => "datetime",
+            Self::Choice => "choice",
+        }
+    }
+
+    /// Parses a kind token; list/select tokens are accepted as aliases for [`Self::Choice`].
+    pub fn from_token(token: &str) -> Option<Self> {
+        if token.eq_ignore_ascii_case("text") {
+            Some(Self::Text)
+        } else if token.eq_ignore_ascii_case("number") {
+            Some(Self::Number)
+        } else if token.eq_ignore_ascii_case("date") {
+            Some(Self::Date)
+        } else if token.eq_ignore_ascii_case("time") {
+            Some(Self::Time)
+        } else if token.eq_ignore_ascii_case("datetime") || token.eq_ignore_ascii_case("date_time")
+        {
+            Some(Self::DateTime)
+        } else if token.eq_ignore_ascii_case("choice")
+            || token.eq_ignore_ascii_case("list")
+            || token.eq_ignore_ascii_case("combo")
+            || token.eq_ignore_ascii_case("select")
+        {
+            Some(Self::Choice)
+        } else {
+            None
+        }
+    }
+}
+
+/// The complete content property of one grid cell.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GridCellContent {
+    /// How the cell is rendered and which editor it opens.
+    pub kind: GridCellKind,
+    /// The cell's displayed value.
+    pub text: String,
+    /// The selectable options when `kind` is [`GridCellKind::Choice`].
+    pub choices: Vec<String>,
+}
+
+/// The declared shape of one entry in the grid's `cells` record list.
+///
+/// A cell's identity is its composite `(row, column)` address. The schema's single `id_field`
+/// names `row` because it must name one of its own fields, and `ids_unique` is deliberately off
+/// because one row holds several cells; [`GridWidget`]'s property writer checks the composite
+/// address for duplicates instead.
+pub const GRID_CELL_SCHEMA: crate::widget::capability::RecordSchema =
+    crate::widget::capability::RecordSchema {
+        fields: &[
+            crate::widget::capability::RecordField::required(
+                "row",
+                crate::widget::capability::PropertyValueKind::UInt,
+            ),
+            crate::widget::capability::RecordField::required(
+                "column",
+                crate::widget::capability::PropertyValueKind::UInt,
+            ),
+            crate::widget::capability::RecordField::optional(
+                "kind",
+                crate::widget::capability::PropertyValueKind::String,
+            ),
+            crate::widget::capability::RecordField::optional(
+                "text",
+                crate::widget::capability::PropertyValueKind::String,
+            ),
+            crate::widget::capability::RecordField::optional(
+                "choices",
+                crate::widget::capability::PropertyValueKind::StringList,
+            ),
+        ],
+        id_field: "row",
+        ids_unique: false,
+        ids_required: false,
+    };
+
+/// Builds the `cells` record for one cell.
+fn grid_cell_record(
+    row: u32,
+    column: u32,
+    content: &GridCellContent,
+) -> crate::widget::capability::RecordValue {
+    let mut record = crate::widget::capability::RecordValue::new()
+        .with("row", CapabilityValue::UInt(u64::from(row)))
+        .with("column", CapabilityValue::UInt(u64::from(column)))
+        .with("kind", CapabilityValue::String(String::from(content.kind.as_str())))
+        .with("text", CapabilityValue::String(content.text.clone()));
+    if !content.choices.is_empty() {
+        record = record.with(
+            "choices",
+            CapabilityValue::Tuple(
+                content.choices.iter().cloned().map(CapabilityValue::String).collect(),
+            ),
+        );
+    }
+    record
+}
+
+/// Reads one cell record into its address and content, refusing malformed values.
+fn grid_cell_from_record(
+    record: &crate::widget::capability::RecordValue,
+) -> Result<((u32, u32), GridCellContent), CapabilityAccessError> {
+    let row = match record.get("row") {
+        Some(CapabilityValue::UInt(row)) => {
+            u32::try_from(*row).map_err(|_| CapabilityAccessError::OutOfRange)?
+        }
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let column = match record.get("column") {
+        Some(CapabilityValue::UInt(column)) => {
+            u32::try_from(*column).map_err(|_| CapabilityAccessError::OutOfRange)?
+        }
+        _ => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let kind = match record.get("kind") {
+        None | Some(CapabilityValue::Null) => GridCellKind::Text,
+        Some(CapabilityValue::String(token)) => {
+            GridCellKind::from_token(token).ok_or(CapabilityAccessError::OutOfRange)?
+        }
+        Some(_) => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let text = match record.get("text") {
+        None | Some(CapabilityValue::Null) => String::new(),
+        Some(CapabilityValue::String(text)) => text.clone(),
+        Some(_) => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    let choices = match record.get("choices") {
+        None | Some(CapabilityValue::Null) => Vec::new(),
+        Some(CapabilityValue::Tuple(items)) => items
+            .iter()
+            .map(|item| match item {
+                CapabilityValue::String(choice) => Ok(choice.clone()),
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            })
+            .collect::<Result<Vec<_>, CapabilityAccessError>>()?,
+        Some(_) => return Err(CapabilityAccessError::TypeMismatch),
+    };
+    Ok(((row, column), GridCellContent { kind, text, choices }))
+}
+
+impl GridCellContent {
+    /// Creates a text cell with the given value.
+    pub fn new(kind: GridCellKind, text: impl Into<String>) -> Self {
+        Self { kind, text: text.into(), choices: Vec::new() }
+    }
+
+    /// Attaches the options used by a [`GridCellKind::Choice`] cell.
+    pub fn with_choices(mut self, choices: Vec<String>) -> Self {
+        self.choices = choices;
+        self
+    }
+}
+
+/// The open popup of the in-cell editor, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum GridEditPopup {
+    #[default]
+    None,
+    Calendar,
+    Choices,
+}
+
+/// Inset editor field inside a cell, leaving the grid line visible around it.
+fn editor_field_rect(cell: Rect) -> Rect {
+    let inset_x = if cell.width > 2 { 1 } else { 0 };
+    let inset_y = if cell.height > 2 { 1 } else { 0 };
+    Rect::new(
+        cell.x + inset_x as i32,
+        cell.y + inset_y as i32,
+        cell.width.saturating_sub(inset_x * 2).max(1),
+        cell.height.saturating_sub(inset_y * 2).max(1),
+    )
+}
+
+/// The trailing affordance zone of a typed editor (calendar, combo arrow or numeric spinner).
+fn editor_button_rect(cell: Rect) -> Rect {
+    let field = editor_field_rect(cell);
+    let width = 16u32.min((field.width / 3).max(1)).max(1).min(field.width);
+    Rect::new(field.x + field.width as i32 - width as i32, field.y, width, field.height)
+}
+
+/// The numeric editor's up/down spinner rectangles.
+fn number_spin_rects(cell: Rect) -> (Rect, Rect) {
+    let button = editor_button_rect(cell);
+    let half = (button.height / 2).max(1);
+    let up = Rect::new(button.x, button.y, button.width, half);
+    let down = Rect::new(
+        button.x,
+        button.y + half as i32,
+        button.width,
+        button.height.saturating_sub(half).max(1),
+    );
+    (up, down)
+}
+
+/// The time editor's hour/minute segment boxes and its up/down spinner rectangles.
+fn time_editor_rects(cell: Rect) -> (Rect, Rect, Rect, Rect) {
+    let field = editor_field_rect(cell);
+    let button = editor_button_rect(cell);
+    let text_width = field.width.saturating_sub(button.width).max(1);
+    let half = (text_width / 2).max(1);
+    let hour = Rect::new(field.x, field.y, half, field.height);
+    let minute = Rect::new(
+        field.x + half as i32,
+        field.y,
+        text_width.saturating_sub(half).max(1),
+        field.height,
+    );
+    let spin_half = (button.height / 2).max(1);
+    let up = Rect::new(button.x, button.y, button.width, spin_half);
+    let down = Rect::new(
+        button.x,
+        button.y + spin_half as i32,
+        button.width,
+        button.height.saturating_sub(spin_half).max(1),
+    );
+    (hour, minute, up, down)
+}
+
+/// Whether a cell's text looks like a number (optionally with a currency prefix or `%` suffix).
+///
+/// Spreadsheet conventions right-align numeric entries so places line up, while text stays left
+/// aligned. This is a look-up on the text already in the model; no allocation is made while
+/// checking.
+fn is_numeric_cell_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let trimmed = trimmed.strip_prefix('$').unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix('%').unwrap_or(trimmed);
+    trimmed.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i32, month: u8) -> u8 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn parse_date_text(text: &str) -> Option<(i32, u8, u8)> {
+    let mut parts = text.trim().split('-');
+    let year = parts.next()?.parse::<i32>().ok()?;
+    let month = parts.next()?.parse::<u8>().ok()?;
+    let day = parts.next()?.parse::<u8>().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) {
+        return None;
+    }
+    if day == 0 || day > days_in_month(year, month) {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+fn parse_time_text(text: &str) -> Option<(u8, u8)> {
+    let mut parts = text.trim().split(':');
+    let hour = parts.next()?.parse::<u8>().ok()?;
+    let minute = parts.next()?.parse::<u8>().ok()?;
+    if let Some(seconds) = parts.next() {
+        let seconds = seconds.parse::<u8>().ok()?;
+        if seconds > 59 {
+            return None;
+        }
+    }
+    if parts.next().is_some() || hour > 23 || minute > 59 {
+        return None;
+    }
+    Some((hour, minute))
+}
+
+fn parse_datetime_text(text: &str) -> Option<((i32, u8, u8), (u8, u8))> {
+    let (date_part, time_part) = text.trim().split_once(' ')?;
+    Some((parse_date_text(date_part)?, parse_time_text(time_part)?))
+}
+
+fn format_date_text(date: (i32, u8, u8)) -> String {
+    let mut out = String::new();
+    let _ = write!(out, "{:04}-{:02}-{:02}", date.0, date.1, date.2);
+    out
+}
+
+fn format_time_text(time: (u8, u8)) -> String {
+    let mut out = String::new();
+    let _ = write!(out, "{:02}:{:02}", time.0, time.1);
+    out
+}
+
+fn format_datetime_text(date: (i32, u8, u8), time: (u8, u8)) -> String {
+    let mut out = String::new();
+    let _ = write!(out, "{:04}-{:02}-{:02} {:02}:{:02}", date.0, date.1, date.2, time.0, time.1);
+    out
+}
+
+fn format_number_text(value: f64) -> String {
+    let mut out = String::new();
+    if !value.is_finite() {
+        return out;
+    }
+    if (value - value.round()).abs() < 1e-9 {
+        let _ = write!(out, "{}", value.round() as i64);
+    } else {
+        let _ = write!(out, "{}", value);
+    }
+    out
+}
+
+fn add_days_to_date(date: (i32, u8, u8), delta: i32) -> (i32, u8, u8) {
+    let (mut year, mut month, mut day) = (date.0, date.1, date.2 as i32);
+    let steps = delta.abs().min(36_600);
+    let step = if delta < 0 { -1 } else { 1 };
+    for _ in 0..steps {
+        day += step;
+        if day < 1 {
+            if month == 1 {
+                month = 12;
+                year -= 1;
+            } else {
+                month -= 1;
+            }
+            day = i32::from(days_in_month(year, month));
+        } else if day > i32::from(days_in_month(year, month)) {
+            day = 1;
+            if month == 12 {
+                month = 1;
+                year += 1;
+            } else {
+                month += 1;
+            }
+        }
+    }
+    (year, month, day.max(1) as u8)
+}
+
+fn add_months_to_date(date: (i32, u8, u8), delta: i32) -> (i32, u8, u8) {
+    let total = date.0 * 12 + i32::from(date.1) - 1 + delta;
+    let year = total.div_euclid(12);
+    let month = (total.rem_euclid(12) + 1) as u8;
+    let day = date.2.min(days_in_month(year, month));
+    (year, month, day)
+}
+
+fn add_minutes_to_time(time: (u8, u8), delta: i32) -> (u8, u8) {
+    let minutes = i32::from(time.0) * 60 + i32::from(time.1) + delta;
+    let wrapped = minutes.rem_euclid(24 * 60);
+    ((wrapped / 60) as u8, (wrapped % 60) as u8)
+}
+
+/// Weekday of the first day of `year-month`, `0 = Sunday` (Sakamoto's method).
+fn weekday_of_date(year: i32, month: u8, day: u8) -> u32 {
+    const TABLE: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let mut y = year;
+    if month < 3 {
+        y -= 1;
+    }
+    (y + y / 4 - y / 100
+        + y / 400
+        + TABLE[(month.saturating_sub(1) as usize).min(11)]
+        + i32::from(day))
+    .rem_euclid(7) as u32
+}
+
+fn step_number_text(text: &str, delta: f64) -> String {
+    let value = text.trim().parse::<f64>().unwrap_or(0.0);
+    format_number_text(value + delta)
+}
+
+fn normalize_cell_edit(
+    kind: GridCellKind,
+    raw: &str,
+    previous: &str,
+    choices: &[String],
+) -> String {
+    match kind {
+        GridCellKind::Text => String::from(raw),
+        GridCellKind::Number => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            if trimmed.parse::<f64>().is_ok_and(f64::is_finite) {
+                String::from(trimmed)
+            } else {
+                String::from(previous)
+            }
+        }
+        GridCellKind::Date => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            match parse_date_text(trimmed) {
+                Some(date) => format_date_text(date),
+                None => String::from(previous),
+            }
+        }
+        GridCellKind::Time => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            match parse_time_text(trimmed) {
+                Some(time) => format_time_text(time),
+                None => String::from(previous),
+            }
+        }
+        GridCellKind::DateTime => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            match parse_datetime_text(trimmed) {
+                Some((date, time)) => format_datetime_text(date, time),
+                None => String::from(previous),
+            }
+        }
+        GridCellKind::Choice => {
+            if choices.is_empty() || choices.iter().any(|choice| choice == raw) {
+                String::from(raw)
+            } else {
+                String::from(previous)
+            }
+        }
+    }
+}
+
+fn choice_popup_layout(grid_rect: Rect, cell: Rect, count: usize) -> (Rect, u32) {
+    let grid_h = grid_rect.height.max(1);
+    let row_h = 18u32.min(grid_h).max(1);
+    let desired_h = (count.max(1) as u32).saturating_mul(row_h).min(grid_h).max(row_h.min(grid_h));
+    let width = cell.width.max(120).min(grid_rect.width.max(1));
+    let bottom = grid_rect.y + grid_rect.height as i32;
+    let below = cell.y + cell.height as i32;
+    let y = if below + desired_h as i32 <= bottom {
+        below
+    } else if cell.y - desired_h as i32 >= grid_rect.y {
+        cell.y - desired_h as i32
+    } else {
+        (bottom - desired_h as i32).max(grid_rect.y)
+    };
+    let max_x = (grid_rect.x + grid_rect.width as i32 - width as i32).max(grid_rect.x);
+    let x = cell.x.clamp(grid_rect.x, max_x);
+    (Rect::new(x, y, width, desired_h), row_h)
+}
+
+fn calendar_popup_rect(grid_rect: Rect, cell: Rect) -> Rect {
+    let width = 154u32.min(grid_rect.width.max(1));
+    let height = 132u32.min(grid_rect.height.max(1));
+    let max_x = (grid_rect.x + grid_rect.width as i32 - width as i32).max(grid_rect.x);
+    let x = cell.x.clamp(grid_rect.x, max_x);
+    let bottom = grid_rect.y + grid_rect.height as i32;
+    let below = cell.y + cell.height as i32;
+    let y = if below + height as i32 <= bottom {
+        below
+    } else if cell.y - height as i32 >= grid_rect.y {
+        cell.y - height as i32
+    } else {
+        (bottom - height as i32).max(grid_rect.y)
+    };
+    Rect::new(x, y, width, height)
+}
+
+fn calendar_geometry(popup: Rect) -> (Rect, Rect, Rect, Rect, Rect, u32, u32) {
+    let header_h = 18u32.min(popup.height).max(1);
+    let weekday_h = 14u32.min(popup.height.saturating_sub(header_h));
+    let header = Rect::new(popup.x, popup.y, popup.width, header_h);
+    let arrow_w = 16u32.min((popup.width / 3).max(1)).max(1).min(popup.width);
+    let prev = Rect::new(header.x, header.y, arrow_w, header.height);
+    let next = Rect::new(
+        header.x + header.width as i32 - arrow_w as i32,
+        header.y,
+        arrow_w,
+        header.height,
+    );
+    let weekday = Rect::new(popup.x, popup.y + header_h as i32, popup.width, weekday_h);
+    let grid_y = popup.y + (header_h + weekday_h) as i32;
+    let grid_h = popup.y + popup.height as i32 - grid_y;
+    let grid = Rect::new(popup.x, grid_y, popup.width, grid_h.max(0) as u32);
+    let col_w = (grid.width / 7).max(1);
+    let row_h = (grid.height / 6).max(1);
+    (header, prev, next, weekday, grid, col_w, row_h)
+}
 
 /// The frame tables derived from the model and the viewport (SP-114).
 ///
@@ -113,6 +639,10 @@ pub struct GridWidget {
     frozen_rows: u32,
     /// Per-cell text, indexed by `[row][column]`.
     cells: Vec<Vec<String>>,
+    /// Per-cell content kind, index-aligned with [`Self::cells`].
+    cell_kinds: Vec<Vec<GridCellKind>>,
+    /// Per-cell combo-box choices, index-aligned with [`Self::cells`].
+    cell_choices: Vec<Vec<Vec<String>>>,
     /// Optional column headings, one per column.
     headers: Vec<String>,
     /// Optional row headings, one per row. A non-empty list reserves a leading band (SP-115).
@@ -125,6 +655,16 @@ pub struct GridWidget {
     edit_caret: usize,
     /// The uncommitted IME composition drawn inline at the caret.
     preedit: String,
+    /// The open popup of the active cell editor (calendar or choice list).
+    edit_popup: GridEditPopup,
+    /// The year shown by the open calendar popup.
+    edit_calendar_year: i32,
+    /// The month (`1..=12`) shown by the open calendar popup.
+    edit_calendar_month: u8,
+    /// The highlighted choice while a combo-box editor is open.
+    edit_choice_index: Option<usize>,
+    /// The active time segment: `0` hour, `1` minute.
+    edit_time_section: u8,
     /// Whether a double-click or Enter starts an in-place edit. Off preserves the historical
     /// read-only grid.
     editable: bool,
@@ -178,12 +718,19 @@ impl GridWidget {
             frozen_columns: 0,
             frozen_rows: 0,
             cells: Vec::new(),
+            cell_kinds: Vec::new(),
+            cell_choices: Vec::new(),
             headers: Vec::new(),
             row_headers: Vec::new(),
             editing_cell: None,
             edit_buffer: String::new(),
             edit_caret: 0,
             preedit: String::new(),
+            edit_popup: GridEditPopup::None,
+            edit_calendar_year: 2024,
+            edit_calendar_month: 1,
+            edit_choice_index: None,
+            edit_time_section: 0,
             editable: false,
             frame_revision: 0,
             frame_builds: 0,
@@ -223,12 +770,19 @@ impl GridWidget {
             frozen_columns: 0,
             frozen_rows: 0,
             cells: Vec::new(),
+            cell_kinds: Vec::new(),
+            cell_choices: Vec::new(),
             headers: Vec::new(),
             row_headers: Vec::new(),
             editing_cell: None,
             edit_buffer: String::new(),
             edit_caret: 0,
             preedit: String::new(),
+            edit_popup: GridEditPopup::None,
+            edit_calendar_year: 2024,
+            edit_calendar_month: 1,
+            edit_choice_index: None,
+            edit_time_section: 0,
             editable: false,
             frame_revision: 0,
             frame_builds: 0,
@@ -354,11 +908,83 @@ impl GridWidget {
         if row >= self.rows || column >= self.columns {
             return false;
         }
-        self.cells.resize_with(self.rows as usize, || vec![String::new(); self.columns as usize]);
-        for cells in &mut self.cells {
-            cells.resize_with(self.columns as usize, String::new);
-        }
+        self.ensure_cell_storage();
         self.cells[row as usize][column as usize] = text.into();
+        self.base.request_redraw();
+        true
+    }
+
+    /// Returns the content kind of `(row, column)`; out-of-range cells answer
+    /// [`GridCellKind::Text`].
+    pub fn cell_kind(&self, row: u32, column: u32) -> GridCellKind {
+        self.cell_kinds
+            .get(row as usize)
+            .and_then(|cells| cells.get(column as usize))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Sets the content kind of `(row, column)`, choosing the alignment and editor.
+    pub fn set_cell_kind(&mut self, row: u32, column: u32, kind: GridCellKind) -> bool {
+        if row >= self.rows || column >= self.columns {
+            return false;
+        }
+        self.ensure_cell_storage();
+        self.cell_kinds[row as usize][column as usize] = kind;
+        if self.editing_cell == Some((row, column)) {
+            self.begin_edit_state(row, column);
+        }
+        self.base.request_redraw();
+        true
+    }
+
+    /// Returns the combo-box choices of `(row, column)`; empty outside the grid or when unset.
+    pub fn cell_choices(&self, row: u32, column: u32) -> &[String] {
+        self.cell_choices
+            .get(row as usize)
+            .and_then(|cells| cells.get(column as usize))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// Sets the combo-box choices of `(row, column)`.
+    pub fn set_cell_choices(&mut self, row: u32, column: u32, choices: Vec<String>) -> bool {
+        if row >= self.rows || column >= self.columns {
+            return false;
+        }
+        self.ensure_cell_storage();
+        self.cell_choices[row as usize][column as usize] = choices;
+        if self.editing_cell == Some((row, column)) {
+            self.begin_edit_state(row, column);
+        }
+        self.base.request_redraw();
+        true
+    }
+
+    /// Returns the complete content property of `(row, column)`.
+    pub fn cell_content(&self, row: u32, column: u32) -> Option<GridCellContent> {
+        if row >= self.rows || column >= self.columns {
+            return None;
+        }
+        Some(GridCellContent {
+            kind: self.cell_kind(row, column),
+            text: String::from(self.cell_text(row, column)),
+            choices: self.cell_choices(row, column).to_vec(),
+        })
+    }
+
+    /// Replaces the complete content property of `(row, column)`.
+    pub fn set_cell_content(&mut self, row: u32, column: u32, content: GridCellContent) -> bool {
+        if row >= self.rows || column >= self.columns {
+            return false;
+        }
+        self.ensure_cell_storage();
+        self.cells[row as usize][column as usize] = content.text;
+        self.cell_kinds[row as usize][column as usize] = content.kind;
+        self.cell_choices[row as usize][column as usize] = content.choices;
+        if self.editing_cell == Some((row, column)) {
+            self.begin_edit_state(row, column);
+        }
         self.base.request_redraw();
         true
     }
@@ -389,6 +1015,43 @@ impl GridWidget {
         self.editing_cell
     }
 
+    /// Seeds the edit buffer and popup state for the cell's current content.
+    fn begin_edit_state(&mut self, row: u32, column: u32) {
+        self.edit_buffer = String::from(self.cell_text(row, column));
+        self.edit_caret = self.edit_buffer.chars().count();
+        self.preedit.clear();
+        self.edit_popup = GridEditPopup::None;
+        self.edit_choice_index = None;
+        self.edit_time_section = 0;
+        match self.cell_kind(row, column) {
+            GridCellKind::Date => {
+                let date = parse_date_text(&self.edit_buffer).unwrap_or((2024, 1, 1));
+                self.edit_calendar_year = date.0;
+                self.edit_calendar_month = date.1;
+            }
+            GridCellKind::DateTime => {
+                let date = parse_datetime_text(&self.edit_buffer)
+                    .map(|(date, _)| date)
+                    .unwrap_or((2024, 1, 1));
+                self.edit_calendar_year = date.0;
+                self.edit_calendar_month = date.1;
+            }
+            GridCellKind::Choice => {
+                if self.edit_buffer.is_empty() {
+                    if let Some(first) = self.cell_choices(row, column).first() {
+                        self.edit_buffer = first.clone();
+                        self.edit_caret = self.edit_buffer.chars().count();
+                    }
+                }
+                self.edit_choice_index = self
+                    .cell_choices(row, column)
+                    .iter()
+                    .position(|choice| choice == &self.edit_buffer);
+            }
+            _ => {}
+        }
+    }
+
     /// Starts editing `(row, column)`, seeding the buffer with the cell's current text.
     ///
     /// Returns `false` when editing is disabled or the address is outside the grid.
@@ -399,10 +1062,9 @@ impl GridWidget {
         if self.editing_cell == Some((row, column)) {
             return true;
         }
-        self.edit_buffer = self.cell_text(row, column).to_string();
-        self.edit_caret = self.edit_buffer.chars().count();
         self.editing_cell = Some((row, column));
         self.focused_cell = Some((row, column));
+        self.begin_edit_state(row, column);
         self.edit_requested.emit((row, column));
         self.base.request_redraw();
         true
@@ -410,14 +1072,23 @@ impl GridWidget {
 
     /// Commits the text being edited into its cell and emits `cell_edited`.
     ///
-    /// Returns `false` when no edit is active.
+    /// Typed cells normalise their value on commit (numbers, dates and times become canonical;
+    /// a choice must be one of the cell's options), and an invalid draft leaves the old value in
+    /// place rather than corrupting the model.
     pub fn commit_edit(&mut self) -> bool {
         let Some((row, column)) = self.editing_cell.take() else {
             return false;
         };
-        let text = core::mem::take(&mut self.edit_buffer);
+        let kind = self.cell_kind(row, column);
+        let previous = String::from(self.cell_text(row, column));
+        let choices = self.cell_choices(row, column).to_vec();
+        let text = normalize_cell_edit(kind, &self.edit_buffer, &previous, &choices);
+        self.edit_buffer.clear();
         self.edit_caret = 0;
         self.preedit.clear();
+        self.edit_popup = GridEditPopup::None;
+        self.edit_choice_index = None;
+        self.edit_time_section = 0;
         if row < self.rows && column < self.columns {
             self.set_cell_text(row, column, text.clone());
             self.cell_edited.emit((row, column, text));
@@ -435,6 +1106,9 @@ impl GridWidget {
         self.edit_buffer.clear();
         self.edit_caret = 0;
         self.preedit.clear();
+        self.edit_popup = GridEditPopup::None;
+        self.edit_choice_index = None;
+        self.edit_time_section = 0;
         self.base.request_redraw();
     }
 
@@ -526,12 +1200,26 @@ impl GridWidget {
         }
     }
 
-    fn sync_cells(&mut self) {
+    /// Grows or shrinks the per-cell text, kind and choice stores to the matrix dimensions.
+    fn ensure_cell_storage(&mut self) {
+        let rows = self.rows as usize;
         let columns = self.columns as usize;
-        self.cells.resize_with(self.rows as usize, || vec![String::new(); columns]);
+        self.cells.resize_with(rows, || vec![String::new(); columns]);
         for cells in &mut self.cells {
             cells.resize_with(columns, String::new);
         }
+        self.cell_kinds.resize_with(rows, || vec![GridCellKind::Text; columns]);
+        for kinds in &mut self.cell_kinds {
+            kinds.resize_with(columns, || GridCellKind::Text);
+        }
+        self.cell_choices.resize_with(rows, || vec![Vec::new(); columns]);
+        for choices in &mut self.cell_choices {
+            choices.resize_with(columns, Vec::new);
+        }
+    }
+
+    fn sync_cells(&mut self) {
+        self.ensure_cell_storage();
     }
 
     /// Drops every cell reference that no longer names a cell after the matrix shrinks.
@@ -559,6 +1247,8 @@ impl GridWidget {
             self.edit_buffer.clear();
             self.edit_caret = 0;
             self.preedit.clear();
+            self.edit_popup = GridEditPopup::None;
+            self.edit_choice_index = None;
         }
     }
 
@@ -1153,9 +1843,7 @@ impl Widget for GridWidget {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1294,6 +1982,27 @@ impl WidgetProperties for GridWidget {
             "headers" => Ok(CapabilityValue::Tuple(
                 self.headers.iter().cloned().map(CapabilityValue::String).collect(),
             )),
+            "row_headers" => Ok(CapabilityValue::Tuple(
+                self.row_headers.iter().cloned().map(CapabilityValue::String).collect(),
+            )),
+            "editable" => Ok(CapabilityValue::Bool(self.is_editable())),
+            "frozen_columns" => Ok(CapabilityValue::UInt(self.frozen_columns() as u64)),
+            "frozen_rows" => Ok(CapabilityValue::UInt(self.frozen_rows() as u64)),
+            "multi_select" => Ok(CapabilityValue::Bool(self.multi_select())),
+            "scroll_column" => Ok(CapabilityValue::UInt(self.scroll_column() as u64)),
+            "cells" => {
+                let mut records = Vec::with_capacity((self.rows * self.columns) as usize);
+                for row in 0..self.rows {
+                    for column in 0..self.columns {
+                        let content = self.cell_content(row, column).unwrap_or_default();
+                        records.push(grid_cell_record(row, column, &content));
+                    }
+                }
+                Ok(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                    &GRID_CELL_SCHEMA,
+                    records,
+                )))
+            }
             _ => base_property_get(self, name),
         }
     }
@@ -1358,20 +2067,88 @@ impl WidgetProperties for GridWidget {
                 Ok(())
             }
             "headers" => {
-                let CapabilityValue::Tuple(items) = value else {
+                self.set_headers(expect_string_list(value)?);
+                Ok(())
+            }
+            "row_headers" => {
+                self.set_row_headers(expect_string_list(value)?);
+                Ok(())
+            }
+            "editable" => {
+                let CapabilityValue::Bool(editable) = value else {
                     return Err(CapabilityAccessError::TypeMismatch);
                 };
-                let mut headers = Vec::with_capacity(items.len());
-                for item in items {
-                    let CapabilityValue::String(text) = item else {
-                        return Err(CapabilityAccessError::TypeMismatch);
-                    };
-                    headers.push(text);
-                }
-                self.set_headers(headers);
+                self.set_editable(editable);
                 Ok(())
             }
             "page_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "frozen_columns" => {
+                self.set_frozen_columns(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "frozen_rows" => {
+                self.set_frozen_rows(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "multi_select" => {
+                self.set_multi_select(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "scroll_column" => {
+                self.set_scroll_column(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "cells" => {
+                let CapabilityValue::Records(list) = value else {
+                    return Err(CapabilityAccessError::TypeMismatch);
+                };
+                list.validate_against(&GRID_CELL_SCHEMA).map_err(|violation| {
+                    CapabilityAccessError::ConstraintViolation {
+                        reason: crate::compat::format!(
+                            "the `cells` list must match GRID_CELL_SCHEMA: {violation}"
+                        ),
+                        property: crate::compat::String::from("cells"),
+                    }
+                })?;
+                // Parse and check the whole list before touching live storage so a refused write
+                // cannot leave a half-replaced grid behind.
+                let mut parsed = Vec::with_capacity(list.len());
+                let mut seen: Vec<(u32, u32)> = Vec::with_capacity(list.len());
+                for record in list.items() {
+                    let ((row, column), content) = grid_cell_from_record(record)?;
+                    if row >= self.rows || column >= self.columns {
+                        return Err(CapabilityAccessError::OutOfRange);
+                    }
+                    if seen.contains(&(row, column)) {
+                        return Err(CapabilityAccessError::ConstraintViolation {
+                            reason: crate::compat::format!(
+                                "cell ({row}, {column}) appears more than once in `cells`; each (row, column) address must be used at most once"
+                            ),
+                            property: crate::compat::String::from("cells"),
+                        });
+                    }
+                    seen.push((row, column));
+                    parsed.push((row, column, content));
+                }
+                self.ensure_cell_storage();
+                for row in 0..self.rows as usize {
+                    for column in 0..self.columns as usize {
+                        self.cells[row][column].clear();
+                        self.cell_kinds[row][column] = GridCellKind::Text;
+                        self.cell_choices[row][column].clear();
+                    }
+                }
+                for (row, column, content) in parsed {
+                    self.cells[row as usize][column as usize] = content.text;
+                    self.cell_kinds[row as usize][column as usize] = content.kind;
+                    self.cell_choices[row as usize][column as usize] = content.choices;
+                }
+                if let Some((row, column)) = self.editing_cell {
+                    self.begin_edit_state(row, column);
+                }
+                self.base.request_redraw();
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1389,6 +2166,13 @@ impl WidgetProperties for GridWidget {
             "page",
             "page_count",
             "headers",
+            "row_headers",
+            "editable",
+            "frozen_columns",
+            "frozen_rows",
+            "multi_select",
+            "scroll_column",
+            "cells",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1423,6 +2207,917 @@ impl WidgetProperties for GridWidget {
     }
 }
 
+impl GridWidget {
+    /// Paints the active cell's inserted text, caret and IME preedit inside `area`.
+    fn draw_editor_text(&self, context: &mut RenderContext, area: Rect, font: &Font, ink: Color) {
+        let inset = 3u32.min(area.width / 2);
+        let text_rect = Rect::new(
+            area.x + inset as i32,
+            area.y,
+            area.width.saturating_sub(inset * 2).max(1),
+            area.height,
+        );
+        context.draw_text_line_ellipsis(
+            text_rect,
+            &self.edit_buffer,
+            font,
+            ink,
+            HorizontalAlignment::Left,
+        );
+        let caret_byte =
+            crate::widget::text_utils::byte_index_of_char(&self.edit_buffer, self.edit_caret);
+        let caret_x = area.x
+            + inset as i32
+            + context.measure_text(&self.edit_buffer[..caret_byte], font).width as i32;
+        if !self.preedit.is_empty() {
+            let preedit_x = caret_x.min(area.x + area.width as i32 - 1);
+            context.draw_text(
+                Point::new(preedit_x + 1, area.y + 2),
+                &self.preedit,
+                font,
+                ink,
+                HorizontalAlignment::Left,
+            );
+            let preedit_width = context.measure_text(&self.preedit, font).width as i32;
+            let underline_y = area.y + area.height as i32 - 3;
+            context.draw_line(
+                Point::new(preedit_x + 1, underline_y),
+                Point::new(preedit_x + 1 + preedit_width, underline_y),
+                ink,
+            );
+        }
+        context.fill_rect(
+            Rect::new(
+                caret_x.min(area.x + area.width as i32 - 1),
+                area.y + 2,
+                1,
+                area.height.saturating_sub(4).max(1),
+            ),
+            ink,
+        );
+    }
+
+    fn draw_spin_chevrons(context: &mut RenderContext, up: Rect, down: Rect, ink: Color) {
+        let draw_triangle = |context: &mut RenderContext, rect: Rect, pointing_up: bool| {
+            if rect.width < 5 || rect.height < 4 {
+                return;
+            }
+            let cx = rect.x + rect.width as i32 / 2;
+            let cy = rect.y + rect.height as i32 / 2;
+            let half_w = (rect.width as i32 / 4).clamp(2, 4);
+            let half_h = (rect.height as i32 / 4).clamp(1, 3);
+            let points = if pointing_up {
+                [
+                    Point::new(cx, cy - half_h),
+                    Point::new(cx - half_w, cy + half_h),
+                    Point::new(cx + half_w, cy + half_h),
+                ]
+            } else {
+                [
+                    Point::new(cx - half_w, cy - half_h),
+                    Point::new(cx + half_w, cy - half_h),
+                    Point::new(cx, cy + half_h),
+                ]
+            };
+            context.draw_path(&points, true, ink, true, 1);
+        };
+        draw_triangle(context, up, true);
+        draw_triangle(context, down, false);
+    }
+
+    fn draw_calendar_icon(context: &mut RenderContext, button: Rect, ink: Color) {
+        let size = button.width.min(button.height).saturating_sub(4).clamp(4, 10);
+        let x = button.x + (button.width as i32 - size as i32) / 2;
+        let y = button.y + (button.height as i32 - size as i32) / 2;
+        let icon = Rect::new(x, y, size, size);
+        context.draw_rect(icon, ink);
+        context.fill_rect(Rect::new(x, y, size, 2u32.min(size)), ink);
+        if size >= 6 {
+            context.fill_rect(Rect::new(x + 2, y + 4, 1, 1), ink);
+            context.fill_rect(Rect::new(x + size as i32 - 3, y + 4, 1, 1), ink);
+        }
+    }
+
+    fn draw_combo_chevron(context: &mut RenderContext, button: Rect, ink: Color) {
+        let cx = button.x + button.width as i32 / 2;
+        let cy = button.y + button.height as i32 / 2;
+        let half = (button.width as i32 / 4).clamp(2, 4);
+        let vertical = (button.height as i32 / 4).clamp(1, 3);
+        context.draw_line(
+            Point::new(cx - half, cy - vertical / 2),
+            Point::new(cx, cy + vertical / 2),
+            ink,
+        );
+        context.draw_line(
+            Point::new(cx, cy + vertical / 2),
+            Point::new(cx + half, cy - vertical / 2),
+            ink,
+        );
+    }
+
+    /// Paints the typed in-cell editor for the active cell.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_cell_editor(
+        &self,
+        context: &mut RenderContext,
+        cell: Rect,
+        kind: GridCellKind,
+        cell_fill: Color,
+        ink: Color,
+        accent: Color,
+        hover_fill: Color,
+        font: &Font,
+    ) {
+        let field = editor_field_rect(cell);
+        context.fill_rect(field, cell_fill.blend(&accent, 0.08));
+        context.draw_rounded_rect_stroke(field, 2, accent, 1);
+        let button = editor_button_rect(cell);
+        let text_width = field.width.saturating_sub(button.width).max(1);
+        let text_area = Rect::new(field.x, field.y, text_width, field.height);
+        match kind {
+            GridCellKind::Text => self.draw_editor_text(context, field, font, ink),
+            GridCellKind::Number => {
+                let (up, down) = number_spin_rects(cell);
+                self.draw_editor_text(context, text_area, font, ink);
+                context.fill_rect(button, hover_fill);
+                context.draw_line(
+                    Point::new(button.x, button.y),
+                    Point::new(button.x, button.y + button.height as i32),
+                    accent.with_alpha(120),
+                );
+                Self::draw_spin_chevrons(context, up, down, ink);
+            }
+            GridCellKind::Date | GridCellKind::DateTime => {
+                self.draw_editor_text(context, text_area, font, ink);
+                context.fill_rect(button, hover_fill);
+                Self::draw_calendar_icon(context, button, ink);
+            }
+            GridCellKind::Time => {
+                let (hour, minute, up, down) = time_editor_rects(cell);
+                let active = if self.edit_time_section == 0 { hour } else { minute };
+                context.fill_rect(active, accent.blend(&cell_fill, 0.65));
+                let display = parse_time_text(&self.edit_buffer)
+                    .map(format_time_text)
+                    .unwrap_or_else(|| String::from(self.edit_buffer.as_str()));
+                context.draw_text_line_ellipsis(
+                    text_area,
+                    &display,
+                    font,
+                    ink,
+                    HorizontalAlignment::Left,
+                );
+                context.fill_rect(button, hover_fill);
+                Self::draw_spin_chevrons(context, up, down, ink);
+            }
+            GridCellKind::Choice => {
+                context.draw_text_line_ellipsis(
+                    text_area,
+                    &self.edit_buffer,
+                    font,
+                    ink,
+                    HorizontalAlignment::Left,
+                );
+                context.fill_rect(button, hover_fill);
+                Self::draw_combo_chevron(context, button, ink);
+            }
+        }
+    }
+
+    /// Paints the active editor's popup (choice list or calendar) over the grid.
+    fn draw_edit_popup(
+        &self,
+        context: &mut RenderContext,
+        grid_rect: Rect,
+        cell: Rect,
+        cell_fill: Color,
+        ink: Color,
+        accent: Color,
+    ) {
+        let Some((row, column)) = self.editing_cell else {
+            return;
+        };
+        let kind = self.cell_kind(row, column);
+        let popup_fill = cell_fill.blend(&ink, 0.02);
+        match self.edit_popup {
+            GridEditPopup::None => {}
+            GridEditPopup::Choices => {
+                let choices = self.cell_choices(row, column);
+                let (popup, row_h) = choice_popup_layout(grid_rect, cell, choices.len());
+                context.fill_rect(popup, popup_fill);
+                context.draw_rounded_rect_stroke(popup, 3, accent, 1);
+                let font = crate::widget::metrics::role_font(self.style(), 11.0);
+                if choices.is_empty() {
+                    context.draw_text_line_ellipsis(
+                        popup,
+                        "No choices",
+                        &font,
+                        ink.with_alpha(140),
+                        HorizontalAlignment::Center,
+                    );
+                    return;
+                }
+                let row_h = row_h.max(1);
+                let visible = ((popup.height / row_h) as usize).max(1).min(choices.len());
+                let selected = self.edit_choice_index.unwrap_or(0).min(choices.len() - 1);
+                let first = if selected >= visible { selected + 1 - visible } else { 0 };
+                for slot in 0..visible {
+                    let index = first + slot;
+                    if index >= choices.len() {
+                        break;
+                    }
+                    let rect = Rect::new(
+                        popup.x,
+                        popup.y + slot as i32 * row_h as i32,
+                        popup.width,
+                        row_h,
+                    );
+                    if index == selected {
+                        context.fill_rect(rect, accent.blend(&cell_fill, 0.62));
+                    } else if slot % 2 == 1 {
+                        context.fill_rect(rect, ink.blend(&cell_fill, 0.96));
+                    }
+                    context.draw_text_line_ellipsis(
+                        Rect::new(
+                            rect.x + 4,
+                            rect.y,
+                            rect.width.saturating_sub(8).max(1),
+                            rect.height,
+                        ),
+                        &choices[index],
+                        &font,
+                        ink,
+                        HorizontalAlignment::Left,
+                    );
+                }
+            }
+            GridEditPopup::Calendar => {
+                let popup = calendar_popup_rect(grid_rect, cell);
+                let (header, prev, next, weekday, grid, col_w, row_h) = calendar_geometry(popup);
+                context.fill_rect(popup, popup_fill);
+                context.draw_rounded_rect_stroke(popup, 3, accent, 1);
+                context.fill_rect(header, accent.blend(&cell_fill, 0.78));
+                let header_font = crate::widget::metrics::role_font(self.style(), 11.0);
+                let mut header_text = String::new();
+                let _ = write!(
+                    header_text,
+                    "{:04}-{:02}",
+                    self.edit_calendar_year, self.edit_calendar_month
+                );
+                context.draw_text_line_ellipsis(
+                    header,
+                    &header_text,
+                    &header_font,
+                    ink,
+                    HorizontalAlignment::Center,
+                );
+                let chevron = |context: &mut RenderContext, rect: Rect, left: bool| {
+                    if rect.width < 6 || rect.height < 4 {
+                        return;
+                    }
+                    let cx = rect.x + rect.width as i32 / 2;
+                    let cy = rect.y + rect.height as i32 / 2;
+                    let half = (rect.width as i32 / 4).clamp(2, 4);
+                    let vertical = (rect.height as i32 / 4).clamp(1, 3);
+                    if left {
+                        context.draw_line(
+                            Point::new(cx + half, cy - vertical),
+                            Point::new(cx - half, cy),
+                            ink,
+                        );
+                        context.draw_line(
+                            Point::new(cx - half, cy),
+                            Point::new(cx + half, cy + vertical),
+                            ink,
+                        );
+                    } else {
+                        context.draw_line(
+                            Point::new(cx - half, cy - vertical),
+                            Point::new(cx + half, cy),
+                            ink,
+                        );
+                        context.draw_line(
+                            Point::new(cx + half, cy),
+                            Point::new(cx - half, cy + vertical),
+                            ink,
+                        );
+                    }
+                };
+                chevron(context, prev, true);
+                chevron(context, next, false);
+                let small_font = crate::widget::metrics::role_font(self.style(), 9.0);
+                if weekday.height >= 6 {
+                    for (index, label) in
+                        ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].iter().enumerate()
+                    {
+                        let rect = Rect::new(
+                            weekday.x + index as i32 * col_w as i32,
+                            weekday.y,
+                            col_w,
+                            weekday.height,
+                        );
+                        context.draw_text_line_ellipsis(
+                            rect,
+                            label,
+                            &small_font,
+                            ink.with_alpha(150),
+                            HorizontalAlignment::Center,
+                        );
+                    }
+                }
+                let days = days_in_month(self.edit_calendar_year, self.edit_calendar_month);
+                if days == 0 || grid.height == 0 {
+                    return;
+                }
+                let first_weekday =
+                    weekday_of_date(self.edit_calendar_year, self.edit_calendar_month, 1);
+                let selected = match kind {
+                    GridCellKind::Date => parse_date_text(&self.edit_buffer),
+                    GridCellKind::DateTime => {
+                        parse_datetime_text(&self.edit_buffer).map(|(date, _)| date)
+                    }
+                    _ => None,
+                };
+                let mut day_text = String::new();
+                for day in 1..=days {
+                    let index = first_weekday + u32::from(day) - 1;
+                    let col = (index % 7) as i32;
+                    let row = (index / 7) as i32;
+                    let rect = Rect::new(
+                        grid.x + col * col_w as i32,
+                        grid.y + row * row_h as i32,
+                        col_w,
+                        row_h,
+                    );
+                    if selected == Some((self.edit_calendar_year, self.edit_calendar_month, day)) {
+                        context.fill_rect(rect, accent.blend(&cell_fill, 0.55));
+                    }
+                    day_text.clear();
+                    let _ = write!(day_text, "{}", day);
+                    context.draw_text_line_ellipsis(
+                        rect,
+                        &day_text,
+                        &small_font,
+                        ink,
+                        HorizontalAlignment::Center,
+                    );
+                }
+            }
+        }
+    }
+
+    fn open_calendar_for_edit(&mut self, row: u32, column: u32) {
+        let date = match self.cell_kind(row, column) {
+            GridCellKind::Date => parse_date_text(&self.edit_buffer),
+            GridCellKind::DateTime => parse_datetime_text(&self.edit_buffer).map(|(date, _)| date),
+            _ => None,
+        }
+        .unwrap_or((2024, 1, 1));
+        self.edit_calendar_year = date.0;
+        self.edit_calendar_month = date.1;
+        self.edit_popup = GridEditPopup::Calendar;
+        self.base.request_redraw();
+    }
+
+    fn open_choices_for_edit(&mut self, row: u32, column: u32) {
+        if self.cell_choices(row, column).is_empty() {
+            self.edit_popup = GridEditPopup::None;
+        } else {
+            let selected = self
+                .cell_choices(row, column)
+                .iter()
+                .position(|choice| choice == &self.edit_buffer)
+                .unwrap_or(0);
+            self.edit_choice_index = Some(selected);
+            self.edit_popup = GridEditPopup::Choices;
+        }
+        self.base.request_redraw();
+    }
+
+    fn cycle_edit_choice(&mut self, row: u32, column: u32, delta: i32) {
+        let count = self.cell_choices(row, column).len();
+        if count == 0 {
+            return;
+        }
+        let current = self.edit_choice_index.unwrap_or(0) as i32;
+        let next = (current + delta).rem_euclid(count as i32) as usize;
+        let text = self.cell_choices(row, column).get(next).cloned();
+        self.edit_choice_index = Some(next);
+        if let Some(text) = text {
+            self.edit_buffer = text;
+            self.edit_caret = self.edit_buffer.chars().count();
+        }
+        self.base.request_redraw();
+    }
+
+    fn step_edit_number(&mut self, delta: f64) {
+        self.edit_buffer = step_number_text(&self.edit_buffer, delta);
+        self.edit_caret = self.edit_buffer.chars().count();
+        self.base.request_redraw();
+    }
+
+    fn step_edit_date(&mut self, row: u32, column: u32, day_delta: i32, month_delta: i32) {
+        let kind = self.cell_kind(row, column);
+        let current = match kind {
+            GridCellKind::Date => parse_date_text(&self.edit_buffer),
+            GridCellKind::DateTime => parse_datetime_text(&self.edit_buffer).map(|(date, _)| date),
+            _ => return,
+        }
+        .unwrap_or((2024, 1, 1));
+        let mut date = current;
+        if day_delta != 0 {
+            date = add_days_to_date(date, day_delta);
+        }
+        if month_delta != 0 {
+            date = add_months_to_date(date, month_delta);
+        }
+        match kind {
+            GridCellKind::Date => self.edit_buffer = format_date_text(date),
+            GridCellKind::DateTime => {
+                let time =
+                    parse_datetime_text(&self.edit_buffer).map(|(_, time)| time).unwrap_or((0, 0));
+                self.edit_buffer = format_datetime_text(date, time);
+            }
+            _ => return,
+        }
+        self.edit_calendar_year = date.0;
+        self.edit_calendar_month = date.1;
+        self.edit_caret = self.edit_buffer.chars().count();
+        self.base.request_redraw();
+    }
+
+    fn step_edit_time(&mut self, row: u32, column: u32, hour_delta: i32, minute_delta: i32) {
+        match self.cell_kind(row, column) {
+            GridCellKind::Time => {
+                let time = parse_time_text(&self.edit_buffer).unwrap_or((0, 0));
+                self.edit_buffer =
+                    format_time_text(add_minutes_to_time(time, hour_delta * 60 + minute_delta));
+            }
+            GridCellKind::DateTime => {
+                let (date, time) =
+                    parse_datetime_text(&self.edit_buffer).unwrap_or(((2024, 1, 1), (0, 0)));
+                self.edit_buffer = format_datetime_text(
+                    date,
+                    add_minutes_to_time(time, hour_delta * 60 + minute_delta),
+                );
+            }
+            _ => return,
+        }
+        self.edit_caret = self.edit_buffer.chars().count();
+        self.base.request_redraw();
+    }
+
+    fn select_calendar_day(&mut self, row: u32, column: u32, day: u8) {
+        let date = (self.edit_calendar_year, self.edit_calendar_month, day);
+        match self.cell_kind(row, column) {
+            GridCellKind::Date => self.edit_buffer = format_date_text(date),
+            GridCellKind::DateTime => {
+                let time =
+                    parse_datetime_text(&self.edit_buffer).map(|(_, time)| time).unwrap_or((0, 0));
+                self.edit_buffer = format_datetime_text(date, time);
+            }
+            _ => return,
+        }
+        self.edit_caret = self.edit_buffer.chars().count();
+        self.edit_popup = GridEditPopup::None;
+        self.base.request_redraw();
+    }
+
+    fn calendar_day_at_point(&self, popup: Rect, pos: Point) -> Option<u8> {
+        let (_, _, _, _, grid, col_w, row_h) = calendar_geometry(popup);
+        if grid.width == 0 || grid.height == 0 || !grid.contains_point(pos) {
+            return None;
+        }
+        let col = (pos.x - grid.x) as u32 / col_w;
+        let row = (pos.y - grid.y) as u32 / row_h;
+        if col >= 7 || row >= 6 {
+            return None;
+        }
+        let first = weekday_of_date(self.edit_calendar_year, self.edit_calendar_month, 1);
+        let index = row * 7 + col;
+        if index < first {
+            return None;
+        }
+        let day = index - first + 1;
+        let days = u32::from(days_in_month(self.edit_calendar_year, self.edit_calendar_month));
+        if day >= 1 && day <= days {
+            Some(day as u8)
+        } else {
+            None
+        }
+    }
+
+    /// Applies a caret/edit key to the active text-like buffer.
+    fn apply_edit_text_key(&mut self, pressed: Option<crate::shortcut::Key>) -> bool {
+        match pressed {
+            Some(crate::shortcut::Key::Backspace) => {
+                if self.edit_caret > 0 {
+                    let mut chars: Vec<char> = self.edit_buffer.chars().collect();
+                    chars.remove(self.edit_caret - 1);
+                    self.edit_caret -= 1;
+                    self.edit_buffer = chars.into_iter().collect();
+                }
+            }
+            Some(crate::shortcut::Key::Delete) => {
+                let length = self.edit_buffer.chars().count();
+                if self.edit_caret < length {
+                    let mut chars: Vec<char> = self.edit_buffer.chars().collect();
+                    chars.remove(self.edit_caret);
+                    self.edit_buffer = chars.into_iter().collect();
+                }
+            }
+            Some(crate::shortcut::Key::Left) => {
+                self.edit_caret = self.edit_caret.saturating_sub(1);
+            }
+            Some(crate::shortcut::Key::Right) => {
+                self.edit_caret = (self.edit_caret + 1).min(self.edit_buffer.chars().count());
+            }
+            Some(crate::shortcut::Key::Home) => self.edit_caret = 0,
+            Some(crate::shortcut::Key::End) => {
+                self.edit_caret = self.edit_buffer.chars().count();
+            }
+            _ => return false,
+        }
+        self.base.request_redraw();
+        true
+    }
+
+    /// Handles one event while a cell editor is active.
+    ///
+    /// Returns `true` when the event was consumed. A primary press outside both the editor and
+    /// its popup commits the edit and returns `false` so the normal grid click path can select
+    /// the cell under the pointer.
+    fn handle_edit_event(&mut self, event: &Event) -> bool {
+        let Some((row, column)) = self.editing_cell else {
+            return false;
+        };
+        let kind = self.cell_kind(row, column);
+        match event {
+            Event::TextInput { text } | Event::ImeCommit { text } => {
+                if kind == GridCellKind::Choice {
+                    return true;
+                }
+                self.preedit.clear();
+                let filtered: String = text
+                    .chars()
+                    .filter(|ch| {
+                        !ch.is_control()
+                            && match kind {
+                                GridCellKind::Number => {
+                                    matches!(ch, '0'..='9' | '.' | '-' | '+' | 'e' | 'E')
+                                }
+                                GridCellKind::Date => ch.is_ascii_digit() || *ch == '-',
+                                GridCellKind::Time => ch.is_ascii_digit() || *ch == ':',
+                                GridCellKind::DateTime => {
+                                    ch.is_ascii_digit() || *ch == '-' || *ch == ':' || *ch == ' '
+                                }
+                                _ => true,
+                            }
+                    })
+                    .collect();
+                if filtered.is_empty() {
+                    return true;
+                }
+                let mut chars: Vec<char> = self.edit_buffer.chars().collect();
+                let at = self.edit_caret.min(chars.len());
+                let added = filtered.chars().count();
+                chars.splice(at..at, filtered.chars());
+                self.edit_buffer = chars.into_iter().collect();
+                self.edit_caret = at + added;
+                self.base.request_redraw();
+                true
+            }
+            Event::ImePreedit { text, .. } => {
+                if matches!(kind, GridCellKind::Text | GridCellKind::Number) {
+                    self.preedit = text.clone();
+                    self.base.request_redraw();
+                }
+                true
+            }
+            Event::KeyPress { key, .. } => {
+                let pressed = crate::shortcut::Key::from_key_code(*key);
+                let shift = event.modifiers_typed().contains(crate::shortcut::Modifiers::SHIFT);
+                match pressed {
+                    Some(crate::shortcut::Key::Escape) => {
+                        if self.edit_popup != GridEditPopup::None {
+                            self.edit_popup = GridEditPopup::None;
+                            self.base.request_redraw();
+                        } else {
+                            self.cancel_edit();
+                        }
+                        return true;
+                    }
+                    Some(crate::shortcut::Key::Enter) => {
+                        self.commit_edit();
+                        return true;
+                    }
+                    Some(crate::shortcut::Key::Space) if kind == GridCellKind::Choice => {
+                        if self.edit_popup == GridEditPopup::Choices {
+                            self.edit_popup = GridEditPopup::None;
+                            self.base.request_redraw();
+                        } else {
+                            self.open_choices_for_edit(row, column);
+                        }
+                        return true;
+                    }
+                    _ => {}
+                }
+                if self.edit_popup == GridEditPopup::Calendar {
+                    match pressed {
+                        Some(crate::shortcut::Key::Left) => self.step_edit_date(row, column, -1, 0),
+                        Some(crate::shortcut::Key::Right) => self.step_edit_date(row, column, 1, 0),
+                        Some(crate::shortcut::Key::Up) => self.step_edit_date(row, column, -7, 0),
+                        Some(crate::shortcut::Key::Down) => self.step_edit_date(row, column, 7, 0),
+                        Some(crate::shortcut::Key::PageUp) => {
+                            self.step_edit_date(row, column, 0, -1)
+                        }
+                        Some(crate::shortcut::Key::PageDown) => {
+                            self.step_edit_date(row, column, 0, 1)
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
+                if self.edit_popup == GridEditPopup::Choices {
+                    match pressed {
+                        Some(crate::shortcut::Key::Up) | Some(crate::shortcut::Key::Left) => {
+                            self.cycle_edit_choice(row, column, -1)
+                        }
+                        Some(crate::shortcut::Key::Down) | Some(crate::shortcut::Key::Right) => {
+                            self.cycle_edit_choice(row, column, 1)
+                        }
+                        Some(crate::shortcut::Key::Space) => {
+                            self.edit_popup = GridEditPopup::None;
+                            self.base.request_redraw();
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
+                match kind {
+                    GridCellKind::Choice => {
+                        match pressed {
+                            Some(crate::shortcut::Key::Up) | Some(crate::shortcut::Key::Left) => {
+                                self.cycle_edit_choice(row, column, -1)
+                            }
+                            Some(crate::shortcut::Key::Down)
+                            | Some(crate::shortcut::Key::Right) => {
+                                self.cycle_edit_choice(row, column, 1)
+                            }
+                            _ => {}
+                        }
+                        true
+                    }
+                    GridCellKind::Number => {
+                        let step = if shift { 10.0 } else { 1.0 };
+                        match pressed {
+                            Some(crate::shortcut::Key::Up) => self.step_edit_number(step),
+                            Some(crate::shortcut::Key::Down) => self.step_edit_number(-step),
+                            Some(crate::shortcut::Key::PageUp) => self.step_edit_number(10.0),
+                            Some(crate::shortcut::Key::PageDown) => self.step_edit_number(-10.0),
+                            _ => {
+                                self.apply_edit_text_key(pressed);
+                            }
+                        }
+                        true
+                    }
+                    GridCellKind::Date => {
+                        match pressed {
+                            Some(crate::shortcut::Key::Up) => {
+                                self.step_edit_date(row, column, 1, 0)
+                            }
+                            Some(crate::shortcut::Key::Down) => {
+                                self.step_edit_date(row, column, -1, 0)
+                            }
+                            Some(crate::shortcut::Key::PageUp) => {
+                                self.step_edit_date(row, column, 0, -1)
+                            }
+                            Some(crate::shortcut::Key::PageDown) => {
+                                self.step_edit_date(row, column, 0, 1)
+                            }
+                            _ => {
+                                self.apply_edit_text_key(pressed);
+                            }
+                        }
+                        true
+                    }
+                    GridCellKind::Time => {
+                        match pressed {
+                            Some(crate::shortcut::Key::Left) => {
+                                self.edit_time_section = 0;
+                                self.base.request_redraw();
+                            }
+                            Some(crate::shortcut::Key::Right) => {
+                                self.edit_time_section = 1;
+                                self.base.request_redraw();
+                            }
+                            Some(crate::shortcut::Key::Up) => {
+                                if self.edit_time_section == 0 {
+                                    self.step_edit_time(row, column, 1, 0)
+                                } else {
+                                    self.step_edit_time(row, column, 0, 1)
+                                }
+                            }
+                            Some(crate::shortcut::Key::Down) => {
+                                if self.edit_time_section == 0 {
+                                    self.step_edit_time(row, column, -1, 0)
+                                } else {
+                                    self.step_edit_time(row, column, 0, -1)
+                                }
+                            }
+                            Some(crate::shortcut::Key::PageUp) => {
+                                self.step_edit_time(row, column, -10, 0)
+                            }
+                            Some(crate::shortcut::Key::PageDown) => {
+                                self.step_edit_time(row, column, 10, 0)
+                            }
+                            _ => {
+                                self.apply_edit_text_key(pressed);
+                            }
+                        }
+                        true
+                    }
+                    GridCellKind::DateTime => {
+                        if shift {
+                            match pressed {
+                                Some(crate::shortcut::Key::Up) => {
+                                    self.step_edit_time(row, column, 0, 1)
+                                }
+                                Some(crate::shortcut::Key::Down) => {
+                                    self.step_edit_time(row, column, 0, -1)
+                                }
+                                Some(crate::shortcut::Key::PageUp) => {
+                                    self.step_edit_time(row, column, -1, 0)
+                                }
+                                Some(crate::shortcut::Key::PageDown) => {
+                                    self.step_edit_time(row, column, 1, 0)
+                                }
+                                _ => {
+                                    self.apply_edit_text_key(pressed);
+                                }
+                            }
+                        } else {
+                            match pressed {
+                                Some(crate::shortcut::Key::Up) => {
+                                    self.step_edit_date(row, column, 1, 0)
+                                }
+                                Some(crate::shortcut::Key::Down) => {
+                                    self.step_edit_date(row, column, -1, 0)
+                                }
+                                Some(crate::shortcut::Key::PageUp) => {
+                                    self.step_edit_date(row, column, 0, -1)
+                                }
+                                Some(crate::shortcut::Key::PageDown) => {
+                                    self.step_edit_date(row, column, 0, 1)
+                                }
+                                _ => {
+                                    self.apply_edit_text_key(pressed);
+                                }
+                            }
+                        }
+                        true
+                    }
+                    GridCellKind::Text => {
+                        self.apply_edit_text_key(pressed);
+                        true
+                    }
+                }
+            }
+            Event::MousePress { pos, button: 1, .. } => {
+                let grid_rect = self.base.geometry();
+                let cell = self.cell_rect(row, column);
+                if self.edit_popup == GridEditPopup::Choices {
+                    if let Some(cell) = cell {
+                        let count = self.cell_choices(row, column).len();
+                        let (popup, row_h) = choice_popup_layout(grid_rect, cell, count);
+                        if popup.contains_point(*pos) {
+                            let row_h = row_h.max(1);
+                            let visible =
+                                ((popup.height / row_h) as usize).max(1).min(count.max(1));
+                            let selected =
+                                self.edit_choice_index.unwrap_or(0).min(count.saturating_sub(1));
+                            let first =
+                                if selected >= visible { selected + 1 - visible } else { 0 };
+                            let slot = ((pos.y - popup.y) as u32 / row_h) as usize;
+                            let index = first + slot;
+                            if index < count {
+                                let text = self.cell_choices(row, column).get(index).cloned();
+                                self.edit_choice_index = Some(index);
+                                if let Some(text) = text {
+                                    self.edit_buffer = text;
+                                    self.edit_caret = self.edit_buffer.chars().count();
+                                }
+                                self.edit_popup = GridEditPopup::None;
+                                self.base.request_redraw();
+                            }
+                            return true;
+                        }
+                    }
+                }
+                if self.edit_popup == GridEditPopup::Calendar {
+                    if let Some(cell) = cell {
+                        let popup = calendar_popup_rect(grid_rect, cell);
+                        if popup.contains_point(*pos) {
+                            let (_, prev, next, _, _, _, _) = calendar_geometry(popup);
+                            if prev.contains_point(*pos) {
+                                if self.edit_calendar_month <= 1 {
+                                    self.edit_calendar_month = 12;
+                                    self.edit_calendar_year -= 1;
+                                } else {
+                                    self.edit_calendar_month -= 1;
+                                }
+                            } else if next.contains_point(*pos) {
+                                if self.edit_calendar_month >= 12 {
+                                    self.edit_calendar_month = 1;
+                                    self.edit_calendar_year += 1;
+                                } else {
+                                    self.edit_calendar_month += 1;
+                                }
+                            } else if let Some(day) = self.calendar_day_at_point(popup, *pos) {
+                                self.select_calendar_day(row, column, day);
+                            }
+                            self.base.request_redraw();
+                            return true;
+                        }
+                    }
+                }
+                if let Some(cell) = cell {
+                    if cell.contains_point(*pos) {
+                        match kind {
+                            GridCellKind::Number => {
+                                let (up, down) = number_spin_rects(cell);
+                                if up.contains_point(*pos) {
+                                    self.step_edit_number(1.0);
+                                } else if down.contains_point(*pos) {
+                                    self.step_edit_number(-1.0);
+                                } else {
+                                    self.edit_caret = self.edit_buffer.chars().count();
+                                    self.base.request_redraw();
+                                }
+                            }
+                            GridCellKind::Date | GridCellKind::DateTime => {
+                                let button = editor_button_rect(cell);
+                                if button.contains_point(*pos) {
+                                    if self.edit_popup == GridEditPopup::Calendar {
+                                        self.edit_popup = GridEditPopup::None;
+                                        self.base.request_redraw();
+                                    } else {
+                                        self.open_calendar_for_edit(row, column);
+                                    }
+                                } else if self.edit_popup != GridEditPopup::None {
+                                    self.edit_popup = GridEditPopup::None;
+                                    self.base.request_redraw();
+                                }
+                            }
+                            GridCellKind::Time => {
+                                let (hour, minute, up, down) = time_editor_rects(cell);
+                                if hour.contains_point(*pos) {
+                                    self.edit_time_section = 0;
+                                    self.base.request_redraw();
+                                } else if minute.contains_point(*pos) {
+                                    self.edit_time_section = 1;
+                                    self.base.request_redraw();
+                                } else if up.contains_point(*pos) {
+                                    if self.edit_time_section == 0 {
+                                        self.step_edit_time(row, column, 1, 0);
+                                    } else {
+                                        self.step_edit_time(row, column, 0, 1);
+                                    }
+                                } else if down.contains_point(*pos) {
+                                    if self.edit_time_section == 0 {
+                                        self.step_edit_time(row, column, -1, 0);
+                                    } else {
+                                        self.step_edit_time(row, column, 0, -1);
+                                    }
+                                }
+                            }
+                            GridCellKind::Choice => {
+                                if self.edit_popup == GridEditPopup::Choices {
+                                    self.edit_popup = GridEditPopup::None;
+                                    self.base.request_redraw();
+                                } else {
+                                    self.open_choices_for_edit(row, column);
+                                }
+                            }
+                            GridCellKind::Text => {
+                                self.edit_caret = self.edit_buffer.chars().count();
+                                self.base.request_redraw();
+                            }
+                        }
+                        return true;
+                    }
+                }
+                self.commit_edit();
+                false
+            }
+            Event::MouseRelease { .. } => {
+                self.base.set_mouse_pressed(false);
+                true
+            }
+            _ => true,
+        }
+    }
+}
+
 // ── Draw ──────────────────────────────────────────────────
 
 impl Draw for GridWidget {
@@ -1443,10 +3138,17 @@ impl Draw for GridWidget {
         let theme = crate::style::resolved_theme_style_shared("grid");
         // Read once from the palette snapshot and copied out as values; `palette_shared()` holds
         // no manager guard, so the manager is free for the rest of the draw.
-        let (window_fill, foreground, secondary) = {
+        let (window_fill, foreground, secondary, accent) = {
             match crate::style::palette_shared() {
-                Some(colors) => (colors.background, colors.foreground, colors.secondary),
-                None => (Color::rgb(240, 240, 240), Color::BLACK, Color::rgb(158, 158, 158)),
+                Some(colors) => {
+                    (colors.background, colors.foreground, colors.secondary, colors.primary)
+                }
+                None => (
+                    Color::rgb(240, 240, 240),
+                    Color::BLACK,
+                    Color::rgb(158, 158, 158),
+                    Color::PRIMARY,
+                ),
             }
         };
 
@@ -1488,12 +3190,16 @@ impl Draw for GridWidget {
             1,
         );
 
-        // Selection and hover are chrome states, so they are tints of the resolved ink rather
-        // than colours of their own. They are painted before the separators, so a line stays
-        // visible over a filled cell.
-        let selection_fill = ink.blend(&cell_fill, 0.72);
+        // Selection and hover are chrome states. The selection carries the accent (spreadsheet
+        // selection), hover a neutral ink wash and alternate rows a faint band so long rows stay
+        // readable. They are painted before the separators, so a line stays visible over a cell.
+        let selection_fill = accent.blend(&cell_fill, 0.72);
         let hover_fill = ink.blend(&cell_fill, 0.88);
+        let stripe_fill = ink.blend(&cell_fill, 0.965);
+        let header_fill = ink.blend(&cell_fill, 0.86);
+        let header_accent = accent.blend(&cell_fill, 0.62);
         let cell_font = crate::widget::metrics::role_font(self.style(), 12.0);
+        let active_cell = self.focused_cell.or_else(|| self.selected_cells.first().copied());
         // The frame tables come from the cache: a still frame reuses the span table, the selection
         // set and the column offsets instead of rebuilding all three (SP-114).
         let tables = self
@@ -1535,67 +3241,46 @@ impl Draw for GridWidget {
                     context.fill_rect(cell, selection_fill);
                 } else if self.hovered_cell == Some((row, column)) {
                     context.fill_rect(cell, hover_fill);
+                } else if row % 2 == 1 {
+                    context.fill_rect(cell, stripe_fill);
                 }
+                let kind = self.cell_kind(row, column);
                 let editing = self.editing_cell == Some((row, column));
-                let text =
-                    if editing { self.edit_buffer.as_str() } else { self.cell_text(row, column) };
-                if !text.is_empty() {
-                    let line = context.text_line(cell, &cell_font);
-                    let inset = 3u32.min(cell.width / 2);
-                    context.draw_text_fitted_ellipsis(
-                        Rect::new(
-                            cell.x + inset as i32,
-                            line.y,
-                            cell.width.saturating_sub(inset * 2).max(1),
-                            line.height,
-                        ),
-                        text,
-                        &cell_font,
-                        ink,
-                        HorizontalAlignment::Left,
-                    );
-                }
                 if editing {
-                    // The caret follows the buffer, so a mid-string edit is visible rather than
-                    // only committed on Enter. The prefix is sliced at the caret's byte offset
-                    // instead of being collected into a `String` every frame (SP2-02).
-                    let caret_byte = crate::widget::text_utils::byte_index_of_char(
-                        &self.edit_buffer,
-                        self.edit_caret,
+                    self.draw_cell_editor(
+                        context, cell, kind, cell_fill, ink, accent, hover_fill, &cell_font,
                     );
-                    let caret_x = cell.x
-                        + 3
-                        + context.measure_text(&self.edit_buffer[..caret_byte], &cell_font).width
-                            as i32;
-                    // The uncommitted IME composition is drawn at the caret with an underline,
-                    // so a CJK composition is visible before it is confirmed.
-                    if !self.preedit.is_empty() {
-                        let preedit_x = caret_x.min(cell.x + cell.width as i32 - 1);
-                        context.draw_text(
-                            Point::new(preedit_x + 1, cell.y + 3),
-                            &self.preedit,
+                } else {
+                    let text = self.cell_text(row, column);
+                    if !text.is_empty() {
+                        let inset = 3u32.min(cell.width / 2);
+                        let alignment = match kind {
+                            GridCellKind::Number
+                            | GridCellKind::Date
+                            | GridCellKind::Time
+                            | GridCellKind::DateTime => HorizontalAlignment::Right,
+                            GridCellKind::Choice => HorizontalAlignment::Left,
+                            GridCellKind::Text => {
+                                if is_numeric_cell_text(text) {
+                                    HorizontalAlignment::Right
+                                } else {
+                                    HorizontalAlignment::Left
+                                }
+                            }
+                        };
+                        context.draw_text_line_ellipsis(
+                            Rect::new(
+                                cell.x + inset as i32,
+                                cell.y,
+                                cell.width.saturating_sub(inset * 2).max(1),
+                                cell.height,
+                            ),
+                            text,
                             &cell_font,
                             ink,
-                            HorizontalAlignment::Left,
-                        );
-                        let preedit_width =
-                            context.measure_text(&self.preedit, &cell_font).width as i32;
-                        let underline_y = cell.y + cell.height as i32 - 4;
-                        context.draw_line(
-                            Point::new(preedit_x + 1, underline_y),
-                            Point::new(preedit_x + 1 + preedit_width, underline_y),
-                            ink,
+                            alignment,
                         );
                     }
-                    context.fill_rect(
-                        Rect::new(
-                            caret_x.min(cell.x + cell.width as i32 - 1),
-                            cell.y + 3,
-                            1,
-                            cell.height.saturating_sub(6).max(1),
-                        ),
-                        ink,
-                    );
                 }
                 column += 1;
             }
@@ -1607,13 +3292,30 @@ impl Draw for GridWidget {
         // for row 0's data and the cell geometry stays a single derivation (`body_rect`).
         if !self.headers.is_empty() && body.y > rect.y {
             let band = Rect::new(body.x, rect.y, body.width, (body.y - rect.y) as u32);
-            context.fill_rect(band, ink.blend(&cell_fill, 0.9));
+            context.fill_rect(band, header_fill);
+            if let Some((_, active_column)) = active_cell {
+                if let Some(column) = tables.column_offsets.get(active_column as usize).copied() {
+                    let x = body.x + column;
+                    if x < band.x + band.width as i32 {
+                        context.fill_rect(
+                            Rect::new(
+                                x,
+                                band.y,
+                                self.column_width(active_column)
+                                    .min(band.width.saturating_sub((x - band.x).max(0) as u32)),
+                                band.height,
+                            ),
+                            header_accent,
+                        );
+                    }
+                }
+            }
             // The corner cell above the row headings belongs to neither band; painting it with the
             // heading tint keeps the two bands from looking like one continuous strip.
             if self.row_header_width() > 0 {
                 context.fill_rect(
                     Rect::new(rect.x, rect.y, self.row_header_width(), (body.y - rect.y) as u32),
-                    ink.blend(&cell_fill, 0.82),
+                    ink.blend(&cell_fill, 0.78),
                 );
             }
             let font = crate::widget::metrics::role_font(self.style(), 11.0);
@@ -1631,18 +3333,25 @@ impl Draw for GridWidget {
                     continue;
                 }
                 let width = self.column_width(column);
-                let line = context.text_line(Rect::new(x, band.y, width, band.height), &font);
-                context.draw_text_fitted_ellipsis(
-                    Rect::new(x + 3, line.y, width.saturating_sub(6).max(1), line.height),
+                context.draw_text_line_ellipsis(
+                    Rect::new(x + 3, band.y, width.saturating_sub(6).max(1), band.height),
                     title,
                     &font,
                     ink,
-                    HorizontalAlignment::Left,
+                    HorizontalAlignment::Center,
                 );
+                if column + 1 < self.columns {
+                    let divider = x + width as i32;
+                    context.draw_line(
+                        Point::new(divider, band.y),
+                        Point::new(divider, band.y + band.height as i32),
+                        border_color.with_alpha(120),
+                    );
+                }
             }
             context.draw_line(
-                Point::new(band.x, band.y + band.height as i32),
-                Point::new(band.x + band.width as i32, band.y + band.height as i32),
+                Point::new(body.x, band.y + band.height as i32),
+                Point::new(body.x + band.width as i32, band.y + band.height as i32),
                 border_color,
             );
         }
@@ -1654,10 +3363,9 @@ impl Draw for GridWidget {
         let row_header_width = self.row_header_width();
         if row_header_width > 0 && !self.row_headers.is_empty() {
             let band_x = rect.x;
-            context.fill_rect(
-                Rect::new(band_x, body.y, row_header_width, body.height),
-                ink.blend(&cell_fill, 0.9),
-            );
+            context
+                .fill_rect(Rect::new(band_x, body.y, row_header_width, body.height), header_fill);
+            let active_row = active_cell.map(|(row, _)| row);
             let font = crate::widget::metrics::role_font(self.style(), 11.0);
             let rows = self.visible_rows();
             for slot in 0..rows {
@@ -1672,22 +3380,25 @@ impl Draw for GridWidget {
                     break;
                 }
                 let height = self.cell_height.min((body.y + body.height as i32 - y).max(0) as u32);
-                let line = context.text_line(
-                    Rect::new(band_x + 3, y, row_header_width.saturating_sub(6), height),
-                    &font,
-                );
-                context.draw_text_fitted_ellipsis(
-                    Rect::new(
-                        band_x + 3,
-                        line.y,
-                        row_header_width.saturating_sub(6).max(1),
-                        line.height,
-                    ),
+                if active_row == Some(row) {
+                    context
+                        .fill_rect(Rect::new(band_x, y, row_header_width, height), header_accent);
+                }
+                context.draw_text_line_ellipsis(
+                    Rect::new(band_x + 3, y, row_header_width.saturating_sub(6).max(1), height),
                     title,
                     &font,
                     ink,
-                    HorizontalAlignment::Left,
+                    HorizontalAlignment::Center,
                 );
+                if slot + 1 < rows {
+                    let divider_y = y + height as i32;
+                    context.draw_line(
+                        Point::new(band_x, divider_y),
+                        Point::new(band_x + row_header_width as i32, divider_y),
+                        border_color.with_alpha(120),
+                    );
+                }
             }
             context.draw_line(
                 Point::new(body.x, body.y),
@@ -1696,10 +3407,10 @@ impl Draw for GridWidget {
             );
         }
         if !self.selected_cells.is_empty() {
-            // A focused cell keeps a visible ring after the pointer leaves, so keyboard
-            // navigation has something to show for itself.
+            // A focused cell keeps a visible accent outline after the pointer leaves, so keyboard
+            // navigation has something to show for itself (spreadsheet active-cell border).
             if let Some(cell) = self.focused_cell.and_then(|(r, c)| self.cell_rect(r, c)) {
-                context.draw_rect(cell, ink);
+                context.draw_rounded_rect_stroke(cell, 0, accent, 2);
             }
         }
 
@@ -1707,42 +3418,50 @@ impl Draw for GridWidget {
         // wins; `Some(None)` means the caller chose nothing, so the separators are derived from the
         // themed border and move with it. There is no sentinel value here: the old form compared
         // against `Color::rgb(220,220,220)`, which made that exact grey impossible to request.
-        let Some(chosen) = self.line_color else {
-            return;
-        };
-        let line_color = chosen.unwrap_or(border_color);
-        if self.rows <= 1 && self.columns <= 1 {
-            return;
+        if let Some(chosen) = self.line_color {
+            let line_color = chosen.unwrap_or(border_color);
+            if self.rows > 1 || self.columns > 1 {
+                let total_w: u32 = (0..self.columns)
+                    .map(|column| self.column_width(column))
+                    .sum::<u32>()
+                    .saturating_add(self.spacing.saturating_mul(self.columns.saturating_sub(1)));
+                let total_h = self.visible_rows() * self.cell_height
+                    + self.spacing.saturating_mul(self.visible_rows().saturating_sub(1));
+
+                // Vertical lines
+                for col in 1..self.columns {
+                    let x = body.x + self.column_offset(col) - (self.spacing / 2) as i32;
+                    let x = x.max(body.x).min(body.x + total_w as i32);
+                    context.draw_line(
+                        Point::new(x, body.y),
+                        Point::new(x, body.y + total_h as i32),
+                        line_color,
+                    );
+                }
+
+                // Horizontal lines
+                for row in 1..self.visible_rows() {
+                    let y = body.y + (row * (self.cell_height + self.spacing)) as i32
+                        - (self.spacing / 2) as i32;
+                    let y = y.max(body.y).min(body.y + total_h as i32);
+                    context.draw_line(
+                        Point::new(body.x, y),
+                        Point::new(body.x + total_w as i32, y),
+                        line_color,
+                    );
+                }
+            }
         }
 
-        let total_w: u32 = (0..self.columns)
-            .map(|column| self.column_width(column))
-            .sum::<u32>()
-            .saturating_add(self.spacing.saturating_mul(self.columns.saturating_sub(1)));
-        let total_h = self.visible_rows() * self.cell_height
-            + self.spacing.saturating_mul(self.visible_rows().saturating_sub(1));
-
-        // Vertical lines
-        for col in 1..self.columns {
-            let x = body.x + self.column_offset(col) - (self.spacing / 2) as i32;
-            let x = x.max(body.x).min(body.x + total_w as i32);
-            context.draw_line(
-                Point::new(x, body.y),
-                Point::new(x, body.y + total_h as i32),
-                line_color,
-            );
-        }
-
-        // Horizontal lines
-        for row in 1..self.visible_rows() {
-            let y = body.y + (row * (self.cell_height + self.spacing)) as i32
-                - (self.spacing / 2) as i32;
-            let y = y.max(body.y).min(body.y + total_h as i32);
-            context.draw_line(
-                Point::new(body.x, y),
-                Point::new(body.x + total_w as i32, y),
-                line_color,
-            );
+        // Editor popups paint over the whole grid after the matrix and its lines, so an open
+        // calendar or combo list is never covered by a later cell. They are clamped to `rect`
+        // by their layout helpers.
+        if let Some((row, column)) = self.editing_cell {
+            if self.edit_popup != GridEditPopup::None {
+                if let Some(cell) = self.cell_rect(row, column) {
+                    self.draw_edit_popup(context, rect, cell, cell_fill, ink, accent);
+                }
+            }
         }
     }
 }
@@ -1756,70 +3475,9 @@ impl EventHandler for GridWidget {
             return;
         }
 
-        // An active in-place edit owns the keyboard until it commits or cancels (SP-115).
-        if self.editing_cell.is_some() {
-            match event {
-                Event::TextInput { text } | Event::ImeCommit { text } => {
-                    self.preedit.clear();
-                    let filtered: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                    if filtered.is_empty() {
-                        return;
-                    }
-                    let mut chars: Vec<char> = self.edit_buffer.chars().collect();
-                    let at = self.edit_caret.min(chars.len());
-                    chars.splice(at..at, filtered.chars());
-                    self.edit_buffer = chars.into_iter().collect();
-                    self.edit_caret = at + filtered.chars().count();
-                    self.base.request_redraw();
-                }
-                Event::ImePreedit { text, .. } => {
-                    self.preedit = text.clone();
-                    self.base.request_redraw();
-                }
-                Event::KeyPress { key, .. } => match crate::shortcut::Key::from_key_code(*key) {
-                    Some(crate::shortcut::Key::Enter) => {
-                        self.commit_edit();
-                    }
-                    Some(crate::shortcut::Key::Escape) => self.cancel_edit(),
-                    Some(crate::shortcut::Key::Backspace) => {
-                        if self.edit_caret > 0 {
-                            let mut chars: Vec<char> = self.edit_buffer.chars().collect();
-                            chars.remove(self.edit_caret - 1);
-                            self.edit_caret -= 1;
-                            self.edit_buffer = chars.into_iter().collect();
-                            self.base.request_redraw();
-                        }
-                    }
-                    Some(crate::shortcut::Key::Delete) => {
-                        let length = self.edit_buffer.chars().count();
-                        if self.edit_caret < length {
-                            let mut chars: Vec<char> = self.edit_buffer.chars().collect();
-                            chars.remove(self.edit_caret);
-                            self.edit_buffer = chars.into_iter().collect();
-                            self.base.request_redraw();
-                        }
-                    }
-                    Some(crate::shortcut::Key::Left) => {
-                        self.edit_caret = self.edit_caret.saturating_sub(1);
-                        self.base.request_redraw();
-                    }
-                    Some(crate::shortcut::Key::Right) => {
-                        self.edit_caret =
-                            (self.edit_caret + 1).min(self.edit_buffer.chars().count());
-                        self.base.request_redraw();
-                    }
-                    Some(crate::shortcut::Key::Home) => {
-                        self.edit_caret = 0;
-                        self.base.request_redraw();
-                    }
-                    Some(crate::shortcut::Key::End) => {
-                        self.edit_caret = self.edit_buffer.chars().count();
-                        self.base.request_redraw();
-                    }
-                    _ => {}
-                },
-                _ => {}
-            }
+        // An active in-place edit owns the keyboard and its typed editor gestures until it
+        // commits or cancels; a click outside commits and falls through to selection.
+        if self.editing_cell.is_some() && self.handle_edit_event(event) {
             return;
         }
 
@@ -2398,5 +4056,239 @@ mod tests {
 
         grid.handle_event(&Event::mouse_leave(200, 200));
         assert_eq!(grid.hovered_cell, None, "the pointer is no longer over a cell");
+    }
+
+    /// Numeric cells are recognised without allocating, and the heading/editing properties
+    /// round-trip through the capability contract.
+    #[test]
+    fn numeric_cells_and_the_new_capability_properties_round_trip() {
+        assert!(is_numeric_cell_text("42"));
+        assert!(is_numeric_cell_text(" -3.5 "));
+        assert!(is_numeric_cell_text("$1.20"));
+        assert!(is_numeric_cell_text("75%"));
+        assert!(!is_numeric_cell_text("Apple"));
+        assert!(!is_numeric_cell_text(""));
+        assert!(!is_numeric_cell_text("NaN"));
+
+        use crate::widget::capability::types::CapabilityValue as V;
+        let mut grid = GridWidget::with_dimensions(Rect::new(0, 0, 120, 80), 2, 2);
+        assert_eq!(grid.get("row_headers"), Ok(V::Tuple(crate::compat::Vec::new())));
+        assert_eq!(grid.get("editable"), Ok(V::Bool(false)));
+
+        grid.set("row_headers", V::Tuple(vec![V::String("R1".to_string())])).unwrap();
+        grid.set("editable", V::Bool(true)).unwrap();
+        assert_eq!(grid.row_headers(), &[String::from("R1")]);
+        assert!(grid.is_editable());
+        assert_eq!(grid.get("editable"), Ok(V::Bool(true)));
+        for name in grid.property_names() {
+            assert!(grid.get(name).is_ok(), "published property {name} must be readable");
+        }
+    }
+
+    /// The `cells` record property round-trips every cell's kind, text and choices.
+    #[test]
+    fn cells_property_round_trips_and_refuses_malformed_records() {
+        use crate::widget::capability::types::CapabilityValue as V;
+        use crate::widget::capability::{RecordList, RecordValue};
+        let mut grid = GridWidget::with_dimensions(Rect::new(0, 0, 240, 120), 2, 2);
+        let list = RecordList::from_items(
+            &GRID_CELL_SCHEMA,
+            vec![
+                RecordValue::new()
+                    .with("row", V::UInt(0))
+                    .with("column", V::UInt(0))
+                    .with("kind", V::String("number".to_string()))
+                    .with("text", V::String("42".to_string())),
+                RecordValue::new()
+                    .with("row", V::UInt(0))
+                    .with("column", V::UInt(1))
+                    .with("kind", V::String("choice".to_string()))
+                    .with("text", V::String("One".to_string()))
+                    .with(
+                        "choices",
+                        V::Tuple(vec![V::String("One".to_string()), V::String("Two".to_string())]),
+                    ),
+            ],
+        );
+        grid.set("cells", V::Records(list)).expect("cells is writable");
+        assert_eq!(grid.cell_kind(0, 0), GridCellKind::Number);
+        assert_eq!(grid.cell_text(0, 0), "42");
+        assert_eq!(grid.cell_kind(0, 1), GridCellKind::Choice);
+        assert_eq!(grid.cell_choices(0, 1), &["One".to_string(), "Two".to_string()]);
+        // Cells not named by the list are cleared.
+        assert_eq!(grid.cell_text(1, 1), "");
+        assert_eq!(grid.cell_kind(1, 1), GridCellKind::Text);
+
+        match grid.get("cells").expect("cells is readable") {
+            V::Records(read) => {
+                assert_eq!(read.len(), 4);
+                assert_eq!(read.items()[1].get("text"), Some(&V::String("One".to_string())));
+            }
+            other => panic!("cells should read back as Records, got {other:?}"),
+        }
+
+        // A duplicate composite address is refused and leaves the grid untouched.
+        let duplicate = RecordList::from_items(
+            &GRID_CELL_SCHEMA,
+            vec![
+                RecordValue::new().with("row", V::UInt(0)).with("column", V::UInt(0)),
+                RecordValue::new().with("row", V::UInt(0)).with("column", V::UInt(0)),
+            ],
+        );
+        assert!(matches!(
+            grid.set("cells", V::Records(duplicate)),
+            Err(CapabilityAccessError::ConstraintViolation { .. })
+        ));
+        assert_eq!(grid.cell_text(0, 0), "42");
+
+        // An out-of-range address is refused.
+        let out_of_range = RecordList::from_items(
+            &GRID_CELL_SCHEMA,
+            vec![RecordValue::new().with("row", V::UInt(5)).with("column", V::UInt(0))],
+        );
+        assert!(matches!(
+            grid.set("cells", V::Records(out_of_range)),
+            Err(CapabilityAccessError::OutOfRange)
+        ));
+    }
+
+    /// Every cell carries a typed content property; number and choice editors follow it.
+    #[test]
+    fn typed_cells_open_their_own_editors_and_commit_valid_values() {
+        let mut grid = GridWidget::with_dimensions(Rect::new(0, 0, 240, 120), 2, 2);
+        grid.set_editable(true);
+
+        assert!(grid.set_cell_content(0, 0, GridCellContent::new(GridCellKind::Number, "10")));
+        assert_eq!(grid.cell_content(0, 0).expect("in range").kind, GridCellKind::Number);
+        assert_eq!(grid.cell_kind(0, 0), GridCellKind::Number);
+        assert!(grid.set_cell_content(
+            0,
+            1,
+            GridCellContent::new(GridCellKind::Choice, "One")
+                .with_choices(vec!["One".to_string(), "Two".to_string()])
+        ));
+        assert_eq!(grid.cell_choices(0, 1), &["One".to_string(), "Two".to_string()]);
+
+        // Number: spinner key steps the value, letters are filtered out of the numeric field.
+        assert!(grid.begin_edit(0, 0));
+        grid.handle_event(&Event::key_press(38, 0)); // Up
+        assert_eq!(grid.edit_text(), "11");
+        grid.handle_event(&Event::text_input("x9"));
+        assert_eq!(grid.edit_text(), "119");
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(0, 0), "119");
+
+        // A non-numeric draft leaves the previous number untouched.
+        grid.set_cell_text(0, 0, "55");
+        assert!(grid.begin_edit(0, 0));
+        grid.handle_event(&Event::text_input("abc"));
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(0, 0), "55");
+
+        // Choice: Space opens the combo list, Down moves the highlight, Enter commits.
+        assert!(grid.begin_edit(0, 1));
+        grid.handle_event(&Event::key_press(32, 0));
+        assert_eq!(grid.edit_popup, GridEditPopup::Choices);
+        grid.handle_event(&Event::key_press(40, 0)); // Down
+        assert_eq!(grid.edit_text(), "Two");
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(0, 1), "Two");
+    }
+
+    /// Date, time and date-time editors step their values and the calendar popup picks a day.
+    #[test]
+    fn date_time_and_calendar_editors_step_and_pick_days() {
+        let mut grid = GridWidget::with_dimensions(Rect::new(0, 0, 240, 160), 3, 2);
+        grid.set_editable(true);
+
+        grid.set_cell_kind(0, 0, GridCellKind::Date);
+        grid.set_cell_text(0, 0, "2024-01-31");
+        assert!(grid.begin_edit(0, 0));
+        grid.handle_event(&Event::key_press(38, 0)); // Up: next day
+        assert_eq!(grid.edit_text(), "2024-02-01");
+        grid.handle_event(&Event::key_press(34, 0)); // PageDown: next month
+        assert_eq!(grid.edit_text(), "2024-03-01");
+        grid.cancel_edit();
+
+        grid.set_cell_text(0, 0, "2024-01-31");
+        assert!(grid.begin_edit(0, 0));
+        let cell = grid.cell_rect(0, 0).expect("the cell is laid out");
+        let button = editor_button_rect(cell);
+        grid.handle_event(&Event::mouse_press(
+            button.x + button.width as i32 / 2,
+            button.y + button.height as i32 / 2,
+            1,
+        ));
+        assert_eq!(grid.edit_popup, GridEditPopup::Calendar);
+        assert_eq!(grid.edit_calendar_month, 1);
+        let popup = calendar_popup_rect(grid.geometry(), cell);
+        let (_, _, _, _, cal_grid, col_w, row_h) = calendar_geometry(popup);
+        let first = weekday_of_date(2024, 1, 1);
+        let index = first + 14; // 15 January
+        let col = (index % 7) as i32;
+        let row = (index / 7) as i32;
+        let day_pos = Point::new(
+            cal_grid.x + col * col_w as i32 + col_w as i32 / 2,
+            cal_grid.y + row * row_h as i32 + row_h as i32 / 2,
+        );
+        grid.handle_event(&Event::mouse_press(day_pos.x, day_pos.y, 1));
+        assert_eq!(grid.edit_popup, GridEditPopup::None);
+        assert_eq!(grid.edit_text(), "2024-01-15");
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(0, 0), "2024-01-15");
+
+        grid.set_cell_kind(0, 1, GridCellKind::Time);
+        grid.set_cell_text(0, 1, "09:30");
+        assert!(grid.begin_edit(0, 1));
+        grid.handle_event(&Event::key_press(39, 0)); // Right: minute section
+        grid.handle_event(&Event::key_press(38, 0)); // Up: minute + 1
+        assert_eq!(grid.edit_text(), "09:31");
+        grid.handle_event(&Event::key_press(37, 0)); // Left: hour section
+        grid.handle_event(&Event::key_press(38, 0)); // Up: hour + 1
+        assert_eq!(grid.edit_text(), "10:31");
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(0, 1), "10:31");
+
+        grid.set_cell_kind(1, 0, GridCellKind::DateTime);
+        grid.set_cell_text(1, 0, "2024-01-01 00:00");
+        assert!(grid.begin_edit(1, 0));
+        let shift = u32::from(crate::shortcut::Modifiers::SHIFT.bits());
+        grid.handle_event(&Event::key_press(38, shift)); // Shift+Up: minute + 1
+        assert_eq!(grid.edit_text(), "2024-01-01 00:01");
+        grid.handle_event(&Event::key_press(38, 0)); // Up: next day
+        assert_eq!(grid.edit_text(), "2024-01-02 00:01");
+        grid.handle_event(&Event::key_press(13, 0));
+        assert_eq!(grid.cell_text(1, 0), "2024-01-02 00:01");
+    }
+
+    /// The typed editors and both popups paint without escaping the grid rectangle.
+    #[test]
+    fn typed_editors_and_popups_paint_inside_the_grid() {
+        use crate::widget::svg::render_to_svg;
+        let _theme_guard = crate::style::theme_test_guard();
+        let mut grid = GridWidget::with_dimensions(Rect::new(0, 0, 240, 160), 3, 2);
+        grid.set_editable(true);
+        grid.set_cell_kind(0, 0, GridCellKind::Date);
+        grid.set_cell_text(0, 0, "2024-01-15");
+        assert!(grid.begin_edit(0, 0));
+        grid.open_calendar_for_edit(0, 0);
+        assert!(render_to_svg(&mut grid).contains("<path"));
+        grid.cancel_edit();
+
+        grid.set_cell_kind(0, 1, GridCellKind::Choice);
+        grid.set_cell_text(0, 1, "One");
+        grid.set_cell_choices(
+            0,
+            1,
+            vec!["One".to_string(), "Two".to_string(), "Three".to_string()],
+        );
+        assert!(grid.begin_edit(0, 1));
+        grid.open_choices_for_edit(0, 1);
+        assert!(render_to_svg(&mut grid).contains("<path"));
+        grid.handle_event(&Event::key_press(27, 0));
+        assert_eq!(grid.edit_popup, GridEditPopup::None);
+        assert!(grid.editing_cell().is_some(), "Escape closes the popup before the editor");
+        grid.handle_event(&Event::key_press(27, 0));
+        assert_eq!(grid.editing_cell(), None);
     }
 }

@@ -274,6 +274,9 @@ pub fn default_named_property_value(
                 &crate::widget::companions::PALETTE_ENTRY_SCHEMA,
             )))
         }
+        ("command_palette", "empty_text") => {
+            Some(CapabilityValue::String(String::from("No matching commands")))
+        }
         // COMP-A1..A7. Each of these companions declares role-specific names on a kind whose
         // default table was written for its owner, so the constructor defaults live here, keyed by
         // canonical name. Every value below is the one the control's own `new` reports; a wrong
@@ -312,6 +315,9 @@ pub fn default_named_property_value(
         ("drum_column", "row_height") => Some(CapabilityValue::UInt(u64::from(
             crate::widget::metrics::dimensions::PICKER_ROW_HEIGHT,
         ))),
+        ("drum_column", "divider_color") => Some(CapabilityValue::Null),
+        ("drum_column", "highlight_color") => Some(CapabilityValue::Null),
+        ("drum_column", "ink") => Some(CapabilityValue::Null),
         ("preset_chip_bar", "selected_preset") => Some(CapabilityValue::Null),
         ("preset_chip_bar", "preset_count") => Some(CapabilityValue::UInt(0)),
         ("preset_chip_bar", "orientation") => {
@@ -328,10 +334,21 @@ pub fn default_named_property_value(
         ("tree_find_bar", "current_match") => Some(CapabilityValue::UInt(0)),
         ("tree_find_bar", "match_count") => Some(CapabilityValue::UInt(0)),
         ("tree_find_bar", "auto_scroll") => Some(CapabilityValue::Bool(true)),
-        ("thumbnail_cache", "max_entries") => Some(CapabilityValue::UInt(256)),
-        ("thumbnail_cache", "target_width") => Some(CapabilityValue::UInt(96)),
-        ("thumbnail_cache", "target_height") => Some(CapabilityValue::UInt(96)),
-        ("thumbnail_cache", "cached_count") => Some(CapabilityValue::UInt(0)),
+        // COMP-F02/F03: the grid find bar and column chooser borrow the `Panel` kind, so their
+        // role-specific defaults are keyed by canonical name and mirror their constructors.
+        ("grid_find_bar", "query") => Some(CapabilityValue::String(String::new())),
+        ("grid_find_bar", "case_sensitive") => Some(CapabilityValue::Bool(false)),
+        ("grid_find_bar", "match_mode") => Some(CapabilityValue::String("contains".to_string())),
+        ("grid_find_bar", "auto_wrap") => Some(CapabilityValue::Bool(true)),
+        ("grid_find_bar", "searchable_columns") => {
+            Some(CapabilityValue::Tuple(crate::compat::Vec::new()))
+        }
+        ("grid_find_bar", "current_match") => Some(CapabilityValue::UInt(0)),
+        ("column_chooser", "search_text") => Some(CapabilityValue::String(String::new())),
+        ("column_chooser", "allow_reorder") => Some(CapabilityValue::Bool(true)),
+        // `thumbnail_cache` is an internal, non-factory companion a gallery borrows; its
+        // orphan default rows were removed so the capability defaults table describes only
+        // constructible controls.
         _ => None,
     }
 }
@@ -478,11 +495,11 @@ pub fn default_widget_property_default_value(
         (WidgetKind::MultiSelectComboBox, "selected_items" | "placeholder") => {
             Some(CapabilityValue::String(String::new()))
         }
-        (WidgetKind::MultiSelectComboBox, "items") => Some(CapabilityValue::Records(
-            crate::widget::capability::RecordList::new(
+        (WidgetKind::MultiSelectComboBox, "items") => {
+            Some(CapabilityValue::Records(crate::widget::capability::RecordList::new(
                 &crate::widget::input_widgets::multi_select_combo_box::MULTI_SELECT_ITEM_SCHEMA,
-            ),
-        )),
+            )))
+        }
         (WidgetKind::RangeSlider, "step") => Some(CapabilityValue::Float(1.0)),
         (WidgetKind::RangeSlider, "min_range") => Some(CapabilityValue::Float(0.0)),
         (WidgetKind::RangeSlider, "tick_interval") => Some(CapabilityValue::Null),
@@ -522,6 +539,337 @@ pub fn default_widget_property_default_value(
             Some(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
                 &crate::widget::companions::SUMMARY_VALUE_SCHEMA,
                 crate::compat::Vec::new(),
+            )))
+        }
+        (WidgetKind::Button, "popup_delay_ms") => Some(CapabilityValue::UInt(300)),
+        (WidgetKind::Slider, "animated_halo") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Slider, "tick_labels") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Slider, "track_highlight") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ScrollBar, "inertia") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::SpinBox, "entry_cursor_position") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::SpinBox, "maximum_f64") => Some(CapabilityValue::Float(99.0)),
+        (WidgetKind::SpinBox, "minimum_f64") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::SpinBox, "single_step_f64") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::SpinBox, "value_f64") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::Window, "opacity") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::Arc, "signed_value") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::Arc, "true_arc") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TextArea, "cursor_pos") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::TextArea, "first_visible_line") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Keyboard, "caps_lock") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Meter, "value_exact") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::Cascader, "change_on_any_level") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::QueryBuilder, "scroll_offset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::MiniCanvas, "auto_flush") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::MiniCanvas, "max_commands") => Some(CapabilityValue::UInt(10000)),
+        (WidgetKind::ToggleButton, "popup_delay_ms") => Some(CapabilityValue::UInt(300)),
+        (WidgetKind::FreeformShape, "fill_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(200, 220, 255, 255)))
+        }
+        (WidgetKind::FreeformShape, "snap_step") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::FreeformShape, "z_index") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::LCDNumber, "bezel") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::CommandLink, "shield_visible") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FontComboBox, "mru_enabled") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FontComboBox, "scroll_offset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Toolbox, "item_height") => Some(CapabilityValue::UInt(32)),
+        (WidgetKind::Toolbox, "scroll_offset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Toolbox, "smooth_scroll") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "scroll_column") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::TreeView, "animated") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TreeView, "auto_scroll_to_expanded") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::TreeView, "header_visible") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::TreeView, "indent_lines") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TreeView, "show_scrollbar") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TreeView, "source_list") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "alternating_rows") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "default_column_width") => Some(CapabilityValue::UInt(120)),
+        (WidgetKind::Table, "full_model_projection") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "show_scrollbars") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TreeTable, "indent") => Some(CapabilityValue::UInt(14)),
+        (WidgetKind::TreeTable, "scroll_column") => Some(CapabilityValue::UInt(1)),
+        (WidgetKind::TreeTable, "show_header") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TreeTable, "windowed_projection") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Table, "show_header") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "show_scrollbar") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Table, "sorting_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::DataView, "selection_scrolls_into_view") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::DataView, "show_scrollbar") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FileDialog, "overwrite_confirmation") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::InputDialog, "double_step") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::InputDialog, "line_count") => Some(CapabilityValue::UInt(1)),
+        (WidgetKind::TabBar, "auto_hide") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::TabBar, "expanding") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::DatePicker, "calendar_open") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::DatePicker, "spin_buttons") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RibbonBar, "key_tips_visible") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ColorPicker, "color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(255, 0, 0, 255)))
+        }
+        (WidgetKind::ColorPicker, "recent_limit") => Some(CapabilityValue::UInt(8)),
+        (WidgetKind::ColorPicker, "show_buttons") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ColorDialog, "initial_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(255, 255, 255, 255)))
+        }
+        (WidgetKind::RichEdit, "code_lenses_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::RichEdit, "inlay_hints_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::RichEdit, "show_inline_diff") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RichEdit, "undo_redo_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::StatusBar, "duration") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::StatusBar, "overlay_offset") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::Breadcrumb, "caret_pos") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::SignaturePad, "smooth_strokes") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::SignaturePad, "tilt_affects_width") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Chip, "animate_selection") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Chip, "reorder_enabled") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Chip, "show_close") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Chip, "wrap") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Avatar, "max_visible") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Avatar, "spacing") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::Grid, "frozen_columns") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Grid, "frozen_rows") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Grid, "multi_select") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Grid, "scroll_column") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Grid, "cells") => {
+            // A fresh grid is 1x1, so its `cells` list holds the one default text cell; the
+            // static default matches what a freshly constructed control reports.
+            Some(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                &crate::widget::special_widgets::grid::GRID_CELL_SCHEMA,
+                crate::compat::Vec::from([crate::widget::capability::RecordValue::new()
+                    .with("row", CapabilityValue::UInt(0))
+                    .with("column", CapabilityValue::UInt(0))
+                    .with("kind", CapabilityValue::String(crate::compat::String::from("text")))
+                    .with("text", CapabilityValue::String(crate::compat::String::new()))]),
+            )))
+        }
+        (WidgetKind::Chart, "animate_entry") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Chart, "auto_time_step") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ListView, "show_hints") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::ListView, "do_not_disturb") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ListView, "group_by_day") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ListView, "show_clear_all") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ListView, "show_mark_all_read") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ListView, "show_timestamps") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RichEdit, "show_outline") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::PopupWindow, "animate_exit") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::PopupWindow, "overlay_offset") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::PopupWindow, "scroll_offset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Banner, "max_text_lines") => Some(CapabilityValue::UInt(2)),
+        (WidgetKind::SplashScreen, "auto_hide_on_finish") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::SplashScreen, "min_display_ms") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::ProgressDialog, "auto_close") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::StackedWidget, "transition_duration") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::TextEdit, "cursor") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::PieMenu, "animation_progress") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::PieMenu, "hover_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(33, 150, 243, 255)))
+        }
+        (WidgetKind::PieMenu, "text_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(0, 0, 0, 255)))
+        }
+        (WidgetKind::DateTimePicker, "calendar_open") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::DateTimePicker, "spin_buttons") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Canvas, "command_limit") => Some(CapabilityValue::UInt(100000)),
+        (WidgetKind::SearchBox, "cursor_position") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Badge, "max_count") => Some(CapabilityValue::UInt(999)),
+        (WidgetKind::SkeletonLoader, "shimmer") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FAB, "accent_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(72, 142, 246, 255)))
+        }
+        (WidgetKind::FAB, "elevation") => Some(CapabilityValue::Float(3.0)),
+        (WidgetKind::FAB, "icon_text") => Some(CapabilityValue::String(String::from("+"))),
+        (WidgetKind::NavigationDrawer, "auto_close_on_select") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::NavigationDrawer, "panel_width") => Some(CapabilityValue::UInt(280)),
+        (WidgetKind::Divider, "inset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Stepper, "auto_repeat") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Stepper, "auto_repeat_delay") => Some(CapabilityValue::UInt(500)),
+        (WidgetKind::Stepper, "auto_repeat_interval") => Some(CapabilityValue::UInt(100)),
+        (WidgetKind::Stepper, "max") => Some(CapabilityValue::Int(100)),
+        (WidgetKind::Stepper, "min") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::Stepper, "wrapping") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Rating, "max_rating") => Some(CapabilityValue::UInt(5)),
+        (WidgetKind::Rating, "rating") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Rating, "rating_exact") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::Avatar, "bg_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(72, 142, 246, 255)))
+        }
+        (WidgetKind::Avatar, "text") => Some(CapabilityValue::String(String::from(""))),
+        (WidgetKind::EmptyState, "title") => {
+            Some(CapabilityValue::String(String::from("Nothing here")))
+        }
+        (WidgetKind::ColorHistory, "max_colors") => Some(CapabilityValue::UInt(20)),
+        (WidgetKind::TagInput, "input_cursor_position") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::InplaceEditor, "font_size") => Some(CapabilityValue::Float(14.0)),
+        (WidgetKind::InplaceEditor, "padding") => Some(CapabilityValue::Int(12)),
+        (WidgetKind::QRCode, "module_size") => Some(CapabilityValue::UInt(4)),
+        (WidgetKind::MasonryLayout, "columns") => Some(CapabilityValue::UInt(2)),
+        (WidgetKind::MasonryLayout, "horizontal_gap") => Some(CapabilityValue::UInt(4)),
+        (WidgetKind::MaterialSnackbar, "max_queued") => Some(CapabilityValue::UInt(4)),
+        (WidgetKind::MaterialSnackbar, "queueing") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::AdaptiveScaffold, "action_text") => {
+            Some(CapabilityValue::String(String::from("")))
+        }
+        (WidgetKind::AdaptiveScaffold, "selected_nav_index") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::AdaptiveScaffold, "show_back") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FlowLayout, "wraps") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Clock, "hand_shading") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Clock, "show_numerals") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::CupertinoAlertDialog, "cancel_text") => {
+            Some(CapabilityValue::String(String::from("Cancel")))
+        }
+        (WidgetKind::CupertinoAlertDialog, "confirm_text") => {
+            Some(CapabilityValue::String(String::from("OK")))
+        }
+        (WidgetKind::Tooltip, "background_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(40, 40, 40, 220)))
+        }
+        (WidgetKind::Tooltip, "text_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(255, 255, 255, 255)))
+        }
+        (WidgetKind::NavigationStack, "navigation_bar_title") => {
+            Some(CapabilityValue::String(String::from("")))
+        }
+        (WidgetKind::ProgressCircle, "stroke_width") => Some(CapabilityValue::Float(4.0)),
+        (WidgetKind::ProgressCircle, "track_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(243, 237, 247, 255)))
+        }
+        (WidgetKind::Icon, "frame_interval_ms") => Some(CapabilityValue::UInt(100)),
+        (WidgetKind::Icon, "icon") => Some(CapabilityValue::String(String::from("check"))),
+        (WidgetKind::Icon, "rtl_mirror") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Icon, "scale_factor") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::MaskedEdit, "cursor_pos") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::MenuButton, "popup_delay_ms") => Some(CapabilityValue::UInt(300)),
+        (WidgetKind::AutoCompleteEdit, "cursor_position") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::MultiSelectComboBox, "active_index") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::MultiSelectComboBox, "scroll_offset") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::MultiSelectComboBox, "summary_limit") => Some(CapabilityValue::UInt(2)),
+        (WidgetKind::RangeSlider, "active_handle") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::RangeSlider, "lower_value") => Some(CapabilityValue::Float(25.0)),
+        (WidgetKind::RangeSlider, "upper_value") => Some(CapabilityValue::Float(75.0)),
+        (WidgetKind::FontPreview, "scroll_offset") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::FontPreview, "show_weights") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::CupertinoNavigationBar, "back_button_text") => {
+            Some(CapabilityValue::String(String::from("Back")))
+        }
+        (WidgetKind::RefreshControl, "indicator_scale") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::RefreshControl, "is_refreshing") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RefreshControl, "pull_distance") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::RefreshControl, "threshold") => Some(CapabilityValue::Float(60.0)),
+        (WidgetKind::PropertiesPanel, "scroll_offset") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::CupertinoDatePicker, "selected_second") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::ListView, "scroll_offset") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::RichEdit, "first_visible_line") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Carousel, "current") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Carousel, "page_gap") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::Carousel, "page_transition") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Carousel, "rubber_band") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::MaterialNavigationRail, "selected") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::TabView, "current_index") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::SearchBar, "cancel_button_visible") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::SearchBar, "cursor_position") => Some(CapabilityValue::UInt(0)),
+        (WidgetKind::ShortcutEditor, "blur_commit") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::LineEdit, "max_chords") => Some(CapabilityValue::UInt(1)),
+        (WidgetKind::SwipeToDismiss, "action_text") => {
+            Some(CapabilityValue::String(String::from("Delete")))
+        }
+        (WidgetKind::SwipeToDismiss, "dismiss_threshold") => Some(CapabilityValue::Float(100.0)),
+        (WidgetKind::AnimatedImage, "loop_count") => Some(CapabilityValue::Int(0)),
+        (WidgetKind::AnimatedImage, "speed") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::HeroAnimation, "progress") => Some(CapabilityValue::Float(0.0)),
+        (WidgetKind::BezierCurveEditor, "grid_size") => {
+            Some(CapabilityValue::Float(0.20000000298023224))
+        }
+        (WidgetKind::BezierCurveEditor, "show_grid") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::BezierCurveEditor, "symmetric_handles") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ImageGallery, "multi_select") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ImageGallery, "zoom") => Some(CapabilityValue::Float(1.0)),
+        (WidgetKind::BarcodeScanner, "show_viewfinder") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::ToolButton, "auto_raise") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::StatusBar, "size_grip_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::FindBar, "text") => Some(CapabilityValue::String(String::from(""))),
+        (WidgetKind::MobileDatePicker, "visible_rows") => Some(CapabilityValue::UInt(5)),
+        (WidgetKind::Slider, "inverted_appearance") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Meter, "discrete") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FreeformShape, "editable") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Action, "icon_visible_in_menu") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Action, "menu_role") => Some(CapabilityValue::String(String::from("none"))),
+        (WidgetKind::Action, "status_tip") => Some(CapabilityValue::String(String::new())),
+        (WidgetKind::Action, "whats_this") => Some(CapabilityValue::String(String::new())),
+        (WidgetKind::Menu, "show_mnemonics") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Menu, "tearoff") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::MenuBar, "native") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ToolBar, "collapsed") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ToolBar, "editable") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ToolBar, "top_level") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::InputDialog, "modal") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::TabBar, "scroll_buttons") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Calendar, "dropdown_navigation") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Calendar, "page_animation") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Calendar, "today_button_visible") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ColorPicker, "hex_editing") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ColorPicker, "recent_colors_enabled") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::StatusBar, "indeterminate") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::StatusBar, "queueing") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::StatusBar, "swipe_to_dismiss") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::PopupWindow, "translucent") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ProgressDialog, "busy") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ProgressDialog, "modal") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::Dialog, "resizable") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Canvas, "pan_enabled") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Canvas, "zoom_enabled") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::FAB, "mini") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FAB, "hide_on_scroll") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::NavigationDrawer, "modal") => Some(CapabilityValue::Bool(true)),
+        (WidgetKind::WizardDialog, "sidebar_visible") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::WizardDialog, "banner_color") => Some(CapabilityValue::Null),
+        (WidgetKind::WizardDialog, "watermark_color") => Some(CapabilityValue::Null),
+        (WidgetKind::SafeArea, "margin_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(255, 255, 255, 255)))
+        }
+        (WidgetKind::RefreshControl, "elastic_indicator") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RefreshControl, "elastic_pull") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::RefreshControl, "accent_color") => Some(CapabilityValue::Null),
+        (WidgetKind::RefreshControl, "direction") => {
+            Some(CapabilityValue::String(String::from("top")))
+        }
+        (WidgetKind::RefreshControl, "loading_text") => {
+            Some(CapabilityValue::String(String::from("Loading...")))
+        }
+        (WidgetKind::RefreshControl, "release_text") => {
+            Some(CapabilityValue::String(String::from("Release to refresh")))
+        }
+        (WidgetKind::PropertiesPanel, "filter_text") => {
+            Some(CapabilityValue::String(String::new()))
+        }
+        (WidgetKind::SearchBar, "active") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::SearchBar, "tokenizing") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::ToolButton, "checkable") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Window, "modal") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Window, "always_on_top") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Window, "decorated") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::Window, "icon") => Some(CapabilityValue::Null),
+        (WidgetKind::SignaturePad, "stroke_limit") => Some(CapabilityValue::UInt(1024)),
+        (WidgetKind::ImePreedit, "text_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(0, 0, 0, 255)))
+        }
+        (WidgetKind::ImePreedit, "underline_color") => {
+            Some(CapabilityValue::Color(crate::core::Color::rgba(0, 0, 0, 255)))
+        }
+        (WidgetKind::ImePreedit, "underline_thickness") => Some(CapabilityValue::UInt(1)),
+        (WidgetKind::FileDialog, "sort_direction") => Some(CapabilityValue::Bool(false)),
+        (WidgetKind::FileDialog, "current_filter") => Some(CapabilityValue::Null),
+        (WidgetKind::FileDialog, "name_filters") => {
+            let filter = crate::widget::dialog::file_dialog::FileFilter::all_files();
+            Some(CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                &crate::widget::dialog::file_dialog::FILE_FILTER_SCHEMA,
+                crate::compat::Vec::from([crate::widget::capability::RecordValue::new()
+                    .with("description", CapabilityValue::String(filter.description))
+                    .with(
+                        "extensions",
+                        CapabilityValue::Tuple(
+                            filter.extensions.into_iter().map(CapabilityValue::String).collect(),
+                        ),
+                    )]),
             )))
         }
         _ => None,
@@ -667,6 +1015,7 @@ pub fn default_widget_property_default_value(
             "hovered_row" => CapabilityValue::Null,
             "font_size" => CapabilityValue::Float(14.0),
             "alignment" => CapabilityValue::String("left".to_string()),
+            "empty_text" => CapabilityValue::String(String::new()),
             _ => return None,
         },
         WidgetKind::SpinBox => match property_name {
@@ -1553,6 +1902,16 @@ pub fn default_widget_property_default_value(
             "selected_cell" => CapabilityValue::Null,
             "page_count" => CapabilityValue::UInt(1),
             "headers" => CapabilityValue::Tuple(crate::compat::Vec::new()),
+            "row_headers" => CapabilityValue::Tuple(crate::compat::Vec::new()),
+            "editable" => CapabilityValue::Bool(false),
+            "cells" => CapabilityValue::Records(crate::widget::capability::RecordList::from_items(
+                &crate::widget::special_widgets::grid::GRID_CELL_SCHEMA,
+                crate::compat::Vec::from([crate::widget::capability::RecordValue::new()
+                    .with("row", CapabilityValue::UInt(0))
+                    .with("column", CapabilityValue::UInt(0))
+                    .with("kind", CapabilityValue::String(crate::compat::String::from("text")))
+                    .with("text", CapabilityValue::String(crate::compat::String::new()))]),
+            )),
             _ => return None,
         },
         WidgetKind::FreeformShape => match property_name {
@@ -1761,6 +2120,7 @@ pub fn default_widget_property_default_value(
             "accepted" => CapabilityValue::Bool(false),
             "rejected" => CapabilityValue::Bool(false),
             "closable" => CapabilityValue::Bool(false),
+            "default_button" => CapabilityValue::Null,
             _ => return None,
         },
         WidgetKind::MessageBox => match property_name {
@@ -1774,6 +2134,7 @@ pub fn default_widget_property_default_value(
             "informative_text" | "detailed_text" | "check_box" => {
                 CapabilityValue::String(String::new())
             }
+            "detailed_text_expanded" => CapabilityValue::Bool(false),
             "check_box_checked" => CapabilityValue::Bool(false),
             "default_button" => CapabilityValue::String("ok".to_string()),
             "escape_button" => CapabilityValue::Null,
@@ -2000,6 +2361,7 @@ pub fn default_widget_property_default_value(
         WidgetKind::NavigationDrawer => match property_name {
             "section_separator_visible" => CapabilityValue::Bool(true),
             "open" => CapabilityValue::Bool(false),
+            "selected_index" => CapabilityValue::Null,
             "width" => CapabilityValue::Float(250.0),
             // `NavigationDrawer::new` names the drawer "Navigation".
             "title" => CapabilityValue::String("Navigation".to_string()),
@@ -2263,6 +2625,7 @@ pub fn default_widget_property_default_value(
             // A fresh menu has no items, so there is no item 0 to select; `Null` is the
             // state the control actually starts in (and the setter's clear value).
             "selected_index" => CapabilityValue::Null,
+            "max_visible_rows" => CapabilityValue::Null,
             "expanded" => CapabilityValue::Bool(false),
             "alignment" => CapabilityValue::String("left".to_string()),
             _ => return None,
@@ -2280,6 +2643,7 @@ pub fn default_widget_property_default_value(
             // RW-58: a fresh container is at its first row.
             "scroll_row" => CapabilityValue::UInt(0),
             "text" => CapabilityValue::String("Menu".to_string()),
+            "icon" => CapabilityValue::Null,
             "icon_source" => CapabilityValue::Null,
             // An empty list of the declared schema, not `Null`: a dropped binding resets through the
             // default, and `Null` is a value the property's schema check refuses (B26.09).

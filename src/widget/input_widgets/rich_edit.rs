@@ -15,6 +15,7 @@ use crate::compat::{Arc, Mutex};
 use crate::core::{Font, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::wheel::WheelScroll;
+use crate::event::{Event, EventHandler};
 use crate::impl_widget_property_hooks;
 use crate::property_names_of;
 use crate::render::RenderContext;
@@ -1804,9 +1805,7 @@ impl Widget for RichEdit {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1986,6 +1985,7 @@ impl WidgetProperties for RichEdit {
                 }
                 None => CapabilityValue::Null,
             }),
+            "first_visible_line" => Ok(CapabilityValue::UInt(self.first_visible_line() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -2045,6 +2045,10 @@ impl WidgetProperties for RichEdit {
             }
             // Derived from the document body.
             "line_count" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "first_visible_line" => {
+                self.set_first_visible_line(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -2058,6 +2062,7 @@ impl WidgetProperties for RichEdit {
             "placeholder_text",
             "cursor_position",
             "selection",
+            "first_visible_line",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -2748,6 +2753,7 @@ impl crate::event::EventHandler for RichEdit {
 
 impl RichEdit {
     /// The host-side handle an attached emoji picker writes glyphs through (W25-28).
+    #[cfg_attr(not(full_widgets), allow(dead_code))]
     pub(crate) fn text_target_binding(&mut self) -> text_target::TextTargetBinding {
         let queue = self.text_target_queue.get_or_insert_with(text_target::new_queue).clone();
         text_target::TextTargetBinding {

@@ -78,6 +78,21 @@ macro_rules! impl_draw_bridge {
     };
 }
 
+/// Emits the standard theme-state reset hook for a widget.
+///
+/// Invoke inside the widget's `impl Widget` block. Every control whose state reset is
+/// just [`crate::style::reapply_active_theme_state`] used to repeat the same four-line
+/// method; this macro keeps one definition while leaving controls with custom theme-state
+/// handling to write their own override.
+#[macro_export]
+macro_rules! impl_theme_state_hook {
+    () => {
+        fn set_state_theme_hook(&mut self) {
+            $crate::style::reapply_active_theme_state(self);
+        }
+    };
+}
+
 /// Implements `Default` by delegating to a type's `new()`.
 ///
 /// # Why this exists

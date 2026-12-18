@@ -313,6 +313,11 @@ impl Window {
         self.icon.as_deref()
     }
 
+    /// Clears the stored icon path request.
+    pub fn clear_icon(&mut self) {
+        self.icon = None;
+    }
+
     /// Whether the window paints its own chrome (for a borderless window).
     pub fn is_decorated(&self) -> bool {
         self.decorated
@@ -457,9 +462,7 @@ impl Widget for Window {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -519,6 +522,14 @@ impl WidgetProperties for Window {
             "title_bar_height" => Ok(CapabilityValue::UInt(self.title_bar_height() as u64)),
             "close_button_size" => Ok(CapabilityValue::UInt(self.close_button_size() as u64)),
             "button_spacing" => Ok(CapabilityValue::UInt(self.button_spacing() as u64)),
+            "opacity" => Ok(CapabilityValue::Float(self.opacity() as f64)),
+            "modal" => Ok(CapabilityValue::Bool(self.is_modal())),
+            "always_on_top" => Ok(CapabilityValue::Bool(self.is_always_on_top())),
+            "decorated" => Ok(CapabilityValue::Bool(self.is_decorated())),
+            "icon" => Ok(match self.icon() {
+                Some(path) => CapabilityValue::String(crate::compat::String::from(path)),
+                None => CapabilityValue::Null,
+            }),
             _ => base_property_get(self, name),
         }
     }
@@ -541,6 +552,40 @@ impl WidgetProperties for Window {
                 self.set_button_spacing(expect_u32(value)?);
                 Ok(())
             }
+            "opacity" => {
+                self.set_opacity(crate::widget::capability::coercion::expect_f32(value)?);
+                Ok(())
+            }
+            "modal" => {
+                self.set_modal(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "always_on_top" => {
+                self.set_always_on_top(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "decorated" => {
+                self.set_decorated(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
+            "icon" => match value {
+                CapabilityValue::Null => {
+                    self.clear_icon();
+                    Ok(())
+                }
+                CapabilityValue::String(path) => {
+                    #[cfg(not(alloc_frugal))]
+                    {
+                        let _ = self.set_icon(&path);
+                    }
+                    #[cfg(alloc_frugal)]
+                    {
+                        self.icon = Some(path);
+                    }
+                    Ok(())
+                }
+                _ => Err(CapabilityAccessError::TypeMismatch),
+            },
             _ => base_property_set(self, name, value),
         }
     }
@@ -551,6 +596,11 @@ impl WidgetProperties for Window {
             "title_bar_height",
             "close_button_size",
             "button_spacing",
+            "opacity",
+            "modal",
+            "always_on_top",
+            "decorated",
+            "icon",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1223,6 +1273,26 @@ mod window_contract_tests {
         assert_eq!(window.icon(), None);
         window.set_icon("/tmp/doc.png");
         assert_eq!(window.icon(), Some("/tmp/doc.png"));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn the_icon_property_round_trips_and_clears() {
+        use crate::widget::capability::types::CapabilityValue;
+        use crate::widget::capability::WidgetProperties;
+
+        let mut window = Window::new("Doc".to_string(), Rect::new(0, 0, 400, 300));
+        assert_eq!(window.get("icon").unwrap(), CapabilityValue::Null);
+        window
+            .set("icon", CapabilityValue::String("/tmp/doc.png".to_string()))
+            .unwrap();
+        assert_eq!(window.icon(), Some("/tmp/doc.png"));
+        assert_eq!(
+            window.get("icon").unwrap(),
+            CapabilityValue::String("/tmp/doc.png".to_string())
+        );
+        window.set("icon", CapabilityValue::Null).unwrap();
+        assert_eq!(window.icon(), None);
     }
 
     #[test]

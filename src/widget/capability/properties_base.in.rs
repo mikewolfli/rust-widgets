@@ -46,6 +46,7 @@ macro_rules! impl_properties_base {
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("popup_delay_ms", PropertyValueKind::UInt, true, true),
         ];
 
         pub(crate) const LABEL_PROPERTIES: &[PropertySchema] = &[
@@ -184,6 +185,7 @@ macro_rules! impl_properties_base {
             PropertySchema::new("visible", PropertyValueKind::Bool, true, true),
             PropertySchema::new("tooltip", PropertyValueKind::String, true, true),
             PropertySchema::new("geometry", PropertyValueKind::String, false, false),
+            PropertySchema::new("popup_delay_ms", PropertyValueKind::UInt, true, true),
         ];
 
         pub(crate) const LINE_PROPERTIES: &[PropertySchema] = &[

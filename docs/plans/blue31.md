@@ -855,7 +855,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc -p rust-widgets-cli --no-deps
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | §1 P0 | 完成（`plugin` 除外） | `editor::{syntax, caret, companions, text}` 建立；旧路径全部保留；`plugin` 待 P1/P2 有消费者时再建（原则 #49） |
-| §1 P1 / P2 | 未开始 | `editor/` 在树的部分仅为 P0 的共享层（`syntax`/`caret`/`text`/`companions`）；`Editor` 内核抽取与两门面委托确实尚未落树 |
+| §1 P1 / P2 | 部分（仅 P0 共享层在树） | `editor/` 在树的部分仅为 P0 的共享层（`syntax`/`caret`/`text`/`companions`，2026-12-18 复核目录存在）；`Editor` 内核抽取与 `CodeEditor`/`MarkdownEditor` 两门面委托尚未落树 |
 | §1 P3 | 完成 | 三个 feature + 全链路门控；6 格编译矩阵实跑通过 |
 | §1 P4 | 完成 | suites 源码不再 import `code_editor` |
 | §1 P5 | 部分 | 快照门禁、编译矩阵、grep 门禁通过；CHANGELOG 已写 “Unreleased” 条目 |

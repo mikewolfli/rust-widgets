@@ -475,9 +475,7 @@ impl Widget for CupertinoNavigationBar {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -550,6 +548,7 @@ impl WidgetProperties for CupertinoNavigationBar {
             "prompt" => Ok(CapabilityValue::String(self.prompt().to_string())),
             "large_title" => Ok(CapabilityValue::Bool(self.is_large_title())),
             "collapse_offset" => Ok(CapabilityValue::Float(self.collapse_offset() as f64)),
+            "back_button_text" => Ok(CapabilityValue::String(crate::compat::String::from(self.back_button_text()))),
             _ => base_property_get(self, name),
         }
     }
@@ -576,12 +575,17 @@ impl WidgetProperties for CupertinoNavigationBar {
                 self.set_collapse_offset(offset);
                 Ok(())
             }
+            "back_button_text" => {
+                let text = crate::widget::capability::coercion::expect_string(value)?;
+                self.set_back_button_text(&text);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["title", "prompt", "large_title", "collapse_offset", BASE_PROPERTY_NAMES]
+        property_names_of!["title", "prompt", "large_title", "collapse_offset",  "back_button_text",BASE_PROPERTY_NAMES]
     }
 }
 

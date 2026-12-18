@@ -23,6 +23,11 @@ pub(crate) fn window_capability() -> WidgetCapability {
             "set_button_spacing",
             "set_close_button_size",
             "set_title_bar_height",
+            "set_opacity",
+            "set_modal",
+            "set_always_on_top",
+            "set_decorated",
+            "set_icon",
         ],
     }
 }
@@ -43,6 +48,7 @@ pub(crate) fn lcd_number_capability() -> WidgetCapability {
             "set_min_value",
             "set_num_digits",
             "set_small_decimal_point",
+            "set_bezel",
         ],
     }
 }
@@ -89,6 +95,19 @@ pub(crate) fn code_editor_capability() -> WidgetCapability {
             "close_find",
             "set_breakpoint_gutter",
             "set_goto_bar_visible",
+            "set_code_lenses_enabled",
+            "set_inlay_hints_enabled",
+            "set_show_inline_diff",
+            "set_undo_redo_enabled",
+            "set_caret_style",
+            "set_language",
+            "set_overwrite_mode",
+            "set_placeholder_text",
+            "set_show_line_numbers",
+            "set_show_minimap",
+            "set_show_whitespace",
+            "set_tab_width",
+            "set_word_wrap",
         ],
     }
 }
@@ -105,7 +124,16 @@ pub(crate) fn snackbar_capability() -> WidgetCapability {
         // and `visible` properties, and that pair is exactly what `show` assigns (principle #18).
         // `show_with_action` additionally takes an action label, and `action_label` is read-only,
         // so it has no complete property route and also stays unpublished.
-        commands: &["dismiss", "set_anchor", "set_max_queued"],
+        commands: &[
+            "dismiss",
+            "set_anchor",
+            "set_max_queued",
+            "set_duration",
+            "set_overlay_offset",
+            "set_indeterminate",
+            "set_queueing",
+            "set_swipe_to_dismiss",
+        ],
     }
 }
 
@@ -120,7 +148,7 @@ pub(crate) fn breadcrumb_capability() -> WidgetCapability {
         // Audit 20261026: `push_segment` stays unpublished — the whole trail is the writable
         // `segments` records property and `set_segments` is its published command form, so an
         // appended segment is a whole-trail write (principle #18).
-        commands: &["set_segments", "clear_segments", "set_separator"],
+        commands: &["set_segments", "clear_segments", "set_separator", "set_caret_pos"],
     }
 }
 
@@ -139,6 +167,9 @@ pub(crate) fn signature_pad_capability() -> WidgetCapability {
             "set_pressure_affects_width",
             "set_stroke_color",
             "set_stroke_width",
+            "set_smooth_strokes",
+            "set_tilt_affects_width",
+            "set_stroke_limit",
         ],
     }
 }
@@ -187,6 +218,8 @@ pub(crate) fn timeline_widget_capability() -> WidgetCapability {
             "set_row_height",
             "set_show_time_labels",
             "set_scroll_row",
+            "set_animate_entry",
+            "set_auto_time_step",
         ],
     }
 }
@@ -209,6 +242,8 @@ pub(crate) fn command_palette_capability() -> WidgetCapability {
             "set_group_by_category",
             "set_row_height",
             "set_scroll_row",
+            "set_show_hints",
+            "set_empty_text",
         ],
     }
 }
@@ -234,6 +269,11 @@ pub(crate) fn notification_center_capability() -> WidgetCapability {
             "set_row_height",
             "set_max_items",
             "set_scroll_row",
+            "set_do_not_disturb",
+            "set_group_by_day",
+            "set_show_clear_all",
+            "set_show_mark_all_read",
+            "set_show_timestamps",
         ],
     }
 }
@@ -283,6 +323,10 @@ pub(crate) fn toast_stack_capability() -> WidgetCapability {
             "set_stacking_direction",
             "set_max_visible",
             "set_scroll_row",
+            "set_animate_exit",
+            "set_overlay_offset",
+            "set_scroll_offset",
+            "set_translucent",
         ],
     }
 }
@@ -349,7 +393,15 @@ pub(crate) fn chip_capability() -> WidgetCapability {
         // (an index, a signed delta) the bare command channel cannot carry; a selection toggle is
         // expressed by writing the whole `items` list with `selected` flipped, and the keyboard
         // focus by writing `focused_index`, whose `set_focused_index` command form is published.
-        commands: &["set_items", "set_focused_index", "set_multi_select"],
+        commands: &[
+            "set_items",
+            "set_focused_index",
+            "set_multi_select",
+            "set_animate_selection",
+            "set_reorder_enabled",
+            "set_show_close",
+            "set_wrap",
+        ],
     }
 }
 
@@ -365,7 +417,20 @@ pub(crate) fn grid_capability() -> WidgetCapability {
         // exists on `Grid`, so they named actions nobody could obtain. Removed
         // rather than left as a promise with no implementation (principle #18);
         // the cell-click path is covered by the `cell_clicked` event.
-        commands: &["set_rows", "set_columns", "set_spacing", "set_line_color", "set_page"],
+        commands: &[
+            "set_rows",
+            "set_columns",
+            "set_spacing",
+            "set_line_color",
+            "set_row_headers",
+            "set_editable",
+            "set_page",
+            "set_frozen_columns",
+            "set_frozen_rows",
+            "set_multi_select",
+            "set_scroll_column",
+            "set_cells",
+        ],
     }
 }
 
@@ -374,7 +439,16 @@ pub(crate) fn freeform_shape_capability() -> WidgetCapability {
     WidgetCapability {
         kind: WidgetKind::FreeformShape,
         canonical_name: "freeform_shape",
-        commands: &["set_fill_rgba", "set_stroke_rgba", "set_stroke_width", "set_movable"],
+        commands: &[
+            "set_fill_rgba",
+            "set_stroke_rgba",
+            "set_stroke_width",
+            "set_movable",
+            "set_fill_color",
+            "set_snap_step",
+            "set_z_index",
+            "set_editable",
+        ],
         aliases: &[],
         properties: FREEFORM_SHAPE_PROPERTIES,
         events: events_of!("freeform_shape"),
@@ -401,6 +475,8 @@ pub(crate) fn arc_capability() -> WidgetCapability {
             "set_start_angle",
             "set_sweep_angle",
             "set_thickness",
+            "set_signed_value",
+            "set_true_arc",
         ],
     }
 }
@@ -426,11 +502,11 @@ pub(crate) fn meter_capability() -> WidgetCapability {
             "set_tick_count",
             "set_unit",
             "set_interactive",
+            "set_value_exact",
+            "set_discrete",
         ],
     }
 }
-
-
 
 /// `Mention` — completes `@`-mentions from a candidate list.
 ///
@@ -515,6 +591,7 @@ pub(crate) fn query_builder_capability() -> WidgetCapability {
             "set_conjunction",
             "set_live_update",
             "set_scroll_row",
+            "set_scroll_offset",
         ],
     }
 }
@@ -544,10 +621,10 @@ pub(crate) fn cascader_capability() -> WidgetCapability {
             "set_separator",
             "set_max_visible",
             "set_multi_select",
+            "set_change_on_any_level",
         ],
     }
 }
-
 
 pub(crate) fn mini_canvas_capability() -> WidgetCapability {
     WidgetCapability {
@@ -560,7 +637,7 @@ pub(crate) fn mini_canvas_capability() -> WidgetCapability {
         // each appends a drawing instruction (a rectangle, a segment, a circle) and the control
         // publishes no property that carries one; the control's own drawing API is the write path
         // (principle #18).
-        commands: &["clear"],
+        commands: &["clear", "set_auto_flush", "set_max_commands"],
     }
 }
 
@@ -587,10 +664,12 @@ pub(crate) fn canvas_capability() -> WidgetCapability {
             "set_rulers_visible",
             "set_ruler_unit",
             "set_zoom_step",
+            "set_command_limit",
+            "set_pan_enabled",
+            "set_zoom_enabled",
         ],
     }
 }
-
 
 #[cfg(not(alloc_frugal))]
 pub(crate) fn badge_capability() -> WidgetCapability {
@@ -600,7 +679,7 @@ pub(crate) fn badge_capability() -> WidgetCapability {
         aliases: &["badge_widget", "notification_badge"],
         properties: BADGE_PROPERTIES,
         events: events_of!("badge"),
-        commands: &["set_text", "set_count", "set_dot_mode", "set_level"],
+        commands: &["set_text", "set_count", "set_dot_mode", "set_level", "set_max_count"],
     }
 }
 
@@ -612,7 +691,7 @@ pub(crate) fn skeleton_loader_capability() -> WidgetCapability {
         aliases: &["skeleton", "shimmer"],
         properties: SKELETON_LOADER_PROPERTIES,
         events: &[],
-        commands: &["set_active", "set_shape", "set_text_line_rows"],
+        commands: &["set_active", "set_shape", "set_text_line_rows", "set_shimmer"],
     }
 }
 
@@ -624,7 +703,14 @@ pub(crate) fn fab_capability() -> WidgetCapability {
         aliases: &["floating_action_button", "action_button"],
         properties: FAB_PROPERTIES,
         events: events_of!("fab"),
-        commands: &["set_icon"],
+        commands: &[
+            "set_icon",
+            "set_accent_color",
+            "set_elevation",
+            "set_icon_text",
+            "set_mini",
+            "set_hide_on_scroll",
+        ],
     }
 }
 
@@ -648,7 +734,16 @@ pub(crate) fn navigation_drawer_capability() -> WidgetCapability {
         aliases: &["nav_drawer", "drawer"],
         properties: NAVIGATION_DRAWER_PROPERTIES,
         events: events_of!("navigation_drawer"),
-        commands: &["set_open", "set_width", "set_section_separator_visible", "set_title"],
+        commands: &[
+            "set_open",
+            "set_width",
+            "set_section_separator_visible",
+            "set_title",
+            "set_auto_close_on_select",
+            "set_panel_width",
+            "set_modal",
+            "set_selected_index",
+        ],
     }
 }
 
@@ -692,7 +787,7 @@ pub(crate) fn divider_capability() -> WidgetCapability {
         aliases: &["divider_widget", "separator"],
         properties: DIVIDER_PROPERTIES,
         events: &[],
-        commands: &["set_orientation", "set_thickness", "set_color", "set_line_style"],
+        commands: &["set_orientation", "set_thickness", "set_color", "set_line_style", "set_inset"],
     }
 }
 
@@ -710,6 +805,9 @@ pub(crate) fn rating_capability() -> WidgetCapability {
             "set_allow_half_step",
             "set_star_size",
             "set_read_only",
+            "set_max_rating",
+            "set_rating",
+            "set_rating_exact",
         ],
     }
 }
@@ -730,6 +828,8 @@ pub(crate) fn avatar_capability() -> WidgetCapability {
             "set_square",
             "set_badge",
             "set_size",
+            "set_bg_color",
+            "set_text",
         ],
     }
 }
@@ -748,6 +848,7 @@ pub(crate) fn empty_state_capability() -> WidgetCapability {
             "set_secondary_action_text",
             "set_icon",
             "set_action_text",
+            "set_title",
         ],
     }
 }
@@ -760,7 +861,7 @@ pub(crate) fn color_history_capability() -> WidgetCapability {
         aliases: &[],
         properties: COLOR_HISTORY_PROPERTIES,
         events: events_of!("color_history"),
-        commands: &[],
+        commands: &["set_max_colors"],
     }
 }
 
@@ -792,6 +893,7 @@ pub(crate) fn qr_code_capability() -> WidgetCapability {
             "set_logo_size_modules",
             "set_quiet_zone",
             "set_background_color",
+            "set_module_size",
         ],
     }
 }
@@ -804,7 +906,15 @@ pub(crate) fn material_snackbar_capability() -> WidgetCapability {
         aliases: &[],
         properties: MATERIAL_SNACKBAR_PROPERTIES,
         events: events_of!("material_snackbar"),
-        commands: &["show", "dismiss", "set_message", "set_action_text", "set_duration_ms"],
+        commands: &[
+            "show",
+            "dismiss",
+            "set_message",
+            "set_action_text",
+            "set_duration_ms",
+            "set_max_queued",
+            "set_queueing",
+        ],
     }
 }
 
@@ -824,6 +934,9 @@ pub(crate) fn adaptive_scaffold_capability() -> WidgetCapability {
             "set_page_transition",
             "set_show_bottom_nav",
             "set_bottom_nav_style",
+            "set_action_text",
+            "set_selected_nav_index",
+            "set_show_back",
         ],
     }
 }
@@ -859,7 +972,7 @@ pub(crate) fn navigation_stack_capability() -> WidgetCapability {
         // value can carry a widget reference; the control's own `push` API is the write path
         // (principle #18).
         // command arm stays as a defensive refusal.
-        commands: &["pop", "set_current_page", "set_back_visible"],
+        commands: &["pop", "set_current_page", "set_back_visible", "set_navigation_bar_title"],
     }
 }
 
@@ -879,6 +992,8 @@ pub(crate) fn progress_circle_capability() -> WidgetCapability {
             "set_diameter",
             "set_progress_color",
             "set_show_center_text",
+            "set_stroke_width",
+            "set_track_color",
         ],
     }
 }
@@ -891,7 +1006,17 @@ pub(crate) fn icon_capability() -> WidgetCapability {
         aliases: &["icon_widget", "icon_display"],
         properties: ICON_PROPERTIES,
         events: &[],
-        commands: &["set_icon_name", "set_size", "set_icon_flip", "set_icon_rotation", "set_color"],
+        commands: &[
+            "set_icon_name",
+            "set_size",
+            "set_icon_flip",
+            "set_icon_rotation",
+            "set_color",
+            "set_frame_interval_ms",
+            "set_icon",
+            "set_rtl_mirror",
+            "set_scale_factor",
+        ],
     }
 }
 
@@ -909,6 +1034,8 @@ pub(crate) fn font_preview_capability() -> WidgetCapability {
             "set_preview_text",
             "set_bold",
             "set_italic",
+            "set_scroll_offset",
+            "set_show_weights",
         ],
     }
 }
@@ -921,7 +1048,13 @@ pub(crate) fn cupertino_navigation_bar_capability() -> WidgetCapability {
         aliases: &["cupertinonavbar", "ios_nav_bar"],
         properties: CUPERTINO_NAVIGATION_BAR_PROPERTIES,
         events: events_of!("cupertino_navigation_bar"),
-        commands: &["set_title", "set_large_title", "set_collapse_offset", "set_prompt"],
+        commands: &[
+            "set_title",
+            "set_large_title",
+            "set_collapse_offset",
+            "set_prompt",
+            "set_back_button_text",
+        ],
     }
 }
 
@@ -933,7 +1066,19 @@ pub(crate) fn refresh_control_capability() -> WidgetCapability {
         aliases: &["pull_to_refresh"],
         properties: REFRESH_CONTROL_PROPERTIES,
         events: events_of!("refresh_control"),
-        commands: &["set_refreshing"],
+        commands: &[
+            "set_refreshing",
+            "set_indicator_scale",
+            "set_is_refreshing",
+            "set_pull_distance",
+            "set_threshold",
+            "set_elastic_indicator",
+            "set_elastic_pull",
+            "set_accent_color",
+            "set_direction",
+            "set_loading_text",
+            "set_release_text",
+        ],
     }
 }
 
@@ -963,7 +1108,7 @@ pub(crate) fn material_navigation_rail_capability() -> WidgetCapability {
         aliases: &["nav_rail", "navigation_rail"],
         properties: MATERIAL_NAVIGATION_RAIL_PROPERTIES,
         events: events_of!("material_navigation_rail"),
-        commands: &["set_selected_index"],
+        commands: &["set_selected_index", "set_selected"],
     }
 }
 
@@ -981,6 +1126,7 @@ pub(crate) fn tab_view_capability() -> WidgetCapability {
             "set_closable",
             "set_movable",
             "set_strip_scrollable",
+            "set_current_index",
         ],
     }
 }
@@ -996,13 +1142,9 @@ pub(crate) fn swipe_to_dismiss_capability() -> WidgetCapability {
         // RW-104: the row's two programmatic operations were reachable only as Rust methods, so a
         // design document could insert the control but never trigger or undo a departure. The
         // gesture stays the primary path; these make the same two facts available as commands.
-        commands: &["dismiss", "reset_swipe"],
+        commands: &["dismiss", "reset_swipe", "set_action_text", "set_dismiss_threshold"],
     }
 }
-
-
-
-
 
 #[cfg(not(alloc_frugal))]
 pub(crate) fn bezier_curve_editor_capability() -> WidgetCapability {
@@ -1012,7 +1154,7 @@ pub(crate) fn bezier_curve_editor_capability() -> WidgetCapability {
         aliases: &["curve_editor"],
         properties: BEZIER_CURVE_EDITOR_PROPERTIES,
         events: events_of!("bezier_curve_editor"),
-        commands: &["set_snap_to_grid"],
+        commands: &["set_snap_to_grid", "set_grid_size", "set_show_grid", "set_symmetric_handles"],
     }
 }
 
@@ -1024,7 +1166,7 @@ pub(crate) fn barcode_scanner_capability() -> WidgetCapability {
         aliases: &["scanner"],
         properties: BARCODE_SCANNER_PROPERTIES,
         events: events_of!("barcode_scanner"),
-        commands: &["set_is_scanning"],
+        commands: &["set_is_scanning", "set_show_viewfinder"],
     }
 }
 
@@ -1056,7 +1198,7 @@ pub(crate) fn group_avatar_capability() -> WidgetCapability {
         aliases: &[],
         properties: GROUP_AVATAR_PROPERTIES,
         events: &[],
-        commands: &[],
+        commands: &["set_max_visible", "set_spacing"],
     }
 }
 
@@ -1104,8 +1246,6 @@ pub(crate) fn header_menu_capability() -> WidgetCapability {
     }
 }
 
-
-
 /// A scrolling picker column (RW-100). Registered under `MobileDatePicker`, the control it is the
 /// building block of, with its own canonical name.
 #[cfg(not(alloc_frugal))]
@@ -1116,7 +1256,15 @@ pub(crate) fn drum_column_capability() -> WidgetCapability {
         aliases: &[],
         properties: DRUM_COLUMN_PROPERTIES,
         events: events_of!("drum_column"),
-        commands: &["set_selected_index", "set_loop_wrap", "set_row_height"],
+        commands: &[
+            "set_selected_index",
+            "set_loop_wrap",
+            "set_row_height",
+            "set_visible_rows",
+            "set_divider_color",
+            "set_highlight_color",
+            "set_ink",
+        ],
     }
 }
 

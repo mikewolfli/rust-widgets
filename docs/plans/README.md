@@ -19,7 +19,7 @@
 | [`blue28.md`](blue28.md) | 全平台平台层完整性补齐（B28.01–B28.44） | **35 `[x]` / 7 `[~]` / 2 `[ ]`（44 条目行，2026-12-18 实测）**；原“提案，全部 `[ ]`”的描述已失效。范围含 GUI 职责边界评估、`Platform` 方法审计、winit 能力对照、统一探针、移动输入转发、窗口属性、macOS DPI、Wayland/Web/Harmony 平台事实、IME、无障碍、剪贴板富内容、拖放、打印、系统字体、多窗口、GPU/视频/资源监视、事实矩阵与真机证据 |
 | [`blue29.md`](blue29.md) | wgpu 路径选择 + 端到端上屏（B29.01–B29.16）+ **§8 与 breprs 的协同裁定** | **B29.01–B29.05 已实现 + B29.06 仅登记**（第 2 轮）；**§7 第 1 轮实施**：`FramePresenter` 在 macOS 真机把已知帧逐字节上屏（256000 B 相同）、行带损伤、resize、300 帧计数；平台能力契约 + Android/OpenHarmony 句柄 + 四次交叉编译；`check_present_matrix.sh` / `run_present_macos.sh` 实跑。**两个 macOS 画布均已消费意图**（`set_frame_presentation` 为真且真会履行）。**`Smooth` 交付路径已在 presenter 层真机通过**（命令流→管线→surface→读回）。**第 5 轮**：60 s 空闲零提交与「隐藏→显示即恢复」已真机计时实跑，并修掉它暴露的画布侧缺陷（同样的像素被当成全帧损伤，60 s 内无意义提交 4 次）；**画布侧 `Smooth` 取流已接线**（`paint_tree_into` / `paint_widget_into` / `smooth_commands`，与 `render_frame_tree` 逐字节对拍），命令路径的真机计时因显示器休眠具名 `SKIP(host-limited)`。**§8**：核实 breprs 的 `L0~L3` 是 **CPU 线程档**（非多级渲染），裁定 **breprs 配合本库**（作几何内核、作宿主），硬约束为共用同一 `Device/Queue`，并给出三步接缝契约与三个冲突点的裁定。**第 6–12 轮**：`Smooth` 桥接面逐家族闭合（描边/填充路径、虚线、AA 线、弧、**渐变**（参考自己的 256 项 ramp）、缩放图像（B 档，带漂移门槛）、**纯图层=裁剪**、**帧区域读改写模糊**：`Blur` + 两种模糊阴影一套机制），真实控件树里的模糊阴影 **`forces_cpu=0` 且逐字节**。**未闭环（具名）**：2D 恒为 `ForcesCpu` 只剩 7 个变体（4 个结构不可达的记录器变体 + `PushClipRoundedRect` + `ClipPath` + matte 三件套）+ 条件回落 + 5 个 3D，且都是按需项；宿主受限三项仍是 Android 实跑（B29.13）、其它平台画布（B29.12）、真实帧计时（B29.15）——见其 §7.9–§7.15/§8.8。证据见 [`../log/log-20261030-2.md`](../log/log-20261030-2.md) §10、§14–§23 |
 | [`blue30.md`](blue30.md) | RW-44 / RW-58 / RW-63 收编与扩展（隐藏 setter、行单位滚动、逐控件焦点订阅） | **RW-63 已闭合；RW-44 的账/门控/A 类收编已完成；RW-58 全部行单位容器已接入**（census：rows=31 + `suggestion_popup`，pixels=2，未分类 0，ROW-UNIT GAP 0）——见文件头“状态（2026-11-02 第九轮）” |
-| [`blue31.md`](blue31.md) | 编辑器分层重构 + CLI 双向转换器 | **部分实现**（状态以 §3 为准）：编辑器共享层 P0 与 feature 门控已完成，`Editor` 内核抽取（§1 P1/P2）未开始；CLI 的 `check` / `json2rust` / 静态 CSS 级联 / `rust2json` 反向已在树，`json2css` 与 `roundtrip` 未做 |
+| [`blue31.md`](blue31.md) | 编辑器分层重构 + CLI 双向转换器 | **部分实现**（状态以 §3 为准）：编辑器共享层 P0 与 feature 门控已完成，`Editor` 内核抽取（§1 P1/P2）部分（仅 P0 共享层在树，内核抽取与两门面委托未落树）；CLI 的 `check` / `json2rust` / 静态 CSS 级联 / `rust2json` 反向已在树，`json2css` 与 `roundtrip` 未做 |
 | [`blue32.md`](blue32.md) | 全仓螺旋式测试 · 集成 · 验收（S0–S8） | **执行中**：S0 全绿（1 个宿主受限格）；S1 基线与具名零测模块已补；S2-05 像素通道已接线；S7-09 a11y 与 S8-06 命名定点已修。未完成项见其 §8A 与 [`../log/log-20261203-1.md`](../log/log-20261203-1.md) |
 
 > **BLUE23 已归档** → [`archive/blue23.md`](archive/blue23.md)（本轮收口：0 个 `[ ]`，
@@ -36,7 +36,7 @@
 - **blue28**：**35 `[x]` / 7 `[~]` / 2 `[ ]`**（平台层完整性，44 条目行；2026-12-18 实测）
 - **blue29**：**部分实现**（wgpu 路径选择 B29.01–B29.06 已实现；端到端上屏 B29.07–B29.16：presenter 真机闭环 + 两个 macOS 画布接线 + 空闲零提交/恢复实跑 + 画布 `Smooth` 取流；§8 已裁定「breprs 配合本库」并给出共用设备的三步接缝契约；第 6–12 轮把 `Smooth` 桥接面逐家族闭合，2D 恒为 `ForcesCpu` 只剩 7 个具名变体；剩余是宿主受限三项（Android 实跑、其它平台画布、真实帧计时）、按需桥接（matte/圆角裁剪/3D）与 breprs 接缝实施；与 `archive/blue22.md` 无主题关系）
 - **blue30**：**RW-63 已闭合；RW-44 的账/门控/A 类收编已完成；RW-58 行单位容器全部接入**
-- **blue31**：**部分实现**（编辑器共享层 P0 与 feature 门控已完成，§1 P1/P2 未开始；CLI 正向/反向与静态 CSS 级联已实现，`json2css`/`roundtrip` 未做；逐项状态见其 §3）
+- **blue31**：**部分实现**（编辑器共享层 P0 与 feature 门控已完成，§1 P1/P2 部分（仅 P0 共享层在树，内核抽取与两门面委托未落树）；CLI 正向/反向与静态 CSS 级联已实现，`json2css`/`roundtrip` 未做；逐项状态见其 §3）
 
 ---
 

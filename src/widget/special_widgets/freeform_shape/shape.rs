@@ -1058,9 +1058,7 @@ impl Widget for FreeformShapeWidget {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -1194,6 +1192,10 @@ impl WidgetProperties for FreeformShapeWidget {
             },
             "stroke_width" => Ok(CapabilityValue::UInt(self.stroke_width() as u64)),
             "movable" => Ok(CapabilityValue::Bool(self.is_movable())),
+            "fill_color" => Ok(CapabilityValue::Color(self.fill_color())),
+            "snap_step" => Ok(CapabilityValue::UInt(self.snap_step() as u64)),
+            "z_index" => Ok(CapabilityValue::Int(self.z_index() as i64)),
+            "editable" => Ok(CapabilityValue::Bool(self.is_editable())),
             _ => base_property_get(self, name),
         }
     }
@@ -1230,6 +1232,26 @@ impl WidgetProperties for FreeformShapeWidget {
                 Ok(())
             }
             "path_kind" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "fill_color" => {
+                let color = match value {
+                    CapabilityValue::Color(color) => color,
+                    _ => return Err(CapabilityAccessError::TypeMismatch),
+                };
+                self.set_fill_color(color);
+                Ok(())
+            }
+            "snap_step" => {
+                self.set_snap_step(crate::widget::capability::coercion::expect_u32(value)?);
+                Ok(())
+            }
+            "z_index" => {
+                self.set_z_index(crate::widget::capability::coercion::expect_i32_in_range(value)?);
+                Ok(())
+            }
+            "editable" => {
+                self.set_editable(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1241,6 +1263,10 @@ impl WidgetProperties for FreeformShapeWidget {
             "stroke_rgba",
             "stroke_width",
             "movable",
+            "fill_color",
+            "snap_step",
+            "z_index",
+            "editable",
             BASE_PROPERTY_NAMES
         ]
     }
@@ -1835,9 +1861,7 @@ impl Widget for ShapeCanvas {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }

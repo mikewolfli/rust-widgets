@@ -631,9 +631,7 @@ impl Widget for StatusBar {
     fn children_clip(&self) -> Option<Rect> {
         Some(self.geometry())
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
     }
@@ -702,6 +700,7 @@ impl WidgetProperties for StatusBar {
     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
         match name {
             "message" => Ok(CapabilityValue::String(self.message().to_string())),
+            "size_grip_enabled" => Ok(CapabilityValue::Bool(self.size_grip_enabled())),
             _ => base_property_get(self, name),
         }
     }
@@ -715,12 +714,16 @@ impl WidgetProperties for StatusBar {
                 self.show_message(expect_string(value)?, 0);
                 Ok(())
             }
+            "size_grip_enabled" => {
+                self.set_size_grip_enabled(crate::widget::capability::coercion::expect_bool(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["message", BASE_PROPERTY_NAMES]
+        property_names_of!["message",  "size_grip_enabled",BASE_PROPERTY_NAMES]
     }
 }
 

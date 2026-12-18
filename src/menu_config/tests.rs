@@ -219,10 +219,7 @@ fn test_settings_summary() {
 }
 #[test]
 fn test_config_manager() {
-    let mut manager = MenuConfigManager::new();
-    assert!(manager.auto_adjust());
-    manager.set_auto_adjust(false);
-    assert!(!manager.auto_adjust());
+    let manager = MenuConfigManager::new();
     let _ = manager.config().animations_enabled();
 }
 #[test]
@@ -568,7 +565,6 @@ fn the_settings_panel_toggles_the_row_under_the_pointer() {
 #[test]
 fn a_power_source_change_applies_the_battery_reduction() {
     let mut manager = MenuConfigManager::new();
-    manager.set_auto_adjust(true);
     manager.on_power_source_changed(true);
     assert!(manager.config().hardware_caps().on_battery);
     assert!(

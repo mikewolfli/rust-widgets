@@ -9,7 +9,7 @@
 
 use core::f32::consts::PI;
 
-use super::geom::Vec3;
+use super::geom::{Camera, Vec3};
 
 /// A discrete navigation action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,6 +154,23 @@ impl Navigation3D {
             self.distance = distance.clamp(self.min_distance, self.max_distance);
         }
         self
+    }
+
+    /// Creates a navigator synchronized to an existing orbit camera without moving it.
+    ///
+    /// The camera's eye/target pair is decomposed into yaw, pitch and distance, with a zero
+    /// panning offset, so applying the controller immediately reproduces the same view.
+    pub fn from_camera(camera: &Camera) -> Self {
+        let mut nav = Self::new();
+        let delta = camera.eye.sub(camera.target);
+        let distance = delta.length();
+        if distance.is_finite() && distance > f32::EPSILON {
+            nav.distance = distance.clamp(nav.min_distance, nav.max_distance);
+            nav.yaw = normalize_angle(delta.x.atan2(delta.z));
+            let limit = PI * 0.5 - 1e-4;
+            nav.pitch = (delta.y / distance).clamp(-1.0, 1.0).asin().clamp(-limit, limit);
+        }
+        nav
     }
 
     /// The yaw angle in radians, normalized into `(-pi, pi]`.
@@ -308,6 +325,23 @@ mod tests {
         assert!(nav.yaw() > -PI && nav.yaw() <= PI);
         nav.rotate_by(0.0, 10.0);
         assert!(nav.pitch() < PI * 0.5);
+    }
+
+    #[test]
+    fn from_camera_reproduces_the_camera_eye() {
+        let camera = Camera::new(Vec3::new(4.0, 3.0, 6.0), Vec3::ZERO, Vec3::Z);
+        let nav = Navigation3D::from_camera(&camera);
+        let distance = camera.eye.sub(camera.target).length();
+        assert!((nav.distance() - distance).abs() < 1e-4);
+        let horizontal = nav.pitch().cos() * nav.distance();
+        let eye = Vec3::new(
+            camera.target.x + nav.yaw().sin() * horizontal,
+            camera.target.y + nav.pitch().sin() * nav.distance(),
+            camera.target.z + nav.yaw().cos() * horizontal,
+        );
+        assert!((eye.x - camera.eye.x).abs() < 1e-4);
+        assert!((eye.y - camera.eye.y).abs() < 1e-4);
+        assert!((eye.z - camera.eye.z).abs() < 1e-4);
     }
 
     #[test]

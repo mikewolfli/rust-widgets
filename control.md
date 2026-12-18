@@ -2,12 +2,12 @@
 
 # 控件图像总览 / Control gallery
 
-本页共 **230** 个控件（其中 **203** 个控件有独立快照，深/浅各一张，共 **406** 张 SVG；其余配套子组件不单独列图，只以组合场景的效果图出现）。
-另有 **40** 组伴随合影（**80** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，核心目录磁盘合计 **508** 张 SVG。
+本页共 **232** 个控件（其中 **205** 个控件有独立快照，深/浅各一张，共 **410** 张 SVG；其余配套子组件不单独列图，只以组合场景的效果图出现）。
+另有 **40** 组伴随合影（**80** 张）、**10** 种状态快照（各深浅两张，共 **20** 张）以及 **2** 张图标雪碧图，核心目录磁盘合计 **512** 张 SVG。
 这些名字来自控件注册表（`factory.widget_names()`），每行是一个**规范名**（不含别名）。
-快照名数多于 `WidgetKind` 的枚举数（**241**），是因为多个控件可以共用一个 kind（例如九种图表都报告 `WidgetKind::Chart`），而不是因为别名。
+快照名数多于 `WidgetKind` 的枚举数（**241**），是因为多个控件可以共用一个 kind（例如 `table` / `table_widget` / `data_grid` / `virtual_table` 共享 `WidgetKind::Table`，`line_edit` / `password_edit` / `phone_input` / `email_input` 共享 `WidgetKind::LineEdit`），而不是因为别名。
 
-本页末尾另列出 **22** 个 suites 注册控件（深/浅各一张，共 **44** 张，`snapshots/suite-svg/`）与 **23** 个 plots 注册控件（深/浅各一张，共 **46** 张，`snapshots/plots-svg/`），均由各自的导出器在应用样本数据后生成；三个快照目录合计 **630** 张 SVG。
+本页末尾另列出 **22** 个 suites 注册控件（深/浅各一张，共 **44** 张，`snapshots/suite-svg/`）与 **23** 个 plots 注册控件（深/浅各一张，共 **46** 张，`snapshots/plots-svg/`），均由各自的导出器在应用样本数据后生成；三个快照目录合计 **634** 张 SVG。
 
 此外还有 **10** 种**状态快照**（下表，各深浅两张），它们不是额外的控件，而是某个控件在用户可切换到的状态下的样子。
 
@@ -52,7 +52,7 @@
 | Menus and toolbars (`menu_toolbar`) | 9 | [跳转](#menus-and-toolbars) |
 | Dialogs (`dialog`) | 17 | [跳转](#dialogs) |
 | Overlays (`overlay_widgets`) | 5 | [跳转](#overlays) |
-| Views (`view_widgets`) | 15 | [跳转](#views) |
+| Views (`view_widgets`) | 17 | [跳转](#views) |
 | Specialised controls (`special_widgets`) | 22 | [跳转](#specialised-controls) |
 | Advanced controls (`advanced_widgets`) | 9 | [跳转](#advanced-controls) |
 | Media and web (`media_widgets`) | 2 | [跳转](#media-and-web) |
@@ -60,7 +60,7 @@
 | Cupertino (iOS-style) (`cupertino`) | 8 | [跳转](#cupertino-ios-style) |
 | macos (`macos`) | 5 | [跳转](#macos) |
 | Core controls (`root`) | 2 | [跳转](#core-controls) |
-| **合计** | **203** | |
+| **合计** | **205** | |
 
 ## Base controls
 
@@ -248,12 +248,14 @@
 
 ## Views
 
-`view_widgets` — 15 个控件。
+`view_widgets` — 17 个控件。
 
 | 控件 | 深色 | 浅色 |
 |---|---|---|
+| `column_chooser` | ![column_chooser (dark)](snapshots/svg/column_chooser.svg) | ![column_chooser (light)](snapshots/svg/column_chooser.light.svg) |
 | `data_grid` | ![data_grid (dark)](snapshots/svg/data_grid.svg) | ![data_grid (light)](snapshots/svg/data_grid.light.svg) |
 | `data_view` | ![data_view (dark)](snapshots/svg/data_view.svg) | ![data_view (light)](snapshots/svg/data_view.light.svg) |
+| `grid_find_bar` | ![grid_find_bar (dark)](snapshots/svg/grid_find_bar.svg) | ![grid_find_bar (light)](snapshots/svg/grid_find_bar.light.svg) |
 | `grid_table` | ![grid_table (dark)](snapshots/svg/grid_table.svg) | ![grid_table (light)](snapshots/svg/grid_table.light.svg) |
 | `grid_view_header` | ![grid_view_header (dark)](snapshots/svg/grid_view_header.svg) | ![grid_view_header (light)](snapshots/svg/grid_view_header.light.svg) |
 | `image_gallery` | ![image_gallery (dark)](snapshots/svg/image_gallery.svg) | ![image_gallery (light)](snapshots/svg/image_gallery.light.svg) |

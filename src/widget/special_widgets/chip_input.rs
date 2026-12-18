@@ -319,9 +319,7 @@ impl Widget for ChipInput {
         &mut self.base
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn size_hint(&self) -> Size {
         Size::new(240, 24 + INPUT_ROW_HEIGHT)

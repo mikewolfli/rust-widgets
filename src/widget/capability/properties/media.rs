@@ -22,7 +22,7 @@ pub(crate) fn animated_image_capability() -> WidgetCapability {
         // `auto_complete_edit` for why a name that does not match its signal is a live-looking
         // subscription rather than a visible error.
         events: events_of!("animated_image"),
-        commands: &["set_playing", "set_current_frame", "set_frame_cache_limit", "set_direction"],
+        commands: &["set_playing", "set_current_frame", "set_frame_cache_limit", "set_direction", "set_loop_count", "set_speed",],
     }
 }
 
@@ -34,6 +34,6 @@ pub(crate) fn hero_animation_capability() -> WidgetCapability {
         aliases: &["hero"],
         properties: HERO_ANIMATION_PROPERTIES,
         events: events_of!("hero_animation"),
-        commands: &["set_animation_progress"],
+        commands: &["set_animation_progress", "set_progress",],
     }
 }

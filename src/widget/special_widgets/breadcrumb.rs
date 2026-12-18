@@ -750,9 +750,7 @@ impl Widget for Breadcrumb {
     fn base(&self) -> &BaseWidget {
         &self.base
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -835,6 +833,7 @@ impl WidgetProperties for Breadcrumb {
                 Some(index) => Ok(CapabilityValue::UInt(index as u64)),
                 None => Ok(CapabilityValue::Null),
             },
+            "caret_pos" => Ok(CapabilityValue::UInt(self.caret_pos() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -869,6 +868,10 @@ impl WidgetProperties for Breadcrumb {
                 self.set_separator(expect_string(value)?);
                 Ok(())
             }
+            "caret_pos" => {
+                self.set_caret_pos(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -880,6 +883,7 @@ impl WidgetProperties for Breadcrumb {
             "selected_index",
             "collapsed_count",
             "separator",
+            "caret_pos",
             BASE_PROPERTY_NAMES
         ]
     }

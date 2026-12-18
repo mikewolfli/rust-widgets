@@ -7,7 +7,7 @@
 //! geometry derived from the heading and ray count, so the same vertex list drives drawing and
 //! tests. The component can also be dragged or stepped to change its heading.
 
-use rust_widgets::core::{Color, Point, Rect, Size};
+use rust_widgets::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use rust_widgets::event::key_codes;
 use rust_widgets::event::{Event, EventHandler, WheelScroll};
 use rust_widgets::impl_draw_bridge;
@@ -252,9 +252,7 @@ impl Widget for CompassRose {
         &self.base
     }
 
-    fn set_state_theme_hook(&mut self) {
-        rust_widgets::style::reapply_active_theme_state(self);
-    }
+    rust_widgets::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -425,26 +423,191 @@ impl Draw for CompassRose {
         );
 
         context.fill_rect(rect, surface);
-        let rose_radius = self.rose_radius().round().max(0.0) as u32;
-        // The vertex ring is the same for both styles, so build it once and reuse it.
-        let points = self.rose_points();
-        match self.style {
-            RoseStyle::Circle => {
-                context.draw_circle(center, rose_radius.max(1), ink);
-                context.draw_circle(center, (rose_radius / 2).max(1), muted);
+
+        // ── Compass card and bezel ────────────────────────────
+        //
+        // The old draw was a single star polygon with two circles, which read as a crude
+        // multi-pointed shape rather than an instrument. The card below is built from the same
+        // public geometry (`rose_points`/`rose_radius`) plus the decorative layers a compass rose
+        // actually has: a recessed face, a bezel ring, degree ticks on the card, two-tone kite
+        // points (long cardinals, shorter intercardinals), a hub and cardinal letters that rotate
+        // with the heading.
+        let usable = self.radius() as f64;
+        let bezel = usable.round().max(1.0) as u32;
+        let rim = ink.blend(&surface, 0.35);
+        let face = surface.blend(&muted, 0.06);
+        let bezel_fill = rim.blend(&Color::WHITE, 0.62);
+        // Classic instrument bezel: a light outer ring around a slightly recessed face.
+        context.fill_circle(center, bezel, bezel_fill);
+        let face_radius = (usable * 0.94).round().max(1.0) as u32;
+        if usable >= 8.0 {
+            context.fill_circle(center, face_radius, face);
+            context.draw_circle(center, face_radius, rim.with_alpha(180));
+        } else {
+            context.fill_circle(center, bezel, face);
+        }
+        context.draw_circle(center, bezel, rim);
+
+        let north = -std::f64::consts::FRAC_PI_2 + self.heading.to_radians();
+        let polar = |angle: f64, radius: f64| {
+            Point::new(
+                center.x + (angle.cos() * radius).round() as i32,
+                center.y + (angle.sin() * radius).round() as i32,
+            )
+        };
+        let outer = self.rose_radius();
+        let hub = (usable * 0.065).round().clamp(3.0, 9.0) as u32;
+        let star_dark = ink.blend(&face, 0.52);
+        let star_light = ink.blend(&face, 0.78);
+        let dim_dark = ink.blend(&face, 0.70);
+        let dim_light = ink.blend(&face, 0.88);
+        let outline = ink.blend(&face, 0.28);
+        let label_r = usable * 0.77;
+        if outer > 0.5 {
+            // Degree ticks around the card, kept short and close to the bezel so they read as a
+            // scale rather than spokes.
+            let tick_count = 36usize;
+            for index in 0..tick_count {
+                let angle = north + index as f64 * std::f64::consts::TAU / tick_count as f64;
+                let cardinal = index % 9 == 0;
+                let major = index % 3 == 0;
+                let outer_r = usable * 0.91;
+                let inner_r = if cardinal {
+                    usable * 0.82
+                } else if major {
+                    usable * 0.86
+                } else {
+                    usable * 0.88
+                };
+                let color = if cardinal {
+                    outline
+                } else if major {
+                    rim.with_alpha(150)
+                } else {
+                    muted.with_alpha(120)
+                };
+                context.draw_line(polar(angle, inner_r), polar(angle, outer_r), color);
             }
-            RoseStyle::Fan => {
-                if let (Some(first), Some(last)) = (points.first(), points.last()) {
-                    context.draw_line(*first, *last, ink);
+            match self.style {
+                RoseStyle::Circle => {
+                    let rays = self.rays.max(1) as usize;
+                    let step = std::f64::consts::TAU / rays as f64;
+                    // Thin minor points between the principal rays give a classic 16-point card.
+                    if rays >= 8 {
+                        let minor_tip = outer * 0.46;
+                        let side = step * 0.18;
+                        for index in 0..rays {
+                            let angle = north + (index as f64 + 0.5) * step;
+                            let tip = polar(angle, minor_tip);
+                            let left = polar(angle - side, minor_tip * 0.42);
+                            let right = polar(angle + side, minor_tip * 0.42);
+                            context.draw_path(&[center, left, tip], true, dim_light, true, 1);
+                            context.draw_path(&[center, tip, right], true, dim_dark, true, 1);
+                            context.draw_path(&[center, left, tip, right], true, outline, false, 1);
+                        }
+                    }
+                    // Principal points as two-tone kites: long cardinals over shorter
+                    // intercardinals, with neutral tone-on-tone halves like a printed compass card.
+                    let shoulder = (outer * INNER_RATIO).max(2.0);
+                    for pass in 0..2 {
+                        for index in 0..rays {
+                            let long = index % 2 == 0 || rays == 1;
+                            if (pass == 0) == long {
+                                continue;
+                            }
+                            let angle = north + index as f64 * step;
+                            let tip_r = if long { outer } else { outer * 0.62 };
+                            let tip = polar(angle, tip_r);
+                            let left = polar(angle - step * 0.5, shoulder);
+                            let right = polar(angle + step * 0.5, shoulder);
+                            let (left_fill, right_fill) = if long {
+                                (star_dark, star_light)
+                            } else {
+                                (dim_dark, dim_light)
+                            };
+                            context.draw_path(&[center, left, tip], true, left_fill, true, 1);
+                            context.draw_path(&[center, tip, right], true, right_fill, true, 1);
+                            context.draw_path(&[center, left, tip, right], true, outline, false, 1);
+                        }
+                    }
+                    // Hub with a light centre pin.
+                    context.fill_circle(center, hub + 1, bezel_fill);
+                    context.draw_circle(center, hub + 1, rim);
+                    context.fill_circle(center, hub.max(2), ink.blend(&face, 0.35));
+                    context.fill_circle(center, (hub / 2).max(1), bezel_fill);
+                    if outer >= 28.0 {
+                        let font = rust_widgets::widget::metrics::role_font(self.style(), 11.0);
+                        for (label, degrees) in
+                            [("N", 0.0f64), ("E", 90.0), ("S", 180.0), ("W", 270.0)]
+                        {
+                            let pos = polar(north + degrees.to_radians(), label_r);
+                            context.draw_text_line_ellipsis(
+                                Rect::new(pos.x - 10, pos.y - 7, 20, 14),
+                                label,
+                                &font,
+                                ink,
+                                HorizontalAlignment::Center,
+                            );
+                        }
+                    }
+                }
+                RoseStyle::Fan => {
+                    let left_angle = north - std::f64::consts::FRAC_PI_2;
+                    let right_angle = north + std::f64::consts::FRAC_PI_2;
+                    let bezel_r = usable * 0.84;
+                    context.draw_line(
+                        polar(left_angle, bezel_r),
+                        polar(right_angle, bezel_r),
+                        rim.with_alpha(130),
+                    );
+                    let mut arc = Vec::with_capacity(25);
+                    for step in 0..=24 {
+                        let t = step as f64 / 24.0;
+                        let angle = left_angle + t * std::f64::consts::PI;
+                        arc.push(polar(angle, bezel_r));
+                    }
+                    context.draw_path(&arc, false, rim.with_alpha(130), false, 1);
+                    let points = self.rose_points();
+                    if points.len() >= 3 {
+                        let segments = points.len() - 1;
+                        for index in 0..segments {
+                            let fill = if index % 2 == 0 { star_dark } else { star_light };
+                            context.draw_path(
+                                &[center, points[index], points[index + 1]],
+                                true,
+                                fill,
+                                true,
+                                1,
+                            );
+                        }
+                        context.draw_path(&points, true, outline, false, 1);
+                    }
+                    context.fill_circle(center, hub + 1, bezel_fill);
+                    context.draw_circle(center, hub + 1, rim);
+                    context.fill_circle(center, hub.max(2), ink.blend(&face, 0.35));
+                    context.fill_circle(center, (hub / 2).max(1), bezel_fill);
+                    if outer >= 28.0 {
+                        let font = rust_widgets::widget::metrics::role_font(self.style(), 11.0);
+                        // The fan keeps the full cardinal frame so it reads as a compass card at a
+                        // glance, with the half-rose fan rotating inside it.
+                        for (label, degrees) in
+                            [("N", 0.0f64), ("E", 90.0), ("S", 180.0), ("W", 270.0)]
+                        {
+                            let pos = polar(north + degrees.to_radians(), label_r);
+                            context.draw_text_line_ellipsis(
+                                Rect::new(pos.x - 10, pos.y - 7, 20, 14),
+                                label,
+                                &font,
+                                ink,
+                                HorizontalAlignment::Center,
+                            );
+                        }
+                    }
                 }
             }
-        }
-        if points.len() >= 3 {
-            context.draw_path(&points, true, accent.with_alpha_f32(0.35), true, 1);
-            context.draw_path(&points, true, ink, false, 1);
-        }
-        if rose_radius > 0 {
-            context.fill_circle(center, 2, accent);
+        } else {
+            context.fill_circle(center, hub + 1, bezel_fill);
+            context.draw_circle(center, hub + 1, rim);
         }
         super::slider_protocol::paint_hover_halo(context, &self.base, rect, accent, 4);
         self.base.draw_focus_ring(context, rect, 4u32);
@@ -592,5 +755,26 @@ mod tests {
         assert_eq!(values.lock().expect("values lock").as_slice(), &[id]);
         assert!(runtime::unregister(id));
         assert!(a11y_submit::uninstall_bridge());
+    }
+
+    /// Both styles paint a real card: bezel and tick geometry, two-tone points, hub and labels,
+    /// and the circle card follows its heading.
+    #[test]
+    fn compass_rose_paints_card_layers_and_rotates_with_the_heading() {
+        let _theme_guard = rust_widgets::style::theme_test_guard();
+        let mut rose = CompassRose::new(Rect::new(0, 0, 200, 200));
+        rose.set_size_ratio(1.0);
+        let north = rust_widgets::widget::svg::render_to_svg(&mut rose);
+        assert!(north.contains("<path"), "rose points must be painted as vector paths");
+        assert!(north.len() > 3000, "a compass card is more than a star polygon");
+
+        rose.set_heading(90.0);
+        let east = rust_widgets::widget::svg::render_to_svg(&mut rose);
+        assert_ne!(north, east, "the card and cardinal letters follow the heading");
+
+        rose.set_rose_style(RoseStyle::Fan);
+        let fan = rust_widgets::widget::svg::render_to_svg(&mut rose);
+        assert!(fan.contains("<path"), "the fan style paints its wedges and bezel");
+        assert!(fan.len() > 1500);
     }
 }

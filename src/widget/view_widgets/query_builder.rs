@@ -1209,9 +1209,7 @@ impl Widget for QueryBuilder {
         Some(self)
     }
 
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1349,6 +1347,7 @@ impl WidgetProperties for QueryBuilder {
             "live_update" => Ok(CapabilityValue::Bool(self.live_update())),
             "commit_delay_ms" => Ok(CapabilityValue::UInt(self.commit_delay_ms() as u64)),
             "has_pending_commit" => Ok(CapabilityValue::Bool(self.has_pending_commit())),
+            "scroll_offset" => Ok(CapabilityValue::UInt(self.scroll_offset() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -1455,6 +1454,10 @@ impl WidgetProperties for QueryBuilder {
                 self.emit_query();
                 Ok(())
             }
+            "scroll_offset" => {
+                self.set_scroll_offset(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -1473,6 +1476,7 @@ impl WidgetProperties for QueryBuilder {
             "live_update",
             "commit_delay_ms",
             "has_pending_commit",
+            "scroll_offset",
             BASE_PROPERTY_NAMES
         ]
     }

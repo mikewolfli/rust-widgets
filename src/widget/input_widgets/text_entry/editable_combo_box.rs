@@ -801,9 +801,7 @@ impl Widget for EditableComboBox {
         }
         true
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -1538,7 +1536,10 @@ mod tests {
         cb.handle_event(&Event::FocusGained { reason: FocusReason::Tab });
         assert!(cb.is_animating(), "a focused field keeps a blinking caret");
         assert!(cb.cursor_blink.is_visible());
-        assert!(!cb.tick(crate::style::animation::CURSOR_BLINK_HALF_PERIOD_MS - 1));
+        assert!(
+            cb.tick(crate::style::animation::CURSOR_BLINK_HALF_PERIOD_MS - 1),
+            "a running blink still owes the next frame"
+        );
         assert!(cb.cursor_blink.is_visible());
         assert!(cb.tick(1));
         assert!(!cb.cursor_blink.is_visible(), "the half period flips the caret");
@@ -1841,7 +1842,8 @@ mod tests {
     #[test]
     fn escape_is_accepted_only_while_the_popup_is_open() {
         let mut cb = EditableComboBox::new(Rect::new(0, 0, 200, 30));
-        cb.set_items(vec!["a".to_string(), "b".to_string()]);
+        cb.add_item("a");
+        cb.add_item("b");
         let escape = Event::KeyPress { key: key_codes::ESCAPE, modifiers: 0 };
         assert!(!cb.accepts_event(&escape), "a closed combo bubbles Escape");
         cb.expand();

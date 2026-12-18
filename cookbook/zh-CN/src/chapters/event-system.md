@@ -566,3 +566,26 @@ fn main() {
     event_loop.stop();
 }
 ```
+
+## 无头触摸输入
+
+启用 `touch` 特性后可使用触摸事件（`desktop`、`tablet`、`mobile` profile 均启用）。测试与无头演示可以直接向 `EventHandler` 发送 `TouchBegin`/`TouchMove`/`TouchEnd`：
+
+```rust
+use rust_widgets::core::{Point, Rect};
+use rust_widgets::event::{Event, EventHandler};
+use rust_widgets::widget::input_widgets::listbox::ListBox;
+
+let mut list = ListBox::new(Rect::new(0, 0, 200, 120));
+list.set_item_height(24.0);
+list.add_item("Alpha".to_string());
+list.add_item("Beta".to_string());
+list.handle_event(&Event::TouchBegin { pos: Point::new(20, 30), touch_id: 1 });
+assert_eq!(list.selected_indices(), &[1]);
+```
+
+仓库示例 `examples/touch_input.rs` 以无头方式运行此流程并输出选中行与 SVG 长度：
+
+```bash
+cargo run --example touch_input --features touch
+```

@@ -46,6 +46,7 @@ color_dialog: color_selected, accepted, rejected, current_color_changed, focus_c
 color_history: color_selected, color_hovered, color_removed, context_menu_requested, color_added
 color_picker: color_changed, hex_changed, canceled, color_committed, color_previewed
 color_well: clicked, picker_requested, color_changed
+column_chooser: column_visibility_changed, column_order_changed, chooser_closed
 combo_box: current_index_changed, current_text_changed, activated, popup_visibility_changed, highlighted, text_edited, undo_available, redo_available, editing_finished
 command_link: clicked, hovered
 command_palette: command_activated, query_changed, dismissed
@@ -95,6 +96,7 @@ font_preview:
 frame: 
 freeform_shape: clicked, hover_changed, pressed_changed, geometry_changed, moved, vertex_changed, history_changed
 grid: cell_clicked, cell_hovered, cell_unhovered, context_menu_requested, page_changed, header_clicked, cell_edited, edit_requested
+grid_find_bar: match_found, no_match, closed
 grid_status_bar: status_clicked
 grid_table: cell_selected, cell_double_clicked, sort_changed, header_clicked, context_menu_requested, edit_requested
 grid_view_header: section_clicked, section_resized, filter_clicked

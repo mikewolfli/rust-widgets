@@ -157,9 +157,7 @@ impl Widget for TextArea {
     fn accepts_event(&self, event: &Event) -> bool {
         !matches!(event, Event::KeyPress { key, .. } if *key == key_codes::ESCAPE)
     }
-    fn set_state_theme_hook(&mut self) {
-        crate::style::reapply_active_theme_state(self);
-    }
+    crate::impl_theme_state_hook!();
 
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
@@ -361,6 +359,8 @@ impl WidgetProperties for TextArea {
                 None => Ok(CapabilityValue::Null),
             },
             "scroll_x" => Ok(CapabilityValue::Int(self.scroll_x as i64)),
+            "cursor_pos" => Ok(CapabilityValue::UInt(self.cursor_pos() as u64)),
+            "first_visible_line" => Ok(CapabilityValue::UInt(self.first_visible_line() as u64)),
             _ => base_property_get(self, name),
         }
     }
@@ -416,6 +416,14 @@ impl WidgetProperties for TextArea {
                 Ok(())
             }
             "scroll_x" => Err(CapabilityAccessError::ReadOnlyProperty),
+            "cursor_pos" => {
+                self.set_cursor_pos(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
+            "first_visible_line" => {
+                self.set_first_visible_line(crate::widget::capability::coercion::expect_usize(value)?);
+                Ok(())
+            }
             _ => base_property_set(self, name, value),
         }
     }
@@ -432,6 +440,8 @@ impl WidgetProperties for TextArea {
             "content_margin",
             "max_block_count",
             "scroll_x",
+            "cursor_pos",
+            "first_visible_line",
             BASE_PROPERTY_NAMES
         ]
     }
