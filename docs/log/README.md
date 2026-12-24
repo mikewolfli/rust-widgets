@@ -13,7 +13,7 @@ is a claim with no evidence behind it).
   `bash tools/check_log_archive_has_index.sh` fails when one is not.
 - `docs/log/assets/` — images a log embeds.
 
-## Live logs (32)
+## Live logs (33)
 
 | date | seq | file |
 |---|---|---|
@@ -49,6 +49,7 @@ is a claim with no evidence behind it).
 | 2026-12-16 | 1 | [`log-20261216-1.md`](log-20261216-1.md) |
 | 2026-12-17 | 1 | [`log-20261217-1.md`](log-20261217-1.md) |
 | 2026-12-18 | 1 | [`log-20261218-1.md`](log-20261218-1.md) |
+| 2026-12-24 | 1 | [`log-20261224-1.md`](log-20261224-1.md) |
 
 ## Archived logs (118)
 

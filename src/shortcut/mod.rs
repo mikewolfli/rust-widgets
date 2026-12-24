@@ -24,7 +24,10 @@
 //! `ActionRouter::route_action_id` (`src/action/app.rs`), which routes the
 //! action id to the [`crate::action::ActionManager`]. A minimal host loop:
 //!
-//! ```ignore
+//! ```no_run
+//! # use rust_widgets::event::Event;
+//! # use rust_widgets::shortcut::{Key, Shortcut, ShortcutManager};
+//! # let event = Event::KeyPress { key: 83, modifiers: 0 };
 //! let mut shortcuts = ShortcutManager::new();
 //! shortcuts.register("save", Shortcut::primary(Key::S), "Save");
 //! // in the host's key-event path:

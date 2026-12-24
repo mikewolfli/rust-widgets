@@ -27,7 +27,7 @@
 #   * `clang` for NetBSD's C dependency (`minimp3-sys`); NetBSD is skipped when
 #     the compiler cannot see a libc to compile against.
 #
-# A host with neither BSD target prints `unsupported host` and exits 0: that is
+# A host that cannot check either BSD target prints `unsupported host` and exits 2: that is
 # a limitation of the machine, not a defect in the code.
 #
 # Usage: tools/check_bsd_cross.sh
@@ -140,8 +140,8 @@ for entry in "${skipped[@]:-}"; do
 done
 
 if [[ "$checked" -eq 0 ]]; then
-  echo "unsupported host: no BSD target with std is installed"
-  exit 0
+  echo "unsupported host: no BSD target could be checked on this host"
+  exit 2
 fi
 
 echo

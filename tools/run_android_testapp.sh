@@ -43,6 +43,9 @@ SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 if [[ ! -d "$SDK_ROOT" && -d "$HOME/Library/Android/sdk" ]]; then
   SDK_ROOT="$HOME/Library/Android/sdk"
 fi
+ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+export ANDROID_AVD_HOME
+mkdir -p "$ANDROID_AVD_HOME"
 
 # `avdmanager` needs JDK 17+, and resolving it here — through the shared helper — is what
 # keeps the runner and the build script from disagreeing about which JDK "the" JDK is.
@@ -169,6 +172,17 @@ if [[ -z "$TARGET_SERIAL" ]]; then
     echo "      creating AVD $AVD from $SYS_IMG"
     echo "no" | "$AVDMANAGER" create avd \
       -n "$AVD" -k "$SYS_IMG" -d pixel_5 --force >/dev/null
+  fi
+  if ! EMULATOR_AVDS="$("$EMULATOR" -list-avds 2>&1)"; then
+    echo "error: could not list AVDs with emulator at $EMULATOR:" >&2
+    printf '  %s\n' "$EMULATOR_AVDS" >&2
+    exit 2
+  fi
+  if ! printf '%s\n' "$EMULATOR_AVDS" | grep -Fxq "$AVD"; then
+    echo "error: AVD '$AVD' was not registered under ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >&2
+    echo "       emulator -list-avds reported:" >&2
+    printf '  %s\n' "$EMULATOR_AVDS" >&2
+    exit 2
   fi
   nohup "$EMULATOR" -avd "$AVD" -no-window -no-audio -no-boot-anim \
     -gpu swiftshader_indirect -no-snapshot > /tmp/emu_${AVD}.log 2>&1 &

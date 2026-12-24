@@ -28,7 +28,7 @@
 //! [`base_property_get`] and [`base_property_set`] implement them once and a
 //! control forwards its unmatched names there:
 //!
-//! ```ignore
+//! ```text
 //! impl WidgetProperties for Button {
 //!     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
 //!         match name {
@@ -224,7 +224,7 @@ pub fn geometry_to_value(geometry: Rect) -> CapabilityValue {
 ///
 /// # How a control declares the contract
 ///
-/// ```ignore
+/// ```text
 /// impl WidgetProperties for Button {
 ///     fn get(&self, name: &str) -> Result<CapabilityValue, CapabilityAccessError> {
 ///         match name {
@@ -433,10 +433,15 @@ pub trait WidgetProperties {
 /// The shared properties are appended via `BASE_PROPERTY_NAMES`, which carries its own
 /// marks, so the macro accepts it as the last item:
 ///
-/// ```ignore
+/// ```rust
+/// # use rust_widgets::property_names_of;
+/// # const BASE_PROPERTY_NAMES: &[&str] = &[];
+/// # struct Example;
+/// # impl Example {
 /// fn property_names(&self) -> &'static [&'static str] {
 ///     property_names_of!["text", "pressed", "default", BASE_PROPERTY_NAMES]
 /// }
+/// # }
 /// ```
 ///
 /// # Keeping it honest
@@ -459,7 +464,7 @@ macro_rules! property_names_of {
 /// Invoke **inside** the control's `impl Widget for X` block, next to
 /// [`crate::impl_draw_bridge!`]:
 ///
-/// ```ignore
+/// ```text
 /// impl Widget for Button {
 ///     fn base(&self) -> &BaseWidget { &self.base }
 ///     fn base_mut(&mut self) -> &mut BaseWidget { &mut self.base }

@@ -806,7 +806,7 @@ fn a_property_flagged_unservable_must_really_be_unservable() {
 /// capability's schema and, when the row says `readable: false`, returns
 /// [`CapabilityAccessError::UnsupportedOnWidget`] **without ever asking the control**:
 ///
-/// ```ignore
+/// ```text
 /// if !property.readable {
 ///     return Err(CapabilityAccessError::UnsupportedOnWidget);
 /// }

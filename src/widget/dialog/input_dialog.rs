@@ -303,7 +303,10 @@ impl InputDialog {
     /// the value only changes through [`InputDialog::set_int_value`]. This is the read side of
     /// that stored number, so a caller can drive stepping without having kept its own copy:
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use rust_widgets::core::Rect;
+    /// # use rust_widgets::widget::dialog::InputDialog;
+    /// # let mut dialog = InputDialog::get_int(Rect::new(0, 0, 320, 180), "Title", "Value", 0, 0, 100, 1);
     /// dialog.set_int_value(dialog.int_value() + dialog.int_step());
     /// ```
     ///
@@ -841,7 +844,9 @@ impl WidgetProperties for InputDialog {
                 Ok(())
             }
             "double_decimals" => {
-                let decimals = u8::try_from(crate::widget::capability::coercion::expect_u32(value)?).map_err(|_| CapabilityAccessError::OutOfRange)?;
+                let decimals =
+                    u8::try_from(crate::widget::capability::coercion::expect_u32(value)?)
+                        .map_err(|_| CapabilityAccessError::OutOfRange)?;
                 self.set_double_decimals(decimals);
                 Ok(())
             }

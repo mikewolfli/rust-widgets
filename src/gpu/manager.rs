@@ -553,11 +553,15 @@ impl GpuManagerBuilder {
     /// read, two silently discarded. `allow_fallback` and `target_quality` were stored by their
     /// setters and never consulted, so
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use rust_widgets::{gpu::GpuManagerBuilder, quality::QualityLevel};
+    /// # async fn example() {
     /// GpuManagerBuilder::new()
     ///     .allow_fallback(false)
     ///     .target_quality(QualityLevel::Low)
     ///     .build()
+    ///     .await;
+    /// # }
     /// ```
     ///
     /// returned exactly what `.build()` alone returns: a manager that *will* take the software

@@ -277,9 +277,12 @@ impl<Id: IndexId> TreeIndex<Id> {
 /// identity and used paths (which move when a sibling is inserted). This builder is the same
 /// derivation — it calls the same constructor the engine calls, so the rules cannot diverge.
 ///
-/// ```ignore
+/// ```no_run
+/// # use rust_widgets::view::TreeIndexBuilder;
+/// # let root_id = 1u64;
+/// # let panel_id = 2u64;
 /// let index = TreeIndexBuilder::new()
-///     .generation(scene.revision())
+///     .generation(1)
 ///     .node(&[], root_id, "window", None)
 ///     .node(&[0], panel_id, "panel", Some("sidebar"))
 ///     .build();

@@ -297,6 +297,7 @@ fn clipboard_roundtrip() {
 #[test]
 fn first_paste_reads_an_external_source() {
     let Ok(wl_copy) = std::env::var("RW_WL_COPY") else {
+        eprintln!("SKIP(host-limited): set RW_WL_COPY to run the external clipboard probe");
         return;
     };
     use std::io::Write as _;
@@ -311,7 +312,7 @@ fn first_paste_reads_an_external_source() {
 
     // Pump the backend's native loop so the window is mapped and focused, then let an **external**
     // process take the selection and read it on this thread.
-    let first = std::thread::scope(|scope| {
+    let (offer_received, first) = std::thread::scope(|scope| {
         scope.spawn(|| backend.run());
         std::thread::sleep(std::time::Duration::from_millis(250));
 
@@ -328,15 +329,34 @@ fn first_paste_reads_an_external_source() {
             .expect("wl-copy stdin")
             .write_all(expected.as_bytes())
             .expect("write the external clipboard payload");
-        std::thread::sleep(std::time::Duration::from_millis(150));
 
-        let value = backend.get_clipboard_text();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let offer_received = loop {
+            let has_text_offer = backend.clipboard_backend().is_some_and(|clipboard| {
+                ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING"]
+                    .iter()
+                    .any(|mime| clipboard.has_format(mime))
+            });
+            if has_text_offer {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let value = offer_received.then(|| backend.get_clipboard_text());
         let _ = child.kill();
         let _ = child.wait();
         backend.quit();
-        value
+        (offer_received, value)
     });
-    assert_eq!(first, expected, "the first paste after an external copy must not be empty");
+    assert!(offer_received, "wl-copy did not publish a text MIME offer before the deadline");
+    assert_eq!(
+        first.as_deref(),
+        Some(expected.as_str()),
+        "the first paste after an external copy must read its offered payload"
+    );
 }
 
 #[test]

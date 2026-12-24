@@ -378,7 +378,7 @@ pub use crate::core::VerticalAlignment;
 /// top edge, which is the reading a caller can act on. Nothing here panics, and nothing
 /// divides by a value read from the caller, so a zero-sized band is a supported input.
 ///
-/// ```ignore
+/// ```text
 /// let line = text_line(cell, &font, context);
 /// context.draw_text_fitted(line, label, &font, ink, HorizontalAlignment::Left);
 /// ```
@@ -388,7 +388,7 @@ pub use crate::core::VerticalAlignment;
 /// This function sits on the hot path of every caption in the frame — `grep` counts 228 call sites
 /// in `src/widget/` — and it briefly carried
 ///
-/// ```ignore
+/// ```text
 /// let t0 = std::time::Instant::now();
 /// let height = context.measure_text("M", font).height.max(1) as i32;
 /// eprintln!("[MEAS] text_line measure_text('M') = {}us", t0.elapsed().as_micros());

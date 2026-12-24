@@ -31,7 +31,13 @@
 //!
 //! One call per control, whatever names its capability publishes:
 //!
-//! ```ignore
+//! ```no_run
+//! # use std::sync::Arc;
+//! # use rust_widgets::core::Rect;
+//! # use rust_widgets::signal::{CustomSignalHub, EventSignalBinder};
+//! # use rust_widgets::widget::Button;
+//! # let hub = Arc::new(CustomSignalHub::new());
+//! # let control = Button::new("Save".to_string(), Rect::new(0, 0, 100, 24));
 //! let mut binder = EventSignalBinder::new(hub);
 //! binder.forward_all(&control); // wires every published name in one call
 //! ```
@@ -551,7 +557,13 @@ impl EventSignalBinder {
     ///
     /// Call once per mounted widget, right after it is registered:
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use std::sync::Arc;
+    /// # use rust_widgets::core::Rect;
+    /// # use rust_widgets::signal::{CustomSignalHub, EventSignalBinder};
+    /// # use rust_widgets::widget::Button;
+    /// # let hub = Arc::new(CustomSignalHub::new());
+    /// # let widget = Box::new(Button::new("Save".to_string(), Rect::new(0, 0, 100, 24)));
     /// let mut binder = EventSignalBinder::new(hub);
     /// binder.forward_widget_events(widget.as_ref());
     /// ```

@@ -35,7 +35,7 @@
 # # Host requirement
 #
 # The `aarch64-apple-darwin` target from `rustup`. A host without it reports `unsupported host …`
-# and exits non-zero, which the runner turns into `SKIP(host-limited)` rather than a pass — a check
+# and exits 2, which the runner turns into `SKIP(host-limited)` rather than a pass — a check
 # that quietly does nothing is worse than no check, and the message says how to stop skipping.
 #
 # Usage: tools/check_macos_backends_clippy.sh
@@ -57,7 +57,7 @@ STEP_BUDGET="${STEP_BUDGET:-600}"
 if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
   echo "unsupported host: the $TARGET target is not installed." >&2
   echo "  Install it with: rustup target add $TARGET" >&2
-  exit 1
+  exit 2
 fi
 
 failures=0

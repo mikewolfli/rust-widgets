@@ -40,7 +40,7 @@ use crate::widget::widget_trait::Widget;
 ///
 /// Invoke **inside** the widget's `impl Widget` block:
 ///
-/// ```ignore
+/// ```text
 /// impl Widget for Button {
 ///     fn base(&self) -> &BaseWidget { &self.base }
 ///     fn base_mut(&mut self) -> &mut BaseWidget { &mut self.base }
@@ -101,7 +101,11 @@ macro_rules! impl_theme_state_hook {
 /// types in this crate have a zero-argument `new()`, and for those the impl is
 /// always the identical five lines:
 ///
-/// ```ignore
+/// ```rust
+/// # struct Thing;
+/// # impl Thing {
+/// #     fn new() -> Self { Self }
+/// # }
 /// impl Default for Thing {
 ///     fn default() -> Self {
 ///         Self::new()
@@ -116,12 +120,13 @@ macro_rules! impl_theme_state_hook {
 ///
 /// # Usage
 ///
-/// ```ignore
+/// ```rust
+/// # struct Thing;
 /// impl Thing {
-///     pub fn new() -> Self { /* … */ }
+///     pub fn new() -> Self { Self }
 /// }
 ///
-/// crate::impl_default_via_new!(Thing);
+/// rust_widgets::impl_default_via_new!(Thing);
 /// ```
 ///
 /// The macro generates an inherent-free impl, so it can be invoked anywhere in the

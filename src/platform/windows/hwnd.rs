@@ -34,7 +34,7 @@
 ///
 /// It used to fall back unconditionally:
 ///
-/// ```ignore
+/// ```text
 /// let platform_id = crate::widget::runtime::host_window_for(id).unwrap_or(id);
 /// ```
 ///

@@ -23,7 +23,7 @@ cd "$PROJECT_DIR"
 
 # Benchmarks are the documented case in `tools/lib_timeout.sh` for an explicit budget
 # above `RW_TIMEOUT_DEFAULT`: a criterion run's cost is not bounded in principle the way
-# a single `cargo check` is. 1200 s stays inside `benchmark.yml`'s 30-minute job timeout,
+# a single `cargo check` is. 1200 s stays inside `benchmark.yml`'s 60-minute job timeout,
 # so a wedged bench reports its timeout here instead of the job being cancelled with no
 # verdict (principles #58 and #104).
 BENCH_BUDGET="${RW_BENCH_TIMEOUT:-1200}"

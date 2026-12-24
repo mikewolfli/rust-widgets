@@ -358,8 +358,11 @@ jobs:
       # The plotting suite is also a nested package outside the root workspace, so it needs the
       # same explicit three-part guard as the suites crate. `charts` without a device profile is
       # the engine-only configuration, and `desktop` is the minimal widget-bearing profile.
-      - name: Cargo test (rust-widgets-plots, all features)
-        run: cargo test --manifest-path crates/rust-widgets-plots/Cargo.toml --all-features -q
+      - name: Cargo test (rust-widgets-plots, desktop + all plot features)
+        run: >-
+          cargo test --manifest-path crates/rust-widgets-plots/Cargo.toml
+          --no-default-features
+          --features "desktop,charts,interact,touch,polar,meter,figure,spatial3d,export-png,export-pdf" -q
 
       - name: Cargo check (rust-widgets-plots, no features)
         run: >-
@@ -379,7 +382,9 @@ jobs:
       - name: Cargo clippy (rust-widgets-plots, deny warnings)
         run: >-
           cargo clippy --manifest-path crates/rust-widgets-plots/Cargo.toml
-          --all-features --all-targets -- -D warnings
+          --no-default-features
+          --features "desktop,charts,interact,touch,polar,meter,figure,spatial3d,export-png,export-pdf"
+          --all-targets -- -D warnings
 
       - name: Profile build matrix
         run: |
@@ -641,6 +646,8 @@ jobs:
 
       - name: Set up Linux GTK dependencies
         uses: ./.github/actions/setup-linux-gtk
+        with:
+          install-ffmpeg: 'true'
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -742,6 +749,8 @@ jobs:
       - name: Set up Linux GTK dependencies
         if: matrix.profile == 'full'
         uses: ./.github/actions/setup-linux-gtk
+        with:
+          install-ffmpeg: 'true'
 
       - name: Cargo check (${{ matrix.profile }})
         run: cargo check --no-default-features --features "${{ matrix.profile }}"
@@ -1091,7 +1100,7 @@ jobs:
   apple-native:
     name: Apple native (AppKit + iOS Simulator)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -1,5 +1,10 @@
 name: Set up Linux GTK build dependencies
 description: Install Linux desktop development libraries and a virtual display for tests
+inputs:
+  install-ffmpeg:
+    description: Install FFmpeg development libraries for codec-enabled builds
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -11,3 +16,14 @@ runs:
         pkg-config --modversion gtk+-3.0
         pkg-config --modversion alsa
         command -v xvfb-run
+    - name: Install FFmpeg development libraries
+      if: inputs.install-ffmpeg == 'true'
+      shell: bash
+      run: |
+        sudo apt-get install -y -qq --no-install-recommends \
+          libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
+          libavutil-dev libpostproc-dev libswresample-dev libswscale-dev
+        for library in libavcodec libavdevice libavfilter libavformat \
+          libavutil libpostproc libswresample libswscale; do
+          pkg-config --modversion "$library"
+        done

@@ -29,7 +29,7 @@ use super::PropertyValueKind as K;
 /// exactly what a designer cannot use. A capability therefore looks its events up instead of
 /// re-spelling them:
 ///
-/// ```ignore
+/// ```text
 /// events: events_of!("button"),
 /// ```
 ///

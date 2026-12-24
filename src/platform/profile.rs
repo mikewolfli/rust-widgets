@@ -25,8 +25,10 @@
 //! This is the **only** module in `src/` allowed to test a profile feature name.
 //! Everything else asks a semantic question here:
 //!
-//! ```ignore
-//! if crate::platform::profile::has_os_runtime() { /* … */ }
+//! ```no_run
+//! if rust_widgets::platform::profile::has_os_runtime() {
+//!     println!("OS-hosted runtime is available");
+//! }
 //! ```
 //!
 //! `mini` and `embedded` remain the *input* — they are Cargo features and cannot

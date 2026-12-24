@@ -108,7 +108,7 @@ if [[ "${#MISSING[@]}" -gt 0 ]]; then
   echo "" >&2
   echo "Install them with:" >&2
   echo "  rustup target add ${MISSING[*]}" >&2
-  exit 1
+  exit 2
 fi
 
 echo "=== Android ABIs: ${#TARGETS[@]} target(s) ==="

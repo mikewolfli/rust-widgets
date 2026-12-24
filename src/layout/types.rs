@@ -399,7 +399,7 @@ pub trait Layout {
 ///
 /// The one-argument form forwards the rectangle unchanged:
 ///
-/// ```ignore
+/// ```text
 /// impl Layout for Wrapper {
 ///     impl_layout_forward!(inner);
 /// }
@@ -410,7 +410,7 @@ pub trait Layout {
 /// geometry before their inner layout sees it (a `KeyboardAwareLayout` shifts it by the
 /// keyboard offset):
 ///
-/// ```ignore
+/// ```text
 /// impl Layout for Wrapper {
 ///     impl_layout_forward!(inner, adjust_rect);
 /// }

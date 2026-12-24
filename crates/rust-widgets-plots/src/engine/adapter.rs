@@ -40,7 +40,7 @@ use rust_widgets::render::RenderContext;
 /// it from being constructed from a `&mut RenderContext<'b>` inside a shorter
 /// borrow.
 ///
-/// ```ignore
+/// ```text
 /// let mut adapter = ChartContextAdapter::new(context);
 /// draw_cartesian_axes(&mut adapter, &layout);
 /// ```
