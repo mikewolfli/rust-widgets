@@ -1,10 +1,10 @@
 # BLUE35 — 各平台测试补齐与验证深度提升计划
 
 > **目标**：仿照 BLUE32 的分层、螺旋式结构，按当前 `src/platform/`、`Platform` trait、
-> 设备 profile、构建 feature、CI workflow 与已有平台门禁，制定覆盖平台契约、交叉编译、
+> 设备 profile、构建 feature 与已有本地平台门禁，制定覆盖平台契约、交叉编译、
 > 原生运行、宿主集成和真实设备验证的可执行测试计划。
 >
-> **本轮范围**：只新增本计划；不修改生产代码、测试、CI、门禁或其他文档。
+> **本轮范围**：只修改本计划；不修改生产代码、测试、门禁或其他文档。
 >
 > **基线**：当前工作树。平台方法与后端列以生成文件
 > `docs/plans/platform_facts_matrix.md` 为动态底账；能力声明以
@@ -24,7 +24,7 @@
 - §4 通用测试契约与证据等级
 - §5 螺旋测试计划 P0–P8
 - §6 平台 × 能力验证矩阵
-- §7 CI、门禁与工具改造要求
+- §7 本地测试、门禁与工具改造要求
 - §8 缺陷闭环纪律
 - §9 追踪表与完成口径
 - §10 扫描收敛与后续重启条件
@@ -53,7 +53,7 @@
 | 移动端与设备端 | Android、iOS/UIKit、Harmony、Embedded/Mini | JNI/UIKit/ArkUI 接口、surface 生命周期、设备 capability 与 profile |
 | 浏览器端 | WASM/Web APIs | 浏览器运行时、事件/Canvas/剪贴板能力边界与降级 |
 | 横切能力 | IME、clipboard、accessibility、DPI/displays、system environment、printing、GPU/presentation、menus、文件选择、DnD、main-thread、lifecycle | 逐项核实 capability 与真实实现 |
-| 集成工程 | C ABI/JNI、测试 APK/应用、examples、CI workflows、平台门禁 | 构建产物与运行时接口端到端一致 |
+| 集成工程 | C ABI/JNI、测试 APK/应用、examples、本地平台门禁 | 构建产物与运行时接口端到端一致 |
 
 不把“所有控件在所有平台都应有原生控件”作为要求。控件绘制属于上层/自绘路径；
 本计划验证平台承载面、平台服务和统一接口，不重新引入重复控件实现。
@@ -64,6 +64,12 @@
   超时、host-limited SKIP、独立修复证据与不得静默失败等原则。
 - 操作系统相关断言只能位于平台后端测试或明确的 host integration test；上层共同行为用
   `StubPlatform`/测试平台，不靠 `cfg(target_os)` 复制业务逻辑。
+- 所有测试和门禁均在本地执行，不使用 GitHub Actions 或其他远程自动化；按当前宿主及
+  已具备的 SDK、target、显示服务、模拟器或设备选择平台相关测试。
+- 与 OS 无关的共享逻辑和契约测试在一次验证中只执行一次；平台相关测试独立执行，
+  不等待其他系统完成，也不因其他系统缺失阻塞共享测试或后续阶段。
+- 不具备条件的平台相关测试记录为 `SKIP(host-limited)`；尚未探测或执行的记录为
+  `NOT-RUN`。两者不计为通过，也不阻塞当前环境中其他适用测试。
 - “源码编译成功”只证明可编译；“状态对象测试通过”只证明状态实现；二者都不能标为
   原生运行通过。
 - 不支持是合法结果，但必须是稳定、可查询、与实现一致的明确结果。
@@ -81,9 +87,9 @@
 
 | 平台/后端族 | 当前验证落点（现状） |
 |---|---|
-| Windows | `src/platform/windows/`；Windows 原生 runner 有 desktop lib tests，Linux runner 有 Windows cross-check |
-| macOS Cocoa 与 objc2 | `src/platform/macos/`、`src/platform/macos_objc2/`；Apple runner 分别测两后端并运行 iOS Simulator |
-| Linux GTK/X11 | `src/platform/linux/`；专门 job 安装 GTK 依赖，执行 check、clippy、tests 与重复运行 |
+| Windows | `src/platform/windows/`；具备 Windows 环境时运行 desktop lib tests，有交叉工具链时执行 Windows cross-check |
+| macOS Cocoa 与 objc2 | `src/platform/macos/`、`src/platform/macos_objc2/`；具备 Apple 环境时分别测两后端和 iOS Simulator |
+| Linux GTK/X11 | `src/platform/linux/`；具备 GTK 依赖与显示环境时执行相关 check、clippy、tests 与重复运行 |
 | Wayland | `src/platform/wayland/`；有 compositor 运行脚本、剪贴板外部粘贴测试和交叉编译路径 |
 | Android | `src/platform/android/`、`android_jni.rs`；Android ABI 构建、JNI/APK 校验、emulator e2e |
 | iOS/UIKit | `src/platform/ios/`；iOS device target 编译与 Simulator app e2e |
@@ -107,14 +113,14 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 | 后端选择 | `tools/check_target_backend_selection.sh`：检查 target 到具体 backend 的选择 arm |
 | 实现分类/创建覆盖 | `check_platform_impl_matrix.sh`、`check_platform_create_coverage.sh` |
 | profile 与 target | `check_profiles.sh`、`check_profile_target_matrix.sh`、`check_platform_impl_matrix.sh` 及独立 cross scripts |
-| Linux/Wayland 运行 | CI `linux-gtk`、`wayland-compositor` job；后者启动真实 compositor 并测系统剪贴板 |
-| Apple 运行 | CI `apple-native` job：两种 macOS backend 测试、UIKit Simulator app、额外 Apple target 编译 |
-| Android 运行 | CI `android.yml`：两个 ABI 的 APK/JNI 校验与 Android emulator e2e |
+| Linux/Wayland 运行 | 本地 GTK 和 Wayland 测试；具备 compositor 时测系统剪贴板 |
+| Apple 运行 | 本地 Apple 环境中验证两种 macOS backend、UIKit Simulator app 和可用 Apple target |
+| Android 运行 | 本地具备 SDK 和模拟器/设备时验证 APK/JNI 与 Android e2e |
 | Harmony/Windows/Redox/WASM | 各自 cross check；Windows 原生测试、WASM Node 测试；Harmony/Redox 运行时仍需各自环境 |
 | 运行时证据 | `check_present_matrix.sh`、`run_present_macos.sh`、Android/iOS/Wayland test-app scripts |
 
 上述资产覆盖面已不低；BLUE35 的重点是把“同一命令到底证明了什么”、哪些平台能力实际执行、
-哪些只被静态或交叉编译覆盖显式化，并补全差异测试，而不是另造一套重复 CI。
+哪些只被静态或交叉编译覆盖显式化，并补全差异测试，复用可本地运行的资产。
 
 ### 2.3 证据标签
 
@@ -124,7 +130,7 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 |---|---|---|
 | `PASS(contract)` | 与 OS 无关的统一契约/状态逻辑通过 | 仅该契约 |
 | `PASS(cross)` | 指定 target/profile/feature 真实编译通过 | 仅该编译格 |
-| `PASS(native)` | 在对应 OS runner 上运行后端测试通过 | 该 runner 上的已测行为 |
+| `PASS(native)` | 在对应本地 OS 环境运行后端测试通过 | 该环境中的已测行为 |
 | `PASS(simulator)` | 模拟器/合成器实际启动且测试确实执行 | 指定模拟器能力 |
 | `PASS(device)` | 真实设备/系统服务实测通过 | 仅标明的设备与能力 |
 | `SKIP(host-limited)` | 前置探测缺少 SDK/设备/服务/显示会话 | 否，单独记账 |
@@ -144,7 +150,7 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 | P35-F03 | 平台矩阵中能力和方法维度都很宽；若每个 trait 方法变更仅更新静态表而没有行为测试，仍可能出现 capability 假报 | P1、P2 |
 | P35-F04 | backend 选择、profile、target、optional feature 是正交维度，单独跑默认 desktop 会漏掉条件编译分支 | P2 |
 | P35-F05 | 当前 Windows/Apple/Android 的运行测试分布不对称；有真机/模拟器路径不表示输入法、显示变化、无障碍、打印等每项均被验证 | P4–P6 |
-| P35-F06 | host-limited 条目可能在 CI 看似绿但从未运行；缺前置探测或状态账本会把未验证误读为通过 | P7 |
+| P35-F06 | host-limited 条目可能从未运行；缺前置探测或状态账本会把未验证误读为通过 | P7 |
 | P35-F07 | generated matrix 可保持字节同步但语义列/后端维度仍可能过时或混并 | P1、P7 |
 | P35-F08 | 原生事件循环、主线程、窗口销毁、surface resize、DPI/monitor change、剪贴板外部来源具有时序/资源生命周期风险 | P3–P5 |
 | P35-F09 | GPU/present 的硬件能力、软件回退、真实窗口可呈现三个维度不能互相代替 | P5、P6 |
@@ -172,7 +178,8 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 
 ### 4.1 公共 backend contract
 
-对所有可实例化的 backend（真实 backend、state backend、stub）验证适用的以下属性：
+共享契约在本地用 state backend 或 stub 执行一次；以下属性中涉及具体 backend 的部分，
+仅在该 backend 的本地运行条件具备时独立验证：
 
 1. `backend_name` 非空，family 与选择结果一致；能力声明与相应 method 的真实路径吻合。
 2. 创建返回的 ID 非零且唯一；未知 ID 不会伪装成有效窗口/控件；销毁幂等且不会复用旧 ID。
@@ -196,7 +203,7 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 - **反向**：未知 ID、缺失服务、不支持能力、被销毁对象、权限拒绝、错误输入不能伪装成功。
 - **往返**：set/get、序列化/反序列化、surface 尺寸、clipboard payload、状态保存/恢复。
 - **时序**：事件顺序、main-thread dispatch、cancel/quit、重建/恢复、并发交错。
-- **跨实现**：同一纯逻辑契约在 stub/state/backend 实例中一致；平台专属行为只在相应 runner 检验。
+- **跨实现**：共享纯逻辑契约只测一次；不同 backend 的实现差异只在相应本地环境检验。
 - **视觉/帧**：不以“进程退出码 0”代替可见输出；有条件时比较像素/命令/实际 present 计数。
 
 ### 4.3 负向与失效注入
@@ -210,7 +217,9 @@ Wayland 与 GTK/X11 也分别统计。Android 的不同 ABI、iOS device 与 Sim
 ## §5 螺旋测试计划 P0–P8
 
 > 每层设入口、交付项和出口；发现缺陷按 §8 修复后回到 P0 冒烟。层内先做小而敏感的测试，
-> 仅在阶段出口执行该层门禁组合，最后再执行最终全量验证。
+> 仅在阶段出口执行当前环境适用的门禁组合，最后执行本地最终验证。
+> 下图是各类工作的组织顺序，不是跨平台执行屏障：某平台缺少条件时记录后继续，
+> 共享测试及后续阶段不等待所有平台测试完成。
 
 ```mermaid
 flowchart TD
@@ -220,7 +229,7 @@ flowchart TD
     P3 --> P4[P4 native backend 集成]
     P4 --> P5[P5 图形/窗口/输入时序]
     P5 --> P6[P6 bindings 与应用端到端]
-    P6 --> P7[P7 稳定性/host-limited/CI]
+    P6 --> P7[P7 稳定性/host-limited/本地门禁]
     P7 --> P8[P8 文档/追踪/最终验收]
     P8 --> DONE{闭环?}
     DONE -- 否 --> P0
@@ -231,12 +240,12 @@ flowchart TD
 
 | ID | 范围 | 验收 |
 |---|---|---|
-| B35-P0-01 | 将当前 backend 构造、target 选择、profile/feature 入口与 CI job 清单化 | 生成“backend × target × profile × feature × 运行级别”清单；每格有支持/不支持/待确认状态 |
+| B35-P0-01 | 将当前 backend 构造、target 选择、profile/feature 入口与本地测试入口清单化 | 生成“backend × target × profile × feature × 运行级别”清单；每格有支持/不支持/待确认状态 |
 | B35-P0-02 | 逐项核对 `platform_facts_matrix.md` 和 capability matrix 的列名与真实后端 | Cocoa/objc2、GTK/X11/Wayland、Android/iOS/Harmony/WASM/Redox/Stub 等实际分开；旧别名有映射说明 |
-| B35-P0-03 | 建立测试基线和证据字典 | 当前 CI job / scripts / unit & integration tests 按 `contract/cross/native/simulator/device/SKIP` 分类 |
+| B35-P0-03 | 建立测试基线和证据字典 | 本地 scripts / unit & integration tests 按 `contract/cross/native/simulator/device/SKIP` 分类，并区分共享与平台专属测试 |
 | B35-P0-04 | 对现有平台门禁做“证明什么/不证明什么”盘点 | 门禁无重复算覆盖；所有 host-limited 行有缺失条件与可复跑命令 |
 
-**出口**：平台和运行级别清单可从代码/CI复核，未将缺失证据误标为 PASS。
+**出口**：平台和运行级别清单可从代码及本地测试入口复核，未将缺失证据误标为 PASS。
 
 ### P1 — 统一 trait 与状态后端契约
 
@@ -258,13 +267,13 @@ flowchart TD
 |---|---|---|
 | B35-P2-01 | target → backend 选择矩阵 | 覆盖 Windows、macOS 两 backend 选择、Linux GTK/X11、Wayland、Android、iOS/UIKit、Harmony、WASM、Redox 与明确 stub fallback；每格核实 runtime 构造实型，不只 grep backend 名称 |
 | B35-P2-02 | host profile 编译/测试矩阵 | desktop/tablet/mobile/embedded/mini 采用 `--no-default-features --features <profile>`；另测无 device profile 的合法配置，互斥 profile 不组合 |
-| B35-P2-03 | 目标 × profile 的历史故障格 | Windows、Android ABI、Apple device/simulator、OHOS、WASM、Wayland/Linux-gnu、Redox 按可支持组合执行 cross check；每个 cell 输出 RUN/PASS/FAIL/SKIP |
-| B35-P2-04 | optional backend 和 service feature | gtk-native、wayland-native、android-jni、ios-uikit-ffi、macOS backend、WASM、GPU、print、PDF、video/audio 等按依赖闭包逐一验证，禁止只靠 `--all-features` |
+| B35-P2-03 | 目标 × profile 的历史故障格 | Windows、Android ABI、Apple device/simulator、OHOS、WASM、Wayland/Linux-gnu、Redox 按本地条件执行适用 cross check；每个 cell 输出 RUN/PASS/FAIL/SKIP/NOT-RUN |
+| B35-P2-04 | optional backend 和 service feature | gtk-native、wayland-native、android-jni、ios-uikit-ffi、macOS backend、WASM、GPU、print、PDF、video/audio 等按依赖闭包及本地条件验证；共享 feature 不按 OS 重跑，禁止只靠 `--all-features` |
 | B35-P2-05 | target 兼容/不兼容 feature 明确化 | 每个不支持组合有 feature gate 或清晰 build error，并测试禁止组合；不允许“勉强编过但 runtime stub” |
-| B35-P2-06 | `cargo check --all-targets` 与 test/clippy 对齐 | 受支持格至少编译生产代码、tests、examples 中可用目标；命令与 CI 一致，所有长命令显式超时 |
+| B35-P2-06 | `cargo check --all-targets` 与 test/clippy 对齐 | 当前环境可执行的格至少编译生产代码、tests、examples 中可用目标；记录本地命令，所有长命令显式超时 |
 
-**出口**：所有声明支持的组合全绿；不支持组合有稳定可读的失败或 capability 缺失证据；
-host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
+**出口**：当前环境已执行的适用组合通过；不支持组合有稳定可读的失败或 capability 缺失证据；
+host 缺 target 的格单独 SKIP，尚未探测的格记 NOT-RUN，不阻塞后续阶段。
 
 ### P3 — 平台服务单项行为
 
@@ -291,7 +300,7 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 
 | ID | 平台 | 运行级验收 |
 |---|---|---|
-| B35-P4-01 | Windows | 原生 runner 创建/销毁窗口，窗口状态、DPI/display、clipboard、键盘/快捷键、surface resize 与异常窗口句柄 |
+| B35-P4-01 | Windows | 本地原生环境创建/销毁窗口，窗口状态、DPI/display、clipboard、键盘/快捷键、surface resize 与异常窗口句柄 |
 | B35-P4-02 | macOS Cocoa | 主线程/非主线程限制、AppKit window lifecycle、display/DPI、clipboard、menu shortcut、system theme 与 modal/关闭语义 |
 | B35-P4-03 | macOS objc2 | 与 Cocoa 共享契约但独立运行；同一组 window/clipboard/display/capability 核心案例，避免只由另一 backend 托底 |
 | B35-P4-04 | Linux GTK/X11 | GTK 初始化/主线程、GDK display/window、clipboard、display info、quit/unwind；区分无 display 时 state-only fallback |
@@ -302,8 +311,9 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 | B35-P4-09 | WASM | 浏览器实际启动而非只 Node：Canvas/ResizeObserver、pointer/touch、async clipboard 的 user-gesture 限制、页面隐藏/恢复 |
 | B35-P4-10 | Redox | 支持时运行 Orbital backend 最小窗口/生命周期探针；没有可运行宿主就只记 cross，不能宣称 native runtime |
 
-每个平台至少要有一个**确定在执行 native 分支**的测试。探测失败返回 SKIP 并输出缺失依赖；
-若检测成功但 native 初始化/断言失败则 FAIL，不允许 catch 后退回状态测试再 PASS。
+每个平台的原生覆盖目标至少包含一个**确定在执行 native 分支**的测试，仅在本地条件具备时运行。
+探测失败返回 SKIP 并输出缺失依赖，不阻塞其他测试或后续阶段；若检测成功但 native
+初始化/断言失败则 FAIL，不允许 catch 后退回状态测试再 PASS。
 
 ### P5 — 绘制、呈现、输入和时序系统测试
 
@@ -329,7 +339,7 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 | B35-P6-02 | Android JNI/APK | 编译的 Java declarations、Rust symbols、实际 `.so` exports 对齐；APK 启动并执行窗口/输入 probe |
 | B35-P6-03 | iOS app bundle | Simulator app 使用 public API 建窗/挂 surface/呈现至少一帧；不是仅运行 Rust unit test |
 | B35-P6-04 | 桌面最小宿主 | Windows/macOS/Linux GTK/Wayland 各至少一个可运行 smoke app，检查错误日志、退出状态和资源关闭 |
-| B35-P6-05 | WASM host | 在 Chromium/Firefox/WebKit 可用 runner 中至少运行一套真实浏览器场景；Node 测试只覆盖纯逻辑 |
+| B35-P6-05 | WASM host | 在本地可用的 Chromium/Firefox/WebKit 中至少运行一套真实浏览器场景；Node 测试只覆盖纯逻辑 |
 | B35-P6-06 | 扩展验证 | 可选 `mobile-services`、GTK/Wayland host 和语言绑定单独以 manifest/feature 验证，根 crate 测试不得代替嵌套包测试 |
 
 ### P7 — 稳定性、门禁可信度与 host-limited 台账
@@ -339,7 +349,7 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 | B35-P7-01 | 重复稳定性 | GTK/Wayland/Apple/Windows/Android native suites 对线程敏感测试重复执行；报告每次结果，禁止 flaky 自动重试掩盖 |
 | B35-P7-02 | 资源与退出 | 窗口、surface、JNI refs、clipboard ownership、timer/frame callback teardown；循环创建/销毁后资源数量回到基线或有界 |
 | B35-P7-03 | SKIP 行为 | 每个需要外部设备/SDK/显示服务的脚本先探测；缺失时快速退出 `unsupported host`/规定 skip code 并输出安装/启动指引 |
-| B35-P7-04 | 隐藏失败检查 | CI summary 列 RUN/PASS/FAIL/SKIP/NOT-RUN；无测试 case 运行、native 分支未进入或矩阵格缺行时 job 不得显示全绿 |
+| B35-P7-04 | 隐藏失败检查 | 本地汇总列 RUN/PASS/FAIL/SKIP/NOT-RUN；无测试 case 运行、native 分支未进入或矩阵格缺行时不得报告该项通过 |
 | B35-P7-05 | 门禁反向注入 | 每个新/修改的扫描门禁分别注入“缺 backend arm / 错 capability / 缺 override / 假 native run / 隐藏 skip”，确认会失败 |
 | B35-P7-06 | 成本/超时控制 | 依原则 #58/#59：每个测试、脚本、交叉构建有界；最小历史易坏格先测；不用外层 timeout 包裹带内部 timeout 的脚本 |
 | B35-P7-07 | 失败工件 | native/crash 测试收集系统版本、backend/profile、target、日志、截图/帧摘要、失败测试名；不得上传用户隐私或原始 clipboard 数据 |
@@ -350,12 +360,12 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 |---|---|---|
 | B35-P8-01 | 平台矩阵文档和生成器口径 | 每个平台列区分 compile/runtime/simulator/device；自动校验文档与代码一致，能力描述注明实测证据 |
 | B35-P8-02 | Platform trait 变更流程 | PR 检查要求更新默认行为、方法矩阵、能力矩阵、正向/负向测试与相关 host test |
-| B35-P8-03 | 开发者复跑文档 | 每个 tier 给出可复制命令、前置依赖、探测行为、SKIP 结果；本地命令与 CI 同源 |
-| B35-P8-04 | 最终验证 | 根 crate、每个受支持 nested crate、profile/feature/target 矩阵、native job 和相关 gates 均有最后代码变更后的证据 |
+| B35-P8-03 | 开发者复跑文档 | 每个 tier 给出可复制的本地命令、前置依赖、探测行为、SKIP 结果及共享/平台专属分类 |
+| B35-P8-04 | 最终验证 | 根 crate、nested crate、profile/feature 共享测试各运行一次；本地条件具备的平台相关 target、native 测试和 gates 独立运行并记录最后代码变更后的证据，其余记 SKIP 或 NOT-RUN |
 | B35-P8-05 | 残项分类 | 每个平台/能力的剩余项标为 PASS、具名 SKIP(host-limited)、不支持、延期或 NOT-RUN；无空白项、无“预计通过” |
 
-**最终出口**：B35-P0–P8 已执行范围内无未解释 FAIL；所有支持能力有其对应等级证据；
-所有未运行的环境依赖项具名记录并从完成率中排除。
+**最终出口**：B35-P0–P8 当前本地环境适用范围内无未解释 FAIL；已运行能力有对应等级证据；
+所有未运行的环境依赖项具名记录并从完成率中排除，不宣称全部平台覆盖完成。
 
 ---
 
@@ -363,7 +373,11 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 
 ### 6.1 证据级别速查
 
-| 平台 | contract/state | cross build | native runtime | simulator/compositor | 真机/外部服务重点 |
+共享的 contract/state 测试在当前本地环境运行一次，结果单独记账，不按下表每行重复。
+下表为各平台专属证据目标，而非每次运行的必跑清单：只执行本地具备条件的格，
+缺条件的格记 SKIP，未探测的格记 NOT-RUN，不阻塞其他格、共享测试或后续阶段。
+
+| 平台 | 平台专属 contract/state | cross build | native runtime | simulator/compositor | 真机/外部服务重点 |
 |---|---:|---:|---:|---:|---|
 | Windows | 必须 | 必须 | 必须 | — | DPI、多显示器、快捷键、clipboard、文件选择、GPU/present |
 | macOS Cocoa | 必须 | 必须 | 必须 | — | AppKit 主线程、menu/modal、display link、clipboard、a11y |
@@ -373,10 +387,10 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 | Android | 必须 | 必须（至少发布 ABI） | bridge/unit | 必须有 emulator 或 device | Activity、JNI `.so`、surface 重建、触摸、IME、lifecycle |
 | iOS/UIKit | 必须 | 必须（device + simulator target） | bridge/unit | iOS Simulator | UIView/surface、safe area、触摸、app lifecycle |
 | Harmony | 必须 | 必须（可用 SDK target） | bridge/unit | SDK/emulator/device 可用时 | XComponent、ArkUI lifecycle、输入/权限 |
-| WASM | 必须 | 必须 | Node 仅纯逻辑 | 浏览器 runner | DOM/canvas/resize、async clipboard、page visibility |
+| WASM | 必须 | 必须 | Node 仅纯逻辑 | 本地浏览器 | DOM/canvas/resize、async clipboard、page visibility |
 | Redox | 必须 | 目标可用时 | 有运行环境才计 | — | Orbital 窗口/事件；无环境保持 cross-only |
 | Embedded/Mini | 必须 | host + 已支持 targets | 无桌面 native 语义 | — | software backend、内存约束、no_std profile |
-| Stub/Portable | 必须 | host profiles | state/contract | — | capability 缺失与错误路径，不伪造 OS 服务 |
+| Stub/Portable | 按实现差异 | host profiles | state/contract | — | 共享契约只运行一次；capability 缺失与错误路径不伪造 OS 服务 |
 
 ### 6.2 所有平台共同能力清单
 
@@ -394,18 +408,20 @@ host 缺 target 的格单独 SKIP，不能从矩阵计数消失。
 
 ---
 
-## §7 CI、门禁与工具改造要求
+## §7 本地测试、门禁与工具改造要求
 
-### 7.1 CI 结构（补缺，不重复）
+### 7.1 本地执行与平台隔离
 
-沿用现有 workflow 中的 host check、Windows runtime、GTK、Wayland compositor、Apple native、
-Android APK/emulator、WASM Node、Harmony/Android/Windows/Redox cross-check。BLUE35 执行时：
+复用可本地运行的测试与脚本，按以下方式组织：
 
-1. 先为既有 job 标注测试等级和实际 case 数，确认 native job 的 native 分支确实运行。
-2. 只把新增能力并入最接近的现有 job；仅当 SDK/runner/权限/耗时边界不同才开新 job。
-3. 对关键平台每个 PR 运行至少一个与其代码相关的 native/runtime smoke；不能全部依赖 Ubuntu 静态门禁。
-4. Apple 两个后端、GTK 和 Wayland、Android ABIs、iOS device/Simulator 必须按各自语义拆格。
-5. 提供定期 nightly/手动设备矩阵的候选设计，避免普通 PR 被所有真机矩阵拖慢；主分支必须保留持续集成的关键 runtime 子集。
+1. 将共享逻辑与平台专属测试分开，标注测试等级、依赖和实际 case 数；共享测试每次验证只运行一次。
+2. 先探测当前本地环境；只运行满足宿主、SDK、target、显示服务及设备条件的平台相关测试。
+3. Apple 两个后端、GTK 和 Wayland、Android ABIs、iOS device/Simulator 按各自语义记录，
+   条件不具备的格记 SKIP，未探测的格记 NOT-RUN，不等待其他系统。
+4. 每个平台入口只运行该平台独有的编译、运行或集成验证，不重复执行共享测试；
+   native 测试须确认实际进入 native 分支。
+5. 共享测试和其他具备条件的测试可继续执行；平台专属证据在相应本地环境具备时补跑，
+   未取得的证据保持未闭环，不以其他平台结果替代。
 
 ### 7.2 门禁职责
 
@@ -422,7 +438,7 @@ Android APK/emulator、WASM Node、Harmony/Android/Windows/Redox cross-check。B
 ### 7.3 新门禁最低规范
 
 - 锚定实现语法/配置结构，而非只 grep 文档注释或单个旧名字（原则 #106）。
-- 输出每个 backend/target 的逐格结果、被测分支数、未运行原因。
+- 输出当前验证涉及的每个 backend/target 的逐格结果、被测分支数、未运行原因；共享结果单独记录一次。
 - 每个门禁编写一次反向注入测试并记录于 `tools/gates_reverse_injection.md`。
 - 门禁退出码明确区分 failure 与 unsupported host；不通过 `|| true`、宽泛 `catch` 或忽略错误伪装绿色。
 - 大矩阵优先生成 cell 清单，脚本每格打印进度并设预算/超时；不将所有 target 放进不可定位的单条命令。
@@ -435,16 +451,16 @@ Android APK/emulator、WASM Node、Harmony/Android/Windows/Redox cross-check。B
 
 1. 定位失败属于源代码、测试错误、环境不可用或矩阵配置错误；用实际输出证明分类。
 2. 修根因并扫描同类 backend/相同 trait method/相似 feature gate，不能只修第一处。
-3. 同一轮先完成该能力族全部相关改动，再运行定点测试；全量验证只在阶段/计划最终出口执行。
+3. 同一轮先完成该能力族全部相关改动，再运行定点测试；当前环境适用的完整验证只在阶段/计划最终出口执行。
 4. 每条修复新增可观察断言；必要时反向注入证明测试能抓住缺陷。
-5. 更新平台矩阵、CI workflow、运行说明与追踪状态；原有 public API 变更遵循兼容/迁移要求。
+5. 更新平台矩阵、本地运行说明与追踪状态；原有 public API 变更遵循兼容/迁移要求。
 
 ### 8.2 Host-limited 和不支持项
 
-- 脚本先检测 runner capability（SDK、target、display、compositor、emulator、device、GPU），缺失时快速输出
+- 脚本先检测本地环境条件（SDK、target、display、compositor、emulator、device、GPU），缺失时快速输出
   `unsupported host`/`SKIP(host-limited)` 和恢复方式。
 - 不允许在运行测试后吞掉初始化错误、自动退回 state test 并照常报告 PASS。
-- CI 环境无法安装或运行的设备用独立 schedule/手动 workflow 记录 owner、复跑命令、结果日期和证据链接。
+- 本地暂不可用的设备记录负责人、缺失条件、复跑命令、结果日期和证据位置；条件具备后本地补跑。
 - “不支持”必须由 feature/capability/文档和负向测试共同确认；“未运行”不等于不支持。
 
 ### 8.3 不允许的验收替代
@@ -485,6 +501,7 @@ Android APK/emulator、WASM Node、Harmony/Android/Windows/Redox cross-check。B
 
 | 平台/backend | target/profile/features | 级别 | 测试/门禁 | 结果 | 未覆盖/host 限制 | 证据日期 |
 |---|---|---|---|---|---|---|
+| 共享（仅一次） | 当前本地配置 | contract/state | | PASS/FAIL/NOT-RUN | | |
 | （逐实际 backend 建行） | | contract/cross/native/simulator/device | | PASS/FAIL/SKIP/NOT-RUN | | |
 
 ### 9.3 变更记录模板
@@ -504,17 +521,18 @@ Android APK/emulator、WASM Node、Harmony/Android/Windows/Redox cross-check。B
 
 ## §10 扫描收敛与后续重启条件
 
-本计划以当前目录结构、CI workflow、平台能力矩阵、事实矩阵和已有测试为基线。
+本计划以当前目录结构、本地测试入口、平台能力矩阵、事实矩阵和已有测试为基线。
 后续执行中遇到以下情况必须重开对应扫描，不得沿用旧矩阵推断：
 
 1. 新增/删除 `Platform` 方法、backend、target、profile 或 OS feature。
 2. 后端从共享状态实现切换为原生调用，或原生实现退化为 stub/default。
 3. 新增 clipboard/IME/accessibility/display/window/GPU/frame/lifecycle 等平台服务。
-4. CI job 改 runner、SDK、仿真器、compositor 或测试入口。
+4. 本地宿主、SDK、仿真器、compositor 或测试入口发生变化。
 5. 矩阵生成器新增/删除列，生成结果与实际 backend 选择不一致。
 6. 平台运行测试出现“意外 state-only pass”、无测试执行、被吞错或重复 flake。
 7. host-limited 阻塞消除（设备/SDK 到位）或原有运行环境不再可用。
 
-**收敛判据**：完成一次“源码/trait 清单 → 生成矩阵 → workflow/job → 脚本实际执行路径”
-交叉核对，所有 supported cell 有相应等级测试，所有 unsupported/host-limited cell 有明确归因，
-且新增/修改门禁通过反向注入。不得以计划条目数量或总测试数代替平台覆盖完整性。
+**收敛判据**：完成一次“源码/trait 清单 → 生成矩阵 → 本地测试入口 → 脚本实际执行路径”
+交叉核对，当前环境已执行的 cell 有相应等级证据，其他 cell 有明确状态和归因，
+且新增/修改门禁通过反向注入。不同平台的未取得证据继续单独跟踪，不阻塞本地其他验证，
+也不得以计划条目数量或总测试数代替平台覆盖完整性。
