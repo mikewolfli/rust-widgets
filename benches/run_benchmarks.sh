@@ -2,13 +2,11 @@
 # Run all benchmarks (BLUE11 R3.7, R9.4)
 # Usage: bash benches/run_benchmarks.sh
 #
-# This script runs all criterion benchmarks with --quick for CI usage.
+# This script runs all registered benchmarks with --quick for CI usage.
 # For full precision benchmarks, omit the --quick flag.
 #
-# Expected output format:
-#   === Running <Name> Benchmark ===
-#   <criterion output with time/throughput measurements>
-#   ---
+# Criterion targets must print a `time:` measurement. The custom wgpu target is
+# checked for a numeric workload row instead.
 #
 # Exit code: 0 if all benchmarks pass, 1 on failure.
 
@@ -51,7 +49,9 @@ run_bench() {
         echo "  ✓ $name benchmark completed successfully"
         return 0
     else
-        echo "  ✗ $name benchmark FAILED (exit code $?)" >&2
+        local status=$?
+        printf '%s\n' "$output" >&2
+        echo "  ✗ $name benchmark FAILED (exit code $status)" >&2
         return 1
     fi
 }
@@ -78,7 +78,33 @@ run_bench_featured() {
         echo "  ✓ $name benchmark completed successfully"
         return 0
     else
-        echo "  ✗ $name benchmark FAILED (exit code $?)" >&2
+        local status=$?
+        printf '%s\n' "$output" >&2
+        echo "  ✗ $name benchmark FAILED (exit code $status)" >&2
+        return 1
+    fi
+}
+
+run_wgpu_bench() {
+    TOTAL=$((TOTAL + 1))
+    echo ""
+    echo "╔═══════════════════════════════════════════════════════╗"
+    printf "║  %-53s ║\n" "Running Wgpu Benchmark..."
+    echo "╚═══════════════════════════════════════════════════════╝"
+    echo ""
+    local output
+    if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench --no-default-features --features gpu --bench wgpu_bench -- --quick 2>&1)"; then
+        printf '%s\n' "$output"
+        if ! grep -Eq '^[[:alpha:]][[:alnum:]_-]*[[:space:]]+[0-9]+x[0-9]+[[:space:]]+[0-9]+([.][0-9]+)?' <<<"$output"; then
+            echo "  ✗ Wgpu benchmark produced no numeric workload measurement" >&2
+            return 1
+        fi
+        echo "  ✓ Wgpu benchmark completed successfully"
+        return 0
+    else
+        local status=$?
+        printf '%s\n' "$output" >&2
+        echo "  ✗ Wgpu benchmark FAILED (exit code $status)" >&2
         return 1
     fi
 }
@@ -110,7 +136,7 @@ run_bench_featured "Tree Index" "tree_index_bench" "desktop" || FAILURES=$((FAIL
 echo "---"
 run_bench_featured "Capability" "capability_bench" "desktop,declarative-view" || FAILURES=$((FAILURES + 1))
 echo "---"
-run_bench_featured "Wgpu" "wgpu_bench" "gpu" || FAILURES=$((FAILURES + 1))
+run_wgpu_bench || FAILURES=$((FAILURES + 1))
 
 echo ""
 echo "═══════════════════════════════════════════════════════════"

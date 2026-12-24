@@ -23,6 +23,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Linux GTK dependencies
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -69,6 +73,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -244,6 +251,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -286,6 +296,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
 
       - name: Install Rust stable with clippy and rustfmt
         uses: dtolnay/rust-toolchain@stable
@@ -626,6 +639,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -662,13 +678,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # The system dependency of the `gtk` crate; `build.rs` names the same
-      # package in its diagnostic for developers.
-      - name: Install GTK 3 development files
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-3-dev xvfb
-          pkg-config --modversion gtk+-3.0
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
+      - name: Install Xvfb
+        run: sudo apt-get install -y -qq --no-install-recommends xvfb
 
       - name: Cargo check (desktop + gtk-native)
         run: cargo check --no-default-features --features "desktop,gtk-native" --all-targets
@@ -728,6 +742,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Set up Linux GTK dependencies
+        if: matrix.profile == 'full'
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Cargo check (${{ matrix.profile }})
         run: cargo check --no-default-features --features "${{ matrix.profile }}"
 
@@ -755,6 +773,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -795,6 +816,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -1038,7 +1063,7 @@ jobs:
       - name: Install weston + dav1d + cage + wl-clipboard
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq weston libdav1d-dev cage wl-clipboard xvfb
+          sudo apt-get install -y -qq --no-install-recommends libgtk-3-dev weston libdav1d-dev cage wl-clipboard xvfb
           weston --version
           cage --version || true
           wl-copy --version || true

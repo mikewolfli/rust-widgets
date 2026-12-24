@@ -15,16 +15,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Install Mesa software Vulkan adapter
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers
+          lavapipe_icd="$(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -iname '*lvp*.json' -print -quit)"
+          if [[ -z "$lavapipe_icd" ]]; then
+            echo "Mesa Lavapipe Vulkan ICD was not installed" >&2
+            exit 1
+          fi
+          echo "Using Lavapipe ICD: $lavapipe_icd"
+          echo "VK_ICD_FILENAMES=$lavapipe_icd" >> "$GITHUB_ENV"
+
       # One runner: `benches/run_benchmarks.sh` executes all nine registered benchmarks.
       # A separate `cargo bench` step here used to run event/layout/signal a second time, and the
       # step name said "all 5" while the script ran nine (N2-04).
       - name: Run benchmark script (all 9 benches)
+        env:
+          WGPU_BACKEND: vulkan
         run: bash benches/run_benchmarks.sh
 
       - name: Upload benchmark summary

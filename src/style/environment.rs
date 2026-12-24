@@ -532,10 +532,14 @@ pub fn refresh_environment() {
     let snapshot = INSTALLED
         .try_with(|slot| match &*slot.borrow() {
             Some(provider) => EnvironmentSnapshot::from_provider(provider.as_ref()),
-            // No host provider: read the platform, which is the crate's own source of device
-            // truth, rather than a fabricated neutral. A device whose backend reports a text
-            // scale therefore gets it even if no host installed anything. The platform read is
-            // behind a generation poll; see `platform_snapshot`.
+            // Unit tests of shared widgets must not inherit accessibility preferences from the
+            // machine running them. Platform-fact tests use `PlatformEnvironment` explicitly.
+            #[cfg(test)]
+            None => EnvironmentSnapshot::from_provider(&DefaultEnvironment),
+            // In production, the platform is the crate's own source of device truth. A device
+            // whose backend reports a text scale gets it even if no host installed anything.
+            // The platform read is behind a generation poll; see `platform_snapshot`.
+            #[cfg(not(test))]
             None => platform_snapshot(crate::compat::Instant::now()),
         })
         .unwrap_or_default();
@@ -656,18 +660,23 @@ fn platform_snapshot(now: crate::compat::Instant) -> EnvironmentSnapshot {
 
 /// The device facts in force for this frame. **The** read point.
 ///
-/// Returns the snapshot [`refresh_environment`] took at the start of the frame, or the neutral
-/// defaults when no frame has run yet (and always, when no provider is installed). A `Copy`
-/// value, so a caller reads it as often as it likes without paying for a virtual call.
+/// Returns the snapshot [`refresh_environment`] took at the start of the frame, or the
+/// host-appropriate default before any frame has run. A `Copy` value, so a caller reads it as often
+/// as it likes without paying for a virtual call.
 pub fn environment() -> EnvironmentSnapshot {
-    SNAPSHOT
-        .try_with(|slot| slot.get())
-        .ok()
-        .flatten()
-        // Before any frame has run there is no cached snapshot, and the honest answer is what the
-        // default provider would say -- the platform's text scale, neutral everywhere else -- not
-        // a fully neutral value that would ignore a backend's reported scale.
-        .unwrap_or_else(|| EnvironmentSnapshot::from_provider(&PlatformEnvironment))
+    SNAPSHOT.try_with(|slot| slot.get()).ok().flatten().unwrap_or_else(|| {
+        // Unit tests of shared widgets must not inherit accessibility preferences from the
+        // machine running them. Platform-fact tests use `PlatformEnvironment` explicitly.
+        #[cfg(test)]
+        {
+            EnvironmentSnapshot::from_provider(&DefaultEnvironment)
+        }
+        // Production uses the platform's own source of device truth, including its text scale.
+        #[cfg(not(test))]
+        {
+            EnvironmentSnapshot::from_provider(&PlatformEnvironment)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -942,6 +951,7 @@ mod tests {
     fn the_default_provider_forwards_the_platform_facts() {
         let provider = PlatformEnvironment;
         let platform = crate::platform::platform_facts();
+        let snapshot = platform_snapshot(crate::compat::Instant::now());
         assert_eq!(provider.locale(), platform.system_locale());
         assert_eq!(provider.high_contrast(), platform.high_contrast().unwrap_or(false));
         assert_eq!(provider.reduce_transparency(), platform.reduce_transparency().unwrap_or(false));
@@ -951,5 +961,13 @@ mod tests {
             platform.reduce_motion() == Some(true)
         );
         assert_eq!(provider.text_direction(), text_direction_for_locale(platform.system_locale()));
+        assert_eq!(snapshot.motion_preference, provider.motion_preference());
+    }
+
+    #[test]
+    fn an_uninstalled_test_environment_uses_neutral_facts() {
+        assert_eq!(environment(), EnvironmentSnapshot::default());
+        refresh_environment();
+        assert_eq!(environment(), EnvironmentSnapshot::default());
     }
 }

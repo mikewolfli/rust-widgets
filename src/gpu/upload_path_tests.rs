@@ -59,6 +59,7 @@ const WARMUP: usize = 10;
 const RING_SLOTS: usize = 4;
 /// The offset alignment a staging ring uses.
 const ALIGNMENT: usize = 256;
+const MAP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One column's result for one size.
 struct Measurement {
@@ -119,14 +120,44 @@ fn destination_buffer(device: &wgpu::Device, size: usize) -> wgpu::Buffer {
     })
 }
 
+/// Maps `buffer` and reports polling, callback, and backend mapping failures separately.
+fn map_buffer(
+    device: &wgpu::Device,
+    buffer: &wgpu::Buffer,
+    mode: wgpu::MapMode,
+    purpose: &str,
+) -> Result<(), String> {
+    let slice = buffer.slice(..);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    slice.map_async(mode, move |result| {
+        let _ = sender.send(result);
+    });
+    if let Err(error) =
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(MAP_TIMEOUT) })
+    {
+        buffer.unmap();
+        return Err(format!("{purpose} mapping did not complete within {MAP_TIMEOUT:?}: {error}"));
+    }
+    let result = match receiver.recv_timeout(MAP_TIMEOUT) {
+        Ok(result) => result,
+        Err(error) => {
+            buffer.unmap();
+            return Err(format!(
+                "{purpose} map callback did not arrive within {MAP_TIMEOUT:?}: {error}"
+            ));
+        }
+    };
+    if let Err(error) = result {
+        buffer.unmap();
+        return Err(format!("{purpose} buffer could not be mapped: {error:?}"));
+    }
+    Ok(())
+}
+
 /// Maps `buffer` for writing and waits for the mapping to complete.
 fn map_for_write(device: &wgpu::Device, buffer: &wgpu::Buffer) {
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Write, |_result: Result<(), wgpu::BufferAsyncError>| {});
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: Some(Duration::from_secs(5)),
-    });
+    map_buffer(device, buffer, wgpu::MapMode::Write, "staging")
+        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// The ring: one host-visible staging buffer per slot, plus the fence that says when a slot may be
@@ -315,11 +346,8 @@ fn read_back(
     encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size as u64);
     let _ = queue.submit(Some(encoder.finish()));
     let slice = staging.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |_result: Result<(), wgpu::BufferAsyncError>| {});
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: Some(Duration::from_secs(10)),
-    });
+    map_buffer(device, &staging, wgpu::MapMode::Read, "readback")
+        .unwrap_or_else(|error| panic!("{error}"));
     let data = slice.get_mapped_range().expect("the readback buffer is mapped").to_vec();
     staging.unmap();
     data

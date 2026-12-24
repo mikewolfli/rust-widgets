@@ -69,11 +69,10 @@ fn chapter_profile_queries_resolve_and_are_consistent() {
 /// therefore failing against correct code — invisibly, because this binary did not compile on
 /// `embedded` (see `designer_autosave.rs`) and no other profile ran it.
 ///
-/// What *is* true on every profile is a property of the build rather than of a family name: `mini`
-/// turns `alloc_frugal` on, which compiles the platform runtime out, so its `supports_surfaces()` is
-/// a stub that answers `false`; every other profile has a backend with the surface table and answers
-/// `true`. Pin that, and the chapter's table stays checkable on whichever profile the test compiles
-/// for.
+/// Surface support depends on the selected target backend, not just the profile. `mini` compiles the
+/// runtime out, `embedded` uses the surface-capable stub, and a Linux profile without GTK or Wayland
+/// has no presenter. Keep these stable expectations pinned here; target-specific backends
+/// assert their own capability in their integration tests.
 #[test]
 fn chapter_supports_surfaces_matches_the_profile() {
     let supported = rust_widgets::supports_surfaces();
@@ -83,12 +82,13 @@ fn chapter_supports_surfaces_matches_the_profile() {
             "`mini` compiles the platform runtime out, so it must report no surface rather than \
              a broken one"
         );
-    } else {
-        assert!(
-            supported,
-            "every profile with a platform backend presents through the surface table, so it must \
-             say so"
-        );
+    } else if cfg!(feature = "embedded") {
+        assert!(supported, "the embedded stub presents through the surface table");
+    } else if cfg!(target_os = "linux")
+        && !cfg!(feature = "gtk-native")
+        && !cfg!(feature = "wayland-native")
+    {
+        assert!(!supported, "a Linux profile without GTK or Wayland has no surface presenter");
     }
 }
 

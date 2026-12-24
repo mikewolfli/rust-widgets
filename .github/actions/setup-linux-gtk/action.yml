@@ -1,0 +1,11 @@
+name: Set up Linux GTK build dependencies
+description: Install GTK 3 headers needed by the desktop profile on Ubuntu runners
+runs:
+  using: composite
+  steps:
+    - name: Install GTK 3 development files
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends libgtk-3-dev
+        pkg-config --modversion gtk+-3.0

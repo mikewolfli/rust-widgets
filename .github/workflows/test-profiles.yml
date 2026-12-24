@@ -87,6 +87,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Linux GTK dependencies
+        uses: ./.github/actions/setup-linux-gtk
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
