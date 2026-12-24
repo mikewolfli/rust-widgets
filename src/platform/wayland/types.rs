@@ -28,8 +28,7 @@
 //! the contract stated in `crate::platform::types`.
 
 use crate::platform::state::BackendState;
-use crate::platform::WidgetTriggerEvent;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -62,10 +61,6 @@ pub(crate) struct WaylandMenuState {
     pub(crate) attached_menu_bar: HashMap<u64, u64>,
     /// Maps parent menu id to child menu item ids.
     pub(crate) menu_children: HashMap<u64, Vec<u64>>,
-    /// FIFO queue for menu trigger events.
-    pub(crate) pending_menu_events: VecDeque<u64>,
-    /// FIFO queue for typed widget trigger events.
-    pub(crate) pending_widget_events: VecDeque<WidgetTriggerEvent>,
 }
 
 impl WaylandMenuState {
@@ -74,10 +69,9 @@ impl WaylandMenuState {
         crate::platform::menu_bookkeeping::purge(
             &mut self.attached_menu_bar,
             &mut self.menu_children,
-            Some(&mut self.pending_menu_events),
+            None,
             widget_id,
         );
-        self.pending_widget_events.retain(|event| event.widget_id != widget_id);
     }
 }
 

@@ -117,8 +117,8 @@ fn start_event_worker(conn: zbus::Connection) -> std::sync::mpsc::SyncSender<A11
 /// `None` for an id whose path would be invalid; the ids are decimal integers, so in practice this
 /// always succeeds, but the caller must not `expect` a value that arrives from a caller-supplied id.
 #[cfg(feature = "linux-a11y")]
-fn object_path_for(id: ObjectId) -> Option<zbus::ObjectPath<'static>> {
-    zbus::ObjectPath::try_from(format!("/org/a11y/atspi/accessible/{id}")).ok()
+fn object_path_for(id: ObjectId) -> Option<zbus::zvariant::ObjectPath<'static>> {
+    zbus::zvariant::ObjectPath::try_from(format!("/org/a11y/atspi/accessible/{id}")).ok()
 }
 
 /// Map an [`A11yRole`] to the AT-SPI `AtspiRole` numeric id.
@@ -253,9 +253,11 @@ impl AtspiAccessible {
     /// `GetParent` — this object's own path, since the bridge exports a flat set of widget objects
     /// rather than a nested tree. A parent that is the root `(unique name, "/")` is what AT-SPI
     /// expects for an object whose parent is the application frame the bridge does not model.
-    fn get_parent(&self) -> (String, zbus::OwnedObjectPath) {
-        let root = zbus::OwnedObjectPath::try_from("/")
-            .unwrap_or_else(|_| zbus::OwnedObjectPath::try_from("/").expect("root object path must be a valid zbus object path"));
+    fn get_parent(&self) -> (String, zbus::zvariant::OwnedObjectPath) {
+        let root = zbus::zvariant::OwnedObjectPath::try_from("/").unwrap_or_else(|_| {
+            zbus::zvariant::OwnedObjectPath::try_from("/")
+                .expect("root object path must be a valid zbus object path")
+        });
         (self.path.clone(), root)
     }
 
@@ -361,15 +363,19 @@ impl LinuxAccessibilityBridge {
         // Try AT_SPI_BUS environment variable first.
         if let Ok(ref bus_addr) = std::env::var("AT_SPI_BUS") {
             log::info!("[Linux AT-SPI] Connecting to a11y bus at AT_SPI_BUS={bus_addr}");
-            let builder = zbus::connection::Builder::address(bus_addr.as_str());
-            match pollster::block_on(builder.build()) {
-                Ok(conn) => {
-                    Self::register_for_events(&conn);
-                    log::info!("[Linux AT-SPI] Connected via AT_SPI_BUS");
-                    return Some(conn);
-                }
+            match zbus::connection::Builder::address(bus_addr.as_str()) {
+                Ok(builder) => match pollster::block_on(builder.build()) {
+                    Ok(conn) => {
+                        Self::register_for_events(&conn);
+                        log::info!("[Linux AT-SPI] Connected via AT_SPI_BUS");
+                        return Some(conn);
+                    }
+                    Err(e) => {
+                        log::warn!("[Linux AT-SPI] AT_SPI_BUS connection failed: {e}");
+                    }
+                },
                 Err(e) => {
-                    log::warn!("[Linux AT-SPI] AT_SPI_BUS connection failed: {e}");
+                    log::warn!("[Linux AT-SPI] AT_SPI_BUS address is invalid: {e}");
                 }
             }
         }
@@ -505,7 +511,7 @@ impl LinuxAccessibilityBridge {
         // accessibility event (focus/selection/text changes) and allocated a proxy each time.
         // The connection carries the destination/path/interface, so no proxy is needed.
         // The any_data variant — we send an empty string for simplicity.
-        let any_data = zbus::Variant::new("");
+        let any_data = zbus::zvariant::Value::new("");
         let event = (event_type, &source_path, detail1, detail2, any_data);
 
         match pollster::block_on(conn.call_method(

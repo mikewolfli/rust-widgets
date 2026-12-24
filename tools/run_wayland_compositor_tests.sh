@@ -255,13 +255,21 @@ export WAYLAND_DISPLAY="$WESTON_SOCKET"
 
 # Positive path: the compositor is reachable, so the backend must bind it.
 rw_run_bounded "${RW_GATE_TIMEOUT:-900}" cargo test --lib --features "$WESTON_FEATURES" platform::wayland -- --nocapture
+rw_run_bounded "${RW_GATE_TIMEOUT:-900}" cargo test --lib --features "$WESTON_FEATURES" \
+  platform::runtime::selection_tests::create_native_platform_constructs_the_backend_selected_by_target \
+  -- --nocapture
 
 echo
 # Negative control: with no compositor the backend must degrade to state-only.
-# Clear the display variable so the fallback branch is genuinely exercised.
+# Clear both Wayland indicators so the fallback branch is genuinely exercised.
 echo "[5b/5] Negative control (no compositor → state-only fallback)"
-rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env -u WAYLAND_DISPLAY cargo test --lib --features "$WESTON_FEATURES" \
+rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE \
+  cargo test --lib --features "$WESTON_FEATURES" \
   platform::wayland::tests::native_session_stays_empty_without_compositor -- --nocapture
+rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE \
+  cargo test --lib --features "$WESTON_FEATURES" \
+  platform::runtime::selection_tests::create_native_platform_constructs_the_backend_selected_by_target \
+  -- --nocapture
 
 echo
 echo "✅ Wayland backend verified against a real compositor (pid $WESTON_PID)"

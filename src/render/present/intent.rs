@@ -69,8 +69,8 @@ impl FramePresentation {
 
 thread_local! {
     /// Window id -> the intent the host asked for and the backend accepted.
-    static INTENTS: RefCell<HashMap<ObjectId, FramePresentation>> =
-        RefCell::new(HashMap::new());
+    #[cfg_attr(alloc_frugal, allow(clippy::missing_const_for_thread_local))]
+    static INTENTS: RefCell<HashMap<ObjectId, FramePresentation>> = RefCell::new(HashMap::new());
 }
 
 /// Records `intent` for `window`.

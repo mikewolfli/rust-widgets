@@ -1407,20 +1407,13 @@ mod tests {
             crate::wgpu_backend::WgpuDrawCommand::DrawTextCoverage { .. }
         ));
         let (expected, actual) = run(&[text]);
-        let mut differing = 0usize;
-        for (index, (left, right)) in expected.iter().zip(&actual).enumerate() {
-            if left != right {
-                differing += 1;
-                assert!(
-                    left.abs_diff(*right) <= 1,
-                    "DrawText byte {index} differs by more than one LSB: {left} vs {right}"
-                );
-            }
-        }
-        assert!(
-            differing <= 1,
-            "the text composite may differ by at most one byte; got {differing}"
-        );
+        let worst = expected
+            .iter()
+            .zip(&actual)
+            .map(|(left, right)| left.abs_diff(*right))
+            .max()
+            .expect("the rendered framebuffer must contain bytes");
+        assert!(worst <= 1, "the text composite may differ by at most one LSB; got {worst}");
 
         // Decorated text: the glyph run plus the reference's rules, expanded into lines. Every
         // byte must still be within the text composite's one-LSB bound.

@@ -12,8 +12,34 @@
 //   video-codecs  → libavcodec-dev, ... (Linux), brew ffmpeg (macOS), vcpkg (Windows)
 
 fn main() {
+    validate_device_profiles();
+    validate_target_backend_feature_combinations();
     declare_cfg_aliases();
     check_system_dependencies();
+}
+
+fn validate_device_profiles() {
+    let enabled_profiles = ["desktop", "tablet", "mobile", "mini", "embedded"]
+        .into_iter()
+        .filter(|profile| feature_enabled(profile))
+        .collect::<Vec<_>>();
+
+    if enabled_profiles.len() > 1 {
+        panic!(
+            "device profiles are mutually exclusive; enable at most one, got: {}",
+            enabled_profiles.join(", ")
+        );
+    }
+}
+
+fn validate_target_backend_feature_combinations() {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "android" && feature_enabled("harmony") {
+        panic!(
+            "the harmony preview backend cannot be combined with Android targets; \
+             build Android without the harmony feature"
+        );
+    }
 }
 
 /// Declares derived cfgs so gating conditions cannot drift apart.

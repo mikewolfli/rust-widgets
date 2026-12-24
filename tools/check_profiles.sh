@@ -64,6 +64,44 @@ run_test_case() {
   echo "  - ✅ $title"
 }
 
+echo "[feature guard] reject every pair of mutually exclusive device profiles"
+PROFILE_CONFLICT_FAILURES=0
+check_profile_conflict() {
+  local features="$1"
+  local expected_profiles="${features//,/, }"
+  local output_file
+  local status=0
+  output_file="$(mktemp)"
+  if rw_cargo_cached "$PROFILE_TIMEOUT" check --no-default-features --features "$features" \
+    >"$output_file" 2>&1; then
+    status=0
+  else
+    status=$?
+  fi
+
+  if [ "$status" -eq 0 ] \
+    || ! grep -Fq "device profiles are mutually exclusive" "$output_file" \
+    || ! grep -Fq "got: $expected_profiles" "$output_file"; then
+    cat "$output_file"
+    echo "  - ❌ expected a clear mutual-exclusion error for $features" >&2
+    PROFILE_CONFLICT_FAILURES=$((PROFILE_CONFLICT_FAILURES + 1))
+  else
+    echo "  - ✅ $features rejected with the explicit profile error"
+  fi
+  rm -f "$output_file"
+}
+
+DEVICE_PROFILES=(desktop tablet mobile mini embedded)
+for ((i = 0; i < ${#DEVICE_PROFILES[@]}; i++)); do
+  for ((j = i + 1; j < ${#DEVICE_PROFILES[@]}; j++)); do
+    check_profile_conflict "${DEVICE_PROFILES[$i]},${DEVICE_PROFILES[$j]}"
+  done
+done
+if [ "$PROFILE_CONFLICT_FAILURES" -ne 0 ]; then
+  echo "❌ $PROFILE_CONFLICT_FAILURES invalid profile combination(s) were not rejected clearly" >&2
+  exit 1
+fi
+
 echo "[1/9] cargo check (default)"
 rw_cargo_cached "$PROFILE_TIMEOUT" check
 
@@ -295,8 +333,8 @@ if rustc --print target-list 2>/dev/null | grep -qx 'x86_64-pc-windows-msvc' \
   if ! have_c_for_windows_target || ! require_windows_linker; then
     echo "[6b/9] SKIPPED: unsupported host -- the x86_64-pc-windows-msvc target"
     echo "   is installed but this host cannot compile C for it. Not a defect in the"
-    echo "   code under test. (The four steps draw no C dependency today -- `audio` is"
-    echo "   the only feature that pulls `minimp3_fixed` -- so this SKIP is the"
+    echo '   code under test. (The four steps draw no C dependency today -- `audio` is'
+    echo '   the only feature that pulls `minimp3_fixed` -- so this SKIP is the'
     echo "   conservative choice, not a necessary one.) To run this step off Windows,"
     echo "   fetch the CRT and SDK:"
     echo "       cargo install xwin"

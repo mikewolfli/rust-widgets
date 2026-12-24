@@ -32,6 +32,28 @@
 > `src/control_backend/custom/` 都有专用 `create_*` 实现（非委托）。🔶 仅用于
 > *原语路径*静默替换为其它原语的真实降级情形。
 
+## Backend mapping and scope
+
+The matrix columns describe the shared widget-rendering strategy, not native runtime verification. These legacy column names map to the concrete backend inventory as follows:
+
+| Concrete backend or surface | Matrix column |
+| --- | --- |
+| Windows | Windows |
+| macOS Cocoa | macOS |
+| macOS objc2 | macOS |
+| LinuxPlatform (GTK/X11 when gtk-native; state backend otherwise) | Linux/X11 |
+| Wayland | Wayland |
+| Android | Mobile |
+| iOS/UIKit | Mobile |
+| Harmony | Harmony |
+| Stub/Portable | Embedded/Stub |
+| WASM | Not represented |
+| Redox | Not represented |
+| Mobile extension | Not represented |
+| C ABI typed constructors | C |
+
+`macOS Cocoa` and `macOS objc2` remain separate backends despite sharing the `macOS` widget-rendering column. `GTK/X11` and `Wayland` are separate backends. `WASM`, `Redox`, and the mobile extension have no dedicated column here; this matrix makes no platform runtime claim for them. Build, native, simulator, and device evidence is tracked separately.
+
 ## Matrix
 
 | Widget | Windows | Linux/X11 | macOS | Wayland | Mobile | Harmony | Embedded/Stub | C |

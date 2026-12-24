@@ -251,10 +251,17 @@ fn create_native_platform() -> Box<dyn Platform> {
     Box::new(crate::platform::redox::OrbitalPlatform::new())
 }
 
-/// WASM backend — used on `wasm32` targets when the `wasm` feature is enabled.
-/// On wasm32 the event loop is driven by `request_animation_frame`; elsewhere
-/// the same backend uses a polling fallback (used for development/testing).
-#[cfg(all(not(alloc_frugal), not(embedded_surface), feature = "wasm", target_arch = "wasm32"))]
+/// WASM backend — used on `wasm32` targets when the `wasm` feature is enabled and Harmony preview
+/// is not overriding the runtime selection. On wasm32 the event loop is driven by
+/// `request_animation_frame`; elsewhere the same backend uses a polling fallback
+/// (used for development/testing).
+#[cfg(all(
+    not(alloc_frugal),
+    not(embedded_surface),
+    feature = "wasm",
+    target_arch = "wasm32",
+    not(feature = "harmony")
+))]
 fn create_native_platform() -> Box<dyn Platform> {
     Box::new(crate::platform::wasm::WasmPlatform::default())
 }
@@ -797,5 +804,127 @@ pub fn mobile_attach_to_native_view(native_handle: usize) -> bool {
     {
         let _ = native_handle;
         false
+    }
+}
+
+#[cfg(all(test, not(alloc_frugal)))]
+mod selection_tests {
+    use super::*;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    fn assert_backend_type<T: 'static>(platform: &dyn Platform) {
+        assert!(
+            platform.as_any().downcast_ref::<T>().is_some(),
+            "runtime selected unexpected backend type: {}",
+            platform.backend_name()
+        );
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn create_native_platform_constructs_the_backend_selected_by_target() {
+        let platform = create_native_platform();
+
+        #[cfg(embedded_surface)]
+        {
+            assert_backend_type::<crate::platform::stub::StubPlatform>(&*platform);
+            assert_eq!(platform.backend_name(), "embedded-runtime-stub");
+        }
+
+        #[cfg(all(not(embedded_surface), target_os = "windows", not(feature = "harmony")))]
+        assert_backend_type::<WindowsPlatform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_os = "macos",
+            feature = "macos",
+            not(feature = "harmony")
+        ))]
+        assert_backend_type::<crate::platform::macos_objc2::MacOSObjc2Platform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_os = "macos",
+            not(feature = "macos"),
+            feature = "cocoa-legacy",
+            not(feature = "harmony")
+        ))]
+        assert_backend_type::<crate::platform::macos::MacOSPlatform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_os = "macos",
+            not(any(feature = "macos", feature = "cocoa-legacy")),
+            not(feature = "harmony")
+        ))]
+        {
+            assert_backend_type::<crate::platform::stub::StubPlatform>(&*platform);
+            assert_eq!(platform.backend_name(), "macos-fallback-stub");
+        }
+
+        #[cfg(all(
+            not(embedded_surface),
+            unix_desktop,
+            not(target_env = "ohos"),
+            feature = "wayland-native",
+            not(feature = "harmony")
+        ))]
+        if is_wayland_session() {
+            assert_backend_type::<WaylandPlatform>(&*platform);
+        } else {
+            assert_backend_type::<LinuxPlatform>(&*platform);
+        }
+
+        #[cfg(all(
+            not(embedded_surface),
+            unix_desktop,
+            not(target_env = "ohos"),
+            not(feature = "wayland-native"),
+            not(feature = "harmony")
+        ))]
+        assert_backend_type::<LinuxPlatform>(&*platform);
+
+        #[cfg(all(not(embedded_surface), target_os = "android", not(feature = "harmony")))]
+        assert_backend_type::<AndroidPlatform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            any(target_env = "ohos", feature = "harmony"),
+            not(target_os = "android")
+        ))]
+        assert_backend_type::<HarmonyPlatform>(&*platform);
+
+        #[cfg(all(not(embedded_surface), apple_uikit, not(feature = "harmony")))]
+        assert_backend_type::<IosMobilePlatform>(&*platform);
+
+        #[cfg(all(not(embedded_surface), target_os = "redox", not(feature = "harmony")))]
+        assert_backend_type::<crate::platform::redox::OrbitalPlatform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_arch = "wasm32",
+            feature = "wasm",
+            not(feature = "harmony")
+        ))]
+        assert_backend_type::<crate::platform::wasm::WasmPlatform>(&*platform);
+
+        #[cfg(all(
+            not(embedded_surface),
+            not(all(feature = "wasm", target_arch = "wasm32")),
+            not(target_os = "android"),
+            not(any(target_env = "ohos", feature = "harmony")),
+            not(any(
+                target_os = "windows",
+                target_os = "macos",
+                unix_desktop,
+                apple_uikit,
+                target_os = "redox"
+            ))
+        ))]
+        {
+            assert_backend_type::<crate::platform::stub::StubPlatform>(&*platform);
+            assert_eq!(platform.backend_name(), "unknown-runtime-stub");
+        }
     }
 }

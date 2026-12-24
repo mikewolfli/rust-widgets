@@ -488,8 +488,8 @@ impl Platform for WaylandPlatform {
     /// Release every registry entry the backend holds for `widget_id`.
     ///
     /// Beyond the authoritative `BackendState` record, the Wayland backend keeps
-    /// per-widget entries in the menu bookkeeping (`menus`: the attachment map,
-    /// the menu tree and the queued triggers). All must be purged, otherwise a UI
+    /// per-widget entries in the menu bookkeeping (`menus`: the attachment map
+    /// and the menu tree). All must be purged, otherwise a UI
     /// rebuilt in a create/destroy loop would leak one entry per discarded widget.
     /// Every lock is scoped to its own statement so no two guards are ever held at
     /// the same time.
@@ -636,12 +636,7 @@ impl Platform for WaylandPlatform {
     }
 
     fn poll_menu_triggered(&self) -> Option<ObjectId> {
-        if let Ok(mut menus) = self.menus.lock() {
-            menus.pending_menu_events.pop_front()
-        } else {
-            log::error!("[wayland] poll_menu_triggered: mutex poisoned");
-            None
-        }
+        self.state.pop_menu_event()
     }
 
     fn inject_menu_trigger(&self, menu_item_id: ObjectId) -> bool {
@@ -649,13 +644,7 @@ impl Platform for WaylandPlatform {
         if !matches!(self.state.kind_of(menu_item_id), Some(WaylandHandleKind::MenuItem)) {
             return false;
         }
-        if let Ok(mut menus) = self.menus.lock() {
-            menus.pending_menu_events.push_back(menu_item_id);
-            true
-        } else {
-            log::error!("[wayland] inject_menu_trigger: mutex poisoned");
-            false
-        }
+        self.state.inject_menu_trigger(menu_item_id)
     }
 
     // -----------------------------------------------------------------------
@@ -663,34 +652,15 @@ impl Platform for WaylandPlatform {
     // -----------------------------------------------------------------------
 
     fn poll_widget_triggered(&self) -> Option<ObjectId> {
-        if let Ok(mut menus) = self.menus.lock() {
-            menus.pending_widget_events.pop_front().map(|e| e.widget_id)
-        } else {
-            log::error!("[wayland] poll_widget_triggered: mutex poisoned");
-            None
-        }
+        self.poll_widget_trigger_event().map(|event| event.widget_id)
     }
 
     fn poll_widget_trigger_event(&self) -> Option<WidgetTriggerEvent> {
-        if let Ok(mut menus) = self.menus.lock() {
-            menus.pending_widget_events.pop_front()
-        } else {
-            log::error!("[wayland] poll_widget_trigger_event: mutex poisoned");
-            None
-        }
+        self.state.pop_widget_event()
     }
 
     fn inject_widget_trigger_event(&self, widget_id: ObjectId, kind: WidgetTriggerKind) -> bool {
-        if !self.state.contains_widget(widget_id) {
-            return false;
-        }
-        if let Ok(mut menus) = self.menus.lock() {
-            menus.pending_widget_events.push_back(WidgetTriggerEvent { widget_id, kind });
-            true
-        } else {
-            log::error!("[wayland] inject_widget_trigger_event: mutex poisoned");
-            false
-        }
+        self.state.inject_widget_trigger_event(widget_id, kind)
     }
 
     /// The window's current client size, as last reported by the host.

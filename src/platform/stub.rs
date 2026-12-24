@@ -283,11 +283,7 @@ impl Platform for StubPlatform {
     /// owns no menu primitive. An unknown id is refused so the queue cannot be
     /// polluted with orphan events.
     fn inject_menu_trigger(&self, menu_item_id: ObjectId) -> bool {
-        if !self.state.contains_widget(menu_item_id) {
-            return false;
-        }
-        self.state.push_menu_event(menu_item_id);
-        true
+        self.state.inject_menu_trigger(menu_item_id)
     }
 
     fn poll_widget_triggered(&self) -> Option<ObjectId> {
@@ -308,12 +304,7 @@ impl Platform for StubPlatform {
     }
 
     fn inject_widget_trigger_event(&self, widget_id: ObjectId, kind: WidgetTriggerKind) -> bool {
-        // Accept only known widget ids to keep queue semantics deterministic.
-        if !self.state.contains_widget(widget_id) {
-            return false;
-        }
-        self.state.push_widget_event(WidgetTriggerEvent { widget_id, kind });
-        true
+        self.state.inject_widget_trigger_event(widget_id, kind)
     }
 
     /// The window's current client size, as last reported by the host.

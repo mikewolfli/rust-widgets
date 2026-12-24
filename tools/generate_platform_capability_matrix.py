@@ -73,6 +73,22 @@ PLATFORMS = [
     "Embedded/Stub",
 ]
 
+BACKEND_COLUMN_MAPPING = [
+    ("Windows", "Windows"),
+    ("macOS Cocoa", "macOS"),
+    ("macOS objc2", "macOS"),
+    ("LinuxPlatform (GTK/X11 when gtk-native; state backend otherwise)", "Linux/X11"),
+    ("Wayland", "Wayland"),
+    ("Android", "Mobile"),
+    ("iOS/UIKit", "Mobile"),
+    ("Harmony", "Harmony"),
+    ("Stub/Portable", "Embedded/Stub"),
+    ("WASM", "Not represented"),
+    ("Redox", "Not represented"),
+    ("Mobile extension", "Not represented"),
+    ("C ABI typed constructors", "C"),
+]
+
 # ---------------------------------------------------------------------------
 # Widget capability definitions
 # Structure: widget_name -> (display_name, [level_win, level_x11, level_mac, level_wayland, level_mobile, level_harmony, level_embedded])
@@ -705,6 +721,25 @@ def generate_matrix() -> str:
     lines.append("## Symbol semantics（符号语义）")
     lines.append("")
     lines.extend(SYMBOL_SEMANTICS.strip().splitlines())
+    lines.append("")
+    lines.append("## Backend mapping and scope")
+    lines.append("")
+    lines.append(
+        "The matrix columns describe the shared widget-rendering strategy, not native runtime "
+        "verification. These legacy column names map to the concrete backend inventory as follows:"
+    )
+    lines.append("")
+    lines.append("| Concrete backend or surface | Matrix column |")
+    lines.append("| --- | --- |")
+    for backend, column in BACKEND_COLUMN_MAPPING:
+        lines.append(f"| {backend} | {column} |")
+    lines.append("")
+    lines.append(
+        "`macOS Cocoa` and `macOS objc2` remain separate backends despite sharing the `macOS` "
+        "widget-rendering column. `GTK/X11` and `Wayland` are separate backends. `WASM`, `Redox`, "
+        "and the mobile extension have no dedicated column here; this matrix makes no platform "
+        "runtime claim for them. Build, native, simulator, and device evidence is tracked separately."
+    )
     lines.append("")
     lines.append("## Matrix")
     lines.append("")

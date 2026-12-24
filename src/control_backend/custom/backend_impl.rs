@@ -81,7 +81,11 @@ impl CustomPaintControlBackend {
     ///
     /// Returns `0` when the name is unknown, when the parent is not a live
     /// container, or when the factory produced no widget.
-    #[cfg(not(alloc_frugal))]
+    ///
+    /// Full constructor support is gated on `full_widgets`. Non-full, non-embedded
+    /// profiles keep the explicit zero-return fallback because some typed creation
+    /// methods still delegate through this helper.
+    #[cfg(all(not(alloc_frugal), not(embedded_surface)))]
     pub(crate) fn mount_named_widget(
         &self,
         name: &str,
@@ -152,11 +156,11 @@ impl CustomPaintControlBackend {
     ///
     /// # Why this is one function
     ///
-    /// Both entry points — a caller naming a kind ([`mount_named_widget`](Self::mount_named_widget))
-    /// and a caller handing over a box it built itself
-    /// ([`mount_widget_box`](ControlBackend::mount_widget_box), which is what the JSON layout
-    /// loader uses) — must end up with the same mounted control. Splitting the bookkeeping in two
-    /// is how the loader's path came to register nothing while this path registered everything.
+    /// When the full constructor registry is present, name-based creation and callers handing over
+    /// a box they built themselves ([`mount_widget_box`](ControlBackend::mount_widget_box), which
+    /// is what the JSON layout loader uses) must end up with the same mounted control. Splitting
+    /// the bookkeeping in two is how the loader's path came to register nothing while this path
+    /// registered everything.
     ///
     /// `declared_id` is the id the caller wants the widget known by, or `0` to have one
     /// assigned. It is *reserved* rather than merely written down: the runtime must hand out

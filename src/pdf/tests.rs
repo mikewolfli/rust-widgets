@@ -138,7 +138,10 @@ fn reader_rejects_data_that_is_not_a_pdf() {
     // reporting success for a file that is not a PDF at all (W6-10).
     let reader = PdfReader::new();
     for data in [&b"\xFF\xD8\xFF\xE0JPEG payload"[..], &b""[..], &b"not a document"[..]] {
-        let error = reader.load_from_bytes(data).expect_err("must not load as a document");
+        let error = match reader.load_from_bytes(data) {
+            Err(error) => error,
+            Ok(_) => panic!("must not load as a document"),
+        };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
     // The legacy fixture format is still accepted.

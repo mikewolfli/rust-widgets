@@ -164,6 +164,17 @@ fn state_backend_linux_subsystems_still_forward() {
 #[test]
 fn gtk_native_backend_lifecycle() {
     if !ensure_gtk() {
+        let reason = if gtk::is_initialized() {
+            "GTK was initialized on another thread"
+        } else {
+            "no usable GTK display"
+        };
+        assert!(
+            std::env::var_os("RW_REQUIRE_GTK_NATIVE").is_none(),
+            "native GTK was required, but initialization failed: {reason}"
+        );
+        eprintln!("SKIP(host-limited): gtk_native_backend_lifecycle ({reason})");
+
         // Honest fallback: GTK is not usable from this thread (no display, or the
         // toolkit already belongs to another thread). The backend still reports the
         // build it was compiled for — `backend_name()` is a compile-time fact, not a
@@ -190,6 +201,7 @@ fn gtk_native_backend_lifecycle() {
         return;
     }
 
+    eprintln!("RUN: gtk_native_backend_lifecycle (native GTK)");
     let backend = LinuxPlatform::new();
     backend.init();
     assert_eq!(backend.backend_name(), "gtk");

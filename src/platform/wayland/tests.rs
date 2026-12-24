@@ -368,10 +368,12 @@ fn menu_system() {
     // Inject and poll menu trigger.
     assert!(backend.inject_menu_trigger(open_item), "Should inject menu trigger");
     assert_eq!(backend.poll_menu_triggered(), Some(open_item), "Should poll open item");
+    assert_eq!(backend.poll_menu_triggered(), None, "A menu trigger is delivered exactly once");
 
     // Second trigger.
     assert!(backend.inject_menu_trigger(quit_item), "Should inject quit trigger");
     assert_eq!(backend.poll_menu_triggered(), Some(quit_item), "Should poll quit item");
+    assert_eq!(backend.poll_menu_triggered(), None, "The menu queue must be drained");
 }
 
 #[test]
@@ -388,11 +390,15 @@ fn widget_trigger_events() {
         "Should inject click event"
     );
 
-    let event = backend.poll_widget_trigger_event();
-    assert!(event.is_some(), "Should poll trigger event");
-    assert_eq!(event.unwrap().widget_id, window);
-    assert_eq!(event.unwrap().kind, WidgetTriggerKind::Clicked, "Should match Clicked kind");
+    let event = backend.poll_widget_trigger_event().expect("Should poll trigger event");
+    assert_eq!(event.widget_id, window);
+    assert_eq!(event.kind, WidgetTriggerKind::Clicked, "Should match Clicked kind");
+    assert_eq!(backend.poll_widget_trigger_event(), None, "A typed trigger is delivered once");
     assert_eq!(backend.poll_widget_triggered(), None, "The queue must be drained");
+
+    assert!(backend.inject_widget_trigger_event(window, WidgetTriggerKind::Clicked));
+    assert!(backend.destroy_widget(window));
+    assert_eq!(backend.poll_widget_trigger_event(), None, "Destroy clears pending triggers");
 }
 
 #[test]

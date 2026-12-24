@@ -667,11 +667,9 @@ jobs:
       - name: Install GTK 3 development files
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-3-dev
+          sudo apt-get install -y -qq libgtk-3-dev xvfb
           pkg-config --modversion gtk+-3.0
 
-      # A display is present on the runner, and the backend's own tests assert the
-      # GDK clipboard round-trip when GTK initializes, so the suite runs as-is.
       - name: Cargo check (desktop + gtk-native)
         run: cargo check --no-default-features --features "desktop,gtk-native" --all-targets
 
@@ -679,6 +677,19 @@ jobs:
         run: >-
           cargo clippy --no-default-features --features "desktop,gtk-native"
           --all-targets -- -D warnings
+
+      # The ordinary suite can legitimately fall back to state-only without a display.
+      # This isolated probe supplies Xvfb and makes that fallback a hard failure, so green
+      # CI proves the GTK branch initialized and executed rather than merely compiling.
+      - name: GTK native branch (three isolated runs)
+        run: |
+          for run in 1 2 3; do
+            echo "--- native GTK run $run ---"
+            xvfb-run -a env RW_REQUIRE_GTK_NATIVE=1 cargo test \
+              --no-default-features --features "desktop,gtk-native" --lib \
+              platform::linux::tests::gtk_native_backend_lifecycle -- \
+              --nocapture --test-threads=1
+          done
 
       - name: Cargo test (desktop + gtk-native)
         run: cargo test --no-default-features --features "desktop,gtk-native" -q

@@ -343,7 +343,7 @@ def check_every_backend_is_listed() -> list[str]:
 
 def inject() -> int:
     """Break one flag and require the gate to notice."""
-    name, path_str = "wayland", "src/platform/wayland/platform_impl.rs"
+    name, path_str = "wasm", "src/platform/wasm/platform_impl.rs"
     path = pathlib.Path(path_str)
     original = path.read_text(encoding="utf-8")
     broken = original.replace("            ime: false,", "            ime: true,", 1)

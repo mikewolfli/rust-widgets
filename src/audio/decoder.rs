@@ -302,12 +302,11 @@ fn decode_mp3(data: &[u8]) -> Result<AudioBuffer, String> {
 /// Symphonia handles all bitstream parsing, entropy decoding, and synthesis.
 #[cfg(feature = "symphonia-codecs")]
 fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer, String> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+    use symphonia::core::codecs::audio::{AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
+    use symphonia::core::formats::probe::Hint;
     use symphonia::core::formats::FormatOptions;
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
 
     // Copy data to owned Vec to satisfy 'static lifetime for MediaSourceStream
     let owned_data = data.to_vec();
@@ -327,21 +326,22 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
         hint.with_extension("aac");
     }
 
-    let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &format_opts, &metadata_opts)
+    let mut format_reader = symphonia::default::get_probe()
+        .probe(&hint, mss, format_opts, metadata_opts)
         .map_err(|e| {
-        format!(
-            "symphonia could not probe the stream container (unsupported or corrupt format): {e:?}"
-        )
-    })?;
-
-    let mut format_reader = probed.format;
+            format!(
+                "symphonia could not probe the stream container (unsupported or corrupt format): {e:?}"
+            )
+        })?;
 
     // Find the primary audio track (non-null codec)
-    let track = format_reader
+    let (track_id, codec_params) = format_reader
         .tracks()
         .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .find_map(|track| {
+            let codec_params = track.codec_params.as_ref()?.audio()?;
+            (codec_params.codec != CODEC_ID_NULL_AUDIO).then(|| (track.id, codec_params.clone()))
+        })
         .ok_or_else(|| {
             format!(
                 "the stream has no decodable audio track: symphonia found {} track(s), none with \
@@ -350,15 +350,13 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
             )
         })?;
 
-    let codec_params = track.codec_params.clone();
-    let track_id = track.id;
-
     let sample_rate = codec_params.sample_rate.unwrap_or(44100);
-    let channels = codec_params.channels.map(|c| c.count() as u8).unwrap_or(2);
+    let channels = codec_params.channels.as_ref().map(|c| c.count() as u8).unwrap_or(2);
 
-    let decode_opts = DecoderOptions::default();
-    let mut decoder =
-        symphonia::default::get_codecs().make(&codec_params, &decode_opts).map_err(|e| {
+    let decode_opts = AudioDecoderOptions::default();
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&codec_params, &decode_opts)
+        .map_err(|e| {
             format!(
                 "symphonia could not build a decoder for codec {codec:?}: {e:?} (the codec may \
                  require a different `symphonia-*` feature)",
@@ -379,7 +377,8 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
     // short read.
     loop {
         let packet = match format_reader.next_packet() {
-            Ok(packet) => packet,
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(error) => match classify_symphonia_error(&error) {
                 // A clean end of stream is not an error; stop normally.
                 RecoverableError::EndOfStream => break,
@@ -394,7 +393,7 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
             },
         };
 
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
 
@@ -417,15 +416,11 @@ fn decode_with_symphonia(data: &[u8], format: AudioFormat) -> Result<AudioBuffer
             },
         };
 
-        // Convert decoded audio to interleaved F32 samples
-        let spec = *decoded.spec();
         let num_frames = decoded.frames() as usize;
         if num_frames == 0 {
             continue;
         }
-        let mut sample_buf = SampleBuffer::<f32>::new(num_frames as u64, spec);
-        sample_buf.copy_interleaved_ref(decoded);
-        all_samples.extend_from_slice(sample_buf.samples());
+        decoded.copy_to_vec_interleaved(&mut all_samples);
     }
 
     if all_samples.is_empty() {
@@ -585,7 +580,7 @@ fn decode_aac(data: &[u8]) -> Result<AudioBuffer, String> {
 ///
 /// # Why this is an honest refusal rather than a decode attempt
 ///
-/// Opus is recognized by [`detect_audio_format`], but the `symphonia` 0.5 release this crate
+/// Opus is recognized by [`detect_audio_format`], but the `symphonia` 0.6 release this crate
 /// pins ships **no Opus decoder** (its feature list has no `opus` and no opus codec crate), and
 /// this crate's codec set is limited to what it can really decode — see the `symphonia-codecs`
 /// notes in `Cargo.toml`. Handing the stream to symphonia would surface a probe/decoder error
@@ -593,7 +588,7 @@ fn decode_aac(data: &[u8]) -> Result<AudioBuffer, String> {
 /// Vorbis or FLAC, or decode in the host and pass PCM samples.
 fn decode_opus(_data: &[u8]) -> Result<AudioBuffer, String> {
     Err("Opus audio is recognized but cannot be decoded by this build: the pinned `symphonia` \
-         0.5 release ships no Opus decoder. Convert the stream to Vorbis or FLAC, or decode it \
+         0.6 release ships no Opus decoder. Convert the stream to Vorbis or FLAC, or decode it \
          in the host and pass PCM samples."
         .to_string())
 }

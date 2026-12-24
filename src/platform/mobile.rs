@@ -320,8 +320,7 @@ impl Platform for AndroidMobilePlatform {
         if !matches!(self.kind_of(menu_item_id), Some(MobileHandleKind::MenuItem)) {
             return false;
         }
-        self.state.push_menu_event(menu_item_id);
-        true
+        self.state.inject_menu_trigger(menu_item_id)
     }
     fn poll_widget_triggered(&self) -> Option<ObjectId> {
         self.poll_widget_trigger_event().map(|event| event.widget_id)
@@ -334,11 +333,7 @@ impl Platform for AndroidMobilePlatform {
         self.state.pop_widget_event_for(widget_id)
     }
     fn inject_widget_trigger_event(&self, widget_id: ObjectId, kind: WidgetTriggerKind) -> bool {
-        if !self.state.contains_widget(widget_id) {
-            return false;
-        }
-        self.state.push_widget_event(WidgetTriggerEvent { widget_id, kind });
-        true
+        self.state.inject_widget_trigger_event(widget_id, kind)
     }
 
     /// Mounts a library-painted widget onto a surface this host will present.

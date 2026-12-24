@@ -135,6 +135,7 @@ crate-type = ["lib", "cdylib"]
 #   1. Device Profile (pick ONE)
 #   2. OS Backend    (pick ONE or auto)
 #   3. Capability    (arbitrary composition)
+# build.rs rejects configurations that enable more than one device profile.
 # ═══════════════════════════════════════════════════════════════════════
 
 [features]
@@ -441,6 +442,8 @@ android = ["dep:jni"]
 # `serde`/`dep:serde` pattern.
 jni = ["dep:jni"]
 wasm = ["dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:js-sys", "serde"]
+# The Harmony preview backend may be used on non-Android targets. Android selects
+# a separate runtime backend, so `build.rs` rejects enabling this with an Android target.
 harmony = []
 # The ArkUI **XComponent** bridge for the HarmonyOS backend: binds
 # `OH_NativeXComponent` so the library gets a real surface plus touch/mouse/key/focus
@@ -974,6 +977,8 @@ symphonia = { version = "0.6", default-features = false, features = [
     "vorbis",
     "aac",
     "ogg",
+    "pcm",
+    "wav",
 ], optional = true }
 
 

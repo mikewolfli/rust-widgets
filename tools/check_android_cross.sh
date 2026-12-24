@@ -26,6 +26,11 @@
 # or a pointer width shows up on the ABIs that are *not* the primary one, and checking only arm64
 # would have left the `i8`/`u8` split undiscovered on the other three.
 #
+# The gate also checks the one declared target/backend incompatibility: `harmony` is a preview
+# override for non-Android targets, while Android has its own runtime constructor. Enabling both
+# used to leave `create_native_platform` undefined, so the negative check requires the stable
+# build-script diagnostic rather than accepting an opaque missing-function error.
+#
 # # Host requirement
 #
 # The targets come from `rustup target add`, so a missing one is reported rather than silently
@@ -118,6 +123,19 @@ for target in "${TARGETS[@]}"; do
     exit 1
   fi
 done
+
+echo "--- x86_64-linux-android + harmony (expected rejection)"
+if output="$(rw_cargo_cached "$GATE_TIMEOUT" check \
+    --target x86_64-linux-android --no-default-features --features harmony 2>&1)"; then
+  echo "FAIL: Android target unexpectedly accepted the Harmony preview backend." >&2
+  exit 1
+fi
+if ! grep -Fq "the harmony preview backend cannot be combined with Android targets" <<<"$output"; then
+  printf '%s\n' "$output" >&2
+  echo "FAIL: Android + harmony did not report the expected compatibility diagnostic." >&2
+  exit 1
+fi
+echo "PASS: Android + harmony rejected with a stable compatibility diagnostic"
 
 echo ""
 echo "android cross-target checks passed."

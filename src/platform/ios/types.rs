@@ -16,7 +16,7 @@
 //! a UIKit object any more; it is the authority, and it stays because it is what
 //! the host's window, menu and event plumbing is expressed in.
 
-use crate::compat::{HashMap, Mutex, Vec, VecDeque};
+use crate::compat::{HashMap, Mutex, Vec};
 use crate::platform::state::BackendState;
 #[cfg(all(feature = "serde", widgets_unstripped))]
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,6 @@ pub(crate) struct IosMenuState {
     pub(crate) attached_menu_bar: HashMap<u64, u64>,
     /// Parent menu id -> direct child menu/menu-item ids.
     pub(crate) menu_children: HashMap<u64, Vec<u64>>,
-    /// FIFO queue for menu item trigger ids.
-    pub(crate) pending_menu_events: VecDeque<u64>,
 }
 
 /// iOS platform runtime state lifecycle markers.

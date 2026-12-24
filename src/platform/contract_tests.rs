@@ -218,6 +218,48 @@ fn required_host_capabilities_remain_available() {
     let _ = Platform::supports_surfaces(platform);
 }
 
+/// Surface lifecycle calls must report observable state changes and discard stale repaints.
+#[test]
+fn surface_lifecycle_and_repaint_queue_are_truthful() {
+    use crate::core::{PlatformFamily, Rect};
+    use crate::platform::stub::StubPlatform;
+
+    let backend = StubPlatform::new("surface-contract-stub", PlatformFamily::Embedded);
+    assert!(backend.supports_surfaces());
+
+    let parent = backend.create_window("parent", 0, 0, 320, 240);
+    assert_ne!(parent, 0);
+
+    let surface = 0xCAFE_BABEu64;
+    let unknown = 0xDEAD_BEEFu64;
+    backend.register_widget(surface, "surface", 0, 0, 80, 60);
+    let initial = Rect::new(0, 0, 80, 60);
+    let resized = Rect::new(4, 6, 120, 90);
+
+    assert!(!backend.mount_surface(parent, unknown, initial));
+    assert!(!backend.resize_surface(surface, resized));
+    assert!(!backend.unmount_surface(unknown));
+    assert!(!backend.invalidate_surface(unknown));
+    assert_eq!(backend.take_pending_repaint(), None);
+
+    assert!(backend.mount_surface(parent, surface, initial));
+    assert!(backend.resize_surface(surface, resized));
+    assert!(!backend.resize_surface(unknown, resized));
+    assert!(backend.invalidate_surface(surface));
+    assert!(backend.invalidate_surface(surface));
+    assert_eq!(backend.take_pending_repaint(), Some(surface));
+    assert_eq!(backend.take_pending_repaint(), None);
+
+    assert!(backend.invalidate_surface(surface));
+    assert!(backend.unmount_surface(surface));
+    assert_eq!(backend.take_pending_repaint(), None);
+    assert!(!backend.resize_surface(surface, resized));
+    assert!(!backend.unmount_surface(surface));
+
+    assert!(backend.destroy_widget(surface));
+    assert!(backend.destroy_widget(parent));
+}
+
 /// A window is not a control: window state must be refused for anything else.
 #[test]
 fn window_state_is_not_applied_to_non_windows() {

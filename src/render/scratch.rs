@@ -38,9 +38,12 @@ impl ScratchI32 {
             index.map(|index| pool.swap_remove(index)).unwrap_or_default()
         });
         #[cfg(alloc_frugal)]
-        let mut words = Vec::new();
-        words.resize(len, 0);
-        words.fill(0);
+        let words = crate::compat::vec![0; len];
+        #[cfg(not(alloc_frugal))]
+        {
+            words.resize(len, 0);
+            words.fill(0);
+        }
         Self(words)
     }
 }

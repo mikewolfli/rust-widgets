@@ -22,6 +22,7 @@ use crate::compat::{HashMap, RefCell};
 
 thread_local! {
     /// Window id -> the `ANativeWindow*` address the host registered for it.
+    #[cfg_attr(alloc_frugal, allow(clippy::missing_const_for_thread_local))]
     static NATIVE_WINDOWS: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::new());
 }
 
@@ -66,7 +67,9 @@ pub(crate) fn peek(window: u64) -> Option<usize> {
 
 #[cfg(all(test, feature = "android-jni"))]
 mod tests {
-    use super::{clear, peek, register};
+    #[cfg(feature = "raw-window-handle")]
+    use super::peek;
+    use super::{clear, register};
 
     /// A host build has no `ANativeWindow`, so the tests exercise the registry itself: a pointer
     /// that is never dereferenced, released by a no-op on this target.
@@ -74,6 +77,7 @@ mod tests {
     fn a_registered_pointer_is_readable_and_clear_releases_it_once() {
         let window = 9_001;
         assert!(register(window, 0x1000));
+        #[cfg(feature = "raw-window-handle")]
         assert_eq!(peek(window), Some(0x1000));
         assert!(clear(window), "the first clear releases the registration");
         assert!(!clear(window), "a second clear has nothing to release");

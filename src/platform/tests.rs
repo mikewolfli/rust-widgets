@@ -88,6 +88,22 @@ fn consistency_compat_poll_widget_triggered_is_single_delivery_shim() {
     assert_eq!(platform.poll_widget_trigger_event(), None);
 }
 #[test]
+fn consistency_event_injection_rejects_unknown_ids_and_destroy_clears_queued_events() {
+    let platform = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
+    let unknown = u64::MAX;
+    assert!(!platform.inject_menu_trigger(unknown));
+    assert!(!platform.inject_widget_trigger_event(unknown, WidgetTriggerKind::Clicked));
+    assert_eq!(platform.poll_menu_triggered(), None);
+    assert_eq!(platform.poll_widget_trigger_event(), None);
+
+    let window = platform.create_window("w", 0, 0, 100, 100);
+    assert!(platform.inject_menu_trigger(window));
+    assert!(platform.inject_widget_trigger_event(window, WidgetTriggerKind::Clicked));
+    assert!(platform.destroy_widget(window));
+    assert_eq!(platform.poll_menu_triggered(), None);
+    assert_eq!(platform.poll_widget_trigger_event(), None);
+}
+#[test]
 fn consistency_list_box_data_path_roundtrip() {
     let platform = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
     let list_box = platform.create_window("list", 0, 0, 120, 80);
@@ -325,6 +341,40 @@ fn stub_reports_no_web_engine_capability() {
         !platform.supports_web_engine(),
         "a backend that implements nothing must not claim a rendering engine"
     );
+}
+
+#[test]
+fn stub_reports_truthful_absence_for_host_integrations() {
+    let platform = StubPlatform::new("test-desktop", PlatformFamily::Desktop);
+    let window = platform.create_window("w", 0, 0, 100, 100);
+    let capabilities = platform.capabilities();
+
+    assert!(!capabilities.dpi_scaling);
+    assert_eq!(platform.dpi_scale_factor(), 1.0);
+    assert!(!capabilities.ime);
+    assert!(!platform.ime_bridge().expect("stub exposes only its test bridge").is_active());
+    assert!(!capabilities.accessibility);
+    assert!(platform.accessibility_bridge().is_none());
+    assert!(!capabilities.clipboard);
+    assert!(platform.clipboard_backend().is_none());
+    assert!(!capabilities.native_menu);
+    assert_eq!(platform.create_menu_bar(window, 0, 0, 100, 24), 0);
+    assert!(!capabilities.open_external);
+    assert!(platform.open_external("https://example.invalid").is_err());
+    assert!(!capabilities.file_dialog);
+    assert!(matches!(
+        platform.choose_path(crate::platform::types::PathPurpose::OpenFile, "unsupported"),
+        Err(crate::platform::types::PathPickerError::Unsupported)
+    ));
+    assert!(!platform.request_path(crate::platform::types::PathPurpose::OpenFile, "unsupported"));
+    assert!(!capabilities.system_fonts);
+    assert!(platform.system_fonts().is_empty());
+
+    #[cfg(feature = "raw-window-handle")]
+    {
+        assert!(platform.raw_window_handle(window).is_none());
+        assert!(platform.raw_display_handle().is_none());
+    }
 }
 
 /// Shortcut notation is asked of the backend rather than decided by `cfg!` in the

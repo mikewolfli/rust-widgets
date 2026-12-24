@@ -495,7 +495,6 @@ impl Platform for IosMobilePlatform {
             children.retain(|child| *child != widget_id);
             !children.is_empty()
         });
-        menus.pending_menu_events.retain(|queued| *queued != widget_id);
         drop(menus);
 
         // A destroyed `Menu` owns child menu items that were only reachable
@@ -618,8 +617,8 @@ impl Platform for IosMobilePlatform {
     // iOS has no desktop menu chrome, and no native menu protocol either. These
     // handles are an in-process data model: MenuBar is owned by a Window, Menu
     // belongs to a MenuBar/Menu, and MenuItem belongs to a Menu. Triggers are
-    // delivered through the injectable `pending_menu_events` queue, so the library's
-    // own menu widget can report activations; `capabilities().native_menu` stays
+    // delivered through BackendState's injectable menu queue, so the library's own
+    // menu widget can report activations; `capabilities().native_menu` stays
     // false, because no OS menu object is created.
     //
     // They survive the self-drawing change for the same reason the window does: the
@@ -667,15 +666,14 @@ impl Platform for IosMobilePlatform {
     }
 
     fn poll_menu_triggered(&self) -> Option<u64> {
-        lock(&self.menus).pending_menu_events.pop_front()
+        self.state.pop_menu_event()
     }
 
     fn inject_menu_trigger(&self, menu_item_id: u64) -> bool {
         if !matches!(self.kind_of(menu_item_id), Some(IosHandleKind::MenuItem)) {
             return false;
         }
-        lock(&self.menus).pending_menu_events.push_back(menu_item_id);
-        true
+        self.state.inject_menu_trigger(menu_item_id)
     }
 
     // ─── Widget Trigger Events ───
@@ -692,8 +690,7 @@ impl Platform for IosMobilePlatform {
         if self.kind_of(widget_id).is_none() {
             return false;
         }
-        self.state.push_widget_event(WidgetTriggerEvent { widget_id, kind });
-        true
+        self.state.inject_widget_trigger_event(widget_id, kind)
     }
 
     /// Mounts a library-painted widget onto a surface this host will present.
