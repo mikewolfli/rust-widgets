@@ -66,6 +66,7 @@ extern int32_t rw_ios_set_orientation(int32_t orientation);
 extern const char *rw_backend_name(void);
 extern unsigned int rw_platform_capabilities(void);
 extern float rw_platform_dpi_scale_factor(void);
+extern const char *rw_platform_diagnostics_json(void);
 // Host input forwarding (BLUE28 B28.02). The library owns the router; the host owns the
 // touch/key callbacks, and these two exports join them.
 extern bool rw_dispatch_pointer_event(uint64_t root, unsigned event_code, int x, int y, unsigned button);
@@ -340,6 +341,31 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
     record(@"backend_identified", backend != NULL && backend[0] != '\0',
            [NSString stringWithFormat:@"rw_backend_name = %s",
                                       (backend && backend[0]) ? backend : "(empty)"]);
+
+    const char *diagnosticsJSON = rw_platform_diagnostics_json();
+    NSString *diagnosticsText =
+        diagnosticsJSON ? [NSString stringWithUTF8String:diagnosticsJSON] : nil;
+    if (diagnosticsJSON) {
+        rw_free_string((char *)diagnosticsJSON);
+    }
+    NSData *diagnosticsData = [diagnosticsText dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *diagnosticsError = nil;
+    id diagnosticsValue =
+        diagnosticsData ? [NSJSONSerialization JSONObjectWithData:diagnosticsData
+                                                          options:0
+                                                            error:&diagnosticsError]
+                        : nil;
+    NSDictionary *diagnostics =
+        [diagnosticsValue isKindOfClass:[NSDictionary class]] ? diagnosticsValue : nil;
+    id reportedPlatformValue = diagnostics[@"backend"];
+    NSString *reportedPlatform =
+        [reportedPlatformValue isKindOfClass:[NSString class]] ? reportedPlatformValue : nil;
+    BOOL selectedUIKitPlatform = [reportedPlatform isEqualToString:@"ios-state-backend"];
+    record(@"runtime_platform_is_ios",
+           selectedUIKitPlatform,
+           [NSString stringWithFormat:@"platform backend=%@ JSON error=%@",
+                                      reportedPlatform ?: @"(missing)",
+                                      diagnosticsError.localizedDescription ?: @"(none)"]);
 
     BOOL dpi_bit = (caps & (1u << 0)) != 0;
     record(@"dpi_claim_matches_the_measurement", !dpi_bit || scale > 0.0f,
