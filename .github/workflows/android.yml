@@ -132,5 +132,27 @@ jobs:
 
       - name: Dump logcat on failure
         if: failure()
+        shell: bash
         run: |
-          "$ANDROID_SDK_ROOT/platform-tools/adb" logcat -d 2>/dev/null | tail -200 || true
+          echo "--- /dev/kvm ---"
+          if [[ -e /dev/kvm ]]; then
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm is unavailable"
+          fi
+          echo "--- emulator startup log ---"
+          if [[ -f /tmp/emu_rw_x64.log ]]; then
+            tail -n 200 /tmp/emu_rw_x64.log
+          else
+            echo "no emulator startup log was produced"
+          fi
+          echo "--- adb devices ---"
+          if ! timeout 10s "$ANDROID_SDK_ROOT/platform-tools/adb" devices -l; then
+            echo "::warning::Could not query Android devices within 10 seconds"
+          fi
+          echo "--- device logcat ---"
+          set -o pipefail
+          if ! timeout --signal=TERM --kill-after=5s 30s \
+            "$ANDROID_SDK_ROOT/platform-tools/adb" logcat -d | tail -200; then
+            echo "::warning::Android logcat dump failed or exceeded its 30-second limit"
+          fi

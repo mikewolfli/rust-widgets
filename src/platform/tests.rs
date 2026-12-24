@@ -747,6 +747,8 @@ struct LoopingPlatform {
     ticking: AtomicBool,
     /// The loop's own exit condition, as every polling backend here has.
     running: AtomicBool,
+    /// The thread allowed to perform the loop-affine stop.
+    loop_thread_id: std::sync::Mutex<Option<std::thread::ThreadId>>,
 }
 
 #[cfg(not(any(
@@ -759,7 +761,11 @@ struct LoopingPlatform {
 )))]
 impl LoopingPlatform {
     const fn new() -> Self {
-        Self { ticking: AtomicBool::new(false), running: AtomicBool::new(false) }
+        Self {
+            ticking: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            loop_thread_id: std::sync::Mutex::new(None),
+        }
     }
 }
 
@@ -784,6 +790,8 @@ impl Platform for LoopingPlatform {
     fn init(&self) {}
     fn run(&self) {
         self.running.store(true, Ordering::SeqCst);
+        *self.loop_thread_id.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some(std::thread::current().id());
         while self.running.load(Ordering::SeqCst) {
             // One frame, on the loop's own thread — which is where the stop request is read.
             crate::drive_frame(1);
@@ -792,6 +800,12 @@ impl Platform for LoopingPlatform {
         }
     }
     fn quit(&self) -> bool {
+        let is_loop_thread =
+            *self.loop_thread_id.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+                == Some(std::thread::current().id());
+        if !is_loop_thread {
+            return false;
+        }
         self.running.store(false, Ordering::SeqCst);
         true
     }
@@ -892,8 +906,11 @@ fn a_request_from_another_thread_ends_a_running_loop() {
     }
 
     // The request, from *this* thread — not the loop's.
+    // Install the same loop-affine backend on the requesting thread. Windows' real backend can
+    // stop its own loop from any thread, but this test specifically exercises the recorded-request
+    // path used when a toolkit refuses an off-thread stop.
     assert!(
-        crate::platform::quit(),
+        crate::platform::with_platform(&LOOP_PLATFORM, crate::platform::quit),
         "a running loop reads the request at its next frame, so this must answer `true`; \
          answering `false` tells a host its session will not end, and it will kill the process"
     );

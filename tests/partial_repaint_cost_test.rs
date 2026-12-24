@@ -125,8 +125,8 @@ fn window_with_children(size: Size, count: usize) -> ObjectId {
 ///
 /// A `request_redraw` on the surface damages the surface's *own* rect, which is the
 /// whole frame — so "partial" and "full" would then paint the same pixels and the
-/// timing would compare nothing. Calling `mark_dirty_rect` with a small rect is what
-/// exercises the case regioning exists for.
+/// timing would compare nothing. The initial request in `window_with_children` enables
+/// the mode decision; subsequent frames mark only the small damaged rect.
 ///
 /// # Why the second number is returned
 ///
@@ -144,11 +144,9 @@ fn time_frames(id: ObjectId, size: Size, mode: RepaintMode, frames: u32) -> (u12
     let mut regioned = 0;
     let start = std::time::Instant::now();
     for _ in 1..frames {
-        // Mark a small corner damaged, then ask to repaint. The order matters: the
-        // request records the widget's own (whole-frame) rect, and the explicit mark
-        // adds the small one, so the merged damage covers a fraction of the surface.
+        // Mark only a small corner damaged. Requesting a full redraw here would also
+        // record the widget's whole-frame rect and defeat the partial-repaint measurement.
         runtime::mark_dirty_rect(id, Rect::new(4, 4, 72, 52));
-        runtime::with_widget(id, |widget| widget.base().request_redraw()).expect("widget");
 
         if !runtime::dirty_rects(id).is_empty() {
             regioned += 1;

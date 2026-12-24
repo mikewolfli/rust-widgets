@@ -321,7 +321,7 @@ jobs:
       # not compile them. This is the job that must run their tests, so it names them.
       - name: Cargo test (desktop profile)
         run: >-
-          cargo test --no-default-features
+          xvfb-run -a cargo test --no-default-features
           --features "desktop,code-editor,markdown-editor,builtin-languages" -q
 
       - name: Cargo clippy (deny warnings)
@@ -425,7 +425,7 @@ jobs:
       # asserts the same build compiles; this job is what runs the *tests* in it.
       - name: Cargo test (icons data)
         run: >-
-          cargo test --no-default-features
+          xvfb-run -a cargo test --no-default-features
           --features "desktop,icons,code-editor,markdown-editor,builtin-languages" -q
 
       - name: Cargo clippy with icons (deny warnings)
@@ -681,9 +681,6 @@ jobs:
       - name: Set up Linux GTK dependencies
         uses: ./.github/actions/setup-linux-gtk
 
-      - name: Install Xvfb
-        run: sudo apt-get install -y -qq --no-install-recommends xvfb
-
       - name: Cargo check (desktop + gtk-native)
         run: cargo check --no-default-features --features "desktop,gtk-native" --all-targets
 
@@ -706,7 +703,7 @@ jobs:
           done
 
       - name: Cargo test (desktop + gtk-native)
-        run: cargo test --no-default-features --features "desktop,gtk-native" -q
+        run: xvfb-run -a cargo test --no-default-features --features "desktop,gtk-native" -q
 
       # GTK binds a process to one main thread, and several tests construct
       # windows. Running the suite repeatedly catches the class of regression that
@@ -716,7 +713,7 @@ jobs:
         run: |
           for run in 1 2 3; do
             echo "--- run $run ---"
-            cargo test --no-default-features --features "desktop,gtk-native" --lib -q
+            xvfb-run -a cargo test --no-default-features --features "desktop,gtk-native" --lib -q
           done
 
   feature-matrix:
@@ -752,7 +749,12 @@ jobs:
       - name: Cargo clippy (${{ matrix.profile }})
         run: cargo clippy --no-default-features --features "${{ matrix.profile }}" -- -D warnings
 
+      - name: Cargo test (full)
+        if: matrix.profile == 'full'
+        run: xvfb-run -a cargo test --no-default-features --features "${{ matrix.profile }}" -q
+
       - name: Cargo test (${{ matrix.profile }})
+        if: matrix.profile != 'full'
         run: cargo test --no-default-features --features "${{ matrix.profile }}" -q
 
   # W6-41: five opt-in capabilities had **no compile coverage at all** - not in CI, not in a
@@ -829,7 +831,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov
       - name: Generate code coverage
-        run: cargo llvm-cov --all-targets --codecov --output-path coverage.json
+        run: xvfb-run -a cargo llvm-cov --all-targets --codecov --output-path coverage.json
 
   wasm-check:
     name: WASM target check

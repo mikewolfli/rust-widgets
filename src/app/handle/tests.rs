@@ -607,15 +607,24 @@ fn the_window_position_mirror_is_read_by_center_on_screen() {
     let id = host.create_window("probe", 10, 20, 400, 300);
     WindowHandle::record_created_geometry(id, 10, 20, 400, 300);
     let window = WindowHandle::from_raw(id);
+    let displays = crate::platform::platform_facts().displays();
+    let area = displays
+        .iter()
+        .find(|display| display.is_primary)
+        .or_else(|| displays.first())
+        .map(|display| display.work_area)
+        .filter(|area| area.width > 0 && area.height > 0);
+    let expected_position = area.map_or(((1920 - 400) / 2, (1080 - 300) / 2), |area| {
+        (area.x + (area.width as i32 - 400) / 2, area.y + (area.height as i32 - 300) / 2)
+    });
 
     window.center_on_screen();
 
-    // A 400x300 window on the 1920x1080 fallback screen centres at (760, 390).
     let centred = WINDOW_STATES
         .with(|map| map.borrow().get(&id).map(|state| (state.x, state.y, state.w, state.h)));
     assert_eq!(
         centred,
-        Some((760, 390, 400, 300)),
+        Some((expected_position.0, expected_position.1, 400, 300)),
         "centring must update the mirror it computes from, or the next read sees a stale \
          position"
     );

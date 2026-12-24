@@ -16,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SUMMARY_FILE="${PROJECT_DIR}/target/benchmark_summary.txt"
 mkdir -p "${PROJECT_DIR}/target"
+rm -f "$SUMMARY_FILE"
 
 cd "$PROJECT_DIR"
 . "$PROJECT_DIR/tools/lib_timeout.sh"
@@ -26,10 +27,34 @@ cd "$PROJECT_DIR"
 # so a wedged bench reports its timeout here instead of the job being cancelled with no
 # verdict (principles #58 and #104).
 BENCH_BUDGET="${RW_BENCH_TIMEOUT:-1200}"
+FONT_FEATURES="desktop,fonts-vector-latin,fonts-complex,fonts-cjk"
+
+prepare_bench_group() {
+    local name="$1"
+    shift
+    echo "Preparing $name benchmark targets..."
+    local output
+    if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench --no-run "$@" 2>&1)"; then
+        printf '%s\n' "$output"
+    else
+        local status=$?
+        printf '%s\n' "$output" >&2
+        echo "  ✗ $name benchmark preparation FAILED (exit code $status)" >&2
+        exit 1
+    fi
+}
+
+prepare_bench_group "default" \
+    --bench render_bench --bench signal_bench --bench layout_bench --bench json_bench --bench event_bench
+prepare_bench_group "font" --no-default-features --features "$FONT_FEATURES" --bench font_bench
+prepare_bench_group "tree index" --no-default-features --features desktop --bench tree_index_bench
+prepare_bench_group "capability" --no-default-features --features "desktop,declarative-view" --bench capability_bench
+prepare_bench_group "WGPU" --no-default-features --features gpu --bench wgpu_bench
 
 run_bench() {
     local name="$1"
     local bench_name="$2"
+    shift 2
     TOTAL=$((TOTAL + 1))
     echo ""
     echo "╔═══════════════════════════════════════════════════════╗"
@@ -37,40 +62,11 @@ run_bench() {
     echo "╚═══════════════════════════════════════════════════════╝"
     echo ""
     local output
-    if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench --bench "$bench_name" -- --quick 2>&1)"; then
+    if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench "$@" --bench "$bench_name" -- --quick 2>&1)"; then
         printf '%s\n' "$output"
         # A bench compiled under the default libtest harness exits 0 after "running 0 tests".
         # Criterion always prints a `time:` line; requiring one makes that empty run a failure
         # instead of a green "completed" (T3-02).
-        if ! grep -q "time:" <<<"$output"; then
-            echo "  ✗ $name benchmark produced no criterion measurement (harness ran 0 benchmarks)" >&2
-            return 1
-        fi
-        echo "  ✓ $name benchmark completed successfully"
-        return 0
-    else
-        local status=$?
-        printf '%s\n' "$output" >&2
-        echo "  ✗ $name benchmark FAILED (exit code $status)" >&2
-        return 1
-    fi
-}
-
-# A benchmark that needs non-default features (the font benchmark needs a vector face to have
-# anything to look up). Same shaping as `run_bench`, one extra argument.
-run_bench_featured() {
-    local name="$1"
-    local bench_name="$2"
-    local features="$3"
-    TOTAL=$((TOTAL + 1))
-    echo ""
-    echo "╔═══════════════════════════════════════════════════════╗"
-    printf "║  %-53s ║\n" "Running $name Benchmark..."
-    echo "╚═══════════════════════════════════════════════════════╝"
-    echo ""
-    local output
-    if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench --no-default-features --features "$features" --bench "$bench_name" -- --quick 2>&1)"; then
-        printf '%s\n' "$output"
         if ! grep -q "time:" <<<"$output"; then
             echo "  ✗ $name benchmark produced no criterion measurement (harness ran 0 benchmarks)" >&2
             return 1
@@ -124,17 +120,11 @@ run_bench "JSON" "json_bench" || FAILURES=$((FAILURES + 1))
 echo "---"
 run_bench "Event" "event_bench" || FAILURES=$((FAILURES + 1))
 echo "---"
-# The font benchmark needs a vector face to have anything to look up; without one every
-# lookup is a miss and the numbers measure the empty-list case. The features are passed
-# explicitly for that reason, and `desktop` is the device profile CI uses.
-run_bench_featured "Font" "font_bench" "desktop,fonts-vector-latin,fonts-complex,fonts-cjk" || FAILURES=$((FAILURES + 1))
+run_bench "Font" "font_bench" --no-default-features --features "$FONT_FEATURES" || FAILURES=$((FAILURES + 1))
 echo "---"
-# These three are registered with non-default `required-features` in Cargo.toml, so they need the
-# same explicit-feature treatment as the font benchmark. Before this they were never executed by
-# the script at all, even though it advertises running every benchmark.
-run_bench_featured "Tree Index" "tree_index_bench" "desktop" || FAILURES=$((FAILURES + 1))
+run_bench "Tree Index" "tree_index_bench" --no-default-features --features desktop || FAILURES=$((FAILURES + 1))
 echo "---"
-run_bench_featured "Capability" "capability_bench" "desktop,declarative-view" || FAILURES=$((FAILURES + 1))
+run_bench "Capability" "capability_bench" --no-default-features --features "desktop,declarative-view" || FAILURES=$((FAILURES + 1))
 echo "---"
 run_wgpu_bench || FAILURES=$((FAILURES + 1))
 

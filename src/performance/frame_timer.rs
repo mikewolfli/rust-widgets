@@ -96,6 +96,15 @@ mod tests {
     use super::*;
     use std::thread;
 
+    fn record_frames(timer: &mut FrameTimer, count: usize, interval: Duration) {
+        let start = Instant::now();
+        for index in 0..count {
+            timer.timestamps.push_back(
+                start + interval * u32::try_from(index).expect("small test frame count"),
+            );
+        }
+    }
+
     #[test]
     fn test_new_timer_is_empty() {
         let timer = FrameTimer::new();
@@ -122,25 +131,17 @@ mod tests {
     #[test]
     fn test_average_fps_smoke() {
         let mut timer = FrameTimer::new();
-        // Record 10 frames with ~10ms spacing
-        for _ in 0..10 {
-            timer.tick();
-            thread::sleep(Duration::from_millis(10));
-        }
+        record_frames(&mut timer, 10, Duration::from_millis(10));
         let fps = timer.average_fps();
-        // At ~10ms per frame, ~100 FPS, allow wide tolerance
-        assert!(fps > 50.0 && fps < 200.0);
+        assert!((fps - 100.0).abs() < 0.001);
     }
 
     #[test]
     fn test_frame_time_ms_smoke() {
         let mut timer = FrameTimer::new();
-        for _ in 0..10 {
-            timer.tick();
-            thread::sleep(Duration::from_millis(10));
-        }
+        record_frames(&mut timer, 10, Duration::from_millis(10));
         let ft = timer.frame_time_ms();
-        assert!(ft > 5.0 && ft < 20.0);
+        assert!((ft - 10.0).abs() < 0.001);
     }
 
     #[test]
@@ -148,7 +149,6 @@ mod tests {
         let mut timer = FrameTimer::with_window_size(5);
         for _ in 0..10 {
             timer.tick();
-            thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(timer.timestamps.len(), 5);
     }
@@ -156,9 +156,7 @@ mod tests {
     #[test]
     fn test_reset_clears() {
         let mut timer = FrameTimer::new();
-        timer.tick();
-        thread::sleep(Duration::from_millis(5));
-        timer.tick();
+        record_frames(&mut timer, 2, Duration::from_millis(5));
         assert!(timer.average_fps() > 0.0);
         timer.reset();
         assert_eq!(timer.average_fps(), 0.0);

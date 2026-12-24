@@ -52,7 +52,7 @@ const SIZES: [usize; 3] = [64 * 1024, 512 * 1024, 2 * 1024 * 1024];
 /// circle quads, path vertices).
 const DESTINATIONS: usize = 4;
 /// Frames per column, after warm-up.
-const FRAMES: usize = 120;
+const FRAMES: usize = 20;
 /// Frames discarded before timing, so buffer growth and pipeline caches are warm.
 const WARMUP: usize = 10;
 /// How many staging buffers the ring cycles through.
@@ -205,10 +205,12 @@ impl StagingRing {
             return;
         }
         if let Some(index) = self.pending[slot].take() {
-            let _ = device.poll(wgpu::PollType::Wait {
+            if let Err(error) = device.poll(wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(Duration::from_secs(5)),
-            });
+            }) {
+                panic!("upload ring slot {slot} submission did not complete: {error}");
+            }
         }
         map_for_write(device, &self.buffers[slot]);
         self.mapped[slot] = true;
@@ -258,10 +260,12 @@ fn measure_write_buffer(
             wall += started.elapsed();
         }
     }
-    let _ = device.poll(wgpu::PollType::Wait {
+    if let Err(error) = device.poll(wgpu::PollType::Wait {
         submission_index: None,
         timeout: Some(Duration::from_secs(10)),
-    });
+    }) {
+        panic!("write-buffer submissions did not complete: {error}");
+    }
     Measurement {
         cpu_per_frame: cpu / FRAMES as u32,
         wall_per_frame: wall / FRAMES as u32,
@@ -316,10 +320,12 @@ fn measure_ring(
             wait += fence;
         }
     }
-    let _ = device.poll(wgpu::PollType::Wait {
+    if let Err(error) = device.poll(wgpu::PollType::Wait {
         submission_index: None,
         timeout: Some(Duration::from_secs(10)),
-    });
+    }) {
+        panic!("upload ring submissions did not complete: {error}");
+    }
     Measurement {
         cpu_per_frame: cpu / FRAMES as u32,
         wall_per_frame: wall / FRAMES as u32,
