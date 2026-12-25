@@ -1,16 +1,16 @@
 # Platform Capability Matrix — R6
 
 > **Auto-generated** by `tools/generate_platform_capability_matrix.py`
-> **Legend:** ✅ Primitive-mapped · 🟦 Custom-painted (functional) · 🔶 Limited · ⬜ Placeholder · ➖ N/A
+> **Legend:** ✅ Primitive-mapped · 🟦 Custom-painted route · 🔶 Limited · ⬜ Placeholder · ➖ N/A
 > **C**: ✅ when a typed `rw_create_*` function exists for the kind, ⬜ when the only route is the generic `rw_create_widget_of_kind(name)`. Derived from `src/bindings/binding_impl/`, never hand-maintained.
-> No ✅ cell is currently compile-verified only; see [✅ cells not yet verified on a real device](#-cells-not-yet-verified-on-a-real-device未经真机验证的--单元格) under Degradation notes for why that list is empty.
+> Matrix symbols describe routes and are not evidence of native or device execution; see [runtime evidence](#runtime-evidence运行证据).
 
 ## Symbol semantics（符号语义）
 
 | Symbol | Meaning（符号语义） |
 | --- | --- |
-| ✅ | Primitive-mapped implementation — the backend creates a real platform primitive for this widget (e.g. Win32 `Button`, GTK `SpinButton`, Android `SeekBar`). 映射到平台原语：后端创建真实平台原语。 |
-| 🟦 | Custom-painted implementation (**fully functional**) — the platform ships no primitive for this widget, so this library's custom backend draws it. The widget behaves normally. 自绘型实现（功能完整）：平台无此原语，由本库自绘后端绘制，行为正常。 |
+| ✅ | Primitive-mapped route — the backend maps the widget to a platform primitive. 映射到平台原语的路由。 |
+| 🟦 | Custom-painted route — the library's custom backend is selected. Runtime behavior and availability require separate verification. 自绘路由：选择本库自绘后端；运行行为和可用性需单独验证。 |
 | 🔶 | Limited — the primitive path degrades to a *different* primitive, so the widget loses its identity (e.g. `create_chart` returns a panel). 受限：原语路径降级为其它原语，丢失自身身份。 |
 | ⬜ | Placeholder — declared but not implemented yet. 已声明但尚未实现。 |
 | ➖ | Not applicable on this platform. 该平台不适用。 |
@@ -22,14 +22,12 @@
 > 不应出现在面向使用者的代码分支中。
 >
 > - ✅ means a real platform primitive exists for the widget on that platform.
-> - 🟦 means the widget is **implemented and usable**, just custom-painted. It is
->   *not* a defect. Every 🟦 widget has a dedicated `create_*` implementation in
->   `src/control_backend/custom/`, not a delegation.
+> - 🟦 identifies the custom-painted route. It does not by itself establish
+>   rendering, interaction, accessibility, or availability on a particular host.
 > - 🔶 is reserved for genuine downgrades where the *primitive* path silently
 >   substitutes a different primitive. See "Degradation notes" for the exact map.
 >
-> 注意：🟦 表示控件**已实现且可用**，只是由本库自绘，并非缺陷；每个 🟦 控件在
-> `src/control_backend/custom/` 都有专用 `create_*` 实现（非委托）。🔶 仅用于
+> 注意：🟦 表示使用自绘路由，不单独证明具体宿主的渲染、交互、无障碍或可用性。🔶 仅用于
 > *原语路径*静默替换为其它原语的真实降级情形。
 
 ## Matrix
@@ -334,16 +332,10 @@ Additional facts to keep the matrix consistent with `src/widget/kind.rs`:
   **categories of `WebEngineView`**, not kinds of their own.
   `tests/blue9_r6_platform_capability_test.rs` therefore compares matrix rows to
   `WidgetKind` variants modulo exactly this documented set.
-- `MessageBox`/`FileDialog`/`ColorDialog`/`FontDialog` are 🟦 (self-drawn) on
-  Windows/Linux/Wayland because the **default** runtime of those platform impls
-  creates a state/surrogate handle (Windows: `Panel` surrogate; Linux/Wayland:
-  state-only) rather than a dedicated native dialog; only macOS (objc2 +
-  cocoa-legacy) creates real `NSAlert`/`NSOpenPanel`/`NSColorPanel`/`NSFontPanel` (✅).
-  The widgets themselves are fully usable — the custom backend provides a dedicated
-  dialog implementation — they are simply not OS-hosted. Under the `gtk-native`
-  feature the Linux backend additionally constructs real
-  `gtk::MessageDialog`/`FileChooserDialog`/`ColorChooserDialog`/`FontChooserDialog`
-  objects, so a `gtk-native` build upgrades those cells to ✅ in practice.
+- The default matrix marks dialog widgets as using the custom route. On GTK and
+  Cocoa, `create_file_dialog` creates a logical handle; the separate `choose_path`
+  operation can invoke the platform chooser. A route marker does not establish
+  that a native dialog was opened or a user interaction succeeded.
 - `SpinBox`/`ListView`/`ScrollArea` are 🟦 (self-drawn) on **every** platform, Windows
   included. An earlier note claimed ✅ on Windows for real Win32 objects
   (`msctls_updown32`, `SysListView32`, a `WS_HSCROLL | WS_VSCROLL` child window); those
@@ -353,21 +345,13 @@ Additional facts to keep the matrix consistent with `src/widget/kind.rs`:
   `route_preference_for_widget_kind` now returns `CustomRequired` unconditionally
   (`src/control_backend/routing.rs`).
 
-### ✅ cells not yet verified on a real device（未经真机验证的 ✅ 单元格）
+### Runtime evidence（运行证据）
 
-A ✅ cell means a real platform primitive is created and reached. There are currently
-no ✅ cells awaiting hardware confirmation — the three that were listed here
-(`SpinBox`/`ListView`/`ScrollArea` on Windows) were backed by Win32 implementations
-removed by BLUE15's self-drawn refactor, so the cells are 🟦 and nothing is pending
-observation:
-
-| Widget | Platform | Status |
-| --- | --- | --- |
-| — | — | no ✅ cell is currently pending hardware confirmation |
-
-Everything else marked ✅ has been exercised on a real device or the platform's
-native runtime (Windows/Linux/macOS desktop backends are the default build path;
-the Android JNI cells were verified on an emulator and a physical arm64 device).
+Matrix symbols describe routes and are not evidence of native or device execution.
+Runtime results must identify the target, backend, tested behavior and revision in
+a separate report. Historical Android results are recorded in
+[`real-device-verification.md`](../platform/real-device-verification.md); they do
+not establish current behavior for every matrix cell.
 - `SpinBox`/`ListView`/`ScrollArea` are 🟦 (self-drawn) on **every** platform in the
   default build. Notes that attributed native `gtk::SpinButton` (Linux `gtk-native`),
   AppKit `NSStepper` (macOS `objc2`) or Win32 objects to these cells described the
@@ -382,10 +366,9 @@ the Android JNI cells were verified on an emulator and a physical arm64 device).
   Android `View` objects for Button/TextView/EditText/CheckBox/RadioButton/
   SeekBar/ProgressBar/Spinner/ListView/ScrollView/NumberPicker/FrameLayout.
   `MessageBox` also becomes a real `android.app.AlertDialog` (create / show /
-  dismiss / `setMessage`) on that path — verified on an Android emulator, and on a
-  physical arm64 device (Xiaomi M2102J2SC, Android 13).
+  dismiss / `setMessage`) on that path.
   `FileDialog` becomes a real system `ACTION_OPEN_DOCUMENT` picker on that path
-  (also verified on the physical device). `ColorDialog`/`FontDialog` (no platform
+  when the required Activity context is available. `ColorDialog`/`FontDialog` (no platform
   picker on Android) and menus/toolbars remain logical-only because they need an
   Activity callback rather than a standalone View; the backend logs an explicit
   diagnostic on that path instead of silently degrading.

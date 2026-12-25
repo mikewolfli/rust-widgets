@@ -117,8 +117,8 @@ fn start_event_worker(conn: zbus::Connection) -> std::sync::mpsc::SyncSender<A11
 /// `None` for an id whose path would be invalid; the ids are decimal integers, so in practice this
 /// always succeeds, but the caller must not `expect` a value that arrives from a caller-supplied id.
 #[cfg(feature = "linux-a11y")]
-fn object_path_for(id: ObjectId) -> Option<zbus::ObjectPath<'static>> {
-    zbus::ObjectPath::try_from(format!("/org/a11y/atspi/accessible/{id}")).ok()
+fn object_path_for(id: ObjectId) -> Option<zbus::zvariant::ObjectPath<'static>> {
+    zbus::zvariant::ObjectPath::try_from(format!("/org/a11y/atspi/accessible/{id}")).ok()
 }
 
 /// Map an [`A11yRole`] to the AT-SPI `AtspiRole` numeric id.
@@ -253,9 +253,9 @@ impl AtspiAccessible {
     /// `GetParent` — this object's own path, since the bridge exports a flat set of widget objects
     /// rather than a nested tree. A parent that is the root `(unique name, "/")` is what AT-SPI
     /// expects for an object whose parent is the application frame the bridge does not model.
-    fn get_parent(&self) -> (String, zbus::OwnedObjectPath) {
-        let root = zbus::OwnedObjectPath::try_from("/")
-            .unwrap_or_else(|_| zbus::OwnedObjectPath::try_from("/").expect("root object path must be a valid zbus object path"));
+    fn get_parent(&self) -> (String, zbus::zvariant::OwnedObjectPath) {
+        let root = zbus::zvariant::OwnedObjectPath::try_from("/")
+            .expect("root object path must be a valid zbus object path");
         (self.path.clone(), root)
     }
 
@@ -293,6 +293,8 @@ pub struct LinuxAccessibilityBridge {
     /// `None` when no bus was reachable: there is nobody to emit to.
     #[cfg(feature = "linux-a11y")]
     event_tx: Mutex<Option<std::sync::mpsc::SyncSender<A11yEvent>>>,
+    /// Whether the registry accepted event registration at connection time.
+    registry_available: bool,
     /// Placeholder field when `linux-a11y` feature is disabled.
     #[cfg(not(feature = "linux-a11y"))]
     dbus_connection: Mutex<Option<()>>,
@@ -305,7 +307,7 @@ impl LinuxAccessibilityBridge {
     /// fails (e.g. no a11y bus running, or `linux-a11y` feature disabled),
     /// the bridge operates as an in-memory store only.
     pub fn new() -> Self {
-        let conn = Self::try_connect();
+        let (conn, registry_available) = Self::try_connect();
         if conn.is_some() {
             log::info!("[Linux AT-SPI] Bridge initialized with D-Bus connection to a11y bus");
         } else {
@@ -319,16 +321,16 @@ impl LinuxAccessibilityBridge {
             nodes: Mutex::new(HashMap::new()),
             #[cfg(feature = "linux-a11y")]
             event_tx: Mutex::new(conn.as_ref().map(|c| start_event_worker(c.clone()))),
+            registry_available,
             dbus_connection: Mutex::new(conn),
         }
     }
 
     /// Whether this bridge can export AT-SPI objects on the bus (D09-A11Y-01).
     ///
-    /// `true` only when a D-Bus connection is live: without one there is no `ObjectServer` to export
-    /// an object at a widget's path, so the bridge must not claim an event source a client could
-    /// query. A host can call this to learn whether Linux accessibility is genuinely wired, rather
-    /// than inferring it from the presence of a bridge.
+    /// `true` only when a D-Bus connection exists: without one there is no `ObjectServer` to
+    /// export an object at a widget's path. This does not establish that the AT-SPI registry is
+    /// present; use [`Self::atspi_registry_available`] for the registration result.
     pub fn atspi_object_export_supported(&self) -> bool {
         #[cfg(feature = "linux-a11y")]
         {
@@ -338,6 +340,11 @@ impl LinuxAccessibilityBridge {
         {
             false
         }
+    }
+
+    /// Whether the AT-SPI registry accepted event registrations when this bridge connected.
+    pub fn atspi_registry_available(&self) -> bool {
+        self.registry_available
     }
 
     /// The number of widget objects currently exported on the bus (D09-A11Y-01).
@@ -357,16 +364,17 @@ impl LinuxAccessibilityBridge {
     /// 2. Otherwise, attempt to connect to the D-Bus session bus (which
     ///    many modern AT-SPI configurations use).
     #[cfg(feature = "linux-a11y")]
-    fn try_connect() -> Option<zbus::Connection> {
+    fn try_connect() -> (Option<zbus::Connection>, bool) {
         // Try AT_SPI_BUS environment variable first.
         if let Ok(ref bus_addr) = std::env::var("AT_SPI_BUS") {
             log::info!("[Linux AT-SPI] Connecting to a11y bus at AT_SPI_BUS={bus_addr}");
-            let builder = zbus::connection::Builder::address(bus_addr.as_str());
-            match pollster::block_on(builder.build()) {
+            let connection = zbus::connection::Builder::address(bus_addr.as_str())
+                .and_then(|builder| pollster::block_on(builder.build()));
+            match connection {
                 Ok(conn) => {
-                    Self::register_for_events(&conn);
+                    let registered = Self::register_for_events(&conn);
                     log::info!("[Linux AT-SPI] Connected via AT_SPI_BUS");
-                    return Some(conn);
+                    return (Some(conn), registered);
                 }
                 Err(e) => {
                     log::warn!("[Linux AT-SPI] AT_SPI_BUS connection failed: {e}");
@@ -378,28 +386,28 @@ impl LinuxAccessibilityBridge {
         log::info!("[Linux AT-SPI] No AT_SPI_BUS set, trying session bus");
         match pollster::block_on(zbus::Connection::session()) {
             Ok(conn) => {
-                Self::register_for_events(&conn);
+                let registered = Self::register_for_events(&conn);
                 log::info!("[Linux AT-SPI] Connected to session bus");
-                Some(conn)
+                (Some(conn), registered)
             }
             Err(e) => {
                 log::warn!("[Linux AT-SPI] Session bus connection failed: {e}");
-                None
+                (None, false)
             }
         }
     }
 
     /// Stub when `linux-a11y` feature is disabled.
     #[cfg(not(feature = "linux-a11y"))]
-    fn try_connect() -> Option<()> {
+    fn try_connect() -> (Option<()>, bool) {
         log::info!("{FEATURE_DISABLED}");
-        None
+        (None, false)
     }
 
     /// Register event types with the AT-SPI registry so it accepts our
     /// subsequent event notifications.
     #[cfg(feature = "linux-a11y")]
-    fn register_for_events(conn: &zbus::Connection) {
+    fn register_for_events(conn: &zbus::Connection) -> bool {
         let proxy = match pollster::block_on(zbus::Proxy::new(
             conn,
             ATSPI_REGISTRY_BUS_NAME,
@@ -409,7 +417,7 @@ impl LinuxAccessibilityBridge {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("[Linux AT-SPI] Failed to create registry proxy: {e}");
-                return;
+                return false;
             }
         };
 
@@ -422,6 +430,7 @@ impl LinuxAccessibilityBridge {
             "Object:StateChanged:focused",
         ];
 
+        let mut registered = true;
         for event_type in event_types {
             match pollster::block_on(proxy.call_method("RegisterEvent", &event_type)) {
                 Ok(_) => {
@@ -429,9 +438,11 @@ impl LinuxAccessibilityBridge {
                 }
                 Err(e) => {
                     log::warn!("[Linux AT-SPI] RegisterEvent({event_type}) failed: {e}");
+                    registered = false;
                 }
             }
         }
+        registered
     }
 
     /// Export `state` as an `org.a11y.atspi.Accessible` D-Bus object at the widget's path.
@@ -505,7 +516,7 @@ impl LinuxAccessibilityBridge {
         // accessibility event (focus/selection/text changes) and allocated a proxy each time.
         // The connection carries the destination/path/interface, so no proxy is needed.
         // The any_data variant — we send an empty string for simplicity.
-        let any_data = zbus::Variant::new("");
+        let any_data = zbus::zvariant::Value::new("");
         let event = (event_type, &source_path, detail1, detail2, any_data);
 
         match pollster::block_on(conn.call_method(
@@ -671,6 +682,15 @@ impl AccessibilityBridge for LinuxAccessibilityBridge {
 mod tests {
     use super::*;
     use crate::platform::accessibility::A11yRole;
+
+    #[cfg(feature = "linux-a11y")]
+    #[test]
+    fn object_paths_use_atspi_widget_ids() {
+        assert_eq!(
+            object_path_for(42).as_ref().map(|path| path.as_str()),
+            Some("/org/a11y/atspi/accessible/42")
+        );
+    }
 
     /// Constructs an `A11yState` with a role and label, everything else default.
     fn state(role: A11yRole, label: &str) -> A11yState {

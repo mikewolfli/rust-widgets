@@ -53,21 +53,8 @@ OHOS_BUILD_TIMEOUT=2400
 # seconds-scale when the toolchain is present, but each one can block: `rustup` on a cold
 # toolchain directory, `rustc --print cfg` on a broken target spec, `cargo ohos` on the
 # plugin's own discovery. Unbounded, one of those would take the gate with it and report
-# nothing (principle #58). A probe that times out is treated as "not available", which is
-# exactly what the HOST-GATED paths below already express.
+# nothing (principle #58).
 HOST_PROBE_TIMEOUT=120
-
-# Whether rustup has rust-std for target `$1`.
-#
-# Bounded, and read-then-test rather than `rustup … | grep -q`: with `pipefail` set,
-# `grep -q` closing the pipe early makes `rustup` die of SIGPIPE and the pipeline report
-# failure for a target that *is* installed — which reads as "not installed" and turns
-# the whole gate into a HOST-GATED exit for a correct host.
-rustup_target_installed() {
-    local installed
-    installed="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustup target list --installed 2>/dev/null || true)"
-    printf '%s\n' "$installed" | grep -qx "$1"
-}
 
 PRIMARY="aarch64-unknown-linux-ohos"
 LINKABLE=(armv7-unknown-linux-ohos x86_64-unknown-linux-ohos)
@@ -120,16 +107,44 @@ if [[ -z "${OHOS_SDK_NATIVE:-}" ]]; then
 fi
 export OHOS_SDK_NATIVE
 
+if INSTALLED="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustup target list --installed)"; then
+    :
+else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+        echo "TIMEOUT querying installed Rust targets after ${HOST_PROBE_TIMEOUT}s; result unknown" >&2
+        exit 124
+    fi
+    echo "FAIL: cannot query installed Rust targets" >&2
+    exit 1
+fi
+
+rustup_target_installed() {
+    grep -Fxq "$1" <<< "$INSTALLED"
+}
+
 if ! rustup_target_installed "$PRIMARY"; then
     echo "unsupported host (rust target ${PRIMARY} is not installed)"
     echo "  install with: rustup target add ${PRIMARY}"
     exit 2
 fi
 
-if ! rw_run_bounded "$HOST_PROBE_TIMEOUT" cargo ohos --version >/dev/null 2>&1; then
+if ! command -v cargo-ohos >/dev/null 2>&1; then
     echo "unsupported host (cargo-ohos is not installed)"
     echo "  install with: cargo install cargo-ohos"
     exit 2
+fi
+
+if rw_run_bounded "$HOST_PROBE_TIMEOUT" "$RW_CACHE_CARGO" ohos --version; then
+    :
+else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+        echo "TIMEOUT: cargo-ohos version probe exceeded ${HOST_PROBE_TIMEOUT}s" >&2
+        exit 124
+    fi
+    echo "FAIL: cargo-ohos version probe exited $status" >&2
+    exit 1
 fi
 
 if [[ -z "${OHOS_SDK_NATIVE:-}" || ! -d "${OHOS_SDK_NATIVE}/llvm/bin" ]]; then
@@ -147,16 +162,24 @@ note() { printf '  %s\n' "$*"; }
 # ---------------------------------------------------------------------------
 echo "[1/6] target-identification premise (all OpenHarmony triples)"
 for triple in "${ALL_TARGETS[@]}"; do
-    cfg_out="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustc --target "$triple" --print cfg 2>/dev/null || true)"
-    if [[ -z "$cfg_out" ]]; then
-        note "$triple: rustc cannot describe this target — skipped"
-        continue
+    if cfg_out="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustc --target "$triple" --print cfg)"; then
+        :
+    else
+        status=$?
+        if [[ "$status" -eq 124 ]]; then
+            echo "TIMEOUT: rustc target probe for $triple exceeded ${HOST_PROBE_TIMEOUT}s" >&2
+            exit 124
+        fi
+        echo "FAIL: rustc cannot describe $triple (exit $status)" >&2
+        exit 1
     fi
-    echo "$cfg_out" | grep -qx 'target_env="ohos"' ||
-        { echo "  FAIL $triple: target_env is not \"ohos\""; fail=1; }
-    echo "$cfg_out" | grep -qx 'target_os="linux"' ||
-        { echo "  FAIL $triple: target_os is not \"linux\""; fail=1; }
-    note "$triple: target_env=ohos, target_os=linux  ✓"
+    if ! grep -qx 'target_env="ohos"' <<< "$cfg_out"; then
+        echo "  FAIL $triple: target_env is not \"ohos\""; fail=1
+    elif ! grep -qx 'target_os="linux"' <<< "$cfg_out"; then
+        echo "  FAIL $triple: target_os is not \"linux\""; fail=1
+    else
+        note "$triple: target_env=ohos, target_os=linux  ✓"
+    fi
     # `cfg(target_os = "harmony")` is the spelling this gate exists to prevent; it
     # never matches, so a `[target.'cfg(target_os="harmony")']` section in the
     # manifest would be dead weight.
@@ -172,7 +195,7 @@ done
 # ---------------------------------------------------------------------------
 for triple in "$PRIMARY" "${LINKABLE[@]}"; do
     if ! rustup_target_installed "$triple"; then
-        echo "[skip] ${triple}: rust-std not installed (rustup target add ${triple})"
+        echo "partial-skip: ${triple}: rust-std not installed (rustup target add ${triple})"
         continue
     fi
     short="${triple%%-*}"
@@ -204,7 +227,7 @@ for triple in "$PRIMARY" "${LINKABLE[@]}"; do
     # This step produces a real shared object and verifies its machine type, so a
     # silently wrong toolchain cannot pass.
     echo "[4b/6] ${triple}: build + verify the linked artifact is the right machine"
-    rw_cargo_cached "$OHOS_BUILD_TIMEOUT" ohos build -t "$short" --no-default-features \
+    rw_run_bounded "$OHOS_BUILD_TIMEOUT" "$RW_CACHE_CARGO" ohos build -t "$short" --no-default-features \
         --features "desktop,touch,i18n,serde,serde_json"
 
     # The ArkUI XComponent bridge: the only configuration that actually links
@@ -227,7 +250,7 @@ for triple in "$PRIMARY" "${LINKABLE[@]}"; do
     # exported entry point, so the artifact links no `libace_ndk.z` at all. That is a
     # real, checkable difference and exactly what the assertions below look for.
     echo "[4c/6] ${triple}: ArkUI XComponent bridge (links libace_ndk.z)"
-    rw_cargo_cached "$OHOS_BUILD_TIMEOUT" ohos build -t "$short" --no-default-features \
+    rw_run_bounded "$OHOS_BUILD_TIMEOUT" "$RW_CACHE_CARGO" ohos build -t "$short" --no-default-features \
         --features "harmony,xcomponent,desktop,desktop-runtime,touch,serde,serde_json"
 
     # The bridge really did link the SDK: `libace_ndk.z.so` must be a NEEDED entry,
@@ -236,20 +259,31 @@ for triple in "$PRIMARY" "${LINKABLE[@]}"; do
     # dropped the bridge would have neither, and a wrong library name fails earlier
     # with `unable to find library`.
     xso="target/${triple}/debug/librust_widgets.so"
-    if command -v readelf >/dev/null 2>&1 && [[ -f "$xso" ]]; then
+    if [[ -f "$xso" ]]; then
         # `grep -c` rather than `grep -q`: it reads all of `readelf`'s output, so a short
         # read cannot make `readelf` die of SIGPIPE under `pipefail` and turn a linked
         # library into a reported miss.
-        linked="$(readelf -d "$xso" 2>/dev/null | grep -c 'libace_ndk\.z\.so' || true)"
+        if dynamic="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" "${OHOS_SDK_NATIVE}/llvm/bin/llvm-readelf" -d "$xso")" &&
+           symbols="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" "${OHOS_SDK_NATIVE}/llvm/bin/llvm-readelf" -sW "$xso")"; then
+            :
+        else
+            status=$?
+            if [[ "$status" -eq 124 ]]; then
+                echo "TIMEOUT: inspecting ${xso} after ${HOST_PROBE_TIMEOUT}s" >&2
+                exit 124
+            fi
+            echo "  FAIL ${triple}: cannot inspect bridge artifact (exit $status)" >&2
+            exit 1
+        fi
+        linked="$(grep -c 'libace_ndk\.z\.so' <<< "$dynamic" || true)"
         if [[ "${linked:-0}" -gt 0 ]]; then
-            xrefs=$(readelf -sW "$xso" 2>/dev/null | grep -c 'OH_NativeXComponent_\|OH_ArkUI_' || true)
+            xrefs=$(grep -c 'OH_NativeXComponent_\|OH_ArkUI_' <<< "$symbols" || true)
             # The C entry point must be *exported* and not merely linked: it is what the
             # ArkTS side calls, and it is compiled out when no device profile opens the
             # `bindings` gate (`src/lib.rs`). Checking only for the library reference
             # would miss that, because a build without the entry point links no SDK at
             # all — but a future edit could keep the link and drop the export.
-            xexport=$(readelf -sW "$xso" 2>/dev/null \
-                | grep -c 'GLOBAL.*rw_harmony_bind_xcomponent' || true)
+            xexport=$(grep -c 'GLOBAL.*rw_harmony_bind_xcomponent' <<< "$symbols" || true)
             if [[ "$xrefs" -eq 0 ]]; then
                 echo "  FAIL ${triple}: libace_ndk.z.so is linked but no OH_NativeXComponent_*/ \
 OH_ArkUI_* symbol references are present — the bridge was compiled out"
@@ -280,7 +314,18 @@ bound, rw_harmony_bind_xcomponent exported"
         x86_64-*)  want="X86-64"  ;;
         *)         want=""        ;;
     esac
-    machine="$("${OHOS_SDK_NATIVE}/llvm/bin/llvm-readelf" -h "$so" | awk -F: '/Machine/ {print $2}' | xargs)"
+    if header="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" "${OHOS_SDK_NATIVE}/llvm/bin/llvm-readelf" -h "$so")"; then
+        :
+    else
+        status=$?
+        if [[ "$status" -eq 124 ]]; then
+            echo "TIMEOUT: inspecting ${so} after ${HOST_PROBE_TIMEOUT}s" >&2
+            exit 124
+        fi
+        echo "  FAIL ${triple}: cannot inspect artifact header (exit $status)" >&2
+        exit 1
+    fi
+    machine="$(awk -F: '/Machine/ {print $2}' <<< "$header" | xargs)"
     if [[ "$machine" != *"$want"* ]]; then
         echo "  FAIL ${triple}: artifact machine is '${machine}', expected '${want}'"
         fail=1
@@ -312,28 +357,49 @@ rw_cargo_cached "$OHOS_CHECK_TIMEOUT" ohos clippy -t aarch64 --no-default-featur
 echo "[6/6] ${BUILD_STD_ONLY}: Tier 3 target (no prebuilt std, SDK libc incomplete)"
 LOONG_LIB_DIR="${OHOS_SDK_NATIVE}/sysroot/usr/lib/loongarch64-linux-ohos"
 if [[ ! -d "$LOONG_LIB_DIR" ]]; then
-    note "SDK has no ${LOONG_LIB_DIR} — cannot compile C, let alone link"
-    if rw_run_bounded "$HOST_PROBE_TIMEOUT" rustc --target "$BUILD_STD_ONLY" --print cfg >/dev/null 2>&1; then
-        note "rustc knows the triple — Tier 3, so no prebuilt std ✓"
-    else
-        echo "  FAIL: rustc no longer recognises ${BUILD_STD_ONLY}"
-        fail=1
-    fi
+    echo "partial-skip: SDK has no ${LOONG_LIB_DIR} — cannot compile C, let alone link"
+    note "rustc knows the triple — Tier 3, so no prebuilt std ✓"
     if rustup_target_installed "$BUILD_STD_ONLY"; then
         echo "  FAIL: rust-std is now installed for ${BUILD_STD_ONLY} — strengthen step [2] to cover it"
         fail=1
     else
         note "rustup has no std for it (Tier 3: 'official builds are not available') ✓"
     fi
-elif ! rw_run_bounded "$HOST_PROBE_TIMEOUT" rustc +nightly -vV >/dev/null 2>&1; then
-    note "nightly toolchain unavailable — skipped (needs -Zbuild-std)"
-elif [[ -z "$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustup component list --installed --toolchain nightly 2>/dev/null | grep rust-src || true)" ]]; then
-    note "nightly rust-src unavailable — skipped (rustup component add rust-src --toolchain nightly)"
 else
-    note "SDK now ships a loongarch64 lib dir — full build expected"
-    RUSTC_BOOTSTRAP=1 rw_cargo_cached "$OHOS_BUILD_TIMEOUT" +nightly check --target "$BUILD_STD_ONLY" \
-        --no-default-features --features "desktop" -Zbuild-std=std,panic_abort
+    if toolchains="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustup toolchain list)"; then
+        :
+    else
+        status=$?
+        if [[ "$status" -eq 124 ]]; then
+            echo "TIMEOUT: querying Rust toolchains after ${HOST_PROBE_TIMEOUT}s" >&2
+            exit 124
+        fi
+        echo "FAIL: cannot query Rust toolchains (exit $status)" >&2
+        exit 1
+    fi
+    if ! grep -q '^nightly' <<< "$toolchains"; then
+        echo "partial-skip: nightly toolchain unavailable — needs -Zbuild-std"
+    else
+        if components="$(rw_run_bounded "$HOST_PROBE_TIMEOUT" rustup component list --installed --toolchain nightly)"; then
+            :
+        else
+            status=$?
+            if [[ "$status" -eq 124 ]]; then
+                echo "TIMEOUT: querying nightly Rust components after ${HOST_PROBE_TIMEOUT}s" >&2
+                exit 124
+            fi
+            echo "FAIL: cannot query nightly Rust components (exit $status)" >&2
+            exit 1
+        fi
+        if ! grep -q '^rust-src' <<< "$components"; then
+            echo "partial-skip: nightly rust-src unavailable (rustup component add rust-src --toolchain nightly)"
+        else
+            note "SDK now ships a loongarch64 lib dir — full build expected"
+            RUSTC_BOOTSTRAP=1 rw_cargo_cached "$OHOS_BUILD_TIMEOUT" +nightly check --target "$BUILD_STD_ONLY" \
+                --no-default-features --features "desktop" -Zbuild-std=std,panic_abort
+        fi
+    fi
 fi
 
 [[ $fail -eq 0 ]] || { echo "HarmonyOS cross-target checks FAILED"; exit 1; }
-echo "All HarmonyOS cross-target checks passed."
+echo "HarmonyOS cross-target checks passed for the executed cells."

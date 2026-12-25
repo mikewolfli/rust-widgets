@@ -57,6 +57,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_adb.sh"
 
 # Resolve the SDK the same way the scripts under test do, so the gate's own "can this host run
 # it?" answer cannot disagree with theirs.
@@ -70,6 +71,34 @@ if [[ ! -x "$SDK_ROOT/platform-tools/adb" ]]; then
   echo "  set ANDROID_SDK_ROOT to an Android SDK with platform-tools installed" >&2
   exit 2
 fi
+if [[ -z "${ANDROID_SERIAL:-}" && -z "${ANDROID_AVD:-}" ]]; then
+  if ADB_OUTPUT="$(rw_run_bounded 60 "$SDK_ROOT/platform-tools/adb" devices)"; then
+    :
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT: adb device query exceeded 60s" >&2
+      exit 124
+    fi
+    echo "FAIL: adb device query exited $status" >&2
+    exit 1
+  fi
+  if ATTACHED="$(printf '%s\n' "$ADB_OUTPUT" | rw_parse_adb_devices)"; then
+    :
+  else
+    echo "FAIL: unrecognized adb devices output" >&2
+    exit 1
+  fi
+  if [[ "$ATTACHED" == *$'\n'* ]]; then
+    echo "FAIL: multiple devices attached; set ANDROID_SERIAL to choose one:" >&2
+    printf '%s\n' "$ATTACHED" >&2
+    exit 1
+  elif [[ -n "$ATTACHED" ]]; then
+    export ANDROID_SERIAL="$ATTACHED"
+    echo "      selected attached Android device $ANDROID_SERIAL"
+  fi
+fi
+
 if [[ ! -x "$SDK_ROOT/emulator/emulator" && -z "${ANDROID_SERIAL:-}" ]]; then
   echo "check_android_runtime: unsupported host (no emulator binary and no ANDROID_SERIAL)" >&2
   exit 2
@@ -114,7 +143,17 @@ avd_abi() {
 }
 
 if [[ -z "${ANDROID_SERIAL:-}" && -z "${ANDROID_AVD:-}" ]]; then
-  AVD_LIST="$("$SDK_ROOT/emulator/emulator" -list-avds 2>/dev/null || true)"
+  if AVD_LIST="$(rw_run_bounded 120 "$SDK_ROOT/emulator/emulator" -list-avds)"; then
+    :
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT: querying Android AVDs exceeded 120s" >&2
+      exit 124
+    fi
+    echo "FAIL: Android AVD query exited $status" >&2
+    exit 1
+  fi
   EXISTING=""
   while IFS= read -r wanted; do
     [[ -n "$wanted" ]] || continue

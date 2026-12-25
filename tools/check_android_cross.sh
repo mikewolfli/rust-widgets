@@ -85,39 +85,54 @@ if [[ -z "${ANDROID_HOME:-}" ]]; then
   done
 fi
 
-MISSING=()
-for target in "${TARGETS[@]}"; do
-  if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
-    MISSING+=("$target")
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT querying installed Rust targets after 120s; result unknown" >&2
+    exit 124
   fi
-done
-if [[ "${#MISSING[@]}" -gt 0 ]]; then
-  # `unsupported host` is the marker `tools/run_all_gates.sh` classifies on. Without it this
-  # gate reports FAIL on a host that simply has no Android toolchain — a *host* limitation
-  # counted as a defect in the code under test. The runner's own doc says the two must not be
-  # conflated (principle #59.4), and the marker is how the distinction is expressed.
-  echo "unsupported host: these Android targets are not installed, so this gate cannot check them:" >&2
-  for target in "${MISSING[@]}"; do
-    echo "  - $target" >&2
-  done
-  echo "" >&2
-  echo "Install them with:" >&2
-  echo "  rustup target add ${MISSING[*]}" >&2
+  echo "FAIL: cannot query installed Rust targets" >&2
   exit 1
 fi
 
 echo "=== Android ABIs: ${#TARGETS[@]} target(s) ==="
+MISSING=()
+RUN=0
 for target in "${TARGETS[@]}"; do
-  echo "--- $target"
-  if ! rw_cargo_cached "$GATE_TIMEOUT" check \
+  if ! grep -Fxq "$target" <<< "$INSTALLED"; then
+    echo "SKIP(host-limited) $target: target not installed"
+    MISSING+=("$target")
+    continue
+  fi
+  echo "RUN $target"
+  if rw_cargo_cached "$GATE_TIMEOUT" check \
       --target "$target" --no-default-features --features "$FEATURES"; then
+    :
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT $target after ${GATE_TIMEOUT}s; result unknown" >&2
+      exit 124
+    fi
     echo "" >&2
     echo "FAIL: \`$target\` does not compile with the APK's feature set." >&2
     echo "      A target-specific break (a \`c_char\` sign, a pointer width, an alignment) shows up" >&2
     echo "      here and nowhere else: the host build has a different answer for all three." >&2
     exit 1
   fi
+  RUN=$((RUN + 1))
+  echo "PASS(cross) $target"
 done
 
+if [[ "${#MISSING[@]}" -gt 0 ]]; then
+  echo "Install missing targets with: rustup target add ${MISSING[*]}"
+  if [[ "$RUN" -eq 0 ]]; then
+    echo "unsupported host: no Android target is installed"
+    exit 2
+  fi
+  echo "partial-skip: ${#MISSING[@]} Android target(s)"
+fi
 echo ""
-echo "android cross-target checks passed."
+echo "android cross-target checks passed for $RUN target(s)."

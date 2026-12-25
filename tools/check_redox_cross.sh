@@ -45,19 +45,44 @@ cd "$ROOT_DIR" || exit 1
 TARGETS=(x86_64-unknown-redox aarch64-unknown-redox)
 PROFILE_FEATURES="desktop-runtime,controls-custom"
 BUDGET=2400
+PROBE_BUDGET=120
 
 if ! command -v rustup >/dev/null 2>&1; then
   echo "unsupported host (rustup is not installed; a Redox target has no prebuilt std)"
   exit 2
 fi
 
-if ! rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+if toolchains="$(rw_run_bounded "$PROBE_BUDGET" rustup toolchain list)"; then
+  :
+else
+  status=$?
+  if [ "$status" -eq 124 ]; then
+    echo "TIMEOUT: querying Rust toolchains after ${PROBE_BUDGET}s" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query Rust toolchains (exit $status)" >&2
+  exit 1
+fi
+if ! grep -q '^nightly' <<< "$toolchains"; then
   echo "unsupported host (no nightly toolchain; -Z build-std is required for a Tier 3 Redox target)"
+  echo "  install with: rustup toolchain install nightly"
   exit 2
 fi
 
-if ! rustup component list --toolchain nightly --installed 2>/dev/null | grep -q '^rust-src'; then
+if components="$(rw_run_bounded "$PROBE_BUDGET" rustup component list --toolchain nightly --installed)"; then
+  :
+else
+  status=$?
+  if [ "$status" -eq 124 ]; then
+    echo "TIMEOUT: querying nightly Rust components after ${PROBE_BUDGET}s" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query nightly Rust components (exit $status)" >&2
+  exit 1
+fi
+if ! grep -q '^rust-src' <<< "$components"; then
   echo "unsupported host (nightly has no rust-src; build-std needs the standard-library sources)"
+  echo "  install with: rustup component add rust-src --toolchain nightly"
   exit 2
 fi
 
@@ -78,7 +103,7 @@ for target in "${TARGETS[@]}"; do
     if [ "$status" -eq 124 ]; then
       echo "   TIMEOUT after ${BUDGET}s: the check did not finish; this is not a pass and not a code failure"
       echo "   (re-run with a larger budget before drawing a conclusion — principle #104)"
-      exit 2
+      exit 124
     fi
     failures=$((failures + 1))
   fi

@@ -55,18 +55,38 @@ IOS_PROBE_TIMEOUT=2400
 # The static guard check is host-independent; run it first so an omission is
 # reported before the (slower) runtime probes.
 echo "=== [1/2] Static FFI thread-safety gate ==="
-rw_run_bounded "$IOS_PROBE_TIMEOUT" bash "$ROOT_DIR/tools/check_apple_thread_safety.sh"
+if rw_run_bounded "$IOS_PROBE_TIMEOUT" bash "$ROOT_DIR/tools/check_apple_thread_safety.sh"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: Apple thread-safety check exceeded ${IOS_PROBE_TIMEOUT}s" >&2
+  else
+    echo "FAIL: Apple thread-safety check exited $status" >&2
+  fi
+  exit "$status"
+fi
 
 if [[ "${SKIP_IOS_PROBE:-0}" == "1" ]]; then
   echo ""
-  echo "=== [2/2] iOS Simulator probe skipped (SKIP_IOS_PROBE=1) ==="
-  echo "check_apple_native: Apple native checks PASSED"
+  echo "partial-skip: iOS Simulator probe NOT-RUN (SKIP_IOS_PROBE=1)"
+  echo "check_apple_native: static thread-safety check passed; macOS native backend NOT-RUN"
   exit 0
 fi
 
 echo ""
 echo "=== [2/2] iOS Simulator integration probe ==="
-rw_run_bounded "$IOS_PROBE_TIMEOUT" bash "$ROOT_DIR/tools/run_ios_testapp.sh"
+if rw_run_bounded "$IOS_PROBE_TIMEOUT" bash "$ROOT_DIR/tools/run_ios_testapp.sh"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: iOS Simulator probe exceeded its budget or timed out internally" >&2
+  else
+    echo "iOS Simulator probe did not pass (exit $status)" >&2
+  fi
+  exit "$status"
+fi
 
 echo ""
-echo "check_apple_native: ALL Apple native checks PASSED"
+echo "check_apple_native: static thread-safety and iOS Simulator probe passed; macOS native backend NOT-RUN"

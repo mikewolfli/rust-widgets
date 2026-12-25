@@ -61,19 +61,12 @@ pub struct StubPlatform {
     backend: &'static str,
     family: PlatformFamily,
     state: BackendState<StubHandleKind>,
-    /// Platform IME bridge for testing.
-    pub(crate) ime_bridge: crate::platform::ime::MockImeBridge,
 }
 
 impl StubPlatform {
     /// Creates a new in-memory stub backend for tests and demos.
     pub fn new(backend: &'static str, family: PlatformFamily) -> Self {
-        Self {
-            backend,
-            family,
-            state: BackendState::new(),
-            ime_bridge: crate::platform::ime::MockImeBridge::new(),
-        }
+        Self { backend, family, state: BackendState::new() }
     }
 
     /// Adopts `widget_id` as a live widget of this host.
@@ -341,8 +334,35 @@ impl Platform for StubPlatform {
     fn get_clipboard_text(&self) -> String {
         self.state.clipboard_text()
     }
+}
 
-    fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
-        Some(&self.ime_bridge)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::Rect;
+
+    #[test]
+    fn surface_resize_updates_and_unmount_removes_its_record() {
+        let host = StubPlatform::new("contract-stub", PlatformFamily::Embedded);
+        let platform: &dyn Platform = &host;
+        let window = platform.create_window("contract", 0, 0, 320, 240);
+        let initial = Rect::new(0, 0, 40, 20);
+        let resized = Rect::new(3, 5, 80, 60);
+
+        assert!(platform.mount_surface(window, window, initial));
+        assert_eq!(host.state.surface_rect(window), Some(initial));
+        assert!(platform.resize_surface(window, resized));
+        assert_eq!(host.state.surface_rect(window), Some(resized));
+        assert!(platform.unmount_surface(window));
+        assert_eq!(host.state.surface_rect(window), None);
+        assert!(platform.destroy_widget(window));
+
+        let mounted = platform.create_window("mounted", 0, 0, 320, 240);
+        assert!(platform.mount_surface(mounted, mounted, initial));
+        assert!(platform.invalidate_surface(mounted));
+        assert!(platform.destroy_widget(mounted));
+        assert_eq!(host.state.surface_rect(mounted), None);
+        assert_eq!(platform.take_pending_repaint(), None);
+        assert!(!platform.unmount_surface(mounted));
     }
 }

@@ -15,6 +15,11 @@ cd "$ROOT" || exit 1
 # shellcheck source=tools/lib_python.sh
 . "$ROOT/tools/lib_python.sh"
 
+if ! rw_run_bounded 60 "$PYTHON" -m unittest tools.test_platform_facts_matrix; then
+    echo "RESULT: FAIL (facts matrix extraction regression)"
+    exit 1
+fi
+
 if "$PYTHON" tools/generate_platform_facts_matrix.py --check; then
     echo "RESULT: PASS"
 else

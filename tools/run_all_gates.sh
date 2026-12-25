@@ -190,7 +190,7 @@ RUN_BUDGET="${RW_RUN_TIMEOUT:-3600}"
 # Gates that cannot run on this host by design (they need a specific toolchain or
 # operating system). They are still executed; the classification below only
 # affects how the result is reported, never whether it counts as a failure.
-HOST_LIMITED_MARKER='unsupported host'
+HOST_LIMITED_MARKER='^(unsupported host|check_[[:alnum:]_]+: unsupported host)'
 
 # Where the output of a non-PASS gate is kept.
 #
@@ -289,7 +289,7 @@ for gate in tools/check_*.sh; do
   if [[ "$status_code" -eq 124 ]]; then
     status="TIMEOUT"
   elif [[ "$status_code" -ne 0 ]]; then
-    if grep -q "$HOST_LIMITED_MARKER" "$log_file"; then
+    if [[ "$status_code" -eq 2 ]] && grep -Eq "$HOST_LIMITED_MARKER" "$log_file"; then
       status="SKIP"
     else
       status="FAIL"

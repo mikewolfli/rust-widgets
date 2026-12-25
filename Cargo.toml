@@ -432,7 +432,7 @@ linux-wayland = [
     "dep:wayland-cursor",
     "dep:libc",
 ]
-linux-a11y = ["dep:zbus", "dep:pollster"]
+linux-a11y = ["dep:zbus", "dep:pollster", "dep:serde"]
 # XDG desktop portal appearance settings for the Wayland backend (B28.04).
 wayland-portal = ["dep:zbus", "dep:pollster"]
 android = ["dep:jni"]

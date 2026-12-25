@@ -10,15 +10,21 @@
 use crate::core::{ObjectId, PlatformFamily};
 use crate::platform::{Platform, StubPlatform, WidgetTriggerEvent, WidgetTriggerKind};
 
-/// The process-global backend must be the Harmony backend when the `harmony`
-/// preview feature is enabled, rather than falling through to the generic
-/// desktop stub. Regression guard for the missing `create_native_platform` arm.
-#[cfg(feature = "harmony")]
+/// Harmony preview selects the Harmony backend on non-Android, non-embedded builds.
+#[cfg(all(feature = "harmony", not(embedded_surface), not(target_os = "android")))]
 #[test]
 fn runtime_selects_harmony_backend_when_feature_enabled() {
     let platform = crate::platform::get_platform();
     assert_eq!(platform.backend_name(), "harmony-state-backend");
     assert_eq!(platform.family(), PlatformFamily::Desktop);
+}
+
+#[cfg(all(feature = "harmony", not(embedded_surface), target_os = "android"))]
+#[test]
+fn runtime_selects_android_backend_with_harmony_feature() {
+    let platform = crate::platform::get_platform();
+    assert_eq!(platform.backend_name(), "android-state-backend");
+    assert_eq!(platform.family(), PlatformFamily::Mobile);
 }
 
 /// Every build must resolve a *real* backend, and only one.
@@ -52,8 +58,7 @@ fn the_selected_backend_is_real_and_not_the_unknown_stub() {
     }
 }
 
-/// The generic stub must never be selected merely because the host OS is
-/// unrecognised; a feature-selected backend takes precedence.
+/// A build with the Harmony feature must not select the unknown-runtime stub.
 #[cfg(feature = "harmony")]
 #[test]
 fn runtime_does_not_fall_back_to_unknown_stub_with_harmony() {
@@ -668,6 +673,20 @@ fn capability_flags_agree_with_the_methods_they_promise() {
     assert_agrees("android", &crate::platform::android::AndroidPlatform::new());
     #[cfg(apple_uikit)]
     assert_agrees("ios", &crate::platform::ios::IosMobilePlatform::new());
+}
+
+#[cfg(all(unix_desktop, not(feature = "gtk-native"), not(feature = "linux-a11y")))]
+#[test]
+fn linux_capabilities_do_not_claim_disabled_native_ime_or_accessibility() {
+    let platform = crate::platform::linux::LinuxPlatform::new();
+    let caps = platform.capabilities();
+    assert_eq!(
+        (caps.ime, caps.accessibility),
+        (false, false),
+        "state-only IME and accessibility are not host integrations"
+    );
+    assert!(platform.ime_bridge().is_none());
+    assert!(platform.accessibility_bridge().is_none());
 }
 
 // The staged-loop tests below are the only users of these helpers; the gate is theirs, so a

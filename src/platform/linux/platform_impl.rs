@@ -18,6 +18,7 @@ use super::types::{LinuxHandleKind, LinuxPlatform};
 // `Vec` is imported from the alloc bridge rather than the prelude: `mini` is `no_std` and has
 // no standard prelude, while this module still compiles there (feedback-20261019 §4).
 use crate::compat::atomic::Ordering;
+#[cfg(all(unix_desktop, feature = "linux-a11y"))]
 use crate::compat::OnceLock;
 use crate::compat::String;
 use crate::compat::Vec;
@@ -28,7 +29,7 @@ use crate::compat::{Rc, RefCell};
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 use crate::core::MutexExt;
 use crate::core::PlatformFamily;
-#[cfg(unix_desktop)]
+#[cfg(all(unix_desktop, feature = "linux-a11y"))]
 use crate::platform::accessibility::linux::LinuxAccessibilityBridge;
 #[cfg(unix_desktop)]
 use crate::platform::accessibility::AccessibilityBridge;
@@ -47,6 +48,24 @@ use gtk::prelude::*;
 // module compiles then too.
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 use gtk::glib;
+
+#[cfg(all(unix_desktop, feature = "linux-a11y"))]
+fn linux_accessibility_bridge() -> &'static LinuxAccessibilityBridge {
+    static BRIDGE: OnceLock<LinuxAccessibilityBridge> = OnceLock::new();
+    BRIDGE.get_or_init(LinuxAccessibilityBridge::new)
+}
+
+fn native_ime_available(platform: &LinuxPlatform) -> bool {
+    #[cfg(unix_desktop)]
+    {
+        cfg!(feature = "gtk-native") || platform.ime_bridge.is_ibus_available()
+    }
+    #[cfg(not(unix_desktop))]
+    {
+        let _ = platform;
+        false
+    }
+}
 
 /// The frame interval this backend's event loop runs at, in milliseconds.
 ///
@@ -321,6 +340,7 @@ impl Platform for LinuxPlatform {
     fn as_any(&self) -> &dyn crate::compat::Any {
         self
     }
+
     fn backend_name(&self) -> &'static str {
         #[cfg(all(unix_desktop, feature = "gtk-native"))]
         {
@@ -358,8 +378,17 @@ impl Platform for LinuxPlatform {
         PlatformCapabilities {
             dpi_scaling: self.dpi_scale_factor() != 1.0
                 || cfg!(all(unix_desktop, feature = "gtk-native")),
-            ime: true,
-            accessibility: true,
+            ime: native_ime_available(self),
+            accessibility: {
+                #[cfg(all(unix_desktop, feature = "linux-a11y"))]
+                {
+                    linux_accessibility_bridge().atspi_registry_available()
+                }
+                #[cfg(not(all(unix_desktop, feature = "linux-a11y")))]
+                {
+                    false
+                }
+            },
             native_menu: false,
             typed_widget_trigger: true,
             // `create_file_dialog` returns a logical handle in a `gtk-native` build and
@@ -1783,7 +1812,11 @@ impl Platform for LinuxPlatform {
 
     #[cfg(unix_desktop)]
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
-        Some(&self.ime_bridge)
+        if native_ime_available(self) {
+            Some(&self.ime_bridge)
+        } else {
+            None
+        }
     }
 
     /// Reports that this backend cannot switch the input method off for one control.
@@ -2305,7 +2338,40 @@ impl Platform for LinuxPlatform {
 
     #[cfg(unix_desktop)]
     fn accessibility_bridge(&self) -> Option<&dyn AccessibilityBridge> {
-        static BRIDGE: OnceLock<LinuxAccessibilityBridge> = OnceLock::new();
-        Some(BRIDGE.get_or_init(LinuxAccessibilityBridge::new))
+        #[cfg(feature = "linux-a11y")]
+        {
+            let bridge = linux_accessibility_bridge();
+            if bridge.atspi_registry_available() {
+                Some(bridge)
+            } else {
+                None
+            }
+        }
+        #[cfg(not(feature = "linux-a11y"))]
+        {
+            None
+        }
+    }
+}
+
+#[cfg(all(test, unix_desktop, feature = "linux-a11y"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capability_flags_follow_native_ime_and_accessibility_availability() {
+        let platform = LinuxPlatform::new();
+        let caps = platform.capabilities();
+        assert_eq!(
+            caps.ime,
+            cfg!(feature = "gtk-native") || platform.ime_bridge.is_ibus_available()
+        );
+        assert_eq!(caps.accessibility, linux_accessibility_bridge().atspi_registry_available());
+        assert_eq!(caps.ime, platform.ime_bridge().is_some());
+        assert_eq!(caps.accessibility, platform.accessibility_bridge().is_some());
+        eprintln!(
+            "native capability availability: ime={}, accessibility={}",
+            caps.ime, caps.accessibility
+        );
     }
 }

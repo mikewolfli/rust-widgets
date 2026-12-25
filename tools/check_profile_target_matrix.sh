@@ -31,7 +31,32 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/tools/lib_cargo_cache.sh"
 cd "$ROOT" || exit 1
 
-HOST_TARGET="$(rw_run_bounded 120 rustc -vV | sed -n 's/^host: //p')"
+if HOST_INFO="$(rw_run_bounded 120 rustc -vV)"; then
+    HOST_TARGET="$(printf '%s\n' "$HOST_INFO" | sed -n 's/^host: //p')"
+    if [ -z "$HOST_TARGET" ]; then
+        echo "FAIL: rustc did not report a host target" >&2
+        exit 1
+    fi
+else
+    status=$?
+    if [ "$status" -eq 124 ]; then
+        echo "TIMEOUT querying rustc after 120s; result unknown" >&2
+        exit 124
+    fi
+    echo "FAIL: cannot query rustc host target" >&2
+    exit 1
+fi
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+    :
+else
+    status=$?
+    if [ "$status" -eq 124 ]; then
+        echo "TIMEOUT querying installed Rust targets after 120s; result unknown" >&2
+        exit 124
+    fi
+    echo "FAIL: cannot query installed Rust targets" >&2
+    exit 1
+fi
 PROFILES=(desktop tablet mobile mini embedded)
 FAIL=0
 RUN=0
@@ -39,29 +64,33 @@ SKIP=0
 
 # Whether rustup has rust-std for `$1`.
 #
-# Bounded (a cold rustup directory can block) and read-then-test: under `pipefail`,
-# `rustup … | grep -q` reports "not installed" for a target that IS installed when
-# `grep`'s early exit kills `rustup` with SIGPIPE — which would turn a covered cell into
-# a silent SKIP, the one outcome a matrix gate must never fake.
+# Probe once for the matrix, then test the captured output without a SIGPIPE-prone pipeline.
 target_installed() {
-    local installed
-    installed="$(rw_run_bounded 120 rustup target list --installed 2>/dev/null || true)"
-    printf '%s\n' "$installed" | grep -qx "$1"
+    grep -Fxq "$1" <<< "$INSTALLED"
 }
 
 run_cell() {
     local label="$1" target="$2" features="$3" expectation="$4"
     if ! target_installed "$target"; then
-        echo "SKIP $label: target $target is not installed"
+        echo "SKIP(host-limited) $label: target $target is not installed; run rustup target add $target"
         SKIP=$((SKIP + 1))
         return
     fi
     RUN=$((RUN + 1))
     echo "RUN  $label ($expectation)"
     if rw_cargo_cached 900 check --target "$target" --no-default-features --features "$features"; then
-        echo "PASS $label"
+        if [ "$target" = "$HOST_TARGET" ]; then
+            echo "PASS $label (host check)"
+        else
+            echo "PASS(cross) $label"
+        fi
     else
-        echo "FAIL $label (exit $?)"
+        status=$?
+        if [ "$status" -eq 124 ]; then
+            echo "TIMEOUT $label after 900s; result unknown"
+            exit 124
+        fi
+        echo "FAIL $label (exit $status)"
         FAIL=$((FAIL + 1))
     fi
 }
@@ -102,8 +131,10 @@ if [ "${1:-}" != "--host-only" ]; then
     run_cell "desktop@linux-gnu" "x86_64-unknown-linux-gnu" "wayland-native" "compiles the Wayland path"
     run_cell "ios@ios" "aarch64-apple-ios" "ios-uikit-ffi,mobile,controls-custom,controls-native,serde,serde_json" "compiles the UIKit path"
     run_cell "android@android" "x86_64-linux-android" "android-jni,jni,mobile,controls-custom,controls-native,serde,serde_json" "compiles the JNI path"
-    run_cell "harmony@ohos" "aarch64-unknown-linux-ohos" "harmony" "compiles the OhOS path (link-level)"
+    run_cell "harmony-preview@android" "x86_64-linux-android" "android,harmony" "compiles the Android backend with Harmony preview enabled"
+    run_cell "harmony@ohos" "aarch64-unknown-linux-ohos" "harmony" "type-checks the OhOS path (no link)"
     run_cell "wasm@wasm" "wasm32-unknown-unknown" "wasm" "compiles the browser path"
+    run_cell "harmony-preview@wasm" "wasm32-unknown-unknown" "wasm,harmony" "compiles the Harmony preview on wasm32"
 fi
 
 echo "matrix: ran $RUN cell(s), skipped $SKIP"

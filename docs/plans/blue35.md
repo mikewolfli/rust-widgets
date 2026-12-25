@@ -122,6 +122,129 @@ Wayland 与 GTK/X11 也分别验证。Android 的不同 ABI、iOS device 与 Sim
 执行时先确认每项资产实际覆盖的断言和运行级别；不得仅凭文件或脚本存在推断测试覆盖。
 BLUE35 的重点是区分命令实际证明的内容、静态/交叉编译与真实运行的边界，并复用可本地运行的资产。
 
+### 2.2.1 测试组合输入与矩阵名称
+
+测试格由目标三元组、一个或零个 device profile、feature 的依赖闭包、选中的 backend 和
+运行级别共同标识。profile 分别使用 `--no-default-features --features <profile>`；
+无 profile 是独立格，不能与 `mini` 或 `embedded` 混同。feature 组合必须满足 Cargo
+依赖及目标约束；不兼容组合单独验证预期失败或能力缺失，不推定任意 feature 的笛卡尔积均合法。
+每格先核对 `build.rs` 的 cfg 别名和 `src/platform/runtime.rs` 的构造条件，再核对
+该格的断言与预期；运行级别不足时不得以其他格代替。
+
+下表中 OS backend 行均指非 `mini`、非 `embedded` 的配置；还须满足相应构造函数
+对 `harmony` feature 和目标环境的选择条件。
+
+| 目标及选择条件（feature 组合须先验证） | 预期选择或边界 | 要区分的证据 |
+|---|---|---|
+| `embedded` profile | `embedded-runtime-stub`；不是目标 OS 的原生 backend | profile 编译、stub contract |
+| `mini` profile | `alloc_frugal`；不使用普通 platform singleton | profile 编译及该 profile 的测试 |
+| Windows，非裁剪 profile | `WindowsPlatform` | cross 与 Windows native 分开 |
+| macOS，`macos` feature | objc2；`objc2-macos` 是启用 `macos` 的别名 | cross 与 objc2 native 分开 |
+| macOS，无 `macos` 且有 `cocoa-legacy` | Cocoa；`desktop` 的依赖闭包包含 `cocoa-legacy` | cross 与 Cocoa native 分开 |
+| macOS，无上述两个 feature | 明确的 macOS stub fallback | 编译/contract，不标为 native |
+| Unix desktop，`wayland-native` 且会话被识别为 Wayland | `WaylandPlatform` | 后端选择、live compositor 与外部服务分别验证 |
+| Unix desktop，未选中 Wayland | `LinuxPlatform`；`gtk-native` 决定相关 GTK 路径是否编译 | state、GTK compile 和 GTK live 分开 |
+| Android | `AndroidPlatform`，包括启用 `harmony` feature 的配置；`android-jni` 的 bridge 另测 | 各 ABI cross、bridge、emulator/device 分开 |
+| Apple UIKit target | `IosMobilePlatform`；`ios-uikit-ffi` 的 bridge 另测 | device target、simulator target 和 simulator runtime 分开 |
+| OpenHarmony target 或适用的 `harmony` preview feature | `HarmonyPlatform` | cross、preview state 和设备 runtime 分开 |
+| Redox | `OrbitalPlatform` | cross 与 Orbital runtime 分开 |
+| wasm32 且启用 `wasm`、未启用 `harmony` | `WasmPlatform` | cross、Node 纯逻辑与浏览器 runtime 分开 |
+| 不匹配已选择 backend 的目标 | `unknown-runtime-stub`，以构造条件为准 | fallback contract，不标为 native |
+
+同一 profile 的 feature 闭包仍可能改变 backend；例如 Wayland 会话选择与
+`wayland-native` 同时有关，Apple 两个 backend 的选择与 feature 优先级有关。
+组合格可由 `check_profile_target_matrix.sh` 的具名格、对应 cross script 和本地运行入口
+推导；这些入口没有列出的目标或 feature 不因脚本通过而自动获得证据。
+
+不能从单个选择条件推定 feature 任意组合均有效。Android 上的 `harmony` feature
+不替换 Android backend；非 Android 的 `harmony` preview 优先于 `wasm` backend。
+两种组合分别编译并在对应运行环境核对实际构造结果，不能仅凭源码条件记为运行通过；
+其他不兼容组合仍须按 P2-05 检查。
+
+`check_profile_target_matrix.sh` 的基本输入如下；每格均是 `cargo check`，预期仅为
+指定配置编译通过，不能推断链接或 runtime 通过。profile 字段为 `—` 的格不启用
+device profile；feature 列是传给 Cargo 的入口，实际闭包由 `Cargo.toml` 决定。
+
+| 格 | target | profile | 显式 feature |
+|---|---|---|---|
+| host profiles | rustc 报告的 host | desktop、tablet、mobile、embedded、mini 各一格 | 对应 profile |
+| registryless | rustc 报告的 host | — | `android` |
+| desktop@windows | `x86_64-pc-windows-msvc` | — | `windows,controls-custom,controls-native` |
+| embedded@windows、mini@windows、tablet@windows | `x86_64-pc-windows-msvc` | 分别为 embedded、mini、tablet | 对应 profile |
+| desktop@linux-gnu | `x86_64-unknown-linux-gnu` | — | `wayland-native` |
+| ios@ios | `aarch64-apple-ios` | mobile | `ios-uikit-ffi,mobile,controls-custom,controls-native,serde,serde_json` |
+| android@android | `x86_64-linux-android` | mobile | `android-jni,jni,mobile,controls-custom,controls-native,serde,serde_json` |
+| harmony-preview@android | `x86_64-linux-android` | — | `android,harmony` |
+| harmony@ohos | `aarch64-unknown-linux-ohos` | — | `harmony` |
+| wasm@wasm | `wasm32-unknown-unknown` | — | `wasm` |
+| harmony-preview@wasm | `wasm32-unknown-unknown` | — | `wasm,harmony` |
+
+两个生成矩阵的列不能直接当作一一对应的运行证据：
+
+| capability matrix 旧列 | 测试设计中需分别核对的事实矩阵/后端目标 |
+|---|---|
+| Windows | Windows |
+| Linux/X11 | GTK/X11；并核对是否实际启用 GTK |
+| macOS | macOS cocoa、macOS objc2 |
+| Wayland | Wayland；另核对 live compositor |
+| Mobile | Android、iOS；分别核对 JNI/UIKit 与运行条件 |
+| Harmony | Harmony；区分 preview 和目标设备 |
+| Embedded/Stub | embedded profile 与 stub；`mini` 单独按其 profile 验证 |
+
+旧表未单列 WASM、Redox；应使用 facts matrix 和各自入口单独验证，不能从上述列推断
+其运行结果。capability matrix 是控件路由描述，不是 backend 服务能力或设备实测矩阵；
+facts matrix 的 override 分类也不是行为测试证据。
+
+测试入口按实际断言分类：`check_platform_facts_matrix.sh` 检查生成结果同步，
+`check_platform_capability_matrix.sh` 检查控件矩阵和生成结果，
+`check_target_backend_selection.sh` 检查源码中的构造形状；它们均不证明实际构造类型或
+native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功格仅证明所执行的
+构建；`check_linux_gtk_check.sh` 仅证明指定 GTK 配置编译。后端单测须区分 state 与
+实际 OS 路径，模拟器、compositor、浏览器或设备须确认启动和目标分支执行。
+需要 SDK、target、显示服务或设备的入口，执行前检查对应条件，缺失时给出
+`SKIP(host-limited)`、缺失项及复跑方式；尚未探测或运行的格标 `NOT-RUN`。
+
+下列入口按实际调用及其可证明范围分类；它们不是自动运行清单，也不替代各阶段要求的
+新测试。带内部超时的脚本直接运行，不再套外层 `timeout`。
+
+| 入口与本地复跑命令 | 共享/专属与证据等级 | 前置条件、断言边界 |
+|---|---|---|
+| `. tools/lib_timeout.sh; rw_run_bounded 600 cargo test --offline --lib --no-default-features --features embedded platform::contract_tests::` | 共享 `contract` | 本地依赖已缓存；只验证被选中的 embedded/stub 公共契约，不证明系统服务 |
+| `bash tools/check_platform_facts_matrix.sh`、`bash tools/check_platform_capability_matrix.sh`、`bash tools/check_target_backend_selection.sh` | 共享静态检查，非 runtime | 依赖仓库工具及生成器；分别检查事实表、控件 capability 表和构造形状，不证明运行时构造类型或服务行为 |
+| `bash tools/check_platform_impl_matrix.sh`、`bash tools/check_platform_create_coverage.sh` | 共享静态检查，非 runtime | 分别分类平台工厂实现和核对工厂名称到 capability/别名的可解析性；不证明控件真实呈现 |
+| `bash tools/check_platform_probe.sh`、`bash tools/check_platform_docs_truthfulness.sh` | 共享静态检查，非 runtime | 分别核对诊断入口的声明/调用形状及少量明确列出的文档声明，不证明诊断已经运行或覆盖全部文档 |
+| `bash tools/check_profile_target_matrix.sh` | 各 profile/target 的 host check 或 `cross` | 对每格探测 Rust target；缺失格记录及安装提示不能当作编译通过 |
+| `bash tools/check_profiles.sh` | 共享 profile 构建和定名测试，含部分 `cross` | 各步分别限定 profile 与 target，定名测试要求非零测试数；构建和所运行的测试分别计证据 |
+| `bash tools/check_profile_builds.sh`、`bash tools/check_profile_behaviour_matrix.sh`、`bash tools/check_view_platform_gate.sh` | 共享 profile 构建/测试或静态检查 | profile 构建和执行、控件名称矩阵静态一致性、view 的编译可见性分别计证据；不证明 OS 服务 |
+| `bash tools/check_android_cross.sh`、`bash tools/check_ios_cross.sh`、`bash tools/check_macos_cross.sh`、`bash tools/check_bsd_cross.sh` | 平台专属 `cross` | 安装输出所列 Rust target 及对应工具链依赖；部分缺失须保留缺格记录；编译不证明设备运行 |
+| `bash tools/check_harmony_cross.sh`、`bash tools/check_redox_cross.sh` | 平台专属 `cross` | Harmony 需要 OpenHarmony SDK、`cargo-ohos` 和相应 target；Redox 需要 nightly 及 `rust-src`；缺失时按入口提示补齐后复跑 |
+| `bash tools/check_linux_gtk_check.sh`、`bash tools/check_macos_backends_clippy.sh` | GTK 编译 / macOS 后端 Clippy，非 native | 分别需要 GTK 开发文件或 Apple Rust target；检查所选构建，不代表有显示会话或已运行系统服务 |
+| `src/platform/contract_tests.rs`、`teardown_tests.rs` 与 `src/platform/<backend>/` 的局部测试 | 公共 `contract` 或平台专属 state/native | 依据编译配置及各测试真实分支分类；state 实例不能当作真实 OS 服务，native 路径需对应宿主和显示会话 |
+| `tests/blue9_r6_platform_capability_test.rs` | 集成测试：文档结构与宿主 `contract` | `capability_matrix_*` 用例检查文档结构；`platform_contract_negotiation_works` 测当前构建的契约协商。运行 native 服务须另有相应 host 测试 |
+| `tests/control_backend_named_creation_test.rs`、`tests/control_backend_routing_test.rs` | 共享控件创建/路由集成测试 | 受 profile 条件约束；创建与路由断言不等同真实窗口呈现，测试中提前返回的路径不能计为该路径通过 |
+| `src/platform/darwin_probes_tests.rs` | Darwin 专属 `native` 系统探测 | 在适用 Darwin 宿主检查内存、电源和进程探测；不证明 AppKit 后端或界面运行 |
+| `src/platform/docs_paths_tests.rs` | 共享文档 API 与控件行为测试 | 需要 `full_widgets`；只覆盖文档路径及相应控件行为，不证明 native 平台服务 |
+| `bash tools/check_android_runtime.sh` | Android 专属 `simulator`/`device` | 需要 Android SDK、JDK、可用 AVD 或已连接设备；仅证明应用实际执行的 JNI probe |
+| `bash tools/check_apple_native.sh` | 静态 FFI 检查与 iOS `simulator` | 需要 macOS、Xcode 和可用 iOS Simulator；显式跳过 iOS 不证明模拟器运行，也不证明两个 macOS backend 的 native 测试 |
+| `bash tools/run_harmony_testapp.sh` | Harmony `device`/模拟目标的 embedded 程序 | 需要 SDK、`cargo-ohos`、`hdc` 和已连接目标；该 ELF 是 embedded profile，不证明 ArkUI/XComponent 呈现 |
+| `bash tools/run_wayland_compositor_tests.sh` | Wayland 专属 compositor | 需要可执行的 Weston 及其依赖；脚本的获取模式可能安装或下载软件，执行前先核对环境与模式；仅已确认执行的 live 分支可计为 compositor 证据 |
+| `bash tools/run_wayland_clipboard_paste.sh` | Wayland compositor 与外部 clipboard | 需要 `cage`、`wl-copy` 和具有键盘的 seat；默认 X11 后端需可用显示，可用 `xvfb-run -a bash tools/run_wayland_clipboard_paste.sh` 隔离运行；纯 headless 无键盘时不满足前置条件。验证外部来源的首次粘贴，不替代全部 IME 或输入测试 |
+| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期探针与无窗口 bitmap 运算分别计证据 |
+| `bash tools/check_present_matrix.sh` | macOS 专属 `native` 呈现；其余按输出 | macOS 须有可呈现的 AppKit 会话；Android/Harmony 设备枚举仅是可用性探测，不是呈现测试；零 probe 运行不能记为通过 |
+| WASM target 的 `cargo check`、`tests/wasm_logic_suites_test.rs` 与浏览器测试 | 分别为 `cross`、Node 纯逻辑与浏览器 runtime | Node 入口为 `wasm-pack test --node --no-default-features --features wasm`，只测所列纯逻辑；交叉编译和 Node 均不能证明浏览器权限、事件或 Canvas；缺少实际运行入口/证据的格保持 `NOT-RUN` |
+
+补充预检与复跑边界：
+
+- Wayland 可先用 `command -v weston` 确认现成程序，再显式设置
+  `WESTON_MODE=system WESTON_BIN=<已确认的程序路径>` 运行 compositor 脚本；不要因
+  `auto` 模式可能获取软件而把未执行算作通过。外部剪贴板可在独立 Xvfb 中复跑。
+- WASM Node 测试前分别检查 `command -v node`、`command -v wasm-pack` 和
+  `rustup target list --installed` 中的 `wasm32-unknown-unknown`；缺失时记录原因，
+  补齐对应工具后复跑上表命令。浏览器测试没有实际运行入口时保持 `NOT-RUN`。
+- macOS、iOS、Android 和 Harmony 的运行结果必须包含各自实际 probe 输出；发现宿主、
+  SDK、目标或显示条件不足时保留入口给出的缺失项及复跑命令，不把其他平台的结果代替。
+  macOS 检测到 Darwin 仅说明 OS 条件，不证明存在可用 AppKit 图形会话。
+
 ### 2.3 测试结果判据
 
 测试运行器或独立测试报告可使用以下结果标签。此表定义判据，不是 BLUE35 的执行状态表：
@@ -294,6 +417,9 @@ flowchart TD
 | B35-P1-04 | 事件/菜单/窗口触发队列一致性 | enqueue → poll/pop → exactly-once、顺序、未知 window、销毁期间事件及兼容 API 不重复投递 |
 | B35-P1-05 | 对 trait 新增/删除方法建立反向注入守门 | 故意添加未分类方法/错标 capability 时门禁失败；门禁形状遵守原则 #106 |
 | B35-P1-06 | 独立检查 Stub/Portable truthful fallback | 无 display/native handles/IME/a11y/GPU 等数据返回诚实缺失；不输出固定假数据，不误报支持 |
+
+`clipboard=false` 指没有宿主剪贴板服务，不否定进程内剪贴板；测试应验证宿主能力未被
+冒报，同时保留并验证现有进程内读写语义，不把进程内往返记作宿主服务成功。
 
 **出口**：contract 测试与现有 `check_platform_facts_matrix.sh`、`check_platform_capability_matrix.sh`
 全绿；新增的门禁至少通过一次反向注入。

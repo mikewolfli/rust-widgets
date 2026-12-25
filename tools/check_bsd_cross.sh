@@ -22,12 +22,12 @@
 # # Host requirement
 #
 #   * `rustup target add x86_64-unknown-freebsd x86_64-unknown-netbsd`
-#   * `pkg-config` with `gtk+-3.0` (e.g. `libgtk-3-dev`) for the GTK path;
-#     without it the gate still checks the state backend and says so.
+#   * `pkg-config` with `gtk+-3.0` (e.g. `libgtk-3-dev`); the desktop profile
+#     enables GTK, so it cannot be checked without those development files.
 #   * `clang` for NetBSD's C dependency (`minimp3-sys`); NetBSD is skipped when
 #     the compiler cannot see a libc to compile against.
 #
-# A host with neither BSD target prints `unsupported host` and exits 0: that is
+# A host with neither BSD target prints `unsupported host` and exits 2: that is
 # a limitation of the machine, not a defect in the code.
 #
 # Usage: tools/check_bsd_cross.sh
@@ -60,7 +60,9 @@ if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists gtk+-3.0 2>/dev/
     fi
   fi
 else
-  echo "note: gtk+-3.0 is unavailable; checking the state backend + Wayland only"
+  echo "unsupported host: gtk+-3.0 development files or pkg-config are unavailable" >&2
+  echo "  install pkg-config and libgtk-3-dev (or gtk3-devel), then rerun this script" >&2
+  exit 2
 fi
 
 # Runs a cached cargo check with `PKG_CONFIG_ALLOW_CROSS=1` plus the cross shim (when
@@ -75,24 +77,42 @@ run_cross_check() {
     if [ "$#" -gt 0 ]; then
       export "$@"
     fi
-    rw_cargo_cached "${RW_GATE_TIMEOUT:-900}" check --lib --target "$triple" --no-default-features --features "$FEATURES"
+    if rw_cargo_cached "${RW_GATE_TIMEOUT:-900}" check --lib --target "$triple" --no-default-features --features "$FEATURES"; then
+      return 0
+    else
+      status=$?
+      if [[ "$status" -eq 124 ]]; then
+        echo "TIMEOUT $triple after ${RW_GATE_TIMEOUT:-900}s; result unknown" >&2
+      else
+        echo "FAIL $triple: cargo check exited $status" >&2
+      fi
+      return "$status"
+    fi
   )
 }
 
-installed_targets() {
-  rustup target list --installed 2>/dev/null
-}
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT querying installed Rust targets after 120s; result unknown" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query installed Rust targets" >&2
+  exit 1
+fi
 
 checked=0
 skipped=()
 
 check_freebsd() {
   local triple="x86_64-unknown-freebsd"
-  if ! installed_targets | grep -qx "$triple"; then
+  if ! grep -Fxq "$triple" <<< "$INSTALLED"; then
     skipped+=("$triple (std not installed)")
     return
   fi
-  echo "--- $triple"
+  echo "RUN $triple"
   # `PKG_CONFIG_ALLOW_CROSS` is required for `cargo check` only: the gtk-sys
   # build script otherwise refuses to emit flags for a target it does not
   # recognise. No library is linked by `cargo check`, so probing the host's GTK
@@ -103,11 +123,12 @@ check_freebsd() {
   # function call persist in bash), which is not what the FreeBSD arm intends.
   run_cross_check
   checked=$((checked + 1))
+  echo "PASS(cross) $triple"
 }
 
 check_netbsd() {
   local triple="x86_64-unknown-netbsd"
-  if ! installed_targets | grep -qx "$triple"; then
+  if ! grep -Fxq "$triple" <<< "$INSTALLED"; then
     skipped+=("$triple (std not installed)")
     return
   fi
@@ -122,7 +143,7 @@ check_netbsd() {
     skipped+=("$triple (no clang with a usable libc header set)")
     return
   fi
-  echo "--- $triple"
+  echo "RUN $triple"
   (
     export CC_x86_64_unknown_netbsd=clang
     export AR_x86_64_unknown_netbsd=llvm-ar
@@ -130,18 +151,26 @@ check_netbsd() {
     run_cross_check
   )
   checked=$((checked + 1))
+  echo "PASS(cross) $triple"
 }
 
 check_freebsd
 check_netbsd
 
 for entry in "${skipped[@]:-}"; do
-  [[ -n "$entry" ]] && echo "  skipped: $entry"
+  [[ -n "$entry" ]] && echo "SKIP(host-limited) $entry"
 done
 
 if [[ "$checked" -eq 0 ]]; then
-  echo "unsupported host: no BSD target with std is installed"
-  exit 0
+  echo "unsupported host: no BSD target could be checked"
+  echo "  install targets with: rustup target add x86_64-unknown-freebsd x86_64-unknown-netbsd"
+  echo "  the NetBSD check also requires clang and a usable libc header set"
+  exit 2
+fi
+if [[ "${#skipped[@]}" -gt 0 ]]; then
+  echo "partial-skip: ${#skipped[@]} BSD target(s)"
+  echo "  install targets with: rustup target add x86_64-unknown-freebsd x86_64-unknown-netbsd"
+  echo "  the NetBSD check also requires clang and a usable libc header set"
 fi
 
 echo

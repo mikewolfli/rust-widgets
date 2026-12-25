@@ -30,7 +30,7 @@ pub(crate) mod display_link;
 /// HarmonyOS / OpenHarmony backend.
 ///
 /// Selected either because the artifact targets OpenHarmony (`target_env = "ohos"`)
-/// or because the `harmony` preview feature asked for it on a non-OpenHarmony host.
+/// or because the `harmony` preview feature selected it on a non-Android, non-stripped build.
 ///
 /// It must be `target_env`, not `target_os`: every `*-unknown-linux-ohos` target
 /// reports `target_os = "linux"`, so a `cfg(target_os = "ohos")` here would never

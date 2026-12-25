@@ -15,8 +15,18 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 . "$ROOT_DIR/tools/lib_python.sh"
 
-"$PYTHON" tools/platform_impl_scan.py \
+if rw_run_bounded 120 "$PYTHON" tools/platform_impl_scan.py \
   --output target/qa/platform_impl_matrix.md \
-  --fail-on-unclassifiable
+  --fail-on-unclassifiable; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: platform implementation scan exceeded 120s" >&2
+    exit 124
+  fi
+  echo "FAIL: platform implementation scan exited $status" >&2
+  exit 1
+fi
 
 echo "✅ per-OS platform_impl matrix generated: target/qa/platform_impl_matrix.md"

@@ -40,7 +40,18 @@ unsupported() {
 }
 
 # [1] The Rust target must be installed; a missing target is a host fact, not a code defect.
-if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: querying installed Rust targets exceeded 120s" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query installed Rust targets (exit $status)" >&2
+  exit 1
+fi
+if ! grep -Fxq "$TARGET" <<< "$INSTALLED"; then
   unsupported "rust target $TARGET is not installed; run: rustup target add $TARGET"
 fi
 
@@ -51,20 +62,41 @@ if [[ "$HOST_OS" == "Darwin" ]]; then
   PKG_CONFIG_BIN="/opt/homebrew/bin/pkg-config"
   [[ -x "$PKG_CONFIG_BIN" ]] || PKG_CONFIG_BIN="$(command -v pkg-config || true)"
   [[ -n "$PKG_CONFIG_BIN" ]] || unsupported "pkg-config is not installed (brew install pkg-config)"
-  PKG_CONFIG_ALLOW_CROSS=1 "$PKG_CONFIG_BIN" --exists gtk+-3.0 \
-    || unsupported "gtk+3 development files are not installed (brew install gtk+3)"
   export PKG_CONFIG_ALLOW_CROSS=1
-  export PKG_CONFIG="$ROOT_DIR/tools/pkgconfig_linux_cross_shim.sh"
+  PKG_INSTALL_HINT="brew install gtk+3"
 else
   command -v pkg-config >/dev/null 2>&1 \
     || unsupported "pkg-config is not installed (install pkg-config for your distribution)"
-  pkg-config --exists gtk+-3.0 \
-    || unsupported "gtk+3 development files are not installed (libgtk-3-dev or gtk3-devel)"
+  PKG_CONFIG_BIN="$(command -v pkg-config)"
+  PKG_INSTALL_HINT="libgtk-3-dev or gtk3-devel"
+fi
+if rw_run_bounded 120 "$PKG_CONFIG_BIN" --exists gtk+-3.0; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: querying GTK development files exceeded 120s" >&2
+    exit 124
+  elif [[ "$status" -eq 1 ]]; then
+    unsupported "gtk+3 development files are not installed ($PKG_INSTALL_HINT)"
+  fi
+  echo "FAIL: pkg-config GTK probe exited $status" >&2
+  exit 1
+fi
+if [[ "$HOST_OS" == "Darwin" ]]; then
+  export PKG_CONFIG="$ROOT_DIR/tools/pkgconfig_linux_cross_shim.sh"
 fi
 
 echo "[1/1] cargo check --target $TARGET --no-default-features --features \"tablet,gtk-native\" --lib"
-if ! rw_cargo_cached "$GATE_TIMEOUT" check --target "$TARGET" --no-default-features \
+if rw_cargo_cached "$GATE_TIMEOUT" check --target "$TARGET" --no-default-features \
   --features "tablet,gtk-native" --lib; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: Linux/GTK type-check exceeded ${GATE_TIMEOUT}s" >&2
+    exit 124
+  fi
   echo "❌ Linux/GTK type-check failed"
   exit 1
 fi

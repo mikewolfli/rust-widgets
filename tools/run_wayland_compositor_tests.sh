@@ -49,6 +49,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT_DIR/tools/lib_timeout.sh"
 cd "$ROOT_DIR"
 . "$ROOT_DIR/tools/lib_python.sh"
+. "$ROOT_DIR/tools/lib_test_probe.sh"
 
 WESTON_SOCKET="${WESTON_SOCKET:-wayland-test}"
 WESTON_SRC="${WESTON_SRC:-/tmp/weston-debs}"
@@ -214,10 +215,14 @@ chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_RUNTIME_DIR
 
 WESTON_PID=""
+WESTON_LOG=""
 cleanup() {
   if [[ -n "$WESTON_PID" ]]; then
     kill "$WESTON_PID" 2>/dev/null || true
     wait "$WESTON_PID" 2>/dev/null || true
+  fi
+  if [[ -n "$WESTON_LOG" ]]; then
+    rm -f "$WESTON_LOG"
   fi
   rm -rf "$XDG_RUNTIME_DIR"
 }
@@ -225,7 +230,7 @@ trap cleanup EXIT
 
 echo "[4/5] Starting headless compositor"
 WESTON_LOG="$(mktemp /tmp/weston-compositor-XXXXXX.log)"
-nohup "$WESTON_BIN" \
+"$WESTON_BIN" \
   --backend=headless-backend.so \
   --shell=kiosk-shell.so \
   --socket="$WESTON_SOCKET" \
@@ -254,14 +259,19 @@ echo "[5/5] Running Wayland tests against the live compositor"
 export WAYLAND_DISPLAY="$WESTON_SOCKET"
 
 # Positive path: the compositor is reachable, so the backend must bind it.
-rw_run_bounded "${RW_GATE_TIMEOUT:-900}" cargo test --lib --features "$WESTON_FEATURES" platform::wayland -- --nocapture
+rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" "bound live compositor: wl_compositor=yes xdg_wm_base=yes" \
+  cargo test --lib --features "$WESTON_FEATURES" platform::wayland -- --nocapture
 
 echo
 # Negative control: with no compositor the backend must degrade to state-only.
 # Clear the display variable so the fallback branch is genuinely exercised.
 echo "[5b/5] Negative control (no compositor → state-only fallback)"
-rw_run_bounded "${RW_GATE_TIMEOUT:-900}" env -u WAYLAND_DISPLAY cargo test --lib --features "$WESTON_FEATURES" \
-  platform::wayland::tests::native_session_stays_empty_without_compositor -- --nocapture
+rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" "test result: ok. 1 passed; 0 failed; 0 ignored" \
+  env -u WAYLAND_DISPLAY cargo test --lib --features "$WESTON_FEATURES" \
+  platform::wayland::tests::native_session_stays_empty_without_compositor -- --exact --nocapture
 
 echo
-echo "✅ Wayland backend verified against a real compositor (pid $WESTON_PID)"
+if [[ -z "${RW_WL_COPY:-}" ]]; then
+  echo "partial-skip: external clipboard probe was not run; use bash tools/run_wayland_clipboard_paste.sh"
+fi
+echo "✅ Wayland live compositor binding and state-only negative control passed (pid $WESTON_PID)"

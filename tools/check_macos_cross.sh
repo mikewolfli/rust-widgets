@@ -66,41 +66,58 @@ TARGETS=(
 # declared whenever `target_os = "macos"` and its contents need `cocoa-legacy`.
 FEATURES="cocoa-legacy,macos"
 
-MISSING=()
-for target in "${TARGETS[@]}"; do
-  if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
-    MISSING+=("$target")
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT querying installed Rust targets after 120s; result unknown" >&2
+    exit 124
   fi
-done
-if [[ "${#MISSING[@]}" -gt 0 ]]; then
-  # `unsupported host`: the runner classifies on this marker, so without it a host with no Apple
-  # toolchain is reported as a defect in the code under test (principle #59.4/#103).
-  echo "unsupported host: these macOS targets are not installed, so this gate cannot check them:" >&2
-  for target in "${MISSING[@]}"; do
-    echo "  - $target" >&2
-  done
-  echo "" >&2
-  echo "Install them with:" >&2
-  echo "  rustup target add ${MISSING[*]}" >&2
+  echo "FAIL: cannot query installed Rust targets" >&2
   exit 1
 fi
 
 echo "=== macOS targets: ${#TARGETS[@]} target(s), lib type-check only ==="
+MISSING=()
+RUN=0
 for target in "${TARGETS[@]}"; do
-  echo "--- $target"
-  if ! rw_cargo_cached "$GATE_TIMEOUT" check --lib \
+  if ! grep -Fxq "$target" <<< "$INSTALLED"; then
+    echo "SKIP(host-limited) $target: target not installed"
+    MISSING+=("$target")
+    continue
+  fi
+  echo "RUN $target"
+  if rw_cargo_cached "$GATE_TIMEOUT" check --lib \
       --target "$target" --no-default-features --features "$FEATURES"; then
+    :
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT $target after ${GATE_TIMEOUT}s; result unknown" >&2
+      exit 124
+    fi
     echo "" >&2
     echo "FAIL: \`$target\` does not type-check with the macOS backend feature set." >&2
     echo "      This compiles every \`cfg(target_os = \"macos\")\` + \`cocoa-legacy\` module, so a" >&2
     echo "      type error or a missing gate in the macOS backend lands here." >&2
     exit 1
   fi
+  RUN=$((RUN + 1))
+  echo "PASS(cross) $target"
 done
 
+if [[ "${#MISSING[@]}" -gt 0 ]]; then
+  echo "Install missing targets with: rustup target add ${MISSING[*]}"
+  if [[ "$RUN" -eq 0 ]]; then
+    echo "unsupported host: no macOS target is installed"
+    exit 2
+  fi
+  echo "partial-skip: ${#MISSING[@]} macOS target(s)"
+fi
 echo ""
 echo "  note: running the backend and anything that links still needs a Mac. \`--all-targets\` and"
 echo "        the full \`desktop\` set both additionally need a cross \`CC\` for Apple (\`alloca\` and"
 echo "        \`minimp3-sys\` compile C for the target). Neither is a defect here."
 echo ""
-echo "macos cross-target checks passed."
+echo "macos cross-target checks passed for $RUN target(s)."

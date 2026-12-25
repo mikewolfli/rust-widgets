@@ -71,6 +71,7 @@ cd "$ROOT_DIR"
 # Every step below is bounded: a stuck cross-linker or an `hdc` blocked on a
 # half-dead target must not take the whole run with it (principle #58).
 . "$ROOT_DIR/tools/lib_timeout.sh"
+. "$ROOT_DIR/tools/lib_hdc.sh"
 
 HARMONY_BUILD_TIMEOUT="${HARMONY_BUILD_TIMEOUT:-1800}"
 HARMONY_PUSH_TIMEOUT="${HARMONY_PUSH_TIMEOUT:-300}"
@@ -108,13 +109,36 @@ if [[ -z "$HDC_BIN" ]]; then
   exit 2
 fi
 
-if ! cargo ohos --version >/dev/null 2>&1; then
+if ! command -v cargo-ohos >/dev/null 2>&1; then
   echo "unsupported host (cargo-ohos is not installed)" >&2
   echo "  install with: cargo install cargo-ohos" >&2
   exit 2
 fi
 
-if ! rustup target list --installed 2>/dev/null | grep -qx "$TRIPLE"; then
+if rw_run_bounded "$HARMONY_RUN_TIMEOUT" cargo ohos --version; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: cargo-ohos version probe exceeded ${HARMONY_RUN_TIMEOUT}s" >&2
+    exit 124
+  fi
+  echo "FAIL: cargo-ohos version probe exited $status" >&2
+  exit 1
+fi
+
+if INSTALLED="$(rw_run_bounded "$HARMONY_RUN_TIMEOUT" rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT: querying installed Rust targets exceeded ${HARMONY_RUN_TIMEOUT}s" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query installed Rust targets (exit $status)" >&2
+  exit 1
+fi
+if ! grep -Fxq "$TRIPLE" <<< "$INSTALLED"; then
   echo "unsupported host (rust target $TRIPLE is not installed)" >&2
   echo "  install with: rustup target add $TRIPLE" >&2
   exit 2
@@ -151,8 +175,24 @@ fi
 # Target selection. `hdc list targets` prints `[Empty]` when nothing is attached.
 TARGET="${HARMONY_TARGET:-}"
 if [[ -z "$TARGET" ]]; then
-  TARGETS="$("$HDC_BIN" list targets 2>/dev/null | tr -d '\r' | grep -v '^\[Empty\]$' | grep -v '^$' || true)"
-  count="$(printf '%s\n' "$TARGETS" | grep -c . || true)"
+  if HDC_OUTPUT="$(rw_run_bounded "$HARMONY_RUN_TIMEOUT" "$HDC_BIN" list targets)"; then
+    :
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT: hdc target query exceeded ${HARMONY_RUN_TIMEOUT}s" >&2
+      exit 124
+    fi
+    echo "FAIL: hdc target query exited $status" >&2
+    exit 1
+  fi
+  if TARGETS="$(printf '%s\n' "$HDC_OUTPUT" | rw_parse_hdc_targets)"; then
+    :
+  else
+    echo "FAIL: unrecognized hdc target output" >&2
+    exit 1
+  fi
+  count="$(printf '%s\n' "$TARGETS" | awk 'NF {count++} END {print count+0}')"
   if [[ "$count" -eq 0 ]]; then
     echo "unsupported host (no OpenHarmony target connected; 'hdc list targets' is empty)" >&2
     echo "  start the emulator from DevEco Studio's Device Manager, or:" >&2
@@ -163,7 +203,7 @@ if [[ -z "$TARGET" ]]; then
   fi
   if [[ "$count" -gt 1 ]]; then
     echo "error: multiple targets connected; set HARMONY_TARGET to choose one:" >&2
-    printf '  %s\n' $TARGETS >&2
+    printf '%s\n' "$TARGETS" | sed 's/^/  /' >&2
     exit 2
   fi
   TARGET="$TARGETS"
@@ -173,7 +213,17 @@ fi
 # device's own version strings is not reproducible evidence.
 echo "[0/4] target: $TARGET"
 for prop in const.ohos.fullname const.ohos.apiversion const.product.model; do
-  value="$("$HDC_BIN" -t "$TARGET" shell "param get $prop" 2>/dev/null | tr -d '\r' | tr -s ' ' || true)"
+  if value="$(rw_run_bounded "$HARMONY_RUN_TIMEOUT" "$HDC_BIN" -t "$TARGET" shell "param get $prop")"; then
+    value="$(printf '%s' "$value" | tr -d '\r' | tr -s ' ')"
+  else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT: hdc property query for $prop exceeded ${HARMONY_RUN_TIMEOUT}s" >&2
+      exit 124
+    fi
+    echo "FAIL: hdc property query for $prop exited $status" >&2
+    exit 1
+  fi
   echo "      $prop = $value"
 done
 echo "      hdc = $HDC_BIN"
@@ -198,6 +248,11 @@ rw_run_bounded "$HARMONY_RUN_TIMEOUT" "$HDC_BIN" -t "$TARGET" shell "$REMOTE_BIN
 cat "$OUT_FILE"
 
 echo "[4/4] Checking the run"
+if [[ "$status" -eq 124 ]]; then
+  echo "TIMEOUT: target did not answer in ${HARMONY_RUN_TIMEOUT}s; result unknown" >&2
+  rm -f "$OUT_FILE"
+  exit 124
+fi
 fail=0
 check() {
   if grep -qxF "$1" "$OUT_FILE"; then
@@ -208,12 +263,9 @@ check() {
   fi
 }
 if [[ "$status" -ne 0 ]]; then
-  # 124 is this project's timeout marker (see lib_timeout.sh); 127 is the dynamic
-  # loader reporting an unresolvable dependency. Neither is a pass or a fail of
-  # the library, so they are named rather than folded into "did not report PASS".
+  # 127 is the dynamic loader reporting an unresolvable dependency.
   echo "      FAIL the run exited $status" >&2
   case "$status" in
-    124) echo "           (the bound fired; the target did not answer in ${HARMONY_RUN_TIMEOUT}s)" >&2 ;;
     127) echo "           (loader could not resolve a dependency — a 'desktop' build on this" >&2
          echo "            host needs the ArkUI chain; only 'embedded' runs from the shell)" >&2 ;;
   esac

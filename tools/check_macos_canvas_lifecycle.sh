@@ -45,7 +45,7 @@ cd "$ROOT_DIR"
 
 # shellcheck source=tools/lib_timeout.sh
 . "$ROOT_DIR/tools/lib_timeout.sh"
-. "$ROOT_DIR/tools/lib_cargo_cache.sh"
+. "$ROOT_DIR/tools/lib_test_probe.sh"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "check_macos_canvas_lifecycle: unsupported host '$(uname -s)' (a real AppKit session is required)" >&2
@@ -57,14 +57,17 @@ fi
 BUDGET="${RW_GATE_TIMEOUT:-900}"
 
 echo "[1/3] bitmap-context reuse, resize rebuild and blit arithmetic (no window needed)"
-rw_cargo_cached "$BUDGET" test -q --lib --features macos -- canvas_bitmap_cache_tests
+rw_run_test_probe_regex "$BUDGET" 'test result: ok[.] [1-9][0-9]* passed; 0 failed; 0 ignored' \
+    "${CARGO:-cargo}" test -q --lib --features macos -- canvas_bitmap_cache_tests
 
 echo "[2/3] cocoa-legacy surface lifecycle (2000 distinct + 200 reused ids)"
-rw_cargo_cached "$BUDGET" run -q --no-default-features --features desktop \
+rw_run_test_probe_regex "$BUDGET" $'^macos_canvas_lifecycle_probe: backend=cocoa$\n^macos_canvas_lifecycle_probe: PASS cycles=2000 reuse_cycles=200$' \
+    "${CARGO:-cargo}" run -q --no-default-features --features desktop \
     --example macos_canvas_lifecycle_probe
 
 echo "[3/3] objc2 surface lifecycle (2000 distinct + 200 reused ids)"
-rw_cargo_cached "$BUDGET" run -q --no-default-features --features desktop,macos \
+rw_run_test_probe_regex "$BUDGET" $'^macos_canvas_lifecycle_probe: backend=macos-objc2-preview$\n^macos_canvas_lifecycle_probe: PASS cycles=2000 reuse_cycles=200$' \
+    "${CARGO:-cargo}" run -q --no-default-features --features desktop,macos \
     --example macos_canvas_lifecycle_probe
 
 echo "check_macos_canvas_lifecycle: OK"

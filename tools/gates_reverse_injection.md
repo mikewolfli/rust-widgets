@@ -20,6 +20,48 @@
 > stale row describes a gate that cannot be run, so it is not evidence; delete it rather than
 > leaving a phantom entry. The number of `—` rows, not a hand-maintained total, is the backlog.
 
+## BLUE35 cross-gate preflight (2026-12-25)
+
+The injections use private fake executables through `tools/test_cross_gate_preflight.py`;
+they test gate classification, not the actual cross-compiled implementations.
+
+| gate | injected | reported |
+|---|---|---|
+| `check_android_cross.sh` | installed ARM target; fake cargo exits 42 | exit 1; `FAIL: \`aarch64-linux-android\` does not compile with the APK's feature set.` |
+| `check_ios_cross.sh` | installed device target; fake cargo exits 42 | exit 1; `FAIL: \`aarch64-apple-ios\` does not type-check with the iOS feature set.` |
+| `check_macos_cross.sh` | installed x86_64 target; fake cargo exits 42 | exit 1; `FAIL: \`x86_64-apple-darwin\` does not type-check with the macOS backend feature set.` |
+| `check_bsd_cross.sh` | installed FreeBSD target; fake cargo exits 42 | exit 42; `FAIL x86_64-unknown-freebsd: cargo check exited 42` |
+| `check_macos_backends_clippy.sh` | installed target; fake cargo exits 42 | exit 1; `objc2 (macos) clippy command failed (exit 42); reproduce with:` |
+| `check_profile_target_matrix.sh` | fake rustup target probe exits 42 | exit 1; `FAIL: cannot query installed Rust targets` |
+| `check_harmony_cross.sh` | fake rustup target probe exits 42 | exit 1; `FAIL: cannot query installed Rust targets` |
+| `check_gates_are_worth_running.sh` | isolated fixture: fake Python passes interpreter detection but returns 1 for the preflight tests | exit 1 after `[6/6] platform gate and iOS runner tests`; no final `check_gates_are_worth_running: OK` |
+| `check_apple_native.sh` | isolated fixture: static thread-safety gate exits 42 | exit 42; `FAIL: Apple thread-safety check exited 42` |
+| `check_redox_cross.sh` | isolated fixture: rustup toolchain query exits 42 | exit 1; `FAIL: cannot query Rust toolchains` |
+| `check_redox_cross.sh` | isolated fixture: cargo cross-check exits 124 | exit 124; `TIMEOUT`, not a host-limited skip |
+| `check_harmony_cross.sh` | isolated fixture: rustc target query exits 42 | exit 1; `FAIL: rustc cannot describe` |
+| `check_harmony_cross.sh` | isolated fixture: SDK `llvm-readelf` exits 124 | exit 124; `TIMEOUT: inspecting`, not a successful bridge check |
+| `check_present_matrix.sh` | isolated fixture: adb device query exits 42 | exit 1; `FAIL: adb device query exited 42`, not a host-limited skip |
+
+`tools.test_cross_gate_preflight` also injects a gate exit 1 following an
+`unsupported host` line into an isolated copy of `run_all_gates.sh`; the runner
+reports `FAIL`, not `SKIP`. The fixtures do not establish native or cross-target
+behavior.
+The same fixture exercises `run_present_macos.sh`: two skipped backends exit 2;
+a successful process without `present_smoke: PASS` exits 1. Neither fixture
+establishes actual presentation.
+
+The facts-matrix extraction regressions in `tools/test_platform_facts_matrix.py`
+also exercise an impl-external method, a comment-only state macro, a macro variant,
+a missing impl, and a stale matrix. Before the extraction fix, the tests reported
+two failures and one error, including Windows `set_widget_value` marked `M` rather
+than the default `·`; the updated facts gate runs the tests before checking the
+generated document.
+
+`tools/test_capability_flags_match_their_methods.py` additionally injects nested
+`cfg!` claims, shorthand and block expressions, and incomplete clipboard and
+asynchronous picker method pairs. The former parser omitted these expressions;
+the capability gate now runs these fixtures before scanning backend source.
+
 ## Designer generator / registry agreement round (2026-09-30)
 
 | gate | injected | reported |
@@ -485,8 +527,6 @@ anchored before the successful injection).
 
 | gate | injected | reported |
 |---|---|---|
-| `check_bsd_cross.sh` | — | — |
-| `check_redox_cross.sh` | — | — |
 
 ## Round 11 (2026-10-28) — gates that had no record
 
@@ -896,6 +936,24 @@ restoring it in the same probe:
 |---|---|---|
 | `check_docs_truthfulness.sh` | changed `docs/WIDGET_GALLERY.md` count phrase `covers 232 of the 241` to `covers 231 of the 241` | `FAIL docs/WIDGET_GALLERY.md missing tree-derived count phrase: covers 232 of the` / `docs truthfulness: FAILED (1 finding(s))`, exit 1. Restored: `docs truthfulness: PASS (TODO x=127 open=0, FUTURE x=7 open=5, controls=232, plots=29/24 kinds)` / `check_docs_truthfulness: OK`, exit 0 |
 | `check_companion_hosts.sh` | in-memory mutation (`check_companion_hosts.py --inject`) removes `tree_table` from the `column_chooser` hosts list before comparing | `injection detected: src/widget/view_widgets/tree/tree_table.rs: TreeTable::attach_column_chooser(ColumnChooser) pairs {'column_chooser'} with host {'tree_table'}, but companion_hosts does not state the pair`; the wrapper runs the mutated check and exits 0 only when it finds the mutation |
+
+## BLUE35 platform preflight regression fixtures
+
+`tools/test_cross_gate_preflight.py` runs these injections in isolated temporary directories;
+they check gate exit-status handling, not the underlying platform behavior.
+
+The same fixture exercises `run_wayland_compositor_tests.sh` and
+`run_wayland_clipboard_paste.sh`: absent live markers, zero tests and ignored-only results fail;
+command failures and timeouts remain nonzero.
+
+| gate | injected | asserted |
+|---|---|---|
+| `check_linux_gtk_check.sh` | fake `pkg-config` returns 1, 42, or 124 | respectively host-limited exit 2, failure exit 1, and timeout exit 124; cargo is not invoked |
+| `check_android_runtime.sh` | fake emulator AVD query returns 42 or 124 | failure exit 1 or timeout exit 124; runtime probe is not invoked |
+| `check_android_runtime.sh` | fake adb returns invalid output, multiple devices, failure, or timeout | explicit failure or timeout; runtime probe is not invoked |
+| `check_macos_canvas_lifecycle.sh` | fake cargo reports zero/ignored bitmap tests, omits a PASS marker, or reports Cocoa for the objc2 probe | gate exits 1 before reporting success |
+| `check_platform_create_coverage.sh` | fake Python scanner returns 42 or 124 | failure exit 1 or timeout exit 124 |
+| `check_platform_impl_matrix.sh` | fake Python scanner returns 42 or 124 | failure exit 1 or timeout exit 124 |
 
 ## Not yet injected (honest backlog)
 

@@ -35,7 +35,7 @@
 # # Host requirement
 #
 # The `aarch64-apple-darwin` target from `rustup`. A host without it reports `unsupported host …`
-# and exits non-zero, which the runner turns into `SKIP(host-limited)` rather than a pass — a check
+# and exits 2, which the runner turns into `SKIP(host-limited)` rather than a pass — a check
 # that quietly does nothing is worse than no check, and the message says how to stop skipping.
 #
 # Usage: tools/check_macos_backends_clippy.sh
@@ -54,10 +54,21 @@ cd "$ROOT_DIR"
 TARGET="${MACOS_CLIPPY_TARGET:-aarch64-apple-darwin}"
 STEP_BUDGET="${STEP_BUDGET:-600}"
 
-if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
+if INSTALLED="$(rw_run_bounded 120 rustup target list --installed)"; then
+  :
+else
+  status=$?
+  if [[ "$status" -eq 124 ]]; then
+    echo "TIMEOUT querying installed Rust targets after 120s; result unknown" >&2
+    exit 124
+  fi
+  echo "FAIL: cannot query installed Rust targets" >&2
+  exit 1
+fi
+if ! grep -Fxq "$TARGET" <<< "$INSTALLED"; then
   echo "unsupported host: the $TARGET target is not installed." >&2
   echo "  Install it with: rustup target add $TARGET" >&2
-  exit 1
+  exit 2
 fi
 
 failures=0
@@ -92,7 +103,13 @@ for config in "${CONFIGS[@]}"; do
       -- -D warnings >"$log" 2>&1; then
     ok "$name ($features) lints clean"
   else
-    bad "$name ($features) has a clippy finding; reproduce with:"
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+      echo "TIMEOUT $name after ${STEP_BUDGET}s; result unknown" >&2
+      rm -f "$log"
+      exit 124
+    fi
+    bad "$name ($features) clippy command failed (exit $status); reproduce with:"
     printf '       cargo clippy --target %s --no-default-features --features %s --lib -- -D warnings\n' \
       "$TARGET" "$features" >&2
     # The finding itself, so the log the runner keeps is enough to act on. Tail rather than the

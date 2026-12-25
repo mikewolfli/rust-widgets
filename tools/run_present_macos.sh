@@ -31,7 +31,8 @@
 # Every cargo invocation goes through `rw_run_bounded` (principle #58) and the budget is declared
 # for the runner (principle #104). No second, looser `timeout` is wrapped around them.
 #
-# Exit status: 0 when both backends were not FAIL, 1 on a failure, 2 when this host cannot run it.
+# Exit status: 0 when at least one backend passes and none fail, 1 on a
+# failure, 2 when neither backend can run, 124 on a timeout.
 # ============================================================================
 
 set -euo pipefail
@@ -53,7 +54,10 @@ fi
 BUDGET="${RW_GATE_TIMEOUT:-2400}"
 FEATURES="desktop,gpu,raw-window-handle"
 FEATURES_OBJC2="desktop,macos,gpu,raw-window-handle"
-STATUS=0
+FAILURES=0
+TIMED_OUT=0
+PASSED=0
+SKIPPED=0
 
 # A display that is asleep makes the window server report every window as occluded, and no frame
 # can be acquired. Waking it is a *host* action, not a library one: `caffeinate -u` asserts user
@@ -85,22 +89,38 @@ run_probe() {
     local label="$1"
     local features="$2"
     local status
+    local probe_log
     echo "--- $label"
     wake_display
+    probe_log="$(mktemp)"
     set +e
     rw_run_bounded "$BUDGET" cargo run -q --no-default-features --features "$features" \
-        --example present_smoke
+        --example present_smoke 2>&1 | tee "$probe_log"
     status=$?
     set -e
     stop_wake
     case "$status" in
-        0) echo "    $label: PASS" ;;
-        3) echo "    $label: SKIP(host-limited)" ;;
+        0)
+            if grep -Fxq 'present_smoke: PASS' "$probe_log" &&
+               ! grep -Fq 'present_smoke: FAIL' "$probe_log"; then
+                PASSED=$((PASSED + 1))
+                echo "    $label: PASS"
+            else
+                FAILURES=$((FAILURES + 1))
+                echo "    $label: FAIL (probe result missing PASS or contains FAIL)" >&2
+            fi
+            if grep -Eq 'SKIP\((wiring|host-limited)\)' "$probe_log"; then
+                echo "partial-skip: $label reported skipped presentation checks"
+            fi
+            ;;
+        3) SKIPPED=$((SKIPPED + 1)); echo "    $label: SKIP(host-limited)" ;;
+        124) TIMED_OUT=$((TIMED_OUT + 1)); echo "    $label: TIMEOUT (result unknown)" >&2 ;;
         *)
             echo "    $label: FAIL (exit $status)" >&2
-            STATUS=1
+            FAILURES=$((FAILURES + 1))
             ;;
     esac
+    rm -f "$probe_log"
 }
 
 echo "[1/3] building the presentation probe (cocoa canvas)"
@@ -115,9 +135,20 @@ rw_cargo_cached "$BUDGET" build -q --no-default-features --features "$FEATURES_O
     --example present_smoke
 run_probe "objc2" "$FEATURES_OBJC2"
 
-if [[ "$STATUS" -ne 0 ]]; then
+if [[ "$FAILURES" -ne 0 ]]; then
     echo "run_present_macos: FAIL" >&2
     exit 1
 fi
-echo "run_present_macos: PASS (failures: none; per-backend skips are named above)"
+if [[ "$TIMED_OUT" -ne 0 ]]; then
+    echo "run_present_macos: TIMEOUT (result unknown)" >&2
+    exit 124
+fi
+if [[ "$PASSED" -eq 0 ]]; then
+    echo "unsupported host: neither macOS backend could present in this session" >&2
+    exit 2
+fi
+if [[ "$SKIPPED" -ne 0 ]]; then
+    echo "partial-skip: $SKIPPED macOS backend(s) could not present"
+fi
+echo "run_present_macos: PASS ($PASSED backend(s) presented)"
 exit 0

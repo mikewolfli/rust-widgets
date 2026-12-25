@@ -22,7 +22,8 @@ The fields map one-to-one onto trait methods:
 | `typed_widget_trigger` | `Platform::poll_widget_trigger_event` (library-implemented) |
 | `clipboard`       | `Platform::set_clipboard_text` / `get_clipboard_text` |
 | `open_external`   | `Platform::open_external`              |
-| `file_dialog`     | `Platform::choose_path`                |
+| `file_dialog`     | `Platform::choose_path` or `request_path` + `take_path_choice` |
+| `system_fonts`    | `Platform::system_fonts`               |
 
 # The defect class this catches
 
@@ -86,6 +87,11 @@ import pathlib
 import re
 import sys
 
+if __package__:
+    from . import lib_source_scan
+else:
+    import lib_source_scan
+
 # The `supports_*` claims. Same shape as the flags above — a boolean that promises a method —
 # and the same defect happened here once already: `wasm` reported `supports_surfaces() == true`
 # with no `mount_surface`, so a host built a widget tree and the first mount came back
@@ -100,7 +106,8 @@ SUPPORTS_CLAIMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("supports_web_engine", ("web_engine",)),
 )
 
-# The flag -> (promised method(s), one of which must be defined by the backend).
+# The flag -> methods relevant to its claim. Paired methods and alternatives are
+# specified in REQUIRED_METHOD_GROUPS below.
 #
 # A tuple because `native_menu` is served by any of several creation methods: a backend that
 # implements `create_menu_bar` may reasonably not implement `create_menu`, and requiring a
@@ -124,7 +131,14 @@ PROMISED: dict[str, tuple[str, ...]] = {
     # such method must leave the flag absent (which is the honest `false`).
     "clipboard": ("set_clipboard_text", "get_clipboard_text"),
     "open_external": ("open_external",),
-    "file_dialog": ("choose_path",),
+    "file_dialog": ("choose_path", "request_path"),
+    "system_fonts": ("system_fonts",),
+}
+
+REQUIRED_METHOD_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "typed_widget_trigger": (("poll_widget_trigger_event", "inject_widget_trigger_event"),),
+    "clipboard": (("set_clipboard_text", "get_clipboard_text"),),
+    "file_dialog": (("choose_path",), ("request_path", "take_path_choice")),
 }
 
 # The backends whose `capabilities()` is read, as (name, source path). Explicit rather than a
@@ -164,16 +178,14 @@ NON_BACKEND_CAPABILITY_FILES = (
     "src/platform/types/traits.rs",
     # A test-only recorder in the runtime module.
     "src/platform/runtime.rs",
+    # This entire module is compiled only for tests and contains reverse-injection fixtures.
+    "src/platform/contract_tests.rs",
     # The shared state machine the state-backed backends build on; it defines no
     # `capabilities()` of its own.
     "src/platform/state.rs",
 )
 
 METHOD_RE = re.compile(r"\bfn\s+([a-z0-9_]+)\s*\(")
-# `ime: true,` / `dpi_scaling: false,` inside a `PlatformCapabilities` literal.
-FLAG_RE_TEMPLATE = r"\b{flag}\s*:\s*(true|false|[A-Za-z_][A-Za-z0-9_.()!\s|&]*?)\s*,"
-
-
 def production_part(text: str) -> str:
     """`text` with every `#[cfg(test)]` module removed.
 
@@ -191,45 +203,82 @@ def production_part(text: str) -> str:
 def capabilities_flag_values(text: str) -> dict[str, str]:
     """The raw source spelling of each flag inside this backend's `capabilities()`.
 
-    Returns only the flags actually written there. A flag the backend does not mention is not
-    reported, because it inherits the trait default (`false`) — which is the honest answer.
+    Returns only the flags actually written there. Fields inherited through a struct update are
+    not evaluated by this source scan.
     """
-    start = text.find("fn capabilities(")
-    if start < 0:
+    text = lib_source_scan.strip_comments(text)
+    method = re.search(r"\bfn\s+capabilities\s*\(", text)
+    if method is None:
         return {}
-    # The body is the next braced block; a lexical scan is enough because the literal is flat.
-    open_idx = text.find("{", start)
-    if open_idx < 0:
-        return {}
-    depth = 1
-    j = open_idx + 1
-    while j < len(text) and depth > 0:
-        if text[j] == "{":
-            depth += 1
-        elif text[j] == "}":
-            depth -= 1
-        j += 1
-    body = text[open_idx:j]
-
+    method_body = text.find("{", method.end())
+    if method_body < 0:
+        raise ValueError("capabilities() has no body")
+    literal = re.search(r"\bPlatformCapabilities\s*\{", text[method_body + 1:])
+    if literal is None:
+        raise ValueError("capabilities() does not contain a PlatformCapabilities literal")
+    start = method_body + 1 + literal.end()
+    stack = ["}"]
+    pairs = {"{": "}", "(": ")", "[": "]"}
+    fields: list[str] = []
+    field_start = start
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in pairs:
+            stack.append(pairs[char])
+        elif char in "})]":
+            if not stack or stack.pop() != char:
+                raise ValueError("unbalanced capability expression")
+            if not stack:
+                fields.append(text[field_start:index].strip())
+                break
+        elif char == "," and len(stack) == 1:
+            fields.append(text[field_start:index].strip())
+            field_start = index + 1
+    else:
+        raise ValueError("unterminated PlatformCapabilities literal")
     values: dict[str, str] = {}
-    for flag in PROMISED:
-        m = re.search(FLAG_RE_TEMPLATE.format(flag=re.escape(flag)), body)
-        if m:
-            values[flag] = m.group(1).strip()
+    for field in fields:
+        if not field or field.startswith(".."):
+            continue
+        match = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s*:\s*(.+))?", field, re.DOTALL)
+        if match is None:
+            raise ValueError(f"unrecognised capability field: {field!r}")
+        flag = match.group(1)
+        if flag not in PROMISED:
+            raise ValueError(f"unclassified capability field: {flag}")
+        if flag in values:
+            raise ValueError(f"duplicate capability field: {flag}")
+        values[flag] = (match.group(2) or flag).strip()
     return values
 
 
 def methods_defined(text: str) -> set[str]:
     """Every `fn` name defined in this file."""
-    return set(METHOD_RE.findall(text))
+    return set(METHOD_RE.findall(lib_source_scan.strip_comments(text)))
 
 
 def check_backend(name: str, path_str: str) -> list[str]:
-    findings: list[str] = []
     path = pathlib.Path(path_str)
     if not path.exists():
         return [f"{name}: {path_str} does not exist; the file moved and this gate is blind"]
-    text = production_part(path.read_text(encoding="utf-8"))
+    return check_backend_text(name, path_str, path.read_text(encoding="utf-8"))
+
+
+def check_backend_text(name: str, path_str: str, source: str) -> list[str]:
+    findings: list[str] = []
+    text = production_part(source)
     values = capabilities_flag_values(text)
     if not values:
         # A backend with no `capabilities()` inherits the honest all-`false` default, which
@@ -239,15 +288,16 @@ def check_backend(name: str, path_str: str) -> list[str]:
 
     for flag, spelling in values.items():
         promised = PROMISED[flag]
+        groups = REQUIRED_METHOD_GROUPS.get(flag, tuple((method,) for method in promised))
         # A flag is a claim only when it is not literally `false`. The computed forms
         # (`self.dpi_scale_factor() != 1.0 || ...`) are claims too, so anything that is not
         # exactly `false` counts as one.
         claims = spelling != "false"
-        has_method = any(method in defined for method in promised)
+        has_method = any(all(method in defined for method in group) for group in groups)
         if claims and not has_method:
             findings.append(
-                f"{name}: {path_str} declares `{flag}: {spelling}` but defines none of "
-                f"{promised} — the trait default would answer for it, so the flag promises a "
+                f"{name}: {path_str} declares `{flag}: {spelling}` but defines no complete "
+                f"method group in {groups} — the trait default would answer for it, so the flag promises a "
                 f"method that cannot answer. The flag escapes the process through "
                 f"`rw_platform_capabilities()`."
             )
@@ -346,16 +396,12 @@ def inject() -> int:
     name, path_str = "wayland", "src/platform/wayland/platform_impl.rs"
     path = pathlib.Path(path_str)
     original = path.read_text(encoding="utf-8")
-    broken = original.replace("            ime: false,", "            ime: true,", 1)
+    broken = original.replace("            accessibility: false,", "            accessibility: true,", 1)
     if broken == original:
         print(f"❌ injection point not found in {path_str}")
         return 1
-    try:
-        path.write_text(broken, encoding="utf-8")
-        found = check_backend(name, path_str)
-    finally:
-        path.write_text(original, encoding="utf-8")
-    if found:
+    found = check_backend_text(name, path_str, broken)
+    if any("`accessibility:" in finding for finding in found):
         print("✅ reverse injection: a capability flag with no method behind it is detected")
         return 0
     print("❌ reverse injection: a capability flag with no method behind it was NOT detected")

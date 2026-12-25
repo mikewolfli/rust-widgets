@@ -370,6 +370,7 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
                                             [gFailures componentsJoinedByString:@", "]];
     }
     printf("\n%s\n", result.UTF8String);
+    [gLines addObject:result];
     NSString *writeError = nil;
     BOOL wroteResult = writeResultFile([gLines componentsJoinedByString:@"\n"], &writeError);
     record(@"result_written", wroteResult,

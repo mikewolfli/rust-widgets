@@ -46,19 +46,19 @@ if [[ ! -f tools/audit_platform_create_coverage.py ]]; then
   exit 2
 fi
 
-# The scan is source-text only, so it needs no toolchain and no budget beyond a
-# sanity bound; the bound is still set because principle #58 makes an unbounded
-# command a process defect regardless of how fast it usually is.
-set +e
-OUTPUT="$("$PYTHON" tools/audit_platform_create_coverage.py 2>&1)"
-STATUS=$?
-set -e
+# The scan is source-text only, but must still be bounded.
+STATUS=0
+OUTPUT="$(rw_run_bounded 120 "$PYTHON" tools/audit_platform_create_coverage.py 2>&1)" || STATUS=$?
 
 printf '%s\n' "$OUTPUT"
 
 if [[ "$STATUS" -ne 0 ]]; then
+  if [[ "$STATUS" -eq 124 ]]; then
+    echo "TIMEOUT: platform create coverage scan exceeded 120s" >&2
+    exit 124
+  fi
   echo ""
-  echo "check_platform_create_coverage: FAILED"
+  echo "check_platform_create_coverage: FAILED (scan exit $STATUS)"
   echo "  平台层能创建一个控件，控件注册表却查不到它。"
   echo "  修法（规则 #111）：控件本身完整、只是拼写不可达 ⇒ 补别名（纯加法）；"
   echo "  若该名字不是控件工厂（无几何、不返回 ObjectId）⇒ 改判据，不碰代码（规则 #110）。"

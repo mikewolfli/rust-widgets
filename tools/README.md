@@ -39,13 +39,12 @@ The runner exits non-zero for **any** of:
   verification which did not happen);
 * a `--filter` that matched **no** gate (an empty selection verified nothing).
 
-`exit 0` therefore means "every selected gate ran and passed", not merely "nothing
-failed". `SKIP` (a gate that reports `unsupported host`) is the one non-pass that does not
-fail the run, because the gate itself ran and answered honestly. (D08-G-01.)
+`exit 0` means no selected gate failed, timed out, or was left unstarted. A gate
+can still report `SKIP(host-limited)` or a `partial-skip` of individual cells;
+neither is evidence that the skipped work passed. (D08-G-01.)
 
-`check_apple_native.sh` reports "unsupported host" and fails on any non-macOS host by
-design: it verifies AppKit/UIKit entry points, which cannot be checked elsewhere. Every
-other gate must pass on Linux.
+`check_apple_native.sh` reports "unsupported host" on non-macOS hosts; other platform
+gates can also require a specific SDK, toolchain, display session, or device.
 
 **Adding a gate.** A gate that can only report PASS is worse than no gate, because it
 looks like a defence. Prove a new gate fails before trusting it: break the thing it
@@ -87,6 +86,11 @@ compares all three and names the file to update when they disagree.
 | `rename_prefix.py` | Renames the crate prefix across bindings. |
 | `verify_window_pixels.py` | Reads back pixels from a live window. |
 | `test_check_locking.py` | Unit tests for `lib_check_locking.py`. |
+| `test_cross_gate_preflight.py` | Tests cross-gate status reporting with isolated fake tools; also run by `check_gates_are_worth_running.sh`. |
+| `test_platform_facts_matrix.py` | Tests facts-matrix source extraction, including comment-only macro names and macro variants; run by `check_platform_facts_matrix.sh`. |
+| `test_capability_flags_match_their_methods.py` | Tests capability flag extraction and missing-method detection; run by `check_capability_flags_match_their_methods.sh`. |
+| `test_ios_testapp.py` | Exercises iOS runner result handling with an isolated simulator fixture; also run by `check_gates_are_worth_running.sh`. |
+| `lib_hdc.sh` | Parses `hdc list targets` output for the Harmony runtime and presentation probes. |
 | `widget_gallery.rs` | Generates the SVG widget gallery (`cargo run --example widget_gallery`). |
 | `win32_accel_probe/` | Host-side test harness for the Windows accelerator parser, whose logic is platform-independent but whose crate is Windows-gated. |
 | `feature_completeness_allowlist.toml` | Data for `check_feature_completeness_matrix.sh`. |
@@ -346,8 +350,10 @@ PY
 | `icon_license_scan.py` | The rule this implements is stated in full — what it proves, what it does not, and the reverse |
 | `implicit_size_exemptions.txt` | check_implicit_size_uses_metrics — exemption table. |
 | `implicit_size_scan.py` | The rule this implements is stated in full — what it proves and what it does not, with the |
+| `lib_adb.sh` | Parse `adb devices` output for the Android runtime and presentation gates. |
 | `lib_cargo_cache.sh` | lib_cargo_cache.sh — run a `cargo` verification step once per build identity |
 | `lib_jdk.sh` | Shared JDK discovery for the Android tooling. |
+| `lib_test_probe.sh` | Run bounded test commands and require an output marker before reporting success. |
 | `lib_python_selftest.sh` | Self-test for `tools/lib_python.sh`'s interpreter probe (N-G-03, N-G-04). |
 | `lifecycle_hook_scan.py` | BLUE23 §5A.3 gate: lifecycle hooks are carried at build time, never invoked there. |
 | `list_controls.py` | List every registered control, grouped, so a gap can be argued from a list rather than recalled. |

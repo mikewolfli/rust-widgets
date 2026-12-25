@@ -201,20 +201,13 @@ fn create_native_platform() -> Box<dyn Platform> {
 }
 
 /// Android platform backend (state-driven, optionally JNI-backed).
-#[cfg(all(
-    not(alloc_frugal),
-    target_os = "android",
-    not(embedded_surface),
-    // Mirrors the HarmonyOS arm's own `not(target_os = "android")` exclusion, and
-    // keeps the two mutually exclusive when the feature is set on an Android host.
-    not(feature = "harmony")
-))]
+#[cfg(all(not(alloc_frugal), target_os = "android", not(embedded_surface)))]
 fn create_native_platform() -> Box<dyn Platform> {
     Box::new(AndroidPlatform::new())
 }
 
 /// HarmonyOS (OpenHarmony `ohos` target, or the `harmony` preview feature on
-/// any host). Falls back to the state-backed Harmony backend.
+/// non-Android hosts). Falls back to the state-backed Harmony backend.
 ///
 /// The target test is `target_env`, not `target_os`: `*-unknown-linux-ohos`
 /// targets report `target_os = "linux"`, so a `target_os = "ohos"` arm here
@@ -251,10 +244,16 @@ fn create_native_platform() -> Box<dyn Platform> {
     Box::new(crate::platform::redox::OrbitalPlatform::new())
 }
 
-/// WASM backend — used on `wasm32` targets when the `wasm` feature is enabled.
+/// WASM backend — used on `wasm32` when `wasm` is enabled without Harmony preview.
 /// On wasm32 the event loop is driven by `request_animation_frame`; elsewhere
 /// the same backend uses a polling fallback (used for development/testing).
-#[cfg(all(not(alloc_frugal), not(embedded_surface), feature = "wasm", target_arch = "wasm32"))]
+#[cfg(all(
+    not(alloc_frugal),
+    not(embedded_surface),
+    feature = "wasm",
+    target_arch = "wasm32",
+    not(feature = "harmony")
+))]
 fn create_native_platform() -> Box<dyn Platform> {
     Box::new(crate::platform::wasm::WasmPlatform::default())
 }

@@ -25,6 +25,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 . "$ROOT_DIR/tools/lib_python.sh"
 
+rw_run_bounded 60 "$PYTHON" -m unittest tools.test_capability_flags_match_their_methods
 "$PYTHON" tools/check_capability_flags_match_their_methods.py
 
 echo "✅ capability flags: every declared flag is backed by its promised method"

@@ -255,3 +255,137 @@ fn id_allocation_stays_consistent_across_churn() {
         assert!(!Platform::destroy_widget(platform, window), "destroy must be idempotent");
     }
 }
+
+#[test]
+fn stub_window_surface_lifecycle_releases_pending_work() {
+    use crate::core::{PlatformFamily, Rect};
+    use crate::platform::stub::StubPlatform;
+
+    let host = StubPlatform::new("contract-stub", PlatformFamily::Embedded);
+    let platform: &dyn Platform = &host;
+    let rect = Rect::new(0, 0, 40, 20);
+    let resized = Rect::new(3, 5, 80, 60);
+    let unknown = 987_654_321;
+
+    assert!(platform.supports_surfaces());
+    let window = platform.create_window("contract", 0, 0, 320, 240);
+    assert_ne!(window, 0);
+    assert!(!platform.mount_surface(window, unknown, rect));
+    assert!(!platform.resize_surface(window, resized));
+    assert!(!platform.unmount_surface(window));
+    assert!(!platform.invalidate_surface(unknown));
+
+    assert!(platform.mount_surface(window, window, rect));
+    assert!(platform.resize_surface(window, resized));
+    assert!(platform.invalidate_surface(window));
+    assert!(platform.invalidate_surface(window));
+    assert_eq!(platform.take_pending_repaint(), Some(window));
+    assert_eq!(platform.take_pending_repaint(), None);
+
+    assert!(platform.invalidate_surface(window));
+    assert!(platform.unmount_surface(window));
+    assert_eq!(platform.take_pending_repaint(), None);
+    assert!(!platform.unmount_surface(window));
+    assert!(!platform.resize_surface(window, rect));
+
+    assert!(platform.invalidate_surface(window));
+    assert!(platform.destroy_widget(window));
+    assert_eq!(platform.take_pending_repaint(), None);
+    assert!(!platform.destroy_widget(window));
+    assert!(!platform.invalidate_surface(window));
+    assert!(!platform.mount_surface(window, window, rect));
+}
+
+fn assert_ime_capability_matches_bridge(platform: &dyn Platform) {
+    assert_eq!(
+        platform.capabilities().ime,
+        platform.ime_bridge().is_some(),
+        "IME capability and bridge disagree"
+    );
+}
+
+#[test]
+fn stub_host_capabilities_do_not_claim_local_services_as_native() {
+    use crate::core::PlatformFamily;
+    use crate::platform::stub::StubPlatform;
+    use crate::platform::{OpenError, PathPickerError, PathPurpose};
+
+    let host = StubPlatform::new("capability-stub", PlatformFamily::Embedded);
+    let platform: &dyn Platform = &host;
+    let caps = platform.capabilities();
+    assert_ime_capability_matches_bridge(platform);
+    assert!(!caps.accessibility);
+    assert!(platform.accessibility_bridge().is_none());
+    assert!(!caps.clipboard);
+    assert!(platform.clipboard_backend().is_none());
+    assert!(platform.set_clipboard_text("local clipboard"));
+    assert_eq!(platform.get_clipboard_text(), "local clipboard");
+    assert!(!caps.open_external);
+    assert_eq!(platform.open_external("https://example.invalid"), Err(OpenError::Unsupported));
+    assert!(!caps.file_dialog);
+    assert_eq!(
+        platform.choose_path(PathPurpose::OpenFile, "contract"),
+        Err(PathPickerError::Unsupported)
+    );
+    assert!(!caps.system_fonts);
+    assert!(platform.system_fonts().is_empty());
+    let window = platform.create_window("capability", 0, 0, 100, 100);
+    assert_ne!(window, 0);
+    assert!(!caps.native_menu);
+    assert_eq!(platform.create_menu_bar(window, 0, 0, 100, 20), 0);
+    assert!(!platform.attach_menu_bar_to_window(window, 0));
+    assert!(caps.typed_widget_trigger);
+    assert!(
+        platform.inject_widget_trigger_event(window, crate::platform::WidgetTriggerKind::Clicked)
+    );
+    assert_eq!(
+        platform.poll_widget_trigger_event(),
+        Some(crate::platform::WidgetTriggerEvent {
+            widget_id: window,
+            kind: crate::platform::WidgetTriggerKind::Clicked,
+        })
+    );
+    assert_eq!(platform.poll_widget_triggered(), None);
+    assert!(platform.destroy_widget(window));
+}
+
+#[test]
+#[should_panic(expected = "IME capability and bridge disagree")]
+fn ime_contract_rejects_an_injected_false_claim() {
+    use crate::core::{ObjectId, PlatformFamily};
+    use crate::platform::stub::StubPlatform;
+    use crate::platform::PlatformCapabilities;
+
+    struct FalseClaim(StubPlatform);
+
+    impl Platform for FalseClaim {
+        fn backend_name(&self) -> &'static str {
+            self.0.backend_name()
+        }
+        fn family(&self) -> PlatformFamily {
+            self.0.family()
+        }
+        fn init(&self) {
+            self.0.init();
+        }
+        fn run(&self) {
+            self.0.run();
+        }
+        fn quit(&self) -> bool {
+            self.0.quit()
+        }
+        fn create_window(&self, title: &str, x: i32, y: i32, width: u32, height: u32) -> ObjectId {
+            self.0.create_window(title, x, y, width, height)
+        }
+        fn capabilities(&self) -> PlatformCapabilities {
+            let mut caps = self.0.capabilities();
+            caps.ime = true;
+            caps
+        }
+    }
+
+    assert_ime_capability_matches_bridge(&FalseClaim(StubPlatform::new(
+        "false-claim",
+        PlatformFamily::Embedded,
+    )));
+}

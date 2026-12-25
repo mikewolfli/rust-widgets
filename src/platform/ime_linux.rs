@@ -100,7 +100,7 @@ impl IbusConnection {
             )
             .await
             .ok()?;
-            let path: zbus::OwnedObjectPath =
+            let path: zbus::zvariant::OwnedObjectPath =
                 ibus.call("CreateInputContext", &("rust_widgets",)).await.ok()?;
             Some((owner, path.to_string()))
         })?;
