@@ -33,13 +33,14 @@ use winapi::um::wingdi::{
     StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
 };
 use winapi::um::winuser::{
-    BeginPaint, CreateWindowExW, DefWindowProcW, EndPaint, GetClientRect, InvalidateRect,
-    LoadCursorW, RegisterClassW, SetFocus, SetWindowPos, TrackMouseEvent, UpdateWindow, CS_HREDRAW,
-    CS_OWNDC, CS_VREDRAW, IDC_ARROW, PAINTSTRUCT, SWP_NOACTIVATE, SWP_NOZORDER, TME_LEAVE,
-    TRACKMOUSEEVENT, WM_CHAR, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSELEAVE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WM_TOUCH,
-    WM_UNICHAR, WNDCLASSW, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
+    BeginPaint, CreateWindowExW, DefWindowProcW, EndPaint, GetClientRect, GetParent,
+    InvalidateRect, LoadCursorW, RegisterClassW, SetFocus, SetWindowPos, TrackMouseEvent,
+    UpdateWindow, CS_HREDRAW, CS_OWNDC, CS_VREDRAW, IDC_ARROW, PAINTSTRUCT, SWP_NOACTIVATE,
+    SWP_NOZORDER, TME_LEAVE, TRACKMOUSEEVENT, WM_CHAR, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSELEAVE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WM_TOUCH, WM_UNICHAR, WNDCLASSW, WS_CHILD, WS_TABSTOP,
+    WS_VISIBLE,
 };
 #[cfg(widgets_unstripped)]
 use winapi::um::winuser::{WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION};
@@ -438,6 +439,17 @@ unsafe extern "system" fn canvas_wnd_proc(
         // `hwnd_for_widget` would then hand out a dangling `HWND` that Win32 may have already
         // recycled for an unrelated window.
         WM_CLOSE => 0,
+        // The canvas's own message ownership entry (recorded when `bind_native_handle` associated
+        // it with the backend) and its entry in the canvas registry must not outlive the handle.
+        // Normal teardown goes through `unmount_canvas` (which releases the registry entry before
+        // destroying the window), but a parent window's destruction or the thread-exit teardown
+        // takes the child down directly; this arm is what keeps `by_hwnd`/`by_widget` from then
+        // handing out a dead `HWND`.
+        WM_NCDESTROY => {
+            super::notify::unregister_window_platform(hwnd);
+            let _ = canvases().lock_guard().remove(hwnd as usize);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
@@ -1343,6 +1355,11 @@ pub(crate) fn resize_canvas(hwnd: HWND, rect: Rect) -> bool {
 /// maintains this module's own table, so removing the entry can never hide a mount from the
 /// library — only from this backend's lookup, which is exactly what "unmounted" means here.
 pub(crate) fn unmount_canvas(hwnd: HWND) -> bool {
+    // Release the registry entry *before* `DestroyWindow`: the `WM_NCDESTROY` that
+    // `DestroyWindow` delivers also removes it (for canvases destroyed by a parent or by thread
+    // teardown), so releasing it first lets that arm stay silent instead of reporting a
+    // duplicate removal.
+    let removed = canvases().lock_guard().remove(hwnd as usize);
     // SAFETY: `hwnd` came from `mount_canvas`; DestroyWindow is valid on a child
     // window and synchronously delivers WM_DESTROY.
     let destroyed = unsafe {
@@ -1356,7 +1373,6 @@ pub(crate) fn unmount_canvas(hwnd: HWND) -> bool {
              route input or invalidation to it"
         );
     }
-    let removed = canvases().lock_guard().remove(hwnd as usize);
     if !removed {
         // Reached when `unmount_canvas` is called for a handle this module does not track —
         // a double unmount, or a canvas destroyed behind its back. Reported rather than
@@ -1374,6 +1390,29 @@ pub(crate) fn unmount_canvas(hwnd: HWND) -> bool {
 pub(crate) fn hwnd_for_widget(id: ObjectId) -> Option<HWND> {
     let registry = canvases().lock().ok()?;
     registry.hwnd_of(id).map(|hwnd| hwnd as HWND)
+}
+
+/// Every mounted canvas whose parent window is `parent`, as `(widget_id, canvas_hwnd)`.
+///
+/// Called when a toplevel window is destroyed: Win32 destroys its child windows implicitly,
+/// which would leave both the canvas registry and the backend's handle table naming handles
+/// that no longer exist. Returning the children lets the caller unmount each through the normal
+/// unbind-then-destroy path, so the registry is emptied while the handles are still valid.
+pub(crate) fn mounted_under(parent: HWND) -> crate::compat::Vec<(ObjectId, HWND)> {
+    let mut found = crate::compat::Vec::new();
+    let Ok(registry) = canvases().lock() else {
+        return found;
+    };
+    for (&hwnd, &id) in registry.by_hwnd.iter() {
+        let child = hwnd as HWND;
+        // SAFETY: every handle in the registry came from `mount_canvas`; `GetParent` only reads
+        // the parent link and is safe to call on a live window.
+        let actual_parent = unsafe { GetParent(child) };
+        if actual_parent == parent {
+            found.push((id, child));
+        }
+    }
+    found
 }
 
 #[cfg(test)]

@@ -554,8 +554,16 @@ impl Draw for EmptyState {
         let message_top_offset = icon_height + SECTION_GAP + title_height + 6;
         let message_band = (rect.height as i32 - message_top_offset).max(0);
         // `1 + (band - line_height) / step` is the number of whole lines that fit when the
-        // first one consumes `line_height` and each subsequent one `line_step`.
-        let message_line_capacity = (1 + (message_band - line_height) / line_step).max(0) as usize;
+        // first one consumes `line_height` and each subsequent one `line_step`. The first line
+        // only fits when the band itself is at least one line tall: without that lower bound a
+        // scaled font made `band - line_height` negative (e.g. -22) and integer division
+        // truncated it to 0, so `1 + 0` claimed one line fitted in a zero-height band and the
+        // message was drawn below the control.
+        let message_line_capacity = if message_band < line_height {
+            0
+        } else {
+            (1 + (message_band - line_height) / line_step) as usize
+        };
         let action_extra =
             if self.action_text.is_empty() { 0 } else { ACTION_BUTTON_HEIGHT as i32 + SECTION_GAP };
         // The stack is measured from the band the message may use, so

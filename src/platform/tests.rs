@@ -775,6 +775,52 @@ impl Platform for LoopingPlatform {
     }
 }
 
+/// A backend whose `quit` refuses off-thread, like a main-thread-only toolkit.
+///
+/// The cross-thread stop test stages the "request recorded, loop's own frame performs the stop"
+/// seam. It used to rely on the host's default backend refusing an off-thread `quit`, which is
+/// true for AppKit/GTK but not for Windows: `WindowsPlatform::quit` clears its own loop flag and
+/// wakes the pump from any thread and therefore answers `true`, so the request was never recorded
+/// and this staged loop never stopped. Installing an explicit refusing backend on the watcher
+/// thread tests the seam itself on every desktop host.
+#[cfg(not(any(
+    alloc_frugal,
+    embedded_surface,
+    feature = "tablet",
+    feature = "mobile",
+    feature = "harmony",
+    target_env = "ohos"
+)))]
+struct MainThreadOnlyQuitPlatform;
+
+#[cfg(not(any(
+    alloc_frugal,
+    embedded_surface,
+    feature = "tablet",
+    feature = "mobile",
+    feature = "harmony",
+    target_env = "ohos"
+)))]
+impl Platform for MainThreadOnlyQuitPlatform {
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+    fn backend_name(&self) -> &'static str {
+        "main-thread-only-quit-test"
+    }
+    fn family(&self) -> PlatformFamily {
+        PlatformFamily::Desktop
+    }
+    fn init(&self) {}
+    fn run(&self) {}
+    fn quit(&self) -> bool {
+        false
+    }
+    fn create_window(&self, _t: &str, _x: i32, _y: i32, _w: u32, _h: u32) -> ObjectId {
+        0
+    }
+}
+
 /// Serializes the tests that drive a real loop against the process-global seams.
 ///
 /// [`crate::platform::stop`]'s request flag and [`crate::platform::main_thread`]'s queue are
@@ -849,6 +895,7 @@ fn a_request_from_another_thread_ends_a_running_loop() {
     let _serial = loop_seam_serial_guard();
 
     static LOOP_PLATFORM: LoopingPlatform = LoopingPlatform::new();
+    static OFF_THREAD_REFUSING: MainThreadOnlyQuitPlatform = MainThreadOnlyQuitPlatform;
 
     let loop_thread = std::thread::spawn(|| {
         crate::platform::with_platform(&LOOP_PLATFORM, || crate::platform::get_platform().run())
@@ -866,9 +913,11 @@ fn a_request_from_another_thread_ends_a_running_loop() {
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    // The request, from *this* thread — not the loop's.
+    // The request, from *this* thread — not the loop's. The refusing backend stages a
+    // main-thread-only toolkit explicitly: Windows' default backend really can stop its loop
+    // from any thread and answers `true`, which would bypass the request this test exercises.
     assert!(
-        crate::platform::quit(),
+        crate::platform::with_platform(&OFF_THREAD_REFUSING, crate::platform::quit),
         "a running loop reads the request at its next frame, so this must answer `true`; \
          answering `false` tells a host its session will not end, and it will kill the process"
     );

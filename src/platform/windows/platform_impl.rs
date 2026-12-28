@@ -392,8 +392,10 @@ impl Platform for WindowsPlatform {
         #[cfg(target_os = "windows")]
         {
             use winapi::um::winuser::{
-                GetWindowLongW, SetWindowLongW, ShowWindow, GWL_STYLE, SW_MAXIMIZE, SW_MINIMIZE,
-                SW_RESTORE, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
+                GetWindowLongW, SetWindowLongW, SetWindowPos, ShowWindow, GWL_STYLE,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+                WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
             };
             if let Some(hwnd) = self.get_native_handle(widget_id) {
                 match flag {
@@ -408,17 +410,58 @@ impl Platform for WindowsPlatform {
                         ShowWindow(hwnd, cmd);
                     },
                     WindowStateFlag::Fullscreen => {
-                        // Win32 has no "full screen" window flag: it is achieved by
-                        // dropping the frame styles and filling the monitor. Reapply
-                        // the styles to leave it, which is what the WM would do.
+                        // Win32 has no "full screen" window flag: it is a popup window with the
+                        // frame styles removed and the client maximized. `WS_POPUP` is the marker
+                        // that distinguishes fullscreen from an ordinarily decorated-and/
+                        // -resizable-less window — reading "no frame bits" as fullscreen reported
+                        // a `decorations=false, resizable=false` window as fullscreen without
+                        // ever entering fullscreen.
+                        // Exiting restores the frame from the recorded Decorated/Resizable flags
+                        // instead of re-adding every style (which used to undo a caller's
+                        // `resizable=false`).
                         // SAFETY: `hwnd` is live; the style read/write pair is the documented way to toggle a frame.
                         unsafe {
                             let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-                            let frame =
-                                WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-                            let new_style = if on { style & !frame } else { style | frame };
+                            let frame = WS_CAPTION
+                                | WS_THICKFRAME
+                                | WS_MINIMIZEBOX
+                                | WS_MAXIMIZEBOX
+                                | WS_SYSMENU;
+                            let new_style = if on {
+                                (style & !frame) | WS_POPUP
+                            } else {
+                                let decorated = self
+                                    .state
+                                    .window_state(widget_id, WindowStateFlag::Decorated)
+                                    .unwrap_or(true);
+                                let resizable = self
+                                    .state
+                                    .window_state(widget_id, WindowStateFlag::Resizable)
+                                    .unwrap_or(true);
+                                let mut restored = style & !WS_POPUP;
+                                if decorated {
+                                    restored |= WS_CAPTION | WS_SYSMENU;
+                                }
+                                if resizable {
+                                    restored |= WS_THICKFRAME | WS_MAXIMIZEBOX;
+                                }
+                                restored
+                            };
                             SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
-                            ShowWindow(hwnd, SW_MAXIMIZE);
+                            let still_maximized = self
+                                .state
+                                .window_state(widget_id, WindowStateFlag::Maximized)
+                                .unwrap_or(false);
+                            ShowWindow(
+                                hwnd,
+                                if on {
+                                    SW_MAXIMIZE
+                                } else if still_maximized {
+                                    SW_MAXIMIZE
+                                } else {
+                                    SW_RESTORE
+                                },
+                            );
                         }
                     }
                     // SAFETY: `hwnd` is live; the style read/write pair is the documented way to toggle a frame.
@@ -434,10 +477,38 @@ impl Platform for WindowsPlatform {
                     // SAFETY: `hwnd` is live; the style read/write pair is the documented way to toggle a frame.
                     WindowStateFlag::Decorated => unsafe {
                         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-                        let decorative = WS_CAPTION | WS_THICKFRAME;
+                        // A title bar is `WS_CAPTION` (which already includes `WS_BORDER` and
+                        // `WS_DLGFRAME`). `WS_THICKFRAME` belongs to `Resizable`, not here: adding
+                        // it back here silently re-enabled edge resizing after `resizable=false`.
+                        let decorative = WS_CAPTION | WS_SYSMENU;
                         let new_style = if on { style | decorative } else { style & !decorative };
                         SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
                     },
+                }
+                // A style change only takes visual effect after the frame is recomputed.
+                if matches!(
+                    flag,
+                    WindowStateFlag::Fullscreen
+                        | WindowStateFlag::Resizable
+                        | WindowStateFlag::Decorated
+                ) {
+                    // SAFETY: `hwnd` is live; the call only asks Win32 to recompute its frame and
+                    // changes no position, size or z-order.
+                    unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE
+                                | SWP_NOSIZE
+                                | SWP_NOZORDER
+                                | SWP_NOACTIVATE
+                                | SWP_FRAMECHANGED,
+                        );
+                    }
                 }
             }
         }
@@ -453,7 +524,7 @@ impl Platform for WindowsPlatform {
         {
             use winapi::um::winuser::{
                 GetWindowLongW, IsIconic, IsZoomed, GWL_STYLE, WS_CAPTION, WS_MAXIMIZEBOX,
-                WS_MINIMIZEBOX, WS_THICKFRAME,
+                WS_POPUP, WS_THICKFRAME,
             };
             if let Some(hwnd) = self.get_native_handle(widget_id) {
                 let value = match flag {
@@ -461,12 +532,12 @@ impl Platform for WindowsPlatform {
                     WindowStateFlag::Maximized => unsafe { IsZoomed(hwnd) != 0 },
                     // SAFETY: `hwnd` was resolved from the live widget map above; these are read-only queries.
                     WindowStateFlag::Minimized => unsafe { IsIconic(hwnd) != 0 },
-                    // Full screen is "no frame styles left", the inverse of the
-                    // Decorated computation below.
+                    // Fullscreen is the `WS_POPUP` style `set_window_state` installs; an ordinary
+                    // window without a caption and without resize borders is not fullscreen.
                     // SAFETY: `hwnd` was resolved from the live widget map above; the style query is read-only.
                     WindowStateFlag::Fullscreen => unsafe {
                         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-                        style & (WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) == 0
+                        style & WS_POPUP != 0
                     },
                     // SAFETY: `hwnd` was resolved from the live widget map above; the style query is read-only.
                     WindowStateFlag::Resizable => unsafe {
@@ -476,7 +547,7 @@ impl Platform for WindowsPlatform {
                     // SAFETY: `hwnd` was resolved from the live widget map above; the style query is read-only.
                     WindowStateFlag::Decorated => unsafe {
                         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-                        style & (WS_CAPTION | WS_THICKFRAME) != 0
+                        style & WS_CAPTION != 0
                     },
                 };
                 return Some(value);
@@ -500,9 +571,15 @@ impl Platform for WindowsPlatform {
         // rather than at the next user resize.
         #[cfg(target_os = "windows")]
         {
-            use winapi::um::winuser::{SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER};
+            use winapi::um::winuser::{
+                SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            };
             if let Some(hwnd) = self.get_native_handle(widget_id) {
-                // SAFETY: `hwnd` is live; `SetWindowPos` only repositions that window.
+                // SAFETY: `hwnd` is live; `SetWindowPos` only re-runs the WM_GETMINMAXINFO
+                // query. `SWP_NOSIZE` is required: without it the zero extents are a resize
+                // request, which Win32 clamps to the minimum track size — setting a minimum
+                // silently shrank the window itself to that minimum (measured: a 360x260 client
+                // became 284x161).
                 unsafe {
                     SetWindowPos(
                         hwnd,
@@ -511,7 +588,7 @@ impl Platform for WindowsPlatform {
                         0,
                         0,
                         0,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
             }
@@ -1644,9 +1721,11 @@ impl Platform for WindowsPlatform {
     /// bridge **existed**, but its connection flag was set from a `GetProcAddress("TF_GetThreadMgr")`
     /// symbol lookup that called nothing — `msctf.dll` exports that symbol on essentially every
     /// Windows install — so the flag promised an OS IME connection that did not exist. The bridge
-    /// now probes with a real `ImmGetContext` query (see `platform::ime_windows::native_ime_available`),
-    /// and this flag reports that measurement rather than the presence of a module. On a host where
-    /// the probe cannot reach an input context the flag is honestly `false`.
+    /// now runs a real TSF probe — `CoInitializeEx(STA)` → `CoCreateInstance(CLSID_TF_ThreadMgr)` →
+    /// `ITfThreadMgr::Activate`, torn down afterwards (see `platform::ime_windows::probe_native_tsf`)
+    /// — and this flag reports that measurement rather than the presence of a module. On a host
+    /// where the thread cannot enter the STA or TSF refuses the activation the flag is honestly
+    /// `false`.
     ///
     /// `dpi_scale_factor()` queries `LOGPIXELSX` on the primary monitor's DC,
     /// `accessibility_bridge()` returns the MSAA/UIA bridge, and typed triggers come from the
@@ -1870,14 +1949,6 @@ impl Platform for WindowsPlatform {
             return;
         }
         #[cfg(target_os = "windows")]
-        {
-            // SAFETY: The platform instance is stored in a `OnceLock<Box<dyn Platform>>`
-            // (see `runtime.rs`), so it lives for the entire program duration (`'static`).
-            let static_self: &'static WindowsPlatform =
-                unsafe { std::mem::transmute::<&WindowsPlatform, &'static WindowsPlatform>(self) };
-            notify::register_active_platform(static_self);
-        }
-        #[cfg(target_os = "windows")]
         // SAFETY: `InitCommonControls` is a process-level common-controls initialization
         // with no arguments and no pointer or handle preconditions.
         unsafe {
@@ -1956,7 +2027,8 @@ impl Platform for WindowsPlatform {
         true
     }
 
-    /// Release every registry entry the backend holds for `widget_id`.
+    /// Release every registry entry the backend holds for `widget_id`, and tear down the native
+    /// objects it owns for that widget.
     ///
     /// Beyond the authoritative `BackendState` record, this backend keeps four per-widget
     /// side tables: the id → `HWND` map, the accessibility bridge's handle registration, the
@@ -1965,16 +2037,87 @@ impl Platform for WindowsPlatform {
     /// discarded widget — and a queued trigger for a widget that no longer exists would be
     /// drained and dispatched against a recycled id.
     ///
-    /// The `GWLP_USERDATA` marker on the window needs no cleanup of its own: it lives on the
-    /// `HWND`, which dies with the window. Every lock guard is released at the end of its own
-    /// statement so no two of this backend's mutexes are ever held at the same time.
+    /// # Native teardown
     ///
-    /// Only the library's own bookkeeping is released here: no Win32 message is
-    /// sent and no window is destroyed — the process-wide HWND may still be owned
-    /// elsewhere, so `DestroyWindow` is deliberately not called.
+    /// * A mounted surface is unmounted (association released before the child window is
+    ///   destroyed), matching the Linux GTK backend's behaviour.
+    /// * A top-level window this backend created in `create_window` is destroyed. This backend
+    ///   *owns* that window — the host only holds its `HWND` — and leaving it alive after the
+    ///   widget record was forgotten made it an orphan: it stayed on screen, kept its
+    ///   `GWLP_USERDATA` marker, and the OS tore it down at thread exit after the backend state
+    ///   it routes into had already been dropped (measured as `STATUS_ACCESS_VIOLATION`). The
+    ///   macOS and GTK backends close their native window in `destroy_widget` for the same reason.
+    ///   Handles a host bound for its own window (`bind_native_handle` on a non-window kind) are
+    ///   unbound without being closed.
+    ///
+    /// The `GWLP_USERDATA` marker on a destroyed window needs no cleanup of its own: the handle
+    /// dies with the window. `destroy_widget` runs while the backend is intact, so the
+    /// `WM_DESTROY`/`WM_NCDESTROY` messages `DestroyWindow` delivers still find their owner.
+    /// Every lock guard is released at the end of its own statement so no two of this backend's
+    /// mutexes are ever held at the same time.
     fn destroy_widget(&self, widget_id: ObjectId) -> bool {
         #[cfg(target_os = "windows")]
         {
+            // A mounted surface's child window is owned by `canvas`, not by the toplevel
+            // handle table, so resolve it through the canvas registry first.
+            #[cfg(widgets_unstripped)]
+            if let Some(canvas_hwnd) = super::canvas::hwnd_for_widget(widget_id) {
+                // SAFETY: the canvas window is live (the registry holds it until unmount) and
+                // is destroyed immediately after its association is released.
+                unsafe { self.unbind_native_handle(widget_id, canvas_hwnd) };
+                if !super::canvas::unmount_canvas(canvas_hwnd) {
+                    log::error!(
+                        "[windows] destroy_widget: failed to unmount the surface for widget \
+                         {widget_id}"
+                    );
+                }
+            }
+            let is_window = self.state.kind_of(widget_id) == Some(WindowsHandleKind::Window);
+            if is_window {
+                let hwnd = match self.menu_state.handles.lock() {
+                    Ok(handles) => handles.get(&widget_id).copied(),
+                    Err(_) => {
+                        log::error!(
+                            "[windows] destroy_widget: handles mutex poisoned; the window for \
+                             widget {widget_id} could not be destroyed"
+                        );
+                        None
+                    }
+                };
+                if let Some(hwnd) = hwnd.filter(|&raw| raw != 0) {
+                    let parent_hwnd = hwnd as winapi::shared::windef::HWND;
+                    // Win32 destroys child windows together with their parent. Unmount every
+                    // canvas mounted on this window first, through the normal unbind-then-destroy
+                    // path, so the canvas registry and the handle table do not keep dead
+                    // handles after the parent is gone.
+                    #[cfg(widgets_unstripped)]
+                    for (surface_id, surface_hwnd) in super::canvas::mounted_under(parent_hwnd) {
+                        // SAFETY: the canvas window is live (the registry holds it) and is
+                        // destroyed immediately after its association is released.
+                        unsafe { self.unbind_native_handle(surface_id, surface_hwnd) };
+                        if !super::canvas::unmount_canvas(surface_hwnd) {
+                            log::error!(
+                                "[windows] destroy_widget: failed to unmount the surface for \
+                                 widget {surface_id} while destroying window {widget_id}"
+                            );
+                        }
+                    }
+                    // SAFETY: the handle came from `create_window` and is checked live before
+                    // the call; `DestroyWindow` synchronously delivers WM_DESTROY/WM_NCDESTROY
+                    // while this backend is still intact.
+                    unsafe {
+                        if winapi::um::winuser::IsWindow(parent_hwnd) != 0
+                            && winapi::um::winuser::DestroyWindow(parent_hwnd) == 0
+                        {
+                            log::error!(
+                                "[windows] destroy_widget: DestroyWindow failed for widget \
+                                 {widget_id} (GetLastError={})",
+                                winapi::um::errhandlingapi::GetLastError()
+                            );
+                        }
+                    }
+                }
+            }
             self.menu_state.purge(widget_id);
             self.a11y_bridge.unregister_handle(widget_id);
         }

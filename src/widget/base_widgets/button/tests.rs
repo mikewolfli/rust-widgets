@@ -11,6 +11,35 @@ fn make_button() -> Button {
     Button::new("Click".into(), Rect::new(10, 20, 120, 36))
 }
 
+/// Pins the thread's environment to the neutral defaults (text scale 1.0) for the duration of a
+/// metric assertion, restoring the previous provider on drop.
+///
+/// A theme's body font is scaled by the host's accessibility text size, so a host with that
+/// setting at 157% (measured on the Windows machine these tests run on) legitimately produces a
+/// wider button than the 64 px floor. Profile-metric assertions are about the profile's own
+/// numbers, so they must not depend on the user's text-size preference.
+#[cfg(device_profile)]
+struct NeutralEnvironment(Option<Box<dyn crate::style::environment::EnvironmentProvider>>);
+
+#[cfg(device_profile)]
+impl NeutralEnvironment {
+    fn new() -> Self {
+        Self(crate::style::environment::install_environment(Box::new(
+            crate::style::environment::DefaultEnvironment,
+        )))
+    }
+}
+
+#[cfg(device_profile)]
+impl Drop for NeutralEnvironment {
+    fn drop(&mut self) {
+        let _ = crate::style::environment::uninstall_environment();
+        if let Some(previous) = self.0.take() {
+            let _ = crate::style::environment::install_environment(previous);
+        }
+    }
+}
+
 #[cfg(all(feature = "image", not(alloc_frugal)))]
 fn make_image() -> Image {
     Image::try_from_rgba(vec![0u8; 8 * 8 * 4], 8, 8).expect("the buffer matches its declared size")
@@ -942,6 +971,7 @@ fn a_macos_focused_button_draws_an_outer_halo() {
 #[test]
 fn the_material_profile_keeps_the_button_constants() {
     let _theme_guard = crate::style::theme_test_guard();
+    let _neutral = NeutralEnvironment::new();
     assert!(crate::theme::global_theme_manager().set_theme("default"));
 
     let mut b = Button::new("Go".into(), Rect::new(0, 0, 200, 40));
@@ -967,6 +997,7 @@ fn the_material_profile_keeps_the_button_constants() {
 #[test]
 fn a_macos_profile_theme_shortens_and_rounds_the_button() {
     let _theme_guard = crate::style::theme_test_guard();
+    let _neutral = NeutralEnvironment::new();
     let mut theme = crate::theme::Theme::default();
     theme.name = "p2-6-button-macos".to_string();
     theme.metrics_profile = ControlMetricsProfile::Macos;
@@ -1034,6 +1065,7 @@ fn an_explicit_material_radius_is_not_rewritten_by_the_profile() {
 #[test]
 fn the_cupertino_profile_keeps_the_button_constants() {
     let _theme_guard = crate::style::theme_test_guard();
+    let _neutral = NeutralEnvironment::new();
     let mut theme = crate::theme::Theme::default();
     theme.name = "p2-6-button-cupertino".to_string();
     theme.metrics_profile = ControlMetricsProfile::Cupertino;

@@ -610,12 +610,34 @@ fn the_window_position_mirror_is_read_by_center_on_screen() {
 
     window.center_on_screen();
 
-    // A 400x300 window on the 1920x1080 fallback screen centres at (760, 390).
+    // The target is the primary display's work area, which is the host's real Geometry on a
+    // native backend (the Windows host here is 2048x1232 logical with a 125% scale) and the
+    // documented 1920x1080 fallback only on a backend that reports no displays. Computing the
+    // expectation from the same platform reading the method uses keeps the assertion about the
+    // mirror update rather than about one host's monitor.
+    let displays = crate::platform::platform_facts().displays();
+    let area = displays
+        .iter()
+        .find(|display| display.is_primary)
+        .or_else(|| displays.first())
+        .map(|display| display.work_area)
+        .filter(|area| area.width > 0 && area.height > 0);
+    let expected = match area {
+        Some(area) => {
+            (area.x + (area.width as i32 - 400) / 2, area.y + (area.height as i32 - 300) / 2)
+        }
+        None => (760, 390),
+    };
+    assert_ne!(
+        expected,
+        (10, 20),
+        "the fixture needs a centred position distinct from the recorded origin"
+    );
     let centred = WINDOW_STATES
         .with(|map| map.borrow().get(&id).map(|state| (state.x, state.y, state.w, state.h)));
     assert_eq!(
         centred,
-        Some((760, 390, 400, 300)),
+        Some((expected.0, expected.1, 400, 300)),
         "centring must update the mirror it computes from, or the next read sees a stale \
          position"
     );

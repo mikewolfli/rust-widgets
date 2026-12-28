@@ -221,6 +221,13 @@ impl TagGroup {
     pub fn add_tag(&mut self, text: impl Into<String>) -> usize {
         let text = text.into();
         let mut tag = Tag::new(&text, Rect::new(0, 0, 1, 1));
+        // Apply the active theme at construction, exactly as the creation funnels do for a
+        // standalone control. Without it the tag stays unthemed until its first state change,
+        // and `set_selected`'s `reapply_active_theme_state` then pulls in the theme's body font
+        // and padding for the first time: selecting a tag visibly resized it (12 px -> themed
+        // body size) and shifted every following tag in the row. A host with a scaled text size
+        // made the shift large enough that a click on the old second-tag geometry missed it.
+        crate::style::reapply_active_theme_state(&mut tag);
         tag.set_closable(self.closable);
         // Aggregate the child's own close signal rather than re-deriving the close hit test:
         // the tag owns the gesture, so the group cannot disagree about what was closed. The
@@ -346,6 +353,21 @@ impl Widget for TagGroup {
     crate::impl_theme_state_hook!();
     fn base_mut(&mut self) -> &mut BaseWidget {
         &mut self.base
+    }
+
+    /// Re-themes the child tags whenever the group's style is written.
+    ///
+    /// The tags are internal children rather than runtime-registered widgets, so the global
+    /// theme switch never reaches them: `apply_active_theme` writes only this control's style.
+    /// Without this a theme switch left the tags on the appearance they were constructed in,
+    /// and the rendering census measured `tag_group` as theme-blind. `SwipeToDismiss` closes
+    /// the same gap for its wrapper children in its `set_style`.
+    fn set_style(&mut self, style: crate::style::WidgetStyle) {
+        self.base.set_style(style);
+        for tag in &mut self.tags {
+            crate::style::reapply_active_theme_state(tag);
+        }
+        self.layout_tags();
     }
 
     fn size_hint(&self) -> Size {
@@ -572,6 +594,12 @@ mod tests {
             button: 1,
             modifiers: 0,
         });
+        // Selecting a tag must not move the row: the second tag's geometry is unchanged.
+        assert_eq!(
+            group.tags[1].geometry(),
+            b,
+            "selecting the first tag must not shift its sibling"
+        );
         group.handle_event(&Event::MousePress {
             pos: Point::new(b.x + 2, b.y + 2),
             button: 1,

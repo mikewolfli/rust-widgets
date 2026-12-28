@@ -295,17 +295,29 @@ impl ChipInput {
         self.base.request_redraw();
     }
 
+    /// Height of the text line below the chip band, grown for a scaled theme font.
+    ///
+    /// `INPUT_ROW_HEIGHT` is the unscaled baseline; with the user's text scale the resolved font
+    /// can have a line box taller than that, and a fixed row then painted the glyph box past the
+    /// control's bottom edge. Two pixels of breathing room keep the box inside the row.
+    fn input_row_height(&self) -> u32 {
+        let line =
+            crate::widget::metrics::estimate_line_height(effective_font(self.base.style()), 1.0);
+        INPUT_ROW_HEIGHT.max(line.saturating_add(2))
+    }
+
     /// The band's rectangle: the control above the text line.
     fn band_rect(&self) -> Rect {
         let rect = self.geometry();
-        let input = if rect.height > INPUT_ROW_HEIGHT { INPUT_ROW_HEIGHT } else { rect.height };
+        let row = self.input_row_height();
+        let input = if rect.height > row { row } else { rect.height };
         Rect::new(rect.x, rect.y, rect.width, rect.height - input)
     }
 
     /// The text line's rectangle.
     fn input_rect(&self) -> Rect {
         let rect = self.geometry();
-        let height = INPUT_ROW_HEIGHT.min(rect.height);
+        let height = self.input_row_height().min(rect.height);
         Rect::new(rect.x, rect.y + rect.height as i32 - height as i32, rect.width, height)
     }
 }
@@ -322,7 +334,7 @@ impl Widget for ChipInput {
     crate::impl_theme_state_hook!();
 
     fn size_hint(&self) -> Size {
-        Size::new(240, 24 + INPUT_ROW_HEIGHT)
+        Size::new(240, 24 + self.input_row_height())
     }
 
     impl_draw_bridge!();
@@ -653,7 +665,12 @@ impl Draw for ChipInput {
             Point::new(input.x + input.width as i32, input.y),
             border,
         );
-        let caret_y = input.y + (input.height as i32 - 14) / 2;
+        // The line box is measured from the resolved font and centred in the input row; the
+        // fixed `- 14` offset assumed the unscaled body font and drew a scaled glyph box past
+        // the control's bottom edge.
+        let input_line = context.text_line(input, font);
+        let caret_y = input_line.y;
+        let line_height = input_line.height.max(1) as i32;
         let text =
             if self.text.is_empty() { self.placeholder.as_str() } else { self.text.as_str() };
         let text_ink = if self.text.is_empty() { ink.with_alpha(120) } else { ink };
@@ -684,12 +701,12 @@ impl Draw for ChipInput {
                 );
                 let preedit_width = estimate_text_width(&self.preedit, font, 1.0) as i32;
                 context.draw_line(
-                    Point::new(caret_x + 1, caret_y + 14),
-                    Point::new(caret_x + 1 + preedit_width, caret_y + 14),
+                    Point::new(caret_x + 1, caret_y + line_height),
+                    Point::new(caret_x + 1 + preedit_width, caret_y + line_height),
                     ink,
                 );
             }
-            context.fill_rect(Rect::new(caret_x, caret_y - 1, 1, 15), ink);
+            context.fill_rect(Rect::new(caret_x, caret_y - 1, 1, (line_height + 1) as u32), ink);
         }
         // The field paints tags and a text line but no interaction state of its own, so the shared
         // hover layer answers the pointer (W5-04).

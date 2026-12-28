@@ -632,18 +632,37 @@ impl CommandPalette {
     fn visible_rows(&self) -> usize {
         let rect = self.geometry();
         (rect.height.saturating_sub(self.header_height()).saturating_sub(self.footer_height())
-            / self.row_height.max(1)) as usize
+            / self.painted_row_height().max(1)) as usize
+    }
+
+    /// The resolved body font's line box in logical pixels.
+    fn line_height(&self) -> u32 {
+        crate::widget::metrics::estimate_line_height(effective_font(self.base.style()), 1.0).max(1)
+    }
+
+    /// The row height the paint and hit-test paths actually use.
+    ///
+    /// `self.row_height` is the unscaled design height. With the user's text scale the resolved
+    /// font's line box can be taller than it, and drawing into a row shorter than the line box
+    /// pushed the glyphs past the row and, for the footer at the control's bottom edge, outside
+    /// the control itself. Growing the painted row keeps the text inside it at any scale while
+    /// leaving the default-scale geometry byte-identical.
+    fn painted_row_height(&self) -> u32 {
+        self.row_height.max(self.line_height())
     }
 
     /// The header band's height.
     fn header_height(&self) -> u32 {
-        self.row_height
+        self.painted_row_height()
     }
 
     /// The footer's hint band, or zero when hints are off.
+    ///
+    /// At the default scale this is the historical 18 px band. It never drops below the font's
+    /// own line box, so the hint text cannot be clipped by the band it is drawn into.
     fn footer_height(&self) -> u32 {
         if self.show_hints {
-            self.row_height.clamp(1, 18)
+            self.row_height.clamp(1, 18).max(self.line_height())
         } else {
             0
         }
@@ -993,7 +1012,7 @@ impl CommandPalette {
         if pos.y < body_top {
             return None;
         }
-        let row = ((pos.y - body_top) / self.row_height.max(1) as i32) as usize;
+        let row = ((pos.y - body_top) / self.painted_row_height().max(1) as i32) as usize;
         // Indexing the cached slot table rather than materialising it; the paint and the hit test
         // read the same rows (SP-P71).
         let slot = *self.display_slots().get(row)?;
@@ -1411,7 +1430,8 @@ impl Draw for CommandPalette {
             1,
         );
 
-        let header = Rect::new(rect.x, rect.y, rect.width, self.row_height);
+        let row_height = self.painted_row_height();
+        let header = Rect::new(rect.x, rect.y, rect.width, self.header_height());
         context.fill_rect(header, header_background);
         // Centred inside the header row by half the line box: the origin is the glyph's **top**
         // edge, so the row's midline put a 14 px query at 12..26 in a 24 px row.
@@ -1432,7 +1452,7 @@ impl Draw for CommandPalette {
             HorizontalAlignment::Left,
         );
 
-        let mut y = rect.y + self.row_height as i32;
+        let mut y = rect.y + self.header_height() as i32;
         // The footer's hint line reserves its own band, so the rows cannot paint over it.
         let footer_height = self.footer_height();
         let limit = rect.y + rect.height as i32 - footer_height as i32;
@@ -1441,7 +1461,7 @@ impl Draw for CommandPalette {
             // An empty result used to leave the list blank; the caption distinguishes "nothing
             // matched" from "nothing loaded" (SP-64).
             context.draw_text_fitted_ellipsis(
-                Rect::new(rect.x + 8, y, rect.width.saturating_sub(16), self.row_height),
+                Rect::new(rect.x + 8, y, rect.width.saturating_sub(16), row_height),
                 &self.empty_text,
                 effective_font(style),
                 text_color.blend(&background, 0.35),
@@ -1451,14 +1471,13 @@ impl Draw for CommandPalette {
 
         let slots = self.display_slots();
         for slot in slots.iter().copied() {
-            if y + self.row_height as i32 > limit {
+            if y + row_height as i32 > limit {
                 break;
             }
             let filtered_index = slot.filtered_index;
             if slot.header {
                 if let Some(entry) = self.filtered_entry(filtered_index) {
-                    let band =
-                        Rect::new(rect.x + 8, y, rect.width.saturating_sub(16), self.row_height);
+                    let band = Rect::new(rect.x + 8, y, rect.width.saturating_sub(16), row_height);
                     context.draw_text_fitted_ellipsis(
                         context.text_line(band, effective_font(style)),
                         &entry.category,
@@ -1467,13 +1486,13 @@ impl Draw for CommandPalette {
                         HorizontalAlignment::Left,
                     );
                 }
-                y += self.row_height as i32;
+                y += row_height as i32;
                 continue;
             }
 
             if self.highlighted_index == Some(filtered_index) {
                 context.fill_rect(
-                    Rect::new(rect.x + 1, y, rect.width.saturating_sub(2), self.row_height),
+                    Rect::new(rect.x + 1, y, rect.width.saturating_sub(2), row_height),
                     highlight,
                 );
             }
@@ -1487,12 +1506,8 @@ impl Draw for CommandPalette {
                     (None, true) => None,
                 };
                 let trailing = if trailing_text.is_some() { 64 } else { 0 };
-                let mut band = Rect::new(
-                    rect.x + 8,
-                    y,
-                    rect.width.saturating_sub(16 + trailing),
-                    self.row_height,
-                );
+                let mut band =
+                    Rect::new(rect.x + 8, y, rect.width.saturating_sub(16 + trailing), row_height);
                 let font = effective_font(style);
                 // A disabled row is dimmed rather than hidden (RW-15): the ink is pulled toward the
                 // surface, which is the same "not actionable" weight the table family uses for a
@@ -1501,13 +1516,9 @@ impl Draw for CommandPalette {
                     if entry.enabled { text_color } else { text_color.blend(&background, 0.45) };
                 // An entry icon occupies the leading slot and shrinks the text band (RW-16).
                 if let Some(icon) = entry.icon.as_deref() {
-                    let side = self.row_height.saturating_sub(6).clamp(1, 20);
-                    let icon_rect = Rect::new(
-                        band.x,
-                        y + (self.row_height as i32 - side as i32) / 2,
-                        side,
-                        side,
-                    );
+                    let side = row_height.saturating_sub(6).clamp(1, 20);
+                    let icon_rect =
+                        Rect::new(band.x, y + (row_height as i32 - side as i32) / 2, side, side);
                     crate::widget::draw_icon_named(context, icon_rect, row_ink, icon);
                     let shift = side.saturating_add(4);
                     band.x = band.x.saturating_add(shift as i32);
@@ -1522,7 +1533,7 @@ impl Draw for CommandPalette {
                 // itself is borrowed from the per-entry cache rather than cloned (SP-116).
                 let presentation = self.rows.get(filtered_index).copied().unwrap_or_default();
                 let Some(entry_index) = presentation.entry_index else {
-                    y += self.row_height as i32;
+                    y += row_height as i32;
                     continue;
                 };
                 let text = self.display_texts.get(entry_index).map(String::as_str).unwrap_or("");
@@ -1548,7 +1559,7 @@ impl Draw for CommandPalette {
                     let width = advance.widths[end_char] - start_advance;
                     let start_x = band.x + start_advance;
                     context.fill_rect(
-                        Rect::new(start_x, y, width.max(1) as u32, self.row_height),
+                        Rect::new(start_x, y, width.max(1) as u32, row_height),
                         highlight,
                     );
                 }
@@ -1557,7 +1568,7 @@ impl Draw for CommandPalette {
                         rect.x + rect.width as i32 - 60,
                         y + 2,
                         52,
-                        self.row_height.saturating_sub(4),
+                        row_height.saturating_sub(4),
                     );
                     context.draw_text_line_ellipsis(
                         key_box,
@@ -1569,7 +1580,7 @@ impl Draw for CommandPalette {
                 }
             }
 
-            y += self.row_height as i32;
+            y += row_height as i32;
         }
 
         // The footer's key hints: the keys a palette is driven by are not discoverable from the
@@ -1628,7 +1639,7 @@ crate::impl_scrollable_rows!(
         }
     },
     visible = |s| s.visible_rows(),
-    height = |s| Some(s.row_height)
+    height = |s| Some(s.painted_row_height())
 );
 
 #[cfg(test)]
@@ -1709,13 +1720,9 @@ mod tests {
             palette.get("empty_text").unwrap(),
             CapabilityValue::String("No matching commands".to_string())
         );
-        palette
-            .set("empty_text", CapabilityValue::String("Nothing here".to_string()))
-            .unwrap();
+        palette.set("empty_text", CapabilityValue::String("Nothing here".to_string())).unwrap();
         assert_eq!(palette.empty_text(), "Nothing here");
-        palette
-            .set("empty_text", CapabilityValue::String(String::new()))
-            .unwrap();
+        palette.set("empty_text", CapabilityValue::String(String::new())).unwrap();
         assert_eq!(palette.empty_text(), "No matching commands");
     }
 

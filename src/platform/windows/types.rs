@@ -4,6 +4,7 @@
 //! Windows platform types, structs, enums, and traits.
 
 use super::notify;
+use crate::compat::Vec;
 use crate::platform::state::BackendState;
 use crate::platform::{Platform, WidgetTriggerEvent};
 use winapi::um::winuser::{GetWindowLongPtrW, SetWindowLongPtrW, GWLP_ID, GWLP_USERDATA};
@@ -62,7 +63,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
     use winapi::um::winuser::NMHDR;
     use winapi::um::winuser::{
         DefWindowProcW, GetDlgCtrlID, PostQuitMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-        WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_NOTIFY, WM_SETTINGCHANGE,
+        WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_NCDESTROY, WM_NOTIFY, WM_SETTINGCHANGE,
     };
     // Every message that is only *matched* by a `widgets_unstripped` arm is imported under the
     // same condition: an unconditional import would be unused on a stripped profile, and an
@@ -487,7 +488,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
         WM_COMMAND => {
             let command_id = (wparam & 0xFFFF) as u32;
             let notify_code = ((wparam >> 16) & 0xFFFF) as u32;
-            if let Some(platform) = notify::active_windows_platform() {
+            if let Some(platform) = notify::platform_for_window(hwnd) {
                 if let Ok(map) = platform.menu_state.control_command_to_widget.lock() {
                     if let Some(widget_id) = map.get(&command_id).copied() {
                         if notify::enqueue_control_notify_event(platform, widget_id, notify_code) {
@@ -526,7 +527,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
         // puts one of its *own* native controls in a window this backend owns still reaches
         // here, and this is the arm that turns it into a library trigger.
         WM_NOTIFY => {
-            if let Some(platform) = notify::active_windows_platform() {
+            if let Some(platform) = notify::platform_for_window(hwnd) {
                 let hdr = lparam as *const NMHDR;
                 if !hdr.is_null() {
                     // SAFETY: `hdr` is the `NMHDR` at the start of a `WM_NOTIFY` payload, checked non-null above.
@@ -559,7 +560,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
         // Returning 0 here after filling it in tells the system the constraint was
         // applied.
         WM_GETMINMAXINFO => {
-            if let Some(platform) = notify::active_windows_platform() {
+            if let Some(platform) = notify::platform_for_window(hwnd) {
                 if let Some(widget_id) = unsafe { platform.widget_id_by_native_handle(hwnd) } {
                     let min = platform.state.window_min_size(widget_id);
                     let max = platform.state.window_max_size(widget_id);
@@ -663,7 +664,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
             // does not take ownership, so the handle would otherwise live until process
             // exit; `destroy_window_icon` forgets the entry first, so a later `destroy_widget`
             // for the same id cannot double-free it.
-            if let Some(platform) = notify::active_windows_platform() {
+            if let Some(platform) = notify::platform_for_window(hwnd) {
                 // SAFETY: `hwnd` is the window this procedure is being called for and is
                 // therefore live; `widget_id_by_native_handle` only reads its `GWLP_USERDATA`.
                 if let Some(widget_id) = unsafe { platform.widget_id_by_native_handle(hwnd) } {
@@ -684,6 +685,31 @@ pub(crate) unsafe extern "system" fn wnd_proc(
                 PostQuitMessage(0);
             }
             0
+        }
+        // The window is being torn down, whoever asked for it (the title-bar close, a host's
+        // `DestroyWindow`, or the process exiting). Forget the backend association here so a
+        // recycled `HWND` cannot be routed to this backend, and so a window that outlives a
+        // dropped `WindowsPlatform` never resolves to freed state.
+        WM_NCDESTROY => {
+            // A window can be destroyed outside `destroy_widget` (a host's own `DestroyWindow`,
+            // or a parent taking a child down). Release the id → HWND entry and the a11y handle
+            // registration while the window still carries its id, so the backend cannot keep
+            // handing out a handle Win32 has reclaimed — the stale-entry failure
+            // `unbind_native_handle` documents.
+            if let Some(platform) = notify::platform_for_window(hwnd) {
+                // SAFETY: `hwnd` is the window this procedure is being called for and is still
+                // readable during WM_NCDESTROY; the helper only reads `GWLP_USERDATA`.
+                if let Some(widget_id) = unsafe { platform.widget_id_by_native_handle(hwnd) } {
+                    if let Ok(mut handles) = platform.menu_state.handles.lock() {
+                        if handles.get(&widget_id).copied() == Some(hwnd as usize) {
+                            handles.remove(&widget_id);
+                        }
+                    }
+                    platform.a11y_bridge.unregister_handle(widget_id);
+                }
+            }
+            notify::unregister_window_platform(hwnd);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
@@ -869,9 +895,16 @@ fn key_target_for_id(window_id: u64) -> u64 {
 /// # Safety
 /// `hwnd` must be a live window handle whose backend association is still recorded.
 unsafe fn widget_id_by_native_handle(hwnd: HWND) -> Option<u64> {
-    // SAFETY: forwarded from this function's own unsafe contract — `hwnd` is a live handle
-    // Win32 handed to a callback, which is what `widget_id_by_native_handle` requires.
-    unsafe { notify::active_windows_platform()?.widget_id_by_native_handle(hwnd) }
+    if hwnd.is_null() {
+        return None;
+    }
+    // SAFETY: the caller guarantees a live handle; `GetWindowLongPtrW` reads one
+    // pointer-sized word and does not dereference it. The marker is written by
+    // `bind_native_handle`, so this needs no backend registry at all — a message for a window
+    // whose backend has already been dropped still answers safely instead of dereferencing
+    // freed state.
+    let marker = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+    (marker != 0).then_some(marker as u64)
 }
 
 /// Marks `hwnd`'s whole client area as needing a repaint.
@@ -1259,6 +1292,10 @@ impl WindowsPlatform {
             unsafe {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
             }
+            // Record this backend as the message owner for the handle. The window procedure
+            // resolves the platform per `HWND` instead of through a process-global pointer, so
+            // two live backends (and a backend that is later dropped) stay isolated.
+            notify::register_window_platform(hwnd, self);
             match self.menu_state.handles.lock() {
                 Ok(mut handles) => {
                     handles.insert(id, hwnd as usize);
@@ -1344,6 +1381,7 @@ impl WindowsPlatform {
             // later `widget_id_by_native_handle` for the same handle answers `None` rather
             // than naming a widget that is no longer mounted.
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            notify::unregister_window_platform(hwnd);
         }
         match self.menu_state.handles.lock() {
             Ok(mut handles) => {
@@ -1584,6 +1622,73 @@ impl WindowsPlatform {
             a11y_bridge: crate::platform::accessibility::windows::WindowsAccessibilityBridge::new(),
             #[cfg(not(target_os = "windows"))]
             a11y_bridge: (),
+        }
+    }
+}
+
+/// Releases the per-window message ownership this backend recorded, and destroys the top-level
+/// windows the backend itself created.
+///
+/// A window created through the backend can outlive it (tests construct the backend on the
+/// stack; a host may still hold an `HWND`). Sweeping the registry before the fields drop is
+/// what keeps a later `WM_*` message from resolving the handle to freed memory. Destroying the
+/// windows `create_window` minted also stops a dropped backend from leaving an event-loop
+/// window behind — on Windows a window that outlives its creating thread/backend is torn down
+/// at thread exit, after the backend state it routes into is already gone.
+///
+/// Only top-level windows recorded as [`WindowsHandleKind::Window`] are destroyed: handles a
+/// host bound for its own windows are unbound from the registry but not closed.
+#[cfg(target_os = "windows")]
+impl Drop for WindowsPlatform {
+    fn drop(&mut self) {
+        let owned: Vec<HWND> = match self.menu_state.handles.lock() {
+            Ok(handles) => handles
+                .iter()
+                .filter_map(|(&id, &hwnd)| {
+                    (self.state.kind_of(id) == Some(WindowsHandleKind::Window) && hwnd != 0)
+                        .then_some(hwnd as HWND)
+                })
+                .collect(),
+            Err(_) => {
+                log::error!(
+                    "[rust_widgets][windows] drop: handles mutex poisoned; the backend's windows \
+                     could not be destroyed and are left to the system"
+                );
+                Vec::new()
+            }
+        };
+        let had_live_windows = LIVE_LIBRARY_WINDOWS.load(Ordering::SeqCst) > 0;
+        for hwnd in owned {
+            // SAFETY: `hwnd` came from `create_window` and is checked live immediately before
+            // the call; `DestroyWindow` synchronously delivers `WM_DESTROY`/`WM_NCDESTROY`,
+            // while this backend's fields are still intact.
+            unsafe {
+                if winapi::um::winuser::IsWindow(hwnd) != 0 {
+                    winapi::um::winuser::DestroyWindow(hwnd);
+                }
+            }
+        }
+        notify::forget_platform_windows(self);
+        // Destroying the last library window posts `WM_QUIT`. Dropping an idle backend (a test
+        // backend, a short-lived one) must not leave that quit message queued for whatever runs
+        // a message loop on this thread next.
+        if had_live_windows
+            && !self.runtime_running.load(Ordering::SeqCst)
+            && LIVE_LIBRARY_WINDOWS.load(Ordering::SeqCst) == 0
+        {
+            let mut msg: winapi::um::winuser::MSG = unsafe { std::mem::zeroed() };
+            // SAFETY: `msg` is a valid out-parameter for `PeekMessageW`; only a `WM_QUIT`
+            // (which this teardown itself posted) is removed.
+            unsafe {
+                while winapi::um::winuser::PeekMessageW(
+                    &mut msg,
+                    std::ptr::null_mut(),
+                    winapi::um::winuser::WM_QUIT,
+                    winapi::um::winuser::WM_QUIT,
+                    winapi::um::winuser::PM_REMOVE,
+                ) != 0
+                {}
+            }
         }
     }
 }
