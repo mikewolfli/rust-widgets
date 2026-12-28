@@ -355,6 +355,8 @@ impl RadioButton {
         if self.auto_exclusive == exclusive {
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        let previous_checked = self.is_checked();
         let previous_key = self.exclusive_key();
         self.auto_exclusive = exclusive;
         if let Some(key) = previous_key {
@@ -365,6 +367,12 @@ impl RadioButton {
             self.claim_group_selection();
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if previous_checked != self.is_checked() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     /// Returns the text label displayed next to the radio button.
@@ -383,6 +391,10 @@ impl RadioButton {
         self.text = text;
         self.text_revision = self.text_revision.wrapping_add(1);
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
 
     /// The icon painted inside the indicator, if one was set.
@@ -444,6 +456,10 @@ impl RadioButton {
                 self.id(),
                 button_group::MemberEvent::Toggled(current),
             );
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
         }
     }
     /// Returns optional group identifier.
@@ -491,6 +507,10 @@ impl RadioButton {
                 self.id(),
                 button_group::MemberEvent::Toggled(checked),
             );
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
         }
     }
     /// Moves selection to the next enabled peer in the group and returns whether it moved.
@@ -780,12 +800,20 @@ impl Widget for RadioButton {
 
     /// Keeps the exclusive group in step with the parent it may be keyed by.
     fn set_parent(&mut self, parent: Option<ObjectId>) {
+        #[cfg(not(alloc_frugal))]
+        let previous_checked = self.is_checked();
         let previous = self.exclusive_key();
         self.base.set_parent(parent);
         if let Some(key) = previous {
             button_group::unregister(&key, self.id());
         }
         self.sync_group_registration();
+        #[cfg(not(alloc_frugal))]
+        if previous_checked != self.is_checked() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     fn size_hint(&self) -> Size {

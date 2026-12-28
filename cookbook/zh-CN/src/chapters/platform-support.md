@@ -63,11 +63,11 @@ rust-widgets 在九个支持的平台上提供了统一的 API。本章涵盖平
 |----|:-----------:|:---:|:-------------:|:-----------:|
 | Windows | ✅ | ✅ | ✅ | ❌ |
 | macOS | ❌ | ✅ | ✅ | ❌ |
-| Linux / BSD（GTK） | ✅ ¹ | ✅ | ✅ | ❌ |
-| Linux / BSD（Wayland） | ✅ | ❌ | ❌ | ❌ |
-| iOS / tvOS / visionOS | ✅ ³ | ❌ | ❌ | ❌ |
+| Linux / BSD（GTK） | ✅ ¹ | 运行时 ⁷ | ✅ | ❌ |
+| Linux / BSD（Wayland） | ✅ | 运行时 ⁶ | ❌ | ❌ |
+| iOS / tvOS / visionOS | ✅ ³ | 运行时 ⁵ | ❌ | ❌ |
 | Android | ✅ ³ | ✅ ⁴ | ❌ | ❌ |
-| HarmonyOS | ✅ ³ | ❌ | ✅ ² | ❌ |
+| HarmonyOS | ✅ ³ | 运行时 ⁵ | 运行时 ² | ❌ |
 | WASM | ❌ | ❌ | ❌ | ❌ |
 | Portable | ❌ | ❌ | ❌ | ❌ |
 
@@ -83,10 +83,16 @@ rust-widgets 在九个支持的平台上提供了统一的 API。本章涵盖平
 （与 winit 的 Android 后端执行的操作相同）。合成文本仍由宿主 Activity 提供；
 本后端不声称实现 `GameTextInput` 协议。
 
-² HarmonyOS 只有在启用 `xcomponent` feature 时才报 `accessibility` —— 而那正是
-`accessibility_bridge()` 被编译进去的时候。标志与方法由同一个 `cfg` 产生，因此不可能不一致：
-feature 关闭时两者都不存在。它的 `ime` 故意为 `false` —— XComponent 桥确实投递按键并请求
-ArkUI 唤起软键盘，但那是直接的按键输入，不是一个输入法**客户端**。
+² HarmonyOS 在已绑定的 XComponent 拥有 ArkUI provider 时报告 `accessibility`。
+该桥可发送通知，但尚不能回答无障碍树查询。
+
+⁵ iOS 和 Harmony 的 IME 初始为不可用。宿主仅在输入组件已转发组合文本和提交文本后
+声明就绪，并在解绑前撤销；该声明不证明原生输入已实际运行。
+
+⁶ Wayland 在绑定 text-input-v3 对象后报告 IME 可用；保留焦点桥本身不表示协议可用。
+
+⁷ GTK IME 需要未裁剪的 GTK 后端、GTK 主线程、显示和 seat；仅连接 IBus 不表示
+原生事件已接线。该声明不证明用户已实际完成组合输入。
 
 除了上面四个能力标志，还有两个**方法**事实：`Platform::system_theme()`（`Some(true)` = 深色，
 `None` = 系统没有告诉）在 Windows、macOS、iOS/tvOS/visionOS 与 Android 上实现；
@@ -124,16 +130,16 @@ Linux (GTK)、Wayland、iOS、Android 与 HarmonyOS 都把菜单保存在进程�
 | Windows | ✅ | ✅ | ✅ ⁴ |
 | macOS | ✅ | ✅ | ✅ ⁴ |
 | Linux / GTK | ✅ ¹ | ✅ | ✅ ¹ |
-| Linux / Wayland | ❌ | ❌ | ❌ |
+| Linux / Wayland | 运行时 ⁵ | ✅ ⁵ | ❌ |
 | iOS | ✅ ² | ❌ | ❌ |
-| Android | ✅ ² | ❌ | ❌ |
+| Android | ✅ ² | ❌ | 运行时 ⁶ |
 | HarmonyOS | ✅ ³ | ❌ | ❌ |
-| WASM | ❌ | ❌ | ❌ |
+| WASM | ❌ | 浏览器 ⁷ | ❌ |
 | Portable | ❌ | ❌ | ❌ |
 
-¹ Linux 是唯一一个「答案有一半取决于**会话**」的桌面平台：`gtk-native` 把接口
-（`GtkClipboard`）链接进来，还需要背后真的有一个显示服务；所以该标志 = `gtk-native`
-**且** 当前能取到显示剪贴板。没有 `gtk-native` 时（以及在所有纯状态后端上），
+¹ Linux/GTK 的剪贴板答案取决于**会话**：`gtk-native` 把接口
+（`GtkClipboard`）链接进来，还需要带 seat 的显示服务；所以该标志 = `gtk-native`
+**且** 当前在 GTK 主线程能取到显示剪贴板。没有 `gtk-native` 时（以及在所有纯状态后端上），
 `set_clipboard_text` 写的是**进程内**记录 —— 在库内有用，但其它应用程序看不到，
 因此该标志为 `false`，而不是一个宿主会误信的承诺。
 
@@ -143,6 +149,13 @@ Linux (GTK)、Wayland、iOS、Android 与 HarmonyOS 都把菜单保存在进程�
 
 ³ HarmonyOS 在 OpenHarmony 目标上链接 SDK 的 `libpasteboard`/`libudmf`；
 宿主构建编译的是惰性替身，因此报 `false`。
+
+⁵ Wayland 绑定 `wl_data_device` 后报告宿主剪贴板；外部打开交给 `xdg-open`，
+标志不保证系统已安装处理器。
+
+⁶ Android 的异步文件选择器取决于 JNI 宿主就绪状态。
+
+⁷ 浏览器构建可以请求 `window.open`，非浏览器预览不支持。
 
 ⁴ Windows 与 macOS 把选择器作为**构建**事实报告：后端调用 `GetOpenFileNameW` /
 `SHBrowseForFolderW` 与 `NSOpenPanel` / `NSSavePanel`，而任何「弹不出来」的情况
@@ -471,7 +484,10 @@ if let Some(content) = clip.get_contents() {
 
 ### 平台剪贴板集成
 
-`Platform` 特质暴露 `clipboard_backend()`，返回 `Option<&dyn RichClipboardBackend>`。当后端能触达**宿主**剪贴板时返回 `Some` —— macOS（`NSPasteboard`）、Windows（`CF_UNICODETEXT`/`CF_HTML`）、Linux/GTK（GDK）、iOS（`UIPasteboard`）、Android（`ClipboardManager`）、HarmonyOS（`OH_Pasteboard` + UDMF）；当唯一的剪贴板就是进程内记录时返回 `None`（Wayland、WASM、portable，以及任何没有编译进对应平台通道的构建）。这些后端都携带**文本与 HTML**；其余内容类型一律被拒绝而不是静默丢弃 —— 对没有真正存入的格式回答 `true`，正是能力契约所禁止的「假成功」。
+`Platform` 特质的 `clipboard_backend()` 返回 `Option<&dyn RichClipboardBackend>`。
+Wayland 即使没有宿主通道也会返回 rich clipboard 对象，宿主服务是否可用应查看
+`capabilities().clipboard`；WASM、portable 和未编入对应平台通道的构建返回 `None`。
+各后端支持的格式不同，应按所需格式检查，不能假定集合相同。
 
 分支前需要知道两个宿主事实：Linux/GTK 除了要开启 feature，还需要能取到*显示*服务；移动端需要宿主已完成握手（iOS：编译进 UIKit FFI；Android：`JavaVM` + `Activity` 的 `Context`）。
 

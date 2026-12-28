@@ -715,6 +715,10 @@ impl Button {
             self.text_revision = self.text_revision.wrapping_add(1);
             self.invalidate_hint();
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_name_changed(id);
+            }
         }
     }
     /// Sets the icon displayed on the button.

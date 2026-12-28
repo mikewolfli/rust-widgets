@@ -155,41 +155,222 @@ fn state_backend_linux_subsystems_still_forward() {
     );
 }
 
-/// Exercise the full GTK-backed Linux backend from one thread.
-///
-/// Covers: window creation and teardown, the honest control contract, clipboard
-/// round-trip through the real GDK display clipboard, and accessibility
-/// forwarding.
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 #[test]
-fn gtk_native_backend_lifecycle() {
-    if !ensure_gtk() {
-        // Honest fallback: GTK is not usable from this thread (no display, or the
-        // toolkit already belongs to another thread). The backend still reports the
-        // build it was compiled for — `backend_name()` is a compile-time fact, not a
-        // statement that GTK initialized — so assert that build identity plus the
-        // state-only behaviour that is actually observable here.
-        let backend = LinuxPlatform::new();
-        backend.init();
+#[ignore = "requires GTK without an available display"]
+fn gtk_state_backend_without_display() {
+    assert!(!ensure_gtk(), "this test requires an unavailable GTK display");
+    let backend = LinuxPlatform::new();
+    backend.init();
+    assert_eq!(backend.backend_name(), "gtk");
+    assert!(!backend.capabilities().ime, "without a display GTK cannot provide an input context");
+    let window = backend.create_window("fallback", 0, 0, 200, 120);
+    assert!(window > 0, "a state-only window id is still returned");
+    assert_eq!(Platform::get_native_handle(&backend, window), None);
+    assert!(backend.set_widget_text(window, "Renamed"));
+    assert!(backend.capabilities().file_dialog);
+    for purpose in [
+        crate::platform::PathPurpose::OpenFile,
+        crate::platform::PathPurpose::SaveFile,
+        crate::platform::PathPurpose::SelectDirectory,
+    ] {
         assert_eq!(
-            backend.backend_name(),
-            "gtk",
-            "the name reflects the compiled backend, which is the gtk build"
+            backend.choose_path(purpose, "unavailable"),
+            Err(crate::platform::PathPickerError::Unavailable)
         );
-        // No native window could be built, so the registry holds a state-only id.
-        let window = backend.create_window("fallback", 0, 0, 200, 120);
-        assert!(window > 0, "a state-only window id is still returned");
-        assert_eq!(
-            Platform::get_native_handle(&backend, window),
-            None,
-            "no native handle exists when GTK could not be initialized"
-        );
-        // A text write is still a record write here; the point is that the title path does not
-        // reach for GTK off the toolkit's thread (P-205).
-        assert!(backend.set_widget_text(window, "Renamed"));
-        return;
     }
+}
 
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+fn gtk_backend_lifecycle() {
+    if ensure_gtk() {
+        exercise_gtk_native_backend();
+    } else {
+        gtk_state_backend_without_display();
+    }
+}
+
+/// Exercises the GTK-backed backend against a real display from one thread.
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_dpi_scale_tracks_live_monitor() {
+    use gtk::prelude::*;
+
+    assert!(ensure_gtk(), "GTK DPI test requires an initialized display");
+    let display = gtk::gdk::Display::default().expect("GTK display");
+    let pointer_monitor =
+        display.default_seat().and_then(|seat| seat.pointer()).and_then(|pointer| {
+            let (_, x, y) = pointer.position();
+            display.monitor_at_point(x, y)
+        });
+    let monitor = pointer_monitor.or_else(|| display.primary_monitor()).expect("GTK monitor");
+    let integer = std::env::var("GDK_SCALE")
+        .expect("test requires GDK_SCALE")
+        .parse::<i32>()
+        .expect("integer GDK_SCALE");
+    assert_eq!(monitor.scale_factor(), integer);
+    let fractional = std::env::var("GDK_DPI_SCALE")
+        .expect("test requires GDK_DPI_SCALE")
+        .parse::<f32>()
+        .expect("numeric GDK_DPI_SCALE");
+    assert!(fractional.is_finite() && fractional > 0.0);
+    let expected = monitor.scale_factor() as f32 * fractional;
+    let backend = LinuxPlatform::new();
+    assert!(backend.capabilities().dpi_scaling);
+    assert_eq!(backend.dpi_scale_factor(), expected);
+    eprintln!("GTK monitor scale={integer} fractional={fractional} measured={expected}");
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_native_backend_lifecycle() {
+    assert!(ensure_gtk(), "GTK native test requires an initialized display");
+    exercise_gtk_native_backend();
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_native_path_picker_cancels() {
+    use gtk::prelude::*;
+
+    assert!(ensure_gtk(), "GTK native test requires an initialized display");
+    let backend = LinuxPlatform::new();
+    assert!(backend.capabilities().file_dialog);
+    for purpose in [
+        crate::platform::PathPurpose::OpenFile,
+        crate::platform::PathPurpose::SaveFile,
+        crate::platform::PathPurpose::SelectDirectory,
+    ] {
+        gtk::glib::idle_add_local_once(|| {
+            for window in gtk::Window::list_toplevels() {
+                if let Ok(dialog) = window.downcast::<gtk::FileChooserDialog>() {
+                    if dialog.title().as_deref() == Some("P1-03 picker") {
+                        dialog.response(gtk::ResponseType::Cancel);
+                        return;
+                    }
+                }
+            }
+        });
+        assert_eq!(backend.choose_path(purpose, "P1-03 picker"), Ok(None));
+    }
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display and private picker directory"]
+fn gtk_native_path_picker_returns_selected_paths() {
+    use gtk::prelude::*;
+    use std::time::{Duration, Instant};
+
+    assert!(ensure_gtk(), "GTK native test requires an initialized display");
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("RW_TEST_GTK_PICKER_DIR").expect("private picker directory"),
+    );
+    assert!(directory.is_dir(), "private picker directory must exist");
+    let input = directory.join("picker input.txt");
+    std::fs::write(&input, b"picker test").expect("create picker input");
+    let output = directory.join("picker output.txt");
+    let backend = LinuxPlatform::new();
+    assert!(backend.capabilities().file_dialog);
+    for (purpose, expected, save) in [
+        (crate::platform::PathPurpose::OpenFile, input, false),
+        (crate::platform::PathPurpose::SaveFile, output, true),
+        (crate::platform::PathPurpose::SelectDirectory, directory.clone(), false),
+    ] {
+        let target = expected.clone();
+        let mut selected = false;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        gtk::glib::timeout_add_local(Duration::from_millis(50), move || {
+            for window in gtk::Window::list_toplevels() {
+                if let Ok(dialog) = window.downcast::<gtk::FileChooserDialog>() {
+                    if dialog.title().as_deref() != Some("P1-03 selection") {
+                        continue;
+                    }
+                    if !selected {
+                        if save {
+                            assert!(dialog.set_current_folder(target.parent().expect("parent")));
+                            dialog.set_current_name(
+                                target.file_name().expect("filename").to_str().expect("UTF-8"),
+                            );
+                        } else {
+                            assert!(dialog.set_filename(&target));
+                        }
+                        selected = true;
+                    }
+                    if dialog.filename().as_deref() == Some(target.as_path()) {
+                        dialog.response(gtk::ResponseType::Accept);
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    if Instant::now() >= deadline {
+                        dialog.response(gtk::ResponseType::Cancel);
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+        assert_eq!(backend.choose_path(purpose, "P1-03 selection"), Ok(Some(expected)));
+    }
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated GTK display without a seat"]
+fn gtk_clipboard_without_seat_reports_unavailable() {
+    assert!(ensure_gtk(), "GTK test requires an initialized display");
+    let display = gtk::gdk::Display::default().expect("GTK display");
+    assert!(display.default_seat().is_none(), "test requires a display without a seat");
+    let backend = LinuxPlatform::new();
+    assert!(!backend.capabilities().clipboard);
+    assert!(!backend.capabilities().ime, "without a seat GTK cannot provide an input context");
+    assert!(backend.clipboard_backend().is_none());
+    assert!(!super::gdk_clipboard::set_text("unavailable"));
+    assert_eq!(super::gdk_clipboard::text(), None);
+    assert!(backend.set_clipboard_text("process-local"));
+    assert_eq!(backend.get_clipboard_text(), "process-local");
+    assert!(!backend.capabilities().clipboard);
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_native_window_damage() {
+    assert!(ensure_gtk(), "GTK test requires an initialized display");
+    let backend = LinuxPlatform::new();
+    backend.init();
+    let window = backend.create_window("damage", 50, 50, 400, 300);
+    assert_ne!(window, 0);
+    assert_window_damage(&backend, window);
+    assert!(backend.destroy_widget(window));
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+fn assert_window_damage(backend: &LinuxPlatform, window: u64) {
+    assert!(
+        backend.invalidate_surface(window),
+        "a window id must resolve to the area that paints its tree"
+    );
+    assert!(backend.set_widget_visible(window, true));
+    while gtk::events_pending() {
+        gtk::main_iteration_do(false);
+    }
+    assert!(
+        backend.invalidate_surface_rect(window, crate::core::Rect::new(0, 0, 10, 10)),
+        "a rectangle inside the window must be invalidated"
+    );
+    assert!(!backend.invalidate_surface_rect(window, crate::core::Rect::new(-20, -20, 10, 10)));
+    assert!(
+        !backend.invalidate_surface(0xDEAD_BEEF),
+        "an id this backend never created must be refused"
+    );
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+fn exercise_gtk_native_backend() {
     let backend = LinuxPlatform::new();
     backend.init();
     assert_eq!(backend.backend_name(), "gtk");
@@ -197,6 +378,7 @@ fn gtk_native_backend_lifecycle() {
     // ── Window ──
     let window = backend.create_window("TestWindow", 50, 50, 400, 300);
     assert!(window > 0, "Window should be created");
+    assert!(backend.capabilities().ime, "GTK IME is ready on a display with a seat");
 
     // ── Window title (P-205) ──
     //
@@ -250,24 +432,7 @@ fn gtk_native_backend_lifecycle() {
     // painter draws them. `invalidate_surface` must therefore resolve the window id to
     // that paint area. Before this was fixed it only consulted `canvases`, so it answered
     // `false` for a window it plainly owned and a resize left the old frame on screen.
-    assert!(
-        backend.invalidate_surface(window),
-        "a window id must resolve to the area that paints its tree"
-    );
-    // The rectangle path converts into widget-local coordinates and therefore needs a
-    // realised allocation. Show the window and let GTK allocate it before asking.
-    backend.set_widget_visible(window, true);
-    while gtk::events_pending() {
-        gtk::main_iteration_do(false);
-    }
-    assert!(
-        backend.invalidate_surface_rect(window, crate::core::Rect::new(0, 0, 10, 10)),
-        "a rectangle inside the window must be invalidated"
-    );
-    assert!(
-        !backend.invalidate_surface(0xDEAD_BEEF),
-        "an id this backend never created must be refused"
-    );
+    assert_window_damage(&backend, window);
 
     // The app layer holds the **widget-registry** id while the paint areas are keyed by
     // the platform id; the association is what makes a library repaint request reach the
@@ -291,6 +456,47 @@ fn gtk_native_backend_lifecycle() {
         crate::widget::runtime::unregister(widget_id);
     }
 
+    #[cfg(widgets_unstripped)]
+    {
+        use crate::core::MutexExt;
+        use gtk::prelude::*;
+        let surface = crate::widget::runtime::register(Box::new(crate::widget::Window::new(
+            crate::compat::String::from("surface-probe"),
+            crate::core::Rect::new(100, 70, 80, 40),
+        )))
+        .expect("the widget registry must accept a surface on this thread");
+        assert!(backend.mount_surface(window, surface, crate::core::Rect::new(100, 70, 80, 40)));
+        assert!(crate::widget::runtime::set_surface_window(surface, window));
+        let area = backend.native.lock_guard().canvases.get(&surface).unwrap().clone();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while (area.allocated_width() < 80 || area.allocated_height() < 40)
+            && std::time::Instant::now() < deadline
+        {
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(area.allocated_width() >= 80 && area.allocated_height() >= 40);
+        assert!(backend.invalidate_surface_rect(surface, crate::core::Rect::new(100, 70, 10, 10)));
+        assert!(!backend.invalidate_surface_rect(surface, crate::core::Rect::new(0, 0, 10, 10)));
+        let child = crate::widget::runtime::register(Box::new(crate::widget::Label::new(
+            crate::compat::String::from("child"),
+            crate::core::Rect::new(100, 70, 10, 10),
+        )))
+        .expect("the widget registry must accept a child on this thread");
+        assert!(crate::widget::runtime::with_widget_mut(child, |widget| {
+            widget.set_parent(Some(surface))
+        })
+        .is_some());
+        assert!(backend.invalidate_surface_rect(child, crate::core::Rect::new(100, 70, 10, 10)));
+        assert!(!backend.invalidate_surface_rect(child, crate::core::Rect::new(0, 0, 10, 10)));
+        assert!(!backend.mount_surface(window, surface, crate::core::Rect::new(100, 70, 80, 40)));
+        crate::widget::runtime::unregister(child);
+        assert!(backend.unmount_surface(surface));
+        crate::widget::runtime::unregister(surface);
+    }
+
     // ── Honest control contract ──
     // The library paints every control itself, so this host must report that it
     // creates none rather than handing back a state-only id that nothing backs.
@@ -301,6 +507,10 @@ fn gtk_native_backend_lifecycle() {
     assert_eq!(backend.create_slider(window, 10, 160, 200, 24), 0);
 
     // ── Clipboard (native GTK/GDK path) ──
+    assert!(
+        super::gdk_clipboard::available(),
+        "native clipboard test requires a GTK display with a seat"
+    );
     assert!(backend.set_clipboard_text("linux_clip_test"));
     assert_eq!(backend.get_clipboard_text(), "linux_clip_test");
     assert!(backend.set_clipboard_text(""));
@@ -309,16 +519,21 @@ fn gtk_native_backend_lifecycle() {
     // Prove the value reached the real GDK display clipboard and not only the
     // in-process mirror: read it back through an independent Clipboard handle.
     backend.set_clipboard_text("native-clipboard-proof");
-    if let Some(display) = gtk::gdk::Display::default() {
-        if let Some(clipboard) = gtk::Clipboard::default(&display) {
-            let native = clipboard.wait_for_text().map(|s| s.to_string());
-            assert_eq!(
-                native.as_deref(),
-                Some("native-clipboard-proof"),
-                "clipboard text must be visible through the native GDK clipboard"
-            );
-        }
-    }
+    let display = gtk::gdk::Display::default().expect("initialized GTK display");
+    let clipboard = gtk::Clipboard::default(&display).expect("display clipboard");
+    let native = clipboard.wait_for_text().map(|s| s.to_string());
+    assert_eq!(
+        native.as_deref(),
+        Some("native-clipboard-proof"),
+        "clipboard text must be visible through the native GDK clipboard"
+    );
+    clipboard.clear();
+    assert_eq!(backend.clipboard_text(), None);
+    assert_eq!(
+        backend.get_clipboard_text(),
+        "",
+        "an empty host clipboard must not reveal the previous local mirror"
+    );
 
     // ── Accessibility (AT-SPI bridge is authoritative) ──
     if let Some(bridge) =
@@ -328,6 +543,52 @@ fn gtk_native_backend_lifecycle() {
     }
 
     // ── Window teardown ──
+    #[cfg(widgets_unstripped)]
+    let remaining_surface = {
+        let surface = crate::widget::runtime::register(Box::new(crate::widget::Window::new(
+            crate::compat::String::from("remaining-surface"),
+            crate::core::Rect::new(10, 10, 50, 30),
+        )))
+        .expect("the widget registry must accept a surface on this thread");
+        assert!(backend.mount_surface(window, surface, crate::core::Rect::new(10, 10, 50, 30)));
+        surface
+    };
     assert!(backend.destroy_widget(window), "the window must be destroyable");
     assert!(!backend.destroy_widget(window), "a destroyed window must not exist twice");
+    #[cfg(widgets_unstripped)]
+    {
+        use crate::core::MutexExt;
+        let native = backend.native.lock_guard();
+        assert!(!native.canvases.contains_key(&remaining_surface));
+        assert!(!native.canvas_ime_contexts.contains_key(&remaining_surface));
+        drop(native);
+        crate::widget::runtime::unregister(remaining_surface);
+    }
+}
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+fn dpi_scale_rejects_non_finite_environment_values() {
+    const CHILD: &str = "RW_TEST_GTK_DPI_NONFINITE_CHILD";
+    if let Some(expected) = std::env::var_os(CHILD) {
+        let expected = expected.to_string_lossy().parse::<f32>().expect("expected scale");
+        let scale = LinuxPlatform::new().dpi_scale_factor();
+        assert!(scale.is_finite() && scale > 0.0, "invalid DPI scale: {scale}");
+        assert_eq!(scale, expected);
+        return;
+    }
+
+    for (fractional, expected) in [("inf", "2"), ("3.4e38", "2"), ("0.75", "1.5")] {
+        let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "platform::linux::tests::dpi_scale_rejects_non_finite_environment_values",
+                "--nocapture",
+            ])
+            .env(CHILD, expected)
+            .env("GDK_SCALE", "2")
+            .env("GDK_DPI_SCALE", fractional)
+            .status()
+            .expect("run isolated DPI test");
+        assert!(status.success(), "GDK_DPI_SCALE={fractional} produced an unexpected scale");
+    }
 }

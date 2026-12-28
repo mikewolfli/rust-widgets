@@ -160,12 +160,10 @@ pub fn sync_ime_candidate(_widget_id: ObjectId) -> bool {
 /// platform input; coordinate translation into widget-local space is the
 /// widget's responsibility (see `position_at_point`).
 ///
-/// A modal dialog blocks delivery to anything outside its own subtree: when a modal
-/// is active and `id` is not the modal (or one of its descendants), the event is
-/// dropped and `false` is returned — the same "not found" answer a hit outside any
-/// widget gives, so the backend treats it as unowned input rather than an error.
+/// A modal dialog blocks input outside its subtree. Focus loss still reaches the previous
+/// owner so opening a modal cannot leave that owner logically focused.
 pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
-    if modal_blocks(id) {
+    if !matches!(event, Event::FocusLost) && modal_blocks(id) {
         return false;
     }
     // The event accept/ignore split, declaratively: a control that is structurally
@@ -231,6 +229,8 @@ pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
     let destroyed = guard.finish();
     note_animating(id, animating && !destroyed);
     if destroyed {
+        discard_pending_focus_change(id);
+        crate::widget::a11y_submit::discard_pending_changes(id);
         // A handler unregistered this control. The cleanup inside `unregister` ran while the
         // mount was still out of `MOUNTED` (this dispatch detached it), so the own-id reverse
         // map could not be resolved there and needs finishing here. Without it every
@@ -253,6 +253,13 @@ pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
         let mut map = map.borrow_mut();
         map.entry(id).or_insert(mounted);
     });
+    let focus_delivered = flush_pending_focus_change(id);
+    crate::widget::a11y_submit::flush_pending_changes(id);
+    if matches!(event, Event::FocusGained { .. }) && !focus_delivered {
+        crate::widget::a11y_submit::submit_focus_changed(id);
+    } else if matches!(event, Event::FocusLost) {
+        crate::widget::a11y_submit::submit_state_changed(id);
+    }
     // A caret-moving event (typing, arrows, an IME update, or a click that places the insertion
     // point) may have changed where the caret is. Keep the platform candidate window anchored to
     // the control's own answer. This is gated by event kind (G-110): the old unconditional call
@@ -413,6 +420,8 @@ impl Drop for DispatchGuard {
         // consistent. The tombstone is intentionally left for `unregister` to have recorded, and is
         // consumed by the next dispatch cleanup or the destroy itself.
         if !self.finished {
+            discard_pending_focus_change(self.id);
+            crate::widget::a11y_submit::discard_pending_changes(self.id);
             let _ = LENT_OUT.try_with(|map| {
                 map.borrow_mut().remove(&self.id);
             });

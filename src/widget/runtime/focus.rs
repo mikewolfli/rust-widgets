@@ -3,6 +3,42 @@
 
 use super::*;
 
+thread_local! {
+    static PENDING_FOCUS_CHANGE: RefCell<HashMap<ObjectId, Option<FocusReason>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn deliver_focus_lost(id: ObjectId) {
+    notify_ime_focus_out(id);
+    if !dispatch_event(id, &Event::FocusLost) && lent_exclusive(id) {
+        PENDING_FOCUS_CHANGE.with(|pending| {
+            pending.borrow_mut().insert(id, None);
+        });
+    }
+}
+
+fn deliver_focus_gained(id: ObjectId, reason: FocusReason) {
+    notify_ime_focus_in(id);
+    if !dispatch_event(id, &Event::FocusGained { reason }) && lent_exclusive(id) {
+        PENDING_FOCUS_CHANGE.with(|pending| {
+            pending.borrow_mut().insert(id, Some(reason));
+        });
+    }
+}
+
+pub(crate) fn discard_pending_focus_change(id: ObjectId) {
+    let _ = PENDING_FOCUS_CHANGE.try_with(|pending| pending.borrow_mut().remove(&id));
+}
+
+pub(crate) fn flush_pending_focus_change(id: ObjectId) -> bool {
+    let pending = PENDING_FOCUS_CHANGE.with(|pending| pending.borrow_mut().remove(&id));
+    match (pending, focused_widget() == Some(id)) {
+        (Some(Some(reason)), true) => dispatch_event(id, &Event::FocusGained { reason }),
+        (Some(None), false) => dispatch_event(id, &Event::FocusLost),
+        _ => false,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Keyboard focus
 // ---------------------------------------------------------------------------
@@ -120,11 +156,11 @@ pub fn focus_widget_with_reason(id: ObjectId, reason: FocusReason) -> bool {
     // Outside the manager borrow: both deliveries reach into MOUNTED, and a widget
     // handling `FocusLost` may itself read focus state.
     if let Some(previous) = previous {
-        notify_ime_focus_out(previous);
-        let _ = dispatch_event(previous, &Event::FocusLost);
+        deliver_focus_lost(previous);
     }
-    notify_ime_focus_in(id);
-    let _ = dispatch_event(id, &Event::FocusGained { reason });
+    if focused_widget() == Some(id) {
+        deliver_focus_gained(id, reason);
+    }
     true
 }
 
@@ -186,8 +222,7 @@ pub fn clear_focus() -> bool {
         return false;
     }
     if let Some(previous) = previous {
-        notify_ime_focus_out(previous);
-        let _ = dispatch_event(previous, &Event::FocusLost);
+        deliver_focus_lost(previous);
     }
     true
 }
@@ -252,12 +287,12 @@ pub fn focus_next(forward: bool) -> Option<ObjectId> {
         .ok()
         .flatten()?;
     if let Some(previous) = previous.filter(|&p| p != next) {
-        notify_ime_focus_out(previous);
-        let _ = dispatch_event(previous, &Event::FocusLost);
+        deliver_focus_lost(previous);
     }
-    notify_ime_focus_in(next);
     let reason = if forward { FocusReason::Tab } else { FocusReason::BackTab };
-    let _ = dispatch_event(next, &Event::FocusGained { reason });
+    if focused_widget() == Some(next) {
+        deliver_focus_gained(next, reason);
+    }
     Some(next)
 }
 

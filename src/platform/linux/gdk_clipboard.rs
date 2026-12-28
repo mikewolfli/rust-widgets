@@ -94,16 +94,15 @@ fn with_clipboard<R>(body: impl FnOnce(&gtk::Clipboard) -> R) -> Option<R> {
         return None;
     }
     let display = gtk::gdk::Display::default()?;
+    display.default_seat()?;
     let clipboard = gtk::Clipboard::default(&display)?;
     Some(body(&clipboard))
 }
 
 /// `true` when this build can reach a display clipboard at all.
 ///
-/// Answered from the same two facts the callers check, so the capability flag, the trait methods
-/// and this predicate cannot disagree: GTK is initialised on this thread and a default display
-/// exists. A `false` here is a real "no clipboard on this host right now" — the interface has
-/// `GtkClipboard` but no X display behind it (a headless SSH session, for instance).
+/// The GTK main thread, a display, a seat and a clipboard must all be available. In particular,
+/// GDK's Wayland clipboard cannot publish a selection without a seat.
 pub(crate) fn available() -> bool {
     with_clipboard(|_| ()).is_some()
 }

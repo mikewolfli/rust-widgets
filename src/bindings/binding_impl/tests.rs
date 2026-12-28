@@ -1273,6 +1273,7 @@ fn c_abi_widget_property_names_lists_the_controls_contract() {
 
 /// Theme selection must be observable: an unknown name is refused, a known
 /// one is accepted, and the enumeration lists it.
+#[cfg(device_profile)]
 #[test]
 fn c_abi_theme_entry_points_round_trip() {
     use std::ffi::{CStr, CString};
@@ -1309,6 +1310,7 @@ fn c_abi_theme_entry_points_round_trip() {
 
 /// The high-contrast override must reach a control created afterwards, so the
 /// entry point is not merely recorded.
+#[cfg(device_profile)]
 #[test]
 fn c_abi_high_contrast_reaches_a_new_control() {
     use std::ffi::CString;
@@ -1365,6 +1367,14 @@ fn c_abi_high_contrast_reaches_a_new_control() {
             "mode 0 must clear the override"
         );
     }
+}
+
+#[cfg(not(device_profile))]
+#[test]
+fn c_abi_theme_entry_points_report_no_theme_without_a_profile() {
+    let name = std::ffi::CString::new("dark").unwrap();
+    assert_eq!(rw_theme_names(core::ptr::null_mut(), 0), 0);
+    assert!(!rw_set_theme(name.as_ptr()));
 }
 
 /// The AA-sample config setters are exercised through the C ABI, which is

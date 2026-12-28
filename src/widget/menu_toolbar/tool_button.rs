@@ -260,6 +260,10 @@ impl ToolButton {
         }
         self.text = text;
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
 
     /// The button's hover hint, or `""` when none was set (RW-3).
@@ -430,6 +434,10 @@ impl ToolButton {
             self.checked = false;
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_state_changed(id);
+        }
     }
 
     /// Sets the popup mode and requests a redraw.
@@ -829,6 +837,10 @@ impl ToolButton {
             self.checked = checked;
             self.toggled.emit(checked);
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
         }
     }
 

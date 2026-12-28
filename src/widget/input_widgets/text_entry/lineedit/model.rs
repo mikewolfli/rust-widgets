@@ -1242,6 +1242,10 @@ impl LineEdit {
         // NoEcho removes the copyable payload, and the other modes restore it.
         self.refresh_edit_capabilities();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
     /// Returns cursor position.
     pub fn cursor_position(&self) -> usize {

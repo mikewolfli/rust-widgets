@@ -562,7 +562,7 @@ pub enum MobileLifecycleState {
 pub struct PlatformCapabilities {
     /// High-DPI scale-aware geometry and text support.
     pub dpi_scaling: bool,
-    /// Input method editor integration capability.
+    /// Host input method integration is ready, independently of the current focus.
     pub ime: bool,
     /// Native accessibility bridge capability.
     pub accessibility: bool,

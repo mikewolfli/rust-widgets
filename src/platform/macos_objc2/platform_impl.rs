@@ -135,11 +135,11 @@ impl Platform for MacOSObjc2Platform {
     fn accessibility_bridge(
         &self,
     ) -> Option<&dyn crate::platform::accessibility::AccessibilityBridge> {
-        #[cfg(feature = "macos")]
+        #[cfg(all(target_os = "macos", feature = "macos"))]
         {
             Some(crate::platform::accessibility::macos_objc2::bridge())
         }
-        #[cfg(not(feature = "macos"))]
+        #[cfg(not(all(target_os = "macos", feature = "macos")))]
         {
             None
         }
@@ -737,7 +737,7 @@ impl Platform for MacOSObjc2Platform {
     ///   (`all(target_os = "macos", feature = "macos")`). The canvas view implements
     ///   `NSTextInputClient` and `keyDown:` routes through `interpretKeyEvents:`, so the flag
     ///   has a real producer (BLUE28 B28.12).
-    /// * `accessibility` — `accessibility_bridge()` is likewise not overridden.
+    /// * `accessibility` — the AppKit bridge is available only on an AppKit-bound build.
     /// * `dpi_scaling` — BLUE28 B28.03 added `dpi_scale_factor`, read from the main screen's
     ///   `backingScaleFactor`, so this is `true` exactly on the AppKit-bound build (`macos`).
     ///
@@ -758,7 +758,7 @@ impl Platform for MacOSObjc2Platform {
             // machine (B28.12). A build without AppKit has no view to be a client.
             ime: cfg!(all(target_os = "macos", feature = "macos")),
             // A real `NSAccessibility` element per canvas view (B28.13).
-            accessibility: cfg!(feature = "macos"),
+            accessibility: cfg!(all(target_os = "macos", feature = "macos")),
             native_menu: false,
             typed_widget_trigger: true,
             // `NSPasteboard`, through the objc2 bindings — a build-time fact, so it is asked of

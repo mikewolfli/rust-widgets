@@ -105,6 +105,10 @@ pub(crate) struct LinuxNativeState {
     /// so there is nothing to host here.
     #[cfg(widgets_unstripped)]
     pub(crate) canvases: HashMap<u64, gtk::DrawingArea>,
+    /// Input contexts for mounted surfaces, keyed separately from platform window IDs.
+    #[cfg(widgets_unstripped)]
+    pub(crate) canvas_ime_contexts:
+        HashMap<u64, std::rc::Rc<core::cell::RefCell<Option<super::canvas::ImeContext>>>>,
 }
 
 #[cfg(all(unix_desktop, feature = "gtk-native"))]

@@ -27,9 +27,9 @@
 //! trigger events, matching the iOS backend's `IosHandleKind` menu variants and
 //! the contract stated in `crate::platform::types`.
 
+use crate::compat::{HashMap, Vec, VecDeque};
 use crate::platform::state::BackendState;
 use crate::platform::WidgetTriggerEvent;
-use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -87,6 +87,13 @@ pub(crate) struct WaylandRuntimeState {
     pub(crate) running: AtomicBool,
 }
 
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+#[derive(Default)]
+pub(crate) struct NativeWindowLifecycle {
+    pub(crate) live: std::collections::HashSet<u64>,
+    pub(crate) pending_destroy: std::vec::Vec<u64>,
+}
+
 impl WaylandRuntimeState {
     pub(crate) fn new() -> Self {
         Self { initialized: AtomicBool::new(false), running: AtomicBool::new(false) }
@@ -112,6 +119,8 @@ pub struct WaylandPlatform {
     #[cfg(all(feature = "wayland-native", unix_desktop))]
     pub(crate) native_session:
         Mutex<Option<crate::platform::wayland::platform_impl::WaylandSession>>,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_windows: Mutex<NativeWindowLifecycle>,
 }
 
 impl WaylandPlatform {
@@ -125,6 +134,8 @@ impl WaylandPlatform {
             ime: crate::platform::wayland::ime::WaylandIme::new(),
             #[cfg(all(feature = "wayland-native", unix_desktop))]
             native_session: Mutex::new(None),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_windows: Mutex::new(NativeWindowLifecycle::default()),
         }
     }
 }

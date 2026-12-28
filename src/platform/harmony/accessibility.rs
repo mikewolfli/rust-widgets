@@ -68,10 +68,8 @@ pub enum A11yEventType {
 pub struct HarmonyAccessibilityBridge {
     /// The provider handle from the bound XComponent, as an address.
     ///
-    /// `0` means "no component bound, or the SDK refused to hand one over". Kept as an
-    /// address rather than a typed pointer because the provider type is opaque here and an
-    /// `AtomicUsize` is what can be published from the XComponent callback thread.
-    provider: core::sync::atomic::AtomicUsize,
+    /// The component and its borrowed provider, as opaque addresses.
+    provider: Mutex<(usize, usize)>,
     /// Accessible names the library set, keyed by widget.
     names: Mutex<HashMap<ObjectId, String>>,
 }
@@ -79,23 +77,39 @@ pub struct HarmonyAccessibilityBridge {
 impl HarmonyAccessibilityBridge {
     /// Creates a bridge with no provider; [`Self::attach_provider`] supplies one.
     pub fn new() -> Self {
-        Self {
-            provider: core::sync::atomic::AtomicUsize::new(0),
-            names: Mutex::new(HashMap::new()),
-        }
+        Self { provider: Mutex::new((0, 0)), names: Mutex::new(HashMap::new()) }
     }
 
     /// Records the provider handle obtained from a bound XComponent.
     ///
-    /// Called by [`super::xcomponent::bind`] once the component exists: the provider is only
-    /// reachable *through* a live `OH_NativeXComponent`, so it cannot be fetched earlier.
-    pub fn attach_provider(&self, provider: *mut core::ffi::c_void) {
-        self.provider.store(provider as usize, core::sync::atomic::Ordering::Release);
+    /// # Safety
+    ///
+    /// A non-null provider must remain valid until it is replaced or cleared, including during
+    /// any concurrent notification.
+    pub unsafe fn attach_provider(&self, provider: *mut core::ffi::c_void) {
+        *lock(&self.provider) = (0, provider as usize);
+    }
+
+    #[cfg(any(target_env = "ohos", test))]
+    fn attach_component(
+        &self,
+        component: *mut core::ffi::c_void,
+        provider: *mut core::ffi::c_void,
+    ) {
+        *lock(&self.provider) = (component as usize, provider as usize);
+    }
+
+    #[cfg(any(target_env = "ohos", test))]
+    pub(crate) fn detach_component(&self, component: *mut core::ffi::c_void) {
+        let mut provider = lock(&self.provider);
+        if provider.0 == component as usize {
+            *provider = (0, 0);
+        }
     }
 
     /// Whether a provider is available to post through.
     pub fn has_provider(&self) -> bool {
-        self.provider.load(core::sync::atomic::Ordering::Acquire) != 0
+        lock(&self.provider).1 != 0
     }
 
     /// Posts one accessibility event for `id`.
@@ -114,15 +128,15 @@ impl HarmonyAccessibilityBridge {
     /// at `warn` for the error cases, so the difference between "announced" and "nothing
     /// happened" is visible in a host's own output.
     fn post_event(&self, id: ObjectId, event_type: A11yEventType) -> bool {
-        let provider = self.provider.load(core::sync::atomic::Ordering::Acquire);
-        if provider == 0 {
+        let guard = lock(&self.provider);
+        if guard.1 == 0 {
             log::debug!(
                 "[harmony] a11y: no ArkUI accessibility provider (no bound XComponent); \
                  the {event_type:?} notification for widget {id} was not posted"
             );
             return false;
         }
-        let provider = provider as *mut core::ffi::c_void;
+        let provider = guard.1 as *mut core::ffi::c_void;
         // SAFETY: `provider` is the non-null handle `attach_provider` stored, which came
         // from the SDK for a live component; the event object is created by the SDK and
         // destroyed below on every path.
@@ -167,12 +181,13 @@ impl HarmonyAccessibilityBridge {
             // asynchronous, so the object is copied before this returns.
             OH_ArkUI_DestoryAccessibilityEventInfo(event);
         }
-        // A non-OpenHarmony build can never reach here: it publishes no provider (see
-        // `attach_for_component`), so the `provider == 0` guard above always returns first.
-        // The `_` binding keeps the values named in that configuration rather than silently
-        // dropping them.
         #[cfg(not(target_env = "ohos"))]
-        let _ = (provider, id, event_type);
+        {
+            let _ = (provider, id, event_type);
+            log::warn!("[harmony] a11y: cannot post without the OpenHarmony SDK");
+            false
+        }
+        #[cfg(target_env = "ohos")]
         true
     }
 
@@ -300,7 +315,7 @@ pub unsafe fn attach_for_component(
             );
             return false;
         }
-        bridge.attach_provider(handle);
+        bridge.attach_component(component, handle);
         log::info!("[harmony] a11y: accessibility provider attached to the bound XComponent");
         return true;
     }
@@ -375,6 +390,33 @@ mod tests {
         let attached = unsafe { attach_for_component(&bridge, core::ptr::null_mut()) };
         assert!(!attached);
         assert!(!bridge.has_provider());
+    }
+
+    #[test]
+    fn destroying_an_old_component_does_not_detach_the_current_provider() {
+        let bridge = HarmonyAccessibilityBridge::new();
+        let mut old_component = 0u8;
+        let mut current_component = 0u8;
+        let mut provider = 0u8;
+        let old = (&mut old_component as *mut u8).cast();
+        let current = (&mut current_component as *mut u8).cast();
+        bridge.attach_component(current, (&mut provider as *mut u8).cast());
+
+        bridge.detach_component(old);
+        assert!(bridge.has_provider());
+        bridge.detach_component(current);
+        assert!(!bridge.has_provider());
+        assert!(!bridge.post_event(1, A11yEventType::AccessibilityFocused));
+    }
+
+    #[cfg(not(target_env = "ohos"))]
+    #[test]
+    fn a_preview_host_cannot_post_with_a_provider_address() {
+        let bridge = HarmonyAccessibilityBridge::new();
+        let mut provider = 0u8;
+        // SAFETY: the address stays alive for the notification and is never dereferenced here.
+        unsafe { bridge.attach_provider((&mut provider as *mut u8).cast()) };
+        assert!(!bridge.post_event(1, A11yEventType::AccessibilityFocused));
     }
 
     /// The event-type constants must match the header, since they cross the ABI.

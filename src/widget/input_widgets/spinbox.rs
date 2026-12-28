@@ -670,6 +670,10 @@ impl SpinBox {
         let exact = self.current_value();
         self.value_changed.emit(self.value());
         self.value_changed_f64.emit(exact);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
     }
     /// Sets the value, clamped to the range and rounded to [`Self::decimals`].
     pub fn set_value(&mut self, value: i32) {
@@ -844,11 +848,19 @@ impl SpinBox {
         if self.decimals == decimals {
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        let previous_value = self.current_value();
         self.decimals = decimals;
         self.value = round_to_decimals(self.current_value(), decimals);
         self.publish_to_link(self.value);
         self.revalidate();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if previous_value != self.current_value() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
+            }
+        }
     }
     /// Returns single step value, as an integer.
     pub fn single_step(&self) -> i32 {

@@ -31,25 +31,28 @@
 //!
 //! # Failure is not success
 //!
-//! A read whose offer is gone, whose MIME type was not offered, or whose transfer times out
-//! answers the locally recorded content (or `None` through the rich backend), never a fabricated
-//! empty success. Image content is deliberately refused: [`ClipboardContent::Image`] carries
-//! RGBA, and offering it as `image/png` would mislabel the bytes.
+//! While an external offer exists, missing formats and failed transfers do not fall back to the
+//! previously recorded local selection. Image content is not offered as PNG:
+//! [`ClipboardContent::Image`] carries RGBA, so doing so would mislabel the bytes.
+//! HTML and RTF are retained as rich content when offered alongside plain text; for RTF, the
+//! plain-text accessor uses the separately offered text. A failed rich transfer is not reported
+//! as a successful plain-text read.
 #![cfg(all(feature = "wayland-native", unix_desktop))]
 
 use super::platform_impl::WaylandSessionState;
 use crate::compat::{lock, Arc, Mutex, String, ToString, Vec};
 use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
+use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use wayland_client::protocol::wl_data_device::WlDataDevice;
 use wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager;
 use wayland_client::protocol::wl_data_offer::WlDataOffer;
 use wayland_client::protocol::wl_data_source::WlDataSource;
-use wayland_client::{Connection, QueueHandle};
+use wayland_client::{Connection, Proxy, QueueHandle};
 
 /// The text MIME types, most specific first.
 const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING"];
-/// How long a read waits for the source application before answering the local copy.
+/// How long a read waits for the source application before reporting failure.
 const READ_TIMEOUT_MS: i32 = 500;
 /// How long the caller waits for a typed clipboard read before giving up for this call.
 ///
@@ -81,10 +84,17 @@ struct Channel {
 struct Inner {
     channel: Option<Channel>,
     offer: Option<Offer>,
+    pending_offers: HashMap<wayland_client::backend::ObjectId, Offer>,
+    drag_offer: Option<WlDataOffer>,
+    selection_cleared: bool,
     /// The content this process wrote, also served from `send` events.
     local: Option<ClipboardContent>,
+    /// A local write still waiting for a channel and a usable input serial.
+    pending_publication: bool,
     /// Kept alive while the compositor owns the selection.
     source: Option<WlDataSource>,
+    /// Each source serves the contents it advertised until the compositor cancels it.
+    sources: HashMap<wayland_client::backend::ObjectId, (WlDataSource, ClipboardContent)>,
     /// Serial of the most recent seat event.
     last_serial: u32,
     /// Bumped whenever the selection changes or we write, for `clipboard_generation`.
@@ -95,6 +105,8 @@ struct Inner {
     /// thread (proxies are thread-affine) and the pipe is drained on a worker. This is the value
     /// that worker publishes, so a second read observes the result without another transfer.
     remote: Option<ClipboardContent>,
+    /// Plain-text representation offered alongside richer remote content.
+    remote_text: Option<String>,
     /// Set while a worker is draining a receive pipe, so repeated reads do not start a thread
     /// each and flood the source application with requests.
     fetching: bool,
@@ -107,11 +119,17 @@ impl WaylandClipboard {
             inner: Arc::new(Mutex::new(Inner {
                 channel: None,
                 offer: None,
+                pending_offers: HashMap::new(),
+                drag_offer: None,
+                selection_cleared: false,
                 local: None,
+                pending_publication: false,
                 source: None,
+                sources: HashMap::new(),
                 last_serial: 0,
                 generation: 0,
                 remote: None,
+                remote_text: None,
                 fetching: false,
             })),
         }
@@ -123,11 +141,7 @@ impl WaylandClipboard {
     /// would queue a request no compositor reads.
     pub(crate) fn clear_channel(&self) {
         let mut inner = lock(&self.inner);
-        inner.channel = None;
-        inner.offer = None;
-        inner.source = None;
-        inner.remote = None;
-        inner.fetching = false;
+        inner.clear_channel();
     }
 
     /// Records the `wl_data_device` and the queue it belongs to; called once per session.
@@ -139,17 +153,19 @@ impl WaylandClipboard {
         conn: Connection,
     ) {
         let mut inner = lock(&self.inner);
+        inner.clear_channel();
         inner.channel = Some(Channel { manager, device, qh, conn });
-        inner.offer = None;
-        inner.source = None;
-        inner.remote = None;
-        inner.fetching = false;
-        inner.generation = inner.generation.wrapping_add(1);
+        if inner.pending_publication {
+            inner.publish();
+        }
     }
 
-    /// Whether a live `wl_data_device` exists, which is what `capabilities().clipboard` promises.
+    /// Whether a `wl_data_device` exists on a connection without a detected error.
     pub(crate) fn has_channel(&self) -> bool {
-        lock(&self.inner).channel.is_some()
+        lock(&self.inner)
+            .channel
+            .as_ref()
+            .is_some_and(|channel| channel.conn.backend().last_error().is_none())
     }
 
     /// A revision bumped by selection changes and local writes.
@@ -164,55 +180,91 @@ impl WaylandClipboard {
         }
         let mut inner = lock(&self.inner);
         inner.last_serial = serial;
-        if inner.source.is_none() && inner.local.is_some() {
-            inner.publish(true);
+        if inner.pending_publication {
+            inner.publish();
         }
+    }
+
+    pub(crate) fn clear_input_serial(&self) {
+        lock(&self.inner).last_serial = 0;
     }
 
     /// A `data_device.data_offer` arrived.
     pub(crate) fn note_offer(&self, proxy: WlDataOffer) {
         let mut inner = lock(&self.inner);
-        inner.offer = Some(Offer { proxy, mimes: Vec::new() });
-        // A new offer means the cached remote content describes the previous selection.
-        inner.remote = None;
-        inner.fetching = false;
-        inner.generation = inner.generation.wrapping_add(1);
+        inner.pending_offers.insert(proxy.id(), Offer { proxy, mimes: Vec::new() });
     }
 
     /// One `wl_data_offer.offer` arrived for the current offer.
-    pub(crate) fn note_mime(&self, mime: &str) {
+    pub(crate) fn note_mime(&self, proxy: &WlDataOffer, mime: &str) {
         let mut inner = lock(&self.inner);
-        let Some(offer) = inner.offer.as_mut() else { return };
+        let id = proxy.id();
+        let offer = if let Some(offer) = inner.pending_offers.get_mut(&id) {
+            offer
+        } else if let Some(offer) = inner.offer.as_mut().filter(|offer| offer.proxy.id() == id) {
+            offer
+        } else {
+            log::warn!("[wayland] clipboard: MIME offered for an unknown data offer");
+            return;
+        };
         if !offer.mimes.iter().any(|existing| existing == mime) {
             offer.mimes.push(mime.to_string());
+        }
+    }
+
+    pub(crate) fn note_drag_enter(&self, proxy: Option<WlDataOffer>) {
+        let mut inner = lock(&self.inner);
+        if let Some(previous) = inner.drag_offer.take() {
+            if previous.is_alive() {
+                previous.destroy();
+            }
+        }
+        if let Some(proxy) = proxy {
+            inner.pending_offers.remove(&proxy.id());
+            inner.drag_offer = Some(proxy);
+        }
+    }
+
+    pub(crate) fn note_drag_leave(&self) {
+        let mut inner = lock(&self.inner);
+        if let Some(offer) = inner.drag_offer.take() {
+            if offer.is_alive() {
+                offer.destroy();
+            }
         }
     }
 
     /// A `data_device.selection` arrived. `None` means the selection was cleared.
     pub(crate) fn note_selection(&self, proxy: Option<WlDataOffer>) {
         let mut inner = lock(&self.inner);
-        match proxy {
-            Some(proxy) => {
-                // The `data_offer` event that precedes this one already installed the proxy and
-                // the offer's MIME events may already have filled `mimes`; replacing it here
-                // would discard them and make a read look like "the type was not offered".
-                if inner.offer.is_none() {
-                    inner.offer = Some(Offer { proxy, mimes: Vec::new() });
-                }
+        let selected = proxy.map(|proxy| {
+            inner.pending_offers.remove(&proxy.id()).unwrap_or_else(|| {
+                log::warn!("[wayland] clipboard: selected offer was not announced");
+                Offer { proxy, mimes: Vec::new() }
+            })
+        });
+        if let Some(previous) = inner.offer.take() {
+            if selected.as_ref().is_none_or(|offer| offer.proxy.id() != previous.proxy.id())
+                && previous.proxy.is_alive()
+            {
+                previous.proxy.destroy();
             }
-            None => inner.offer = None,
         }
+        inner.selection_cleared = selected.is_none();
+        inner.offer = selected;
+        inner.pending_publication = false;
         // The new selection invalidates the cached read from the old one.
         inner.remote = None;
+        inner.remote_text = None;
         inner.fetching = false;
         inner.generation = inner.generation.wrapping_add(1);
     }
 
     /// A `wl_data_source.send` arrived: write the requested representation into `fd`.
-    pub(crate) fn serve(&self, mime: &str, fd: OwnedFd) {
+    pub(crate) fn serve(&self, source: &WlDataSource, mime: &str, fd: OwnedFd) {
         let bytes = {
             let inner = lock(&self.inner);
-            inner.local.as_ref().and_then(|content| bytes_for(content, mime))
+            inner.sources.get(&source.id()).and_then(|(_, content)| bytes_for(content, mime))
         };
         let Some(bytes) = bytes else {
             log::warn!("[wayland] clipboard: no representation for '{mime}'");
@@ -223,6 +275,20 @@ impl WaylandClipboard {
         use std::io::Write;
         if let Err(e) = file.write_all(&bytes) {
             log::warn!("[wayland] clipboard: writing '{mime}' failed: {e}");
+        }
+    }
+
+    pub(crate) fn cancel_source(&self, source: &WlDataSource) {
+        let mut inner = lock(&self.inner);
+        if let Some((source, _)) = inner.sources.remove(&source.id()) {
+            if inner.source.as_ref().is_some_and(|current| current.id() == source.id()) {
+                inner.source = None;
+            }
+            if source.is_alive() {
+                source.destroy();
+            }
+        } else {
+            log::debug!("[wayland] clipboard: cancellation for an unknown source");
         }
     }
 
@@ -242,23 +308,27 @@ impl WaylandClipboard {
             // threads' wakes only cost one extra poll, still inside the same 16 ms budget. The
             // `alloc_frugal` profile has no wake channel and keeps the old 1 ms poll.
             for _ in 0..16 {
-                if let Some(content) = self.read_contents() {
+                let _ = self.read_contents();
+                let inner = lock(&self.inner);
+                if let Some(content) = inner.remote.as_ref() {
                     return Some(match content {
-                        ClipboardContent::Text(text) => text,
+                        ClipboardContent::Text(text) => text.clone(),
                         ClipboardContent::Html { plain, html } => {
                             if plain.is_empty() {
-                                html
+                                html.clone()
                             } else {
-                                plain
+                                plain.clone()
                             }
                         }
+                        ClipboardContent::Rtf(_) => inner.remote_text.clone().unwrap_or_default(),
                         // A live selection that is not text (an image or an application type).
                         _ => String::new(),
                     });
                 }
-                if !lock(&self.inner).fetching {
+                if !inner.fetching {
                     break;
                 }
+                drop(inner);
                 #[cfg(alloc_frugal)]
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 #[cfg(not(alloc_frugal))]
@@ -279,6 +349,9 @@ impl WaylandClipboard {
             return Some(String::new());
         }
         let inner = lock(&self.inner);
+        if inner.selection_cleared || inner.offer.is_some() {
+            return Some(String::new());
+        }
         inner.local.as_ref().and_then(|content| match content {
             ClipboardContent::Text(text) => Some(text.clone()),
             ClipboardContent::Html { plain, html } => {
@@ -295,7 +368,7 @@ impl WaylandClipboard {
     /// waits for the source application: a slow or wedged source can no longer freeze the UI for
     /// `READ_TIMEOUT_MS`.
     fn read_contents(&self) -> Option<ClipboardContent> {
-        let (offer, mimes, conn, cached, fetching, local) = {
+        let (offer, mimes, conn, cached, fetching, local, generation, selection_cleared) = {
             let inner = lock(&self.inner);
             (
                 inner.offer.as_ref().map(|offer| offer.proxy.clone()),
@@ -304,12 +377,14 @@ impl WaylandClipboard {
                 inner.remote.clone(),
                 inner.fetching,
                 inner.local.clone(),
+                inner.generation,
+                inner.selection_cleared,
             )
         };
-        let (Some(offer), Some(conn)) = (offer, conn) else {
-            // No live selection: the locally written content is the only answer.
-            return local;
+        let Some(offer) = offer else {
+            return if selection_cleared { None } else { local };
         };
+        let conn = conn?;
         if cached.is_none() && !fetching {
             // Queue the receives on *this* thread: `WlDataOffer` is a protocol proxy bound to the
             // session's connection. Only the pipe descriptors cross to the worker.
@@ -318,10 +393,19 @@ impl WaylandClipboard {
             for mime in plan {
                 if let Some(read_end) = receive_to_pipe(&offer, &conn, mime) {
                     requests.push((mime.to_string(), read_end));
+                } else if requests.is_empty() {
+                    return None;
                 }
             }
             if !requests.is_empty() {
-                lock(&self.inner).fetching = true;
+                let primary = requests[0].0.clone();
+                {
+                    let mut guard = lock(&self.inner);
+                    if guard.generation != generation || guard.fetching {
+                        return None;
+                    }
+                    guard.fetching = true;
+                }
                 let inner = self.inner.clone();
                 let spawned = std::thread::Builder::new()
                     .name("wayland-clipboard-read".to_string())
@@ -332,19 +416,19 @@ impl WaylandClipboard {
                                 finish_read(read_end).map(|bytes| (mime, bytes))
                             })
                             .collect();
-                        let content = content_from_reads(reads);
+                        let text = reads
+                            .iter()
+                            .find(|(mime, _)| is_text_mime(mime))
+                            .and_then(|(_, bytes)| decode(bytes.clone()));
+                        let content = content_from_reads(&primary, reads);
                         let mut guard = lock(&inner);
-                        guard.fetching = false;
-                        if let Some(content) = content {
-                            guard.remote = Some(content);
-                            guard.generation = guard.generation.wrapping_add(1);
-                        }
+                        guard.finish_remote_read(generation, content, text);
                         drop(guard);
                         // A host that renders clipboard state can now observe the result.
                         crate::platform::frame_wait::wake();
                     });
                 if spawned.is_err() {
-                    lock(&self.inner).fetching = false;
+                    lock(&self.inner).finish_remote_read(generation, None, None);
                 }
             }
         }
@@ -353,32 +437,78 @@ impl WaylandClipboard {
 }
 
 impl Inner {
+    fn clear_channel(&mut self) {
+        self.source = None;
+        for (_, (source, _)) in self.sources.drain() {
+            if source.is_alive() {
+                source.destroy();
+            }
+        }
+        if let Some(offer) = self.offer.take() {
+            if offer.proxy.is_alive() {
+                offer.proxy.destroy();
+            }
+        }
+        for (_, offer) in self.pending_offers.drain() {
+            if offer.proxy.is_alive() {
+                offer.proxy.destroy();
+            }
+        }
+        if let Some(offer) = self.drag_offer.take() {
+            if offer.is_alive() {
+                offer.destroy();
+            }
+        }
+        self.channel = None;
+        self.last_serial = 0;
+        self.selection_cleared = false;
+        self.remote = None;
+        self.remote_text = None;
+        self.fetching = false;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn finish_remote_read(
+        &mut self,
+        generation: u64,
+        content: Option<ClipboardContent>,
+        text: Option<String>,
+    ) {
+        if self.generation != generation {
+            return;
+        }
+        self.fetching = false;
+        if let Some(content) = content {
+            self.remote = Some(content);
+            self.remote_text = text;
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+
     /// Offers the local content to the compositor.
     ///
-    /// `replace` is true for a new write (a new source replaces the previous selection) and false
-    /// when a serial simply arrived for content already waiting to be published.
-    fn publish(&mut self, replace: bool) {
+    fn publish(&mut self) {
         if self.last_serial == 0 {
             return;
         }
-        if !replace && self.source.is_some() {
-            return;
-        }
         let Some(channel) = self.channel.as_ref() else { return };
-        let Some(content) = self.local.as_ref() else { return };
-        let mimes = offered_mimes(content);
+        let Some(content) = self.local.as_ref().cloned() else { return };
+        let mimes = offered_mimes(&content);
         if mimes.is_empty() {
             log::warn!(
                 "[wayland] clipboard: '{}' has no Wayland representation and was not offered",
                 content.content_type()
             );
+            self.pending_publication = false;
             return;
         }
         let source = channel.manager.create_data_source(&channel.qh, ());
         for mime in mimes {
             source.offer(mime.to_string());
         }
+        self.sources.insert(source.id(), (source.clone(), content));
         self.source = Some(source.clone());
+        self.pending_publication = false;
         channel.device.set_selection(Some(&source), self.last_serial);
         if let Err(e) = channel.conn.flush() {
             log::warn!("[wayland] clipboard: flush failed: {e}");
@@ -390,32 +520,30 @@ impl RichClipboardBackend for WaylandClipboard {
     fn set_contents(&self, content: ClipboardContent) -> bool {
         let mut inner = lock(&self.inner);
         inner.local = Some(content);
+        inner.pending_publication = true;
+        inner.selection_cleared = false;
         inner.remote = None;
+        inner.remote_text = None;
+        inner.fetching = false;
         inner.generation = inner.generation.wrapping_add(1);
-        inner.publish(true);
+        inner.publish();
         true
     }
 
     fn get_contents(&self) -> Option<ClipboardContent> {
-        if lock(&self.inner).offer.is_some() {
-            // The live selection is authoritative; a failed transfer is `None`, not the last
-            // value this process wrote.
-            return self.read_contents();
-        }
-        lock(&self.inner).local.clone()
+        self.read_contents()
     }
 
     fn has_format(&self, content_type: &str) -> bool {
         let inner = lock(&self.inner);
         if let Some(offer) = inner.offer.as_ref() {
-            if offer.mimes.iter().any(|mime| mime == content_type) {
-                return true;
-            }
+            return offer.mimes.iter().any(|mime| mime == content_type);
+        }
+        if inner.selection_cleared {
+            return false;
         }
         inner.local.as_ref().is_some_and(|content| {
-            content.content_type() == content_type
-                || (content_type.starts_with("text/plain")
-                    && matches!(content, ClipboardContent::Html { .. }))
+            content.content_type() == content_type || offered_mimes(content).contains(&content_type)
         })
     }
 
@@ -427,21 +555,23 @@ impl RichClipboardBackend for WaylandClipboard {
     }
 
     fn get_contents_for_type(&self, content_type: &str) -> Option<Vec<u8>> {
-        let (offer, mimes, conn, local) = {
+        let (offer, mimes, conn, local, generation, selection_cleared) = {
             let inner = lock(&self.inner);
             (
                 inner.offer.as_ref().map(|offer| offer.proxy.clone()),
                 inner.offer.as_ref().map(|offer| offer.mimes.clone()).unwrap_or_default(),
                 inner.channel.as_ref().map(|channel| channel.conn.clone()),
                 inner.local.clone(),
+                inner.generation,
+                inner.selection_cleared,
             )
         };
-        if let (Some(offer), Some(conn)) = (offer, conn) {
+        if let Some(offer) = offer {
+            let conn = conn?;
             if mimes.iter().any(|mime| mime == content_type) {
                 // The pipe read can wait up to `READ_TIMEOUT_MS` for the source app. Run it on
                 // a short-lived worker and bound the caller's wait, so a wedged source cannot
-                // stall the UI thread; a timeout is reported as "no typed payload" and the
-                // local copy below still answers.
+                // stall the UI thread. A timeout is reported as no typed payload.
                 let mime = content_type.to_string();
                 let worker_offer = offer.clone();
                 let worker_conn = conn.clone();
@@ -465,13 +595,18 @@ impl RichClipboardBackend for WaylandClipboard {
                         read_mime(&offer, &conn, content_type)
                     }
                 };
-                if let Some(bytes) = read {
-                    return Some(bytes);
-                }
+                return if lock(&self.inner).generation == generation { read } else { None };
             }
+            return None;
+        }
+        if selection_cleared {
+            return None;
         }
         local.and_then(|content| {
-            (content.content_type() == content_type).then(|| content.raw_bytes()).flatten()
+            offered_mimes(&content)
+                .contains(&content_type)
+                .then(|| bytes_for(&content, content_type))
+                .flatten()
         })
     }
 }
@@ -540,6 +675,13 @@ fn read_plan(mimes: &[String]) -> Vec<&str> {
         }
         return plan;
     }
+    if let Some(rtf) = ["text/rtf", "application/rtf"].into_iter().find(|mime| has(mime)) {
+        let mut plan = vec![rtf];
+        if let Some(plain) = TEXT_MIMES.iter().find(|mime| has(mime)) {
+            plan.push(*plain);
+        }
+        return plan;
+    }
     if let Some(text) = TEXT_MIMES.iter().find(|mime| has(mime)) {
         return vec![*text];
     }
@@ -585,28 +727,54 @@ fn receive_to_pipe(offer: &WlDataOffer, conn: &Connection, mime: &str) -> Option
 /// FFI/safety: `read_end` is owned by this call, so it is closed exactly once — by the `File`
 /// wrapper on the read path, or by dropping the `OwnedFd` on the timeout path.
 fn finish_read(read_end: OwnedFd) -> Option<Vec<u8>> {
-    let fd = read_end.as_raw_fd();
-    let mut pollfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-    // SAFETY: `pollfd` is a valid array of one entry for the duration of the call.
-    let ready = unsafe { libc::poll(&mut pollfd, 1, READ_TIMEOUT_MS) };
-    if ready <= 0 {
-        log::warn!("[wayland] clipboard: transfer timed out or failed");
-        return None;
-    }
     let mut file = std::fs::File::from(read_end);
     let mut bytes = Vec::new();
     use std::io::Read;
-    match file.read_to_end(&mut bytes) {
-        Ok(_) => Some(bytes),
-        Err(e) => {
-            log::warn!("[wayland] clipboard: reading the transfer failed: {e}");
-            None
+    let deadline = std::time::Instant::now() + READ_TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            log::warn!("[wayland] clipboard: transfer timed out");
+            return None;
+        }
+        let timeout = remaining.as_millis().saturating_add(1).min(i32::MAX as u128) as i32;
+        let mut pollfd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: `pollfd` is a valid array of one entry for the duration of the call.
+        let ready = unsafe { libc::poll(&mut pollfd, 1, timeout) };
+        if ready < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            log::warn!("[wayland] clipboard: poll failed: {error}");
+            return None;
+        }
+        if ready == 0 {
+            log::warn!("[wayland] clipboard: transfer timed out");
+            return None;
+        }
+        let mut chunk = [0u8; 8192];
+        match file.read(&mut chunk) {
+            Ok(0) => return Some(bytes),
+            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                log::warn!("[wayland] clipboard: reading the transfer failed: {error}");
+                return None;
+            }
         }
     }
 }
 
 /// Turns the completed reads into the rich-content shape the read plan asked for.
-fn content_from_reads(mut reads: Vec<(String, Vec<u8>)>) -> Option<ClipboardContent> {
+fn content_from_reads(
+    primary: &str,
+    mut reads: Vec<(String, Vec<u8>)>,
+) -> Option<ClipboardContent> {
+    if !reads.iter().any(|(mime, _)| mime == primary) {
+        log::warn!("[wayland] clipboard: reading primary representation '{primary}' failed");
+        return None;
+    }
     if let Some(position) = reads.iter().position(|(mime, _)| mime == "text/html") {
         let (_, html_bytes) = reads.remove(position);
         let html = decode(html_bytes)?;
@@ -617,6 +785,11 @@ fn content_from_reads(mut reads: Vec<(String, Vec<u8>)>) -> Option<ClipboardCont
             .unwrap_or_default();
         return Some(ClipboardContent::Html { html, plain });
     }
+    if let Some(position) =
+        reads.iter().position(|(mime, _)| mime == "text/rtf" || mime == "application/rtf")
+    {
+        return Some(ClipboardContent::Rtf(reads.remove(position).1));
+    }
     if let Some((_, bytes)) = reads.iter().find(|(mime, _)| is_text_mime(mime)) {
         return decode(bytes.clone()).map(ClipboardContent::Text);
     }
@@ -624,58 +797,12 @@ fn content_from_reads(mut reads: Vec<(String, Vec<u8>)>) -> Option<ClipboardCont
     Some(ClipboardContent::Custom { content_type, data })
 }
 
-/// Reads one MIME type from an offer through a pipe.
-///
-/// FFI/safety: the pipe fds are created here and each is owned by exactly one value — the write
-/// end is moved into `receive`, the read end into `File` — so neither is closed twice. The read end
-/// is polled with a timeout before reading, so a source that never writes cannot hang the caller.
+/// Reads one MIME type from an offer through the same bounded pipe path as rich reads.
 fn read_mime(offer: &WlDataOffer, conn: &Connection, mime: &str) -> Option<Vec<u8>> {
-    let mut fds = [0i32; 2];
-    // SAFETY: `fds` is a valid two-element array; `pipe2` either fills both entries or fails
-    // without changing them, and the owned ends below are only constructed on success.
-    let rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
-    if rc != 0 {
-        log::warn!("[wayland] clipboard: pipe2 failed");
-        return None;
-    }
-    // SAFETY: `fds[1]` is a fresh descriptor this function owns and has not wrapped anywhere else.
-    let write_end = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-    offer.receive(mime.to_string(), write_end.as_fd());
-    if let Err(e) = conn.flush() {
-        log::warn!("[wayland] clipboard: receive flush failed: {e}");
-        // SAFETY: `fds[0]` is fresh and owned here; closing it once is required.
-        unsafe { libc::close(fds[0]) };
-        return None;
-    }
-
-    let read_fd = fds[0];
-    let mut pollfd = libc::pollfd { fd: read_fd, events: libc::POLLIN, revents: 0 };
-    // SAFETY: `pollfd` is a valid array of one entry for the duration of the call.
-    let ready = unsafe { libc::poll(&mut pollfd, 1, READ_TIMEOUT_MS) };
-    if ready <= 0 {
-        log::warn!("[wayland] clipboard: read for '{mime}' timed out or failed");
-        // SAFETY: `read_fd` is this function's descriptor and is not wrapped anywhere.
-        unsafe { libc::close(read_fd) };
-        return None;
-    }
-
-    // SAFETY: `read_fd` is this function's descriptor; `File` takes ownership and closes it once.
-    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(read_fd) });
-    let mut bytes = Vec::new();
-    use std::io::Read;
-    match file.read_to_end(&mut bytes) {
-        Ok(_) => Some(bytes),
-        Err(e) => {
-            log::warn!("[wayland] clipboard: reading '{mime}' failed: {e}");
-            None
-        }
-    }
+    receive_to_pipe(offer, conn, mime).and_then(finish_read)
 }
 
-/// Polls how long a read waits; exposed for the test that pins the bound.
-#[cfg(test)]
-pub(crate) const READ_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_millis(READ_TIMEOUT_MS as u64);
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(READ_TIMEOUT_MS as u64);
 
 #[cfg(test)]
 mod tests {
@@ -692,12 +819,244 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_offer_never_exposes_the_previous_local_selection() {
+        use wayland_client::Proxy;
+
+        let clipboard = WaylandClipboard::new();
+        let old_type = "application/vnd.rust-widgets-old";
+        let new_type = "application/vnd.rust-widgets-new";
+        assert!(clipboard.set_contents_with_type(old_type, b"old"));
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let connection = Connection::from_socket(client).expect("Wayland client connection");
+        let proxy = WlDataOffer::inert(connection.backend().downgrade());
+        lock(&clipboard.inner).offer = Some(Offer { proxy, mimes: vec![new_type.into()] });
+
+        assert!(clipboard.has_format(new_type));
+        assert!(!clipboard.has_format(old_type));
+        assert_eq!(clipboard.get_contents_for_type(old_type), None);
+        assert_eq!(clipboard.get_contents(), None);
+    }
+
+    #[test]
+    fn an_unselected_offer_does_not_replace_the_clipboard() {
+        use wayland_client::Proxy;
+
+        let clipboard = WaylandClipboard::new();
+        assert!(clipboard.set_contents(ClipboardContent::Text("current".into())));
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let connection = Connection::from_socket(client).expect("Wayland client connection");
+        let proxy = WlDataOffer::inert(connection.backend().downgrade());
+
+        clipboard.note_offer(proxy.clone());
+        clipboard.note_mime(&proxy, "application/vnd.rust-widgets-drag");
+
+        assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Text("current".into())));
+        assert!(clipboard.has_format("text/plain"));
+        assert!(!clipboard.has_format("application/vnd.rust-widgets-drag"));
+    }
+
+    #[test]
+    fn a_new_external_selection_cancels_an_older_unpublished_write() {
+        let clipboard = WaylandClipboard::new();
+        assert!(clipboard.set_contents(ClipboardContent::Text("old".into())));
+        assert!(lock(&clipboard.inner).pending_publication);
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let connection = Connection::from_socket(client).expect("Wayland client connection");
+        let proxy = WlDataOffer::inert(connection.backend().downgrade());
+
+        clipboard.note_offer(proxy.clone());
+        clipboard.note_selection(Some(proxy));
+        clipboard.note_serial(7);
+        assert!(!lock(&clipboard.inner).pending_publication);
+
+        assert!(clipboard.set_contents(ClipboardContent::Text("new".into())));
+        assert!(lock(&clipboard.inner).pending_publication);
+    }
+
+    #[test]
+    fn disconnect_discards_the_old_input_serial() {
+        let clipboard = WaylandClipboard::new();
+        clipboard.note_serial(7);
+        clipboard.clear_channel();
+        assert_eq!(lock(&clipboard.inner).last_serial, 0);
+    }
+
+    #[test]
+    fn losing_all_seat_input_discards_the_old_input_serial() {
+        use wayland_client::protocol::wl_seat::{Capability, Event, WlSeat};
+        use wayland_client::{Dispatch, WEnum};
+
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let conn = Connection::from_socket(client).expect("Wayland client connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 7, &qh, ());
+        let clipboard = WaylandClipboard::new();
+        let mut state =
+            WaylandSessionState::new(clipboard.clone(), super::super::ime::WaylandIme::new());
+        state.seat = Some(seat.clone());
+        clipboard.note_serial(7);
+        <WaylandSessionState as Dispatch<WlSeat, ()>>::event(
+            &mut state,
+            &seat,
+            Event::Capabilities { capabilities: WEnum::Value(Capability::empty()) },
+            &(),
+            &conn,
+            &qh,
+        );
+        assert_eq!(lock(&clipboard.inner).last_serial, 0);
+    }
+
+    #[test]
+    fn replacing_a_channel_releases_the_source_and_requires_a_new_serial() {
+        use wayland_client::protocol::wl_seat::WlSeat;
+
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let conn = Connection::from_socket(client).expect("Wayland client connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<WlDataDeviceManager, _, _>(2, 3, &qh, ());
+        let device = manager.get_data_device(&seat, &qh, ());
+        let clipboard = WaylandClipboard::new();
+        clipboard.attach_channel(manager.clone(), device.clone(), qh.clone(), conn.clone());
+        clipboard.note_serial(7);
+        assert!(clipboard.set_contents(ClipboardContent::Text("old".into())));
+        let source = lock(&clipboard.inner).source.clone().expect("published source");
+        assert!(source.is_alive());
+
+        clipboard.attach_channel(manager, device, qh, conn);
+        assert!(!source.is_alive());
+        assert!(clipboard.set_contents(ClipboardContent::Text("new".into())));
+        assert!(lock(&clipboard.inner).source.is_none());
+        clipboard.note_serial(8);
+        assert!(lock(&clipboard.inner).source.is_some());
+    }
+
+    #[test]
+    fn an_older_source_serves_its_original_selection() {
+        use std::cell::RefCell;
+        use std::io::Read;
+        use std::os::unix::net::UnixStream;
+        use wayland_client::protocol::wl_seat::WlSeat;
+        use wayland_client::Dispatch;
+
+        let (client, _server) = UnixStream::pair().expect("socket pair");
+        let conn = Connection::from_socket(client).expect("Wayland client connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<WlDataDeviceManager, _, _>(2, 3, &qh, ());
+        let device = manager.get_data_device(&seat, &qh, ());
+        let clipboard = WaylandClipboard::new();
+        clipboard.attach_channel(manager, device, qh.clone(), conn.clone());
+        clipboard.note_serial(7);
+        assert!(clipboard.set_contents(ClipboardContent::Text("old".into())));
+        let old_source = lock(&clipboard.inner).source.clone().expect("old source");
+        assert!(clipboard.set_contents(ClipboardContent::Text("new".into())));
+        let new_source = lock(&clipboard.inner).source.clone().expect("new source");
+        assert_ne!(old_source.id(), new_source.id());
+        assert!(old_source.is_alive());
+
+        let state = RefCell::new(WaylandSessionState::new(
+            clipboard.clone(),
+            super::super::ime::WaylandIme::new(),
+        ));
+        let read_source = |source: &WlDataSource| {
+            let (mut reader, writer) = UnixStream::pair().expect("transfer socket");
+            <WaylandSessionState as Dispatch<WlDataSource, ()>>::event(
+                &mut state.borrow_mut(),
+                source,
+                wayland_client::protocol::wl_data_source::Event::Send {
+                    mime_type: "text/plain".to_string(),
+                    fd: writer.into(),
+                },
+                &(),
+                &conn,
+                &qh,
+            );
+            let mut contents = String::new();
+            reader.read_to_string(&mut contents).expect("read source");
+            contents
+        };
+        assert_eq!(read_source(&old_source), "old");
+        assert_eq!(read_source(&new_source), "new");
+        <WaylandSessionState as Dispatch<WlDataSource, ()>>::event(
+            &mut state.borrow_mut(),
+            &old_source,
+            wayland_client::protocol::wl_data_source::Event::Cancelled,
+            &(),
+            &conn,
+            &qh,
+        );
+        assert!(!old_source.is_alive());
+        assert_eq!(read_source(&old_source), "");
+        assert_eq!(read_source(&new_source), "new");
+        clipboard.clear_channel();
+        assert!(!new_source.is_alive());
+        assert_eq!(read_source(&new_source), "");
+    }
+
+    #[test]
+    fn a_cleared_external_selection_does_not_restore_old_local_content() {
+        use wayland_client::Proxy;
+
+        let clipboard = WaylandClipboard::new();
+        assert!(clipboard.set_contents(ClipboardContent::Text("old".into())));
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let connection = Connection::from_socket(client).expect("Wayland client connection");
+        let proxy = WlDataOffer::inert(connection.backend().downgrade());
+        clipboard.note_offer(proxy.clone());
+        clipboard.note_selection(Some(proxy));
+        clipboard.note_selection(None);
+
+        assert!(!clipboard.has_format("text/plain"));
+        assert_eq!(clipboard.get_contents(), None);
+        assert_eq!(clipboard.get_contents_for_type("text/plain"), None);
+        assert_eq!(clipboard.text().as_deref(), Some(""));
+        assert!(clipboard.set_contents(ClipboardContent::Text("new".into())));
+        assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Text("new".into())));
+    }
+
+    #[test]
+    fn a_completed_old_read_cannot_replace_the_new_selection() {
+        let clipboard = WaylandClipboard::new();
+        let mut inner = lock(&clipboard.inner);
+        let old_generation = inner.generation;
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.fetching = true;
+        inner.remote = Some(ClipboardContent::Text("new".into()));
+
+        inner.finish_remote_read(old_generation, Some(ClipboardContent::Text("old".into())), None);
+
+        assert_eq!(inner.remote, Some(ClipboardContent::Text("new".into())));
+        assert!(inner.fetching, "the newer read must remain in progress");
+    }
+
+    #[test]
     fn html_offers_markup_plus_a_plain_fallback() {
         let content = ClipboardContent::Html { html: "<b>x</b>".into(), plain: "x".into() };
         let mimes = offered_mimes(&content);
         assert_eq!(mimes, vec!["text/html", "text/plain;charset=utf-8", "text/plain"]);
         assert_eq!(bytes_for(&content, "text/html"), Some(b"<b>x</b>".to_vec()));
         assert_eq!(bytes_for(&content, "text/plain;charset=utf-8"), Some(b"x".to_vec()));
+        assert_eq!(
+            content_from_reads(
+                "text/html",
+                vec![
+                    ("text/html".into(), b"<b>x</b>".to_vec()),
+                    ("text/plain".into(), b"x".to_vec()),
+                ],
+            ),
+            Some(content)
+        );
+        assert_eq!(
+            content_from_reads("text/html", vec![("text/plain".into(), b"x".to_vec())]),
+            None
+        );
     }
 
     #[test]
@@ -726,8 +1085,83 @@ mod tests {
     }
 
     #[test]
+    fn local_typed_reads_match_the_offered_representations() {
+        let clipboard = WaylandClipboard::new();
+        assert!(clipboard.set_contents(ClipboardContent::Html {
+            html: "<b>hello</b>".into(),
+            plain: "hello".into(),
+        }));
+        assert!(clipboard.has_format("text/plain;charset=utf-8"));
+        assert_eq!(
+            clipboard.get_contents_for_type("text/plain;charset=utf-8"),
+            Some(b"hello".to_vec())
+        );
+        assert!(!clipboard.has_format("UTF8_STRING"));
+        assert_eq!(clipboard.get_contents_for_type("UTF8_STRING"), None);
+
+        assert!(clipboard.set_contents(ClipboardContent::Rtf(b"{\\rtf1}".to_vec())));
+        assert!(clipboard.has_format("application/rtf"));
+        assert_eq!(clipboard.get_contents_for_type("application/rtf"), Some(b"{\\rtf1}".to_vec()));
+    }
+
+    #[test]
+    fn remote_rtf_is_not_returned_as_custom_data() {
+        for mime in ["text/rtf", "application/rtf"] {
+            let mimes = vec![mime.into()];
+            assert_eq!(read_plan(&mimes), vec![mime]);
+            assert_eq!(
+                content_from_reads(mime, vec![(mime.into(), b"{\\rtf1}".to_vec())]),
+                Some(ClipboardContent::Rtf(b"{\\rtf1}".to_vec()))
+            );
+        }
+        assert_eq!(
+            read_plan(&["text/plain".into(), "text/rtf".into()]),
+            vec!["text/rtf", "text/plain"]
+        );
+        assert_eq!(
+            content_from_reads(
+                "text/rtf",
+                vec![
+                    ("text/plain".into(), b"plain".to_vec()),
+                    ("text/rtf".into(), b"{\\rtf1}".to_vec()),
+                ]
+            ),
+            Some(ClipboardContent::Rtf(b"{\\rtf1}".to_vec()))
+        );
+        assert_eq!(
+            content_from_reads("text/rtf", vec![("text/plain".into(), b"plain".to_vec())]),
+            None
+        );
+    }
+
+    #[test]
     fn the_read_timeout_is_bounded() {
         assert_eq!(READ_TIMEOUT, std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_partial_transfer_cannot_hold_the_reader_past_the_deadline() {
+        use std::io::Write;
+
+        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        writer.write_all(b"partial").expect("write partial content");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(READ_TIMEOUT + std::time::Duration::from_millis(500));
+            drop(writer);
+        });
+        let result = finish_read(reader.into());
+        writer.join().expect("writer thread");
+        assert_eq!(result, None, "an incomplete transfer must not be returned as success");
+    }
+
+    #[test]
+    fn a_complete_transfer_returns_all_bytes() {
+        use std::io::Write;
+
+        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        writer.write_all(b"complete").expect("write content");
+        drop(writer);
+        assert_eq!(finish_read(reader.into()), Some(b"complete".to_vec()));
     }
 
     #[test]

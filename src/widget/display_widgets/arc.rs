@@ -256,6 +256,10 @@ impl Arc {
         self.value = clamped;
         self.base.changed.emit();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
     }
 
     /// Sets the minimum value of the range, re-clamping the current value.
@@ -283,6 +287,10 @@ impl Arc {
         if self.value != clamped {
             self.value = clamped;
             self.base.changed.emit();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
+            }
         }
         self.base.request_redraw();
     }
@@ -323,6 +331,10 @@ impl Arc {
         if self.value != offset {
             self.value = offset;
             self.base.changed.emit();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
+            }
         }
         self.base.request_redraw();
     }

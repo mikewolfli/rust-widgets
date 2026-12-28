@@ -541,6 +541,7 @@ fn a_declared_typed_trigger_capability_is_backed_by_the_queue_that_delivers_it()
             return;
         }
         let window = platform.create_window("trigger-probe", 0, 0, 100, 100);
+        assert_ne!(window, 0, "{name}: could not create the trigger probe window");
         assert!(
             platform.inject_widget_trigger_event(window, WidgetTriggerKind::Clicked),
             "{name}: declares `typed_widget_trigger: true` but `inject_widget_trigger_event` \
@@ -557,10 +558,13 @@ fn a_declared_typed_trigger_capability_is_backed_by_the_queue_that_delivers_it()
             None,
             "{name}: and both views must be one queue, so the typed poll already consumed it"
         );
+        assert!(platform.destroy_widget(window), "{name}: failed to destroy the probe window");
     }
 
     // The always-constructible one, so the assertions themselves are never vacuous.
     assert_delivers("stub", &StubPlatform::new("trigger-stub", PlatformFamily::Desktop));
+    #[cfg(feature = "mobile-api")]
+    assert_delivers("mobile", &crate::platform::mobile::AndroidMobilePlatform::new());
 
     // The real backend this host compiles in, if any. Each arm repeats the module's own gate,
     // because a backend that is not compiled in cannot be constructed and must not be pretended.
@@ -570,7 +574,7 @@ fn a_declared_typed_trigger_capability_is_backed_by_the_queue_that_delivers_it()
     assert_delivers("wayland", &crate::platform::wayland::WaylandPlatform::new());
     #[cfg(all(target_os = "macos", feature = "cocoa-legacy"))]
     assert_delivers("cocoa", &crate::platform::macos::MacOSPlatform::default());
-    #[cfg(all(target_os = "macos", any(feature = "macos", feature = "cocoa-legacy")))]
+    #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
     assert_delivers("macos-objc2", &crate::platform::macos_objc2::MacOSObjc2Platform::default());
     #[cfg(target_os = "windows")]
     assert_delivers("windows", &crate::platform::windows::WindowsPlatform::new());
@@ -578,6 +582,9 @@ fn a_declared_typed_trigger_capability_is_backed_by_the_queue_that_delivers_it()
     assert_delivers("wasm", &crate::platform::wasm::WasmPlatform::default());
     #[cfg(feature = "harmony")]
     assert_delivers("harmony", &crate::platform::harmony::HarmonyPlatform::new());
+    #[cfg(target_os = "android")]
+    assert_delivers("android", &crate::platform::android::AndroidPlatform::new());
+    assert_delivers("ios", &crate::platform::ios::IosMobilePlatform::new());
 }
 
 /// A backend's capability flags must agree with the methods those flags promise.
@@ -661,7 +668,7 @@ fn capability_flags_agree_with_the_methods_they_promise() {
     assert_agrees("wayland", &crate::platform::wayland::WaylandPlatform::new());
     #[cfg(all(target_os = "macos", feature = "cocoa-legacy"))]
     assert_agrees("cocoa", &crate::platform::macos::MacOSPlatform::default());
-    #[cfg(all(target_os = "macos", any(feature = "macos", feature = "cocoa-legacy")))]
+    #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
     assert_agrees("macos-objc2", &crate::platform::macos_objc2::MacOSObjc2Platform::default());
     #[cfg(target_os = "windows")]
     assert_agrees("windows", &crate::platform::windows::WindowsPlatform::new());
@@ -671,7 +678,6 @@ fn capability_flags_agree_with_the_methods_they_promise() {
     assert_agrees("harmony", &crate::platform::harmony::HarmonyPlatform::new());
     #[cfg(target_os = "android")]
     assert_agrees("android", &crate::platform::android::AndroidPlatform::new());
-    #[cfg(apple_uikit)]
     assert_agrees("ios", &crate::platform::ios::IosMobilePlatform::new());
 }
 

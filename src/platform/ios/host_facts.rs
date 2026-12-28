@@ -24,6 +24,22 @@ use crate::platform::types::{MobileLifecycleState, ScreenOrientation};
 use std::sync::OnceLock;
 
 static IME_BRIDGE: OnceLock<crate::platform::ime_macos::MacOsImeBridge> = OnceLock::new();
+static IME_READINESS: crate::platform::ime::HostImeReadiness =
+    crate::platform::ime::HostImeReadiness::new();
+
+pub(crate) fn ime_ready() -> bool {
+    IME_READINESS.is_ready()
+}
+
+/// Reports whether the host has connected its text input and both IME callbacks.
+///
+/// Pass `1` after the input component forwards marked text and commits to the exports below,
+/// and `0` before it is detached or destroyed. Other values are rejected without changing
+/// readiness. This is a host declaration, not proof that the system input method has run.
+#[no_mangle]
+pub extern "C" fn rw_ios_set_ime_ready(ready: i32) -> i32 {
+    i32::from(IME_READINESS.set(ready))
+}
 
 /// The one IME state machine the iOS backend exposes (BLUE28 B28.12).
 ///
@@ -155,5 +171,44 @@ mod tests {
         assert!(!ime_bridge().has_marked_text(), "a commit clears the composition");
         assert_eq!(rw_ios_ime_marked_text(std::ptr::null(), 0), 0);
         assert_eq!(rw_ios_ime_commit(std::ptr::null()), 0);
+    }
+
+    #[test]
+    fn ime_capability_tracks_host_registration_and_teardown() {
+        use crate::platform::Platform;
+
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                rw_ios_set_ime_ready(0);
+            }
+        }
+
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+        let _reset = Reset;
+        let platform = crate::platform::ios::IosMobilePlatform::new();
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_ios_set_ime_ready(0), 1);
+        assert!(!platform.capabilities().ime);
+        assert!(platform.ime_bridge().is_some());
+        assert_eq!(rw_ios_set_ime_ready(1), 1);
+        assert!(platform.capabilities().ime);
+        let text = std::ffi::CString::new("ime").unwrap();
+        assert_eq!(rw_ios_ime_marked_text(text.as_ptr(), 0), 1);
+        assert!(ime_bridge().has_marked_text());
+        let invalid = [0xffu8, 0];
+        assert_eq!(rw_ios_ime_marked_text(invalid.as_ptr().cast(), 0), 0);
+        assert_eq!(rw_ios_ime_commit(invalid.as_ptr().cast()), 0);
+        assert!(ime_bridge().has_marked_text());
+        assert_eq!(rw_ios_ime_commit(text.as_ptr()), 1);
+        assert!(!ime_bridge().has_marked_text());
+        assert_eq!(rw_ios_set_ime_ready(2), 0);
+        assert!(platform.capabilities().ime);
+        assert_eq!(rw_ios_set_ime_ready(0), 1);
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_ios_set_ime_ready(-1), 0);
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_ios_set_ime_ready(1), 1);
+        assert!(platform.capabilities().ime);
     }
 }

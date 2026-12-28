@@ -62,7 +62,8 @@ and widgets are then displayed through `Platform::mount_surface` — see below.
 | System appearance | ✅ Implemented | `system_theme()` reads `UITraitCollection.currentTraitCollection().userInterfaceStyle`; `Some(true)` = dark, `Some(false)` = light, `None` for `Unspecified`, off-main-thread, or no FFI |
 | Drag & drop | ✅ Implemented | injectable drop-event queue |
 | IME / accessibility **metadata** (the per-widget flags and names) | ✅ Implemented | `BackendState` fields: `set_widget_ime_enabled` and `set_widget_accessibility_name` round-trip a boolean and a string |
-| IME / accessibility **bridges** (an input-method client, an accessibility tree) | ⛔ Not implemented | neither `ime_bridge()` nor `accessibility_bridge()` is overridden, so both inherit `None` — which is why `capabilities()` reports `ime: false` and `accessibility: false`. The row above is **not** a counter-argument: a flag store is not an input-method client |
+| IME **bridge** | 🔶 Library callbacks available; host wiring required | `ime_bridge()` keeps composition state; `ime` remains false until the host reports that its input component and both callbacks are connected. The sample host does not yet forward marked text |
+| Accessibility **bridge** | ⛔ Not implemented | `accessibility_bridge()` returns `None` and `accessibility` is false |
 | Print facts | ✅ Implemented | honest error: `UIPrintInteractionController` is not bound |
 | **Input delivery into widgets** | 🔶 Library entry ready — host forwarding not wired | The Rust side provides `widget::runtime::dispatch_pointer_event(root, event, point)` (focus/hover/capture included) and `dispatch_event(id, event)`; both are implemented and host-tested. What is missing is the UIKit host side: the view's `touchesBegan`/`touchesMoved`/`pressesBegan` handlers must translate and forward events into those entry points. This distinction replaces the earlier bare `⬜ Not wired`, which did not say that the library entry point already exists |
 
@@ -102,9 +103,28 @@ inheriting desktop defaults:
 - `dpi_scaling: cfg!(all(apple_uikit, feature = "ios-uikit-ffi"))` — `true` exactly
   when `dpi_scale_factor()` can read `UIScreen.scale` (2x/3x on real devices). A preview build
   without the UIKit FFI reports `false` rather than the fabricated `1.0`.
-- `ime: false`, `accessibility: false` — neither `ime_bridge()` nor `accessibility_bridge()` is
-  implemented, so both flags would promise `None`. The per-widget IME/accessibility metadata
-  fields are a flag store, not a bridge.
+- `ime` — false until the host has connected its text input to both
+  `rw_ios_ime_marked_text` and `rw_ios_ime_commit` and calls `rw_ios_set_ime_ready(1)`.
+  Call `rw_ios_set_ime_ready(0)` before detaching or destroying that input. The setter returns
+  `1` for these values and `0` for any other value without changing the state. This declaration
+  is process-wide; hosts must coordinate it if they have multiple input components. It does not
+  indicate current focus or prove an IME event has been delivered. The bridge and existing
+  callbacks remain callable while the flag is false. Existing hosts that previously relied on
+  an unconditional true bit must explicitly report readiness after completing the wiring and
+  re-read bit 1 of `rw_platform_capabilities()` when it changes. The IME diagnostic checks the
+  declaration and bridge presence, not native event delivery.
+  The repository's UIKit sample forwards committed text only and must not report readiness yet.
+  The mobile host ABI is separate from the generated shared C header; iOS host code can declare
+  the entry points as:
+
+  ```c
+  #include <stdint.h>
+  int32_t rw_ios_set_ime_ready(int32_t ready);
+  int32_t rw_ios_ime_marked_text(const char *text, int32_t cursor_utf16);
+  int32_t rw_ios_ime_commit(const char *text);
+  ```
+- `accessibility: false` — `accessibility_bridge()` is not implemented. Per-widget metadata is
+  a flag store, not an accessibility bridge.
 - `native_menu: false` — the menu is an in-process tree served through an
   injectable queue, **not** an OS menu. This is asserted by
   `ios_platform_reports_explicit_mobile_capabilities`.

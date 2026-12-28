@@ -16,6 +16,106 @@
 use crate::platform::wayland::WaylandPlatform;
 use crate::platform::Platform;
 
+#[cfg(not(alloc_frugal))]
+#[test]
+fn keyboard_focus_translates_host_windows_to_widget_windows() {
+    use super::platform_impl::WaylandSessionState;
+    use std::os::unix::net::UnixStream;
+    use wayland_client::protocol::{wl_keyboard, wl_seat::WlSeat, wl_surface::WlSurface};
+    use wayland_client::{Connection, Dispatch};
+
+    let first = crate::widget::runtime::register(Box::new(crate::widget::Window::new(
+        "first".to_string(),
+        crate::core::Rect::new(0, 0, 100, 80),
+    )))
+    .expect("first window");
+    let second = crate::widget::runtime::register(Box::new(crate::widget::Window::new(
+        "second".to_string(),
+        crate::core::Rect::new(0, 0, 100, 80),
+    )))
+    .expect("second window");
+    assert!(crate::widget::runtime::set_host_window(first, 7));
+    assert!(crate::widget::runtime::set_host_window(second, 8));
+    let (client, _server) = UnixStream::pair().expect("private protocol socket");
+    let conn = Connection::from_socket(client).expect("Wayland connection");
+    let queue = conn.new_event_queue::<WaylandSessionState>();
+    let qh = queue.handle();
+    let registry = conn.display().get_registry(&qh, ());
+    let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+    let keyboard = seat.get_keyboard(&qh, ());
+    let first_surface = registry.bind::<WlSurface, _, _>(2, 1, &qh, ());
+    let second_surface = registry.bind::<WlSurface, _, _>(3, 1, &qh, ());
+    let unmapped_surface = registry.bind::<WlSurface, _, _>(4, 1, &qh, ());
+    let mut state = WaylandSessionState::new(
+        super::clipboard::WaylandClipboard::new(),
+        super::ime::WaylandIme::new(),
+    );
+    state.keyboard = Some(keyboard.clone());
+    state.surfaces.insert(7, first_surface.clone());
+    state.surfaces.insert(8, second_surface.clone());
+    assert_ne!(first, 7);
+    assert_ne!(first, 8);
+    state.surfaces.insert(first, unmapped_surface.clone());
+    let mut send = |event| {
+        <WaylandSessionState as Dispatch<wl_keyboard::WlKeyboard, ()>>::event(
+            &mut state,
+            &keyboard,
+            event,
+            &(),
+            &conn,
+            &qh,
+        );
+    };
+    send(wl_keyboard::Event::Enter { serial: 1, surface: first_surface.clone(), keys: vec![] });
+    assert_eq!(crate::platform::window_control::active_window_id(), Some(first));
+    send(wl_keyboard::Event::Leave { serial: 2, surface: first_surface });
+    assert_eq!(crate::platform::window_control::active_window_id(), None);
+    send(wl_keyboard::Event::Enter { serial: 3, surface: second_surface.clone(), keys: vec![] });
+    assert_eq!(crate::platform::window_control::active_window_id(), Some(second));
+    send(wl_keyboard::Event::Leave { serial: 4, surface: second_surface });
+    assert_eq!(crate::platform::window_control::active_window_id(), None);
+    send(wl_keyboard::Event::Enter { serial: 5, surface: unmapped_surface, keys: vec![] });
+    assert_eq!(crate::platform::window_control::active_window_id(), None);
+    assert!(crate::widget::runtime::unregister(first));
+    assert!(crate::widget::runtime::unregister(second));
+}
+
+#[test]
+fn dpi_scale_rejects_non_finite_environment_values() {
+    const CHILD: &str = "RW_TEST_WAYLAND_DPI_NONFINITE_CHILD";
+    if let Some(expected) = std::env::var_os(CHILD) {
+        let expected = expected.to_string_lossy().parse::<f32>().expect("expected scale");
+        let scale = WaylandPlatform::new().dpi_scale_factor();
+        assert!(scale.is_finite() && scale > 0.0, "invalid DPI scale: {scale}");
+        assert_eq!(scale, expected);
+        return;
+    }
+
+    for (variable, value, expected) in [
+        ("GDK_SCALE", "inf", "1"),
+        ("QT_SCALE_FACTOR", "inf", "1"),
+        ("RUST_WIDGETS_DPI_SCALE", "inf", "1"),
+        ("GDK_SCALE", "1.5", "1.5"),
+        ("QT_SCALE_FACTOR", "1.5", "1.5"),
+        ("RUST_WIDGETS_DPI_SCALE", "1.5", "1.5"),
+    ] {
+        let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "platform::wayland::tests::dpi_scale_rejects_non_finite_environment_values",
+                "--nocapture",
+            ])
+            .env(CHILD, expected)
+            .env_remove("GDK_SCALE")
+            .env_remove("QT_SCALE_FACTOR")
+            .env_remove("RUST_WIDGETS_DPI_SCALE")
+            .env(variable, value)
+            .status()
+            .expect("run isolated DPI test");
+        assert!(status.success(), "{variable}={value} produced an unexpected scale");
+    }
+}
+
 /// With a live compositor on `WAYLAND_DISPLAY`, creating a window must take the
 /// *native* path: connect to the compositor, bind `wl_compositor` and
 /// `xdg_wm_base`, and create a real `xdg_toplevel` surface.
@@ -64,10 +164,17 @@ fn native_session_binds_live_compositor() {
         session.state.xdg_wm_base.is_some(),
         "xdg_wm_base must be bound from the live compositor"
     );
+    let has_seat = session.state.seat.is_some();
+    let has_ime_manager = session.state.text_input_manager.is_some();
+    let has_clipboard_manager = session.state.data_device_manager.is_some();
+    let caps = backend.capabilities();
+    assert_eq!(caps.ime, has_seat && has_ime_manager);
+    assert_eq!(caps.clipboard, has_seat && has_clipboard_manager);
 
     eprintln!(
-        "bound live compositor: wl_compositor=yes xdg_wm_base=yes dpi_scale={}",
-        session.state.dpi_scale
+        "bound live compositor: wl_compositor=yes xdg_wm_base=yes dpi_scale={} \
+         seat={has_seat} ime_manager={has_ime_manager} clipboard_manager={has_clipboard_manager}",
+        session.state.dpi_scale,
     );
 }
 
@@ -226,8 +333,263 @@ fn clipboard_and_ime_capabilities_track_a_live_protocol() {
     // still handed out so a host can use the in-process fallback.
     assert!(!caps.clipboard, "no wl_data_device before a session exists");
     assert!(backend.clipboard_backend().is_some(), "the rich backend object is always available");
+    assert!(backend.set_clipboard_text("local only"));
+    assert_eq!(backend.get_clipboard_text(), "local only");
+    assert!(!backend.capabilities().clipboard, "local text is not a host clipboard");
     assert!(!caps.ime, "no text-input object before a compositor advertises one");
-    assert!(backend.ime_bridge().is_some(), "the bridge object exists; its flag is protocol-bound");
+    let bridge = backend.ime_bridge().expect("the focus bridge remains available");
+    bridge.focus_in(42);
+    assert!(!bridge.is_active(), "focus alone cannot establish an IME connection");
+    assert!(!backend.capabilities().ime, "focus alone cannot advertise the IME protocol");
+    bridge.focus_out(42);
+    assert!(!bridge.is_active());
+}
+
+#[test]
+fn dead_protocol_connection_revokes_clipboard_and_ime_capabilities() {
+    use std::os::unix::net::UnixStream;
+    use wayland_client::protocol::{wl_data_device_manager::WlDataDeviceManager, wl_seat::WlSeat};
+    use wayland_client::Connection;
+    use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+
+    let attach = |backend: &WaylandPlatform| {
+        let (client, server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<super::platform_impl::WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<ZwpTextInputManagerV3, _, _>(2, 1, &qh, ());
+        let text_input = manager.get_text_input(&seat, &qh, ());
+        let data_manager = registry.bind::<WlDataDeviceManager, _, _>(3, 3, &qh, ());
+        let device = data_manager.get_data_device(&seat, &qh, ());
+        backend.ime.attach_channel(manager, text_input, conn.clone());
+        backend.clipboard.attach_channel(data_manager, device, qh, conn.clone());
+        (conn, server, queue)
+    };
+
+    for detect_by_read in [false, true] {
+        let backend = WaylandPlatform::new();
+        let (conn, server, queue) = attach(&backend);
+        backend.ime_bridge().unwrap().focus_in(42);
+        backend.ime.set_active(true);
+        assert!(backend.capabilities().ime);
+        assert!(backend.capabilities().clipboard);
+        assert!(backend.ime_bridge().unwrap().is_active());
+
+        if detect_by_read {
+            let guard = queue.prepare_read().expect("prepare socket read");
+            drop(server);
+            assert!(guard.read().is_err(), "the disconnected socket must be observed");
+        } else {
+            drop(server);
+            let _registry = conn.display().get_registry(&queue.handle(), ());
+            assert!(conn.flush().is_err(), "the disconnected socket must be observed");
+        }
+        assert!(conn.backend().last_error().is_some());
+        let caps = backend.capabilities();
+        assert_eq!(
+            (caps.ime, caps.clipboard, backend.ime_bridge().unwrap().is_active()),
+            (false, false, false),
+            "a detected dead connection cannot support IME, clipboard, or active input"
+        );
+        assert!(backend.set_clipboard_text("local after disconnect"));
+        assert_eq!(backend.get_clipboard_text(), "local after disconnect");
+
+        let (_new_conn, _new_server, _new_queue) = attach(&backend);
+        assert!(backend.capabilities().ime);
+        assert!(backend.capabilities().clipboard);
+        assert!(!backend.ime_bridge().unwrap().is_active());
+    }
+}
+
+#[test]
+fn removed_protocol_globals_revoke_capabilities_and_can_be_rebound() {
+    use std::cell::RefCell;
+    use std::os::unix::net::UnixStream;
+    use wayland_client::protocol::wl_registry::{Event, WlRegistry};
+    use wayland_client::{Connection, Dispatch};
+
+    let (client, _server) = UnixStream::pair().expect("private protocol socket");
+    let conn = Connection::from_socket(client).expect("Wayland connection");
+    let queue = conn.new_event_queue::<super::platform_impl::WaylandSessionState>();
+    let qh = queue.handle();
+    let registry = conn.display().get_registry(&qh, ());
+    let backend = WaylandPlatform::new();
+    let state = RefCell::new(super::platform_impl::WaylandSessionState::new(
+        backend.clipboard.clone(),
+        backend.ime.clone(),
+    ));
+    let send = |event| {
+        <super::platform_impl::WaylandSessionState as Dispatch<WlRegistry, ()>>::event(
+            &mut state.borrow_mut(),
+            &registry,
+            event,
+            &(),
+            &conn,
+            &qh,
+        );
+    };
+    let global = |name, interface: &str| Event::Global {
+        name,
+        interface: interface.to_string(),
+        version: 1,
+    };
+
+    send(global(1, "wl_seat"));
+    send(global(2, "zwp_text_input_manager_v3"));
+    send(global(3, "wl_data_device_manager"));
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    backend.ime_bridge().unwrap().focus_in(42);
+    send(Event::GlobalRemove { name: 99 });
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    let old_text_input = state.borrow().text_input.clone().expect("text input");
+    send(global(7, "zwp_text_input_manager_v3"));
+    send(Event::GlobalRemove { name: 2 });
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    let surface =
+        registry.bind::<wayland_client::protocol::wl_surface::WlSurface, _, _>(100, 1, &qh, ());
+    <super::platform_impl::WaylandSessionState as Dispatch<
+        wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::ZwpTextInputV3,
+        (),
+    >>::event(
+        &mut state.borrow_mut(),
+        &old_text_input,
+        wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::Event::Enter { surface },
+        &(),
+        &conn,
+        &qh,
+    );
+    assert!(!backend.ime_bridge().unwrap().is_active(), "old input must not activate new channel");
+    send(Event::GlobalRemove { name: 7 });
+    assert!(!backend.capabilities().ime && backend.capabilities().clipboard);
+    send(global(4, "zwp_text_input_manager_v3"));
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    let old_device = state.borrow().data_device.clone().expect("data device");
+    send(global(8, "wl_data_device_manager"));
+    send(Event::GlobalRemove { name: 3 });
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    send(Event::GlobalRemove { name: 8 });
+    assert!(backend.capabilities().ime && !backend.capabilities().clipboard);
+    send(global(5, "wl_data_device_manager"));
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(backend.set_clipboard_text("new selection"));
+    <super::platform_impl::WaylandSessionState as Dispatch<
+        wayland_client::protocol::wl_data_device::WlDataDevice,
+        (),
+    >>::event(
+        &mut state.borrow_mut(),
+        &old_device,
+        wayland_client::protocol::wl_data_device::Event::Selection { id: None },
+        &(),
+        &conn,
+        &qh,
+    );
+    assert_eq!(backend.get_clipboard_text(), "new selection");
+    let old_seat = state.borrow().seat.clone().expect("seat");
+    send(global(9, "wl_seat"));
+    send(Event::GlobalRemove { name: 1 });
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    send(Event::GlobalRemove { name: 9 });
+    assert!(!backend.capabilities().ime && !backend.capabilities().clipboard);
+    send(global(6, "wl_seat"));
+    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    <super::platform_impl::WaylandSessionState as Dispatch<
+        wayland_client::protocol::wl_seat::WlSeat,
+        (),
+    >>::event(
+        &mut state.borrow_mut(),
+        &old_seat,
+        wayland_client::protocol::wl_seat::Event::Capabilities {
+            capabilities: wayland_client::WEnum::Value(
+                wayland_client::protocol::wl_seat::Capability::Keyboard,
+            ),
+        },
+        &(),
+        &conn,
+        &qh,
+    );
+    assert!(state.borrow().keyboard.is_none(), "old seat must not configure the new seat");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quitting_wayland_run_stops_its_event_loop_thread() {
+    const CHILD: &str = "RW_TEST_WAYLAND_RUN_THREAD_CLEANUP";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "platform::wayland::tests::quitting_wayland_run_stops_its_event_loop_thread",
+            ])
+            .env(CHILD, "1")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .status()
+            .expect("run isolated test");
+        assert!(status.success(), "isolated cleanup test failed");
+        return;
+    }
+
+    let thread_count = || std::fs::read_dir("/proc/self/task").expect("task list").count();
+    let before = thread_count();
+    for _ in 0..3 {
+        let backend = std::sync::Arc::new(WaylandPlatform::new());
+        let running_backend = backend.clone();
+        let thread = std::thread::spawn(move || running_backend.run());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !backend.runtime.running.load(std::sync::atomic::Ordering::SeqCst) {
+            assert!(std::time::Instant::now() < deadline, "Wayland run did not start");
+            std::thread::yield_now();
+        }
+        assert!(backend.quit());
+        thread.join().expect("Wayland run thread");
+    }
+    assert_eq!(thread_count(), before, "Wayland run leaked an event loop thread");
+}
+
+#[test]
+fn seat_capability_removal_releases_and_recreates_input_objects() {
+    use std::os::unix::net::UnixStream;
+    use wayland_client::protocol::wl_seat::{Capability, Event, WlSeat};
+    use wayland_client::{Connection, Dispatch, Proxy, WEnum};
+
+    let (client, _server) = UnixStream::pair().expect("private protocol socket");
+    let conn = Connection::from_socket(client).expect("Wayland connection");
+    let queue = conn.new_event_queue::<super::platform_impl::WaylandSessionState>();
+    let qh = queue.handle();
+    let registry = conn.display().get_registry(&qh, ());
+    let seat = registry.bind::<WlSeat, _, _>(1, 7, &qh, ());
+    let backend = WaylandPlatform::new();
+    let mut state = super::platform_impl::WaylandSessionState::new(
+        backend.clipboard.clone(),
+        backend.ime.clone(),
+    );
+    state.seat = Some(seat.clone());
+    let send = |state: &mut super::platform_impl::WaylandSessionState, capabilities| {
+        <super::platform_impl::WaylandSessionState as Dispatch<WlSeat, ()>>::event(
+            state,
+            &seat,
+            Event::Capabilities { capabilities: WEnum::Value(capabilities) },
+            &(),
+            &conn,
+            &qh,
+        );
+    };
+
+    send(&mut state, Capability::Keyboard | Capability::Pointer);
+    let old_keyboard = state.keyboard.clone().expect("keyboard");
+    let old_pointer = state.pointer.clone().expect("pointer");
+    send(&mut state, Capability::Keyboard);
+    assert_eq!(state.keyboard.as_ref().unwrap().id(), old_keyboard.id());
+    assert!(state.pointer.is_none());
+    assert!(!old_pointer.is_alive());
+    send(&mut state, Capability::empty());
+    assert!(state.keyboard.is_none() && state.pointer.is_none());
+    assert!(!old_keyboard.is_alive() && !old_pointer.is_alive());
+    send(&mut state, Capability::Keyboard | Capability::Pointer);
+    assert_ne!(state.keyboard.as_ref().unwrap().id(), old_keyboard.id());
+    assert_ne!(state.pointer.as_ref().unwrap().id(), old_pointer.id());
 }
 
 #[test]
@@ -292,13 +654,11 @@ fn clipboard_roundtrip() {
 /// PLAT-12 end-to-end: an **external** selection (set by `wl-copy` after this process owns a
 /// focused window) must be readable on the very first paste.
 ///
-/// Env-gated by `RW_WL_COPY` (the path to `wl-copy`), because it needs a live compositor with a
-/// seat. The harness runs it; normal test runs skip it without pretending it ran.
+/// Requires `RW_WL_COPY` and a live compositor with a seat.
 #[test]
+#[ignore = "requires an isolated Wayland compositor and RW_WL_COPY"]
 fn first_paste_reads_an_external_source() {
-    let Ok(wl_copy) = std::env::var("RW_WL_COPY") else {
-        return;
-    };
+    let wl_copy = std::env::var("RW_WL_COPY").expect("RW_WL_COPY must name wl-copy");
     use std::io::Write as _;
     use std::process::{Command, Stdio};
 
@@ -337,6 +697,175 @@ fn first_paste_reads_an_external_source() {
         value
     });
     assert_eq!(first, expected, "the first paste after an external copy must not be empty");
+}
+
+#[test]
+#[ignore = "requires an isolated Wayland compositor and RW_WL_PASTE"]
+fn a_write_before_the_first_serial_reaches_an_external_client() {
+    let wl_paste = std::env::var("RW_WL_PASTE").expect("RW_WL_PASTE must name wl-paste");
+    let expected = format!("deferred-copy-{}", std::process::id());
+    let backend = WaylandPlatform::new();
+    backend.set_clipboard_text(&expected);
+    backend.init();
+    let window = backend.create_window("DeferredCopyTest", 0, 0, 200, 120);
+    assert!(window > 0);
+    backend.show_widget(window);
+
+    let output = std::thread::scope(|scope| {
+        scope.spawn(|| backend.run());
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let output = std::process::Command::new(wl_paste)
+            .arg("--no-newline")
+            .output()
+            .expect("run wl-paste");
+        backend.quit();
+        output
+    });
+    assert!(output.status.success(), "wl-paste failed: {:?}", output);
+    assert_eq!(output.stdout, expected.as_bytes());
+    assert!(backend.destroy_widget(window));
+}
+
+#[test]
+#[ignore = "requires an isolated Wayland compositor and RW_WL_COPY"]
+fn external_rtf_preserves_its_structured_type() {
+    let wl_copy = std::env::var("RW_WL_COPY").expect("RW_WL_COPY must name wl-copy");
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let backend = WaylandPlatform::new();
+    backend.init();
+    let window = backend.create_window("ExternalRtfTest", 0, 0, 200, 120);
+    assert!(window > 0);
+    backend.show_widget(window);
+    let clipboard = backend.clipboard_backend().expect("Wayland clipboard");
+    let results = std::thread::scope(|scope| {
+        scope.spawn(|| backend.run());
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let mut results = Vec::new();
+        for mime in ["text/rtf", "application/rtf"] {
+            let mut child = Command::new(&wl_copy)
+                .args(["--foreground", "--type", mime])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn wl-copy");
+            child.stdin.take().expect("wl-copy stdin").write_all(b"{\\rtf1 test}").expect("write");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while !clipboard.has_format(mime) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let mut content = clipboard.get_contents();
+            while content.is_none() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                content = clipboard.get_contents();
+            }
+            let plain_offered = clipboard.has_format("text/plain");
+            let plain = backend.get_clipboard_text();
+            results.push((mime, clipboard.has_format(mime), content, plain_offered, plain));
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        backend.quit();
+        results
+    });
+    for (mime, offered, content, plain_offered, plain) in results {
+        assert!(offered, "{mime} was not advertised");
+        assert_eq!(
+            content,
+            Some(crate::platform::clipboard::ClipboardContent::Rtf(b"{\\rtf1 test}".to_vec())),
+            "{mime} must produce structured RTF"
+        );
+        if plain_offered {
+            assert_eq!(plain, "{\\rtf1 test}", "{mime} must retain the offered plain text");
+        }
+    }
+    assert!(backend.destroy_widget(window));
+}
+
+#[test]
+#[ignore = "requires an isolated Wayland compositor and RW_WL_COPY"]
+fn an_external_selection_does_not_expose_a_stale_local_format() {
+    let wl_copy = std::env::var("RW_WL_COPY").expect("RW_WL_COPY must name wl-copy");
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let backend = WaylandPlatform::new();
+    backend.init();
+    let window = backend.create_window("ClipboardSelectionTest", 0, 0, 200, 120);
+    assert!(window > 0);
+    backend.show_widget(window);
+    let clipboard = backend.clipboard_backend().expect("Wayland clipboard");
+    let old_type = "application/vnd.rust-widgets-old";
+    let new_type = "application/vnd.rust-widgets-new";
+    assert!(clipboard.set_contents_with_type(old_type, b"old"));
+
+    let (
+        observed_new,
+        observed_old,
+        old_data,
+        new_data,
+        generation_before,
+        generation_after,
+        cleared,
+        contents_after_clear,
+        text_after_clear,
+    ) = std::thread::scope(|scope| {
+        scope.spawn(|| backend.run());
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let mut child = Command::new(&wl_copy)
+            .args(["--foreground", "--type", new_type])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn wl-copy");
+        child.stdin.take().expect("wl-copy stdin").write_all(b"new").expect("write selection");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !clipboard.has_format(new_type) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let observed_new = clipboard.has_format(new_type);
+        let observed_old = clipboard.has_format(old_type);
+        let old_data = clipboard.get_contents_for_type(old_type);
+        let generation_before = backend.clipboard.generation();
+        let new_data = clipboard.get_contents_for_type(new_type);
+        let generation_after = backend.clipboard.generation();
+        let _ = child.kill();
+        let _ = child.wait();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while clipboard.has_format(new_type) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let cleared = !clipboard.has_format(new_type);
+        let contents_after_clear = clipboard.get_contents();
+        let text_after_clear = backend.get_clipboard_text();
+        backend.quit();
+        (
+            observed_new,
+            observed_old,
+            old_data,
+            new_data,
+            generation_before,
+            generation_after,
+            cleared,
+            contents_after_clear,
+            text_after_clear,
+        )
+    });
+    assert!(backend.destroy_widget(window));
+    assert!(observed_new, "external selection was not received");
+    assert!(!observed_old, "the old local format is not in the external selection");
+    assert_eq!(old_data, None, "a missing external format must not return stale local data");
+    assert_eq!(
+        new_data.as_deref(),
+        Some(b"new".as_slice()),
+        "generation before/after read: {generation_before}/{generation_after}"
+    );
+    assert!(cleared, "the external selection was not cleared");
+    assert_eq!(contents_after_clear, None, "clearing must not restore the old local contents");
+    assert_eq!(text_after_clear, "", "clearing must not restore the old local text");
 }
 
 #[test]

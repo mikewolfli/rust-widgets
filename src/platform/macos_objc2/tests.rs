@@ -14,6 +14,14 @@ use crate::platform::macos_objc2::MacOSObjc2Platform;
 use crate::platform::Platform;
 
 #[test]
+fn accessibility_capability_matches_the_appkit_bridge() {
+    let backend = MacOSObjc2Platform::new();
+    let available = cfg!(all(target_os = "macos", feature = "macos"));
+    assert_eq!(backend.capabilities().accessibility, available);
+    assert_eq!(backend.accessibility_bridge().is_some(), available);
+}
+
+#[test]
 fn release_diagnostics_parity() {
     // Assert preview backend selection for warning-clean publish path checks.
     let backend = MacOSObjc2Platform::new();
@@ -239,9 +247,12 @@ fn a_runtime_registered_surface_mounts_without_a_backend_widget_record() {
     let backend = MacOSObjc2Platform::new();
     let window = backend.create_window("runtime-surface", 0, 0, 320, 240);
     let rect = crate::core::Rect::new(0, 0, 100, 40);
+    #[cfg(full_widgets)]
     let widget = crate::widget::WidgetFactory::shared()
         .create("label", rect, "probe")
         .expect("the factory builds a label");
+    #[cfg(not(full_widgets))]
+    let widget = Box::new(crate::widget::base_widgets::label::Label::new("probe".into(), rect));
     let id = crate::widget::runtime::register(widget).expect("the runtime registers it");
 
     assert!(

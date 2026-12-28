@@ -329,7 +329,7 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
     // # Why this is asserted on-device rather than in a unit test
     //
     // `rw_platform_capabilities` is a **claim** about the host: bit 0 promises DPI scaling,
-    // bit 1 promises an IME bridge. A backend that sets one it cannot honour makes the host
+    // bit 1 reports host IME readiness. A backend that sets one it cannot honour makes the host
     // offer an affordance nothing answers — the "reported a capability it does not have"
     // defect (principle #37). The claim can only be checked where the platform actually is,
     // so the probe reads it here and cross-checks the flags that *can* be cross-checked:
@@ -346,10 +346,12 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
            [NSString stringWithFormat:@"caps=0x%x dpi_scaling=%d scale=%.3f", caps, dpi_bit,
                                       scale]);
 
-    // The iOS backend must not claim a native menu (it has none) and must not claim an IME
-    // bridge unless one is compiled in — see `src/platform/ios/status.md` for the reasoning
-    // each flag carries. Bit 3 is `native_menu`; a set bit here would be the over-claim this
-    // assertion exists to catch.
+    // This host forwards committed text but does not connect marked-text callbacks.
+    BOOL ime_bit = (caps & (1u << 1)) != 0;
+    record(@"ime_not_ready_without_composition_wiring", !ime_bit,
+           [NSString stringWithFormat:@"caps=0x%x ime=%d", caps, ime_bit]);
+
+    // The iOS backend must not claim a native menu (it has none). Bit 3 is `native_menu`.
     BOOL menu_bit = (caps & (1u << 3)) != 0;
     record(@"no_native_menu_claim", !menu_bit,
            [NSString stringWithFormat:@"caps=0x%x native_menu=%d", caps, menu_bit]);

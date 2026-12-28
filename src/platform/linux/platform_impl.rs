@@ -50,19 +50,25 @@ use gtk::prelude::*;
 use gtk::glib;
 
 #[cfg(all(unix_desktop, feature = "linux-a11y"))]
-fn linux_accessibility_bridge() -> &'static LinuxAccessibilityBridge {
+pub(crate) fn linux_accessibility_bridge() -> &'static LinuxAccessibilityBridge {
     static BRIDGE: OnceLock<LinuxAccessibilityBridge> = OnceLock::new();
     BRIDGE.get_or_init(LinuxAccessibilityBridge::new)
 }
 
-fn native_ime_available(platform: &LinuxPlatform) -> bool {
+fn native_ime_available(_platform: &LinuxPlatform) -> bool {
     #[cfg(unix_desktop)]
     {
-        cfg!(feature = "gtk-native") || platform.ime_bridge.is_ibus_available()
+        #[cfg(all(feature = "gtk-native", widgets_unstripped))]
+        if gtk::is_initialized_main_thread()
+            && gtk::gdk::Display::default().and_then(|display| display.default_seat()).is_some()
+        {
+            return true;
+        }
+        // The IBus probe alone does not route platform key events or engine signals.
+        false
     }
     #[cfg(not(unix_desktop))]
     {
-        let _ = platform;
         false
     }
 }
@@ -253,12 +259,29 @@ fn gdk_scale_override() -> f32 {
 ///
 /// The companion of [`gdk_scale_override`]: GDK multiplies the integer scale factor by this,
 /// which is how a host asks for 1.5x. A non-positive or unparsable value is ignored for the
-/// same reason as above, and it carries the same gate.
+/// same reason as above; non-finite values are also rejected.
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 fn gdk_dpi_scale_override() -> f32 {
-    match std::env::var("GDK_DPI_SCALE").ok().and_then(|value| value.trim().parse::<f32>().ok()) {
-        Some(scale) if scale > 0.0 => scale,
-        _ => 1.0,
+    match std::env::var("GDK_DPI_SCALE") {
+        Ok(value) => match value.trim().parse::<f32>() {
+            Ok(scale) if scale.is_finite() && scale > 0.0 => scale,
+            _ => {
+                log::warn!("[GTK] Ignoring invalid GDK_DPI_SCALE");
+                1.0
+            }
+        },
+        Err(_) => 1.0,
+    }
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+fn apply_gdk_dpi_scale(scale: f32) -> f32 {
+    let combined = scale * gdk_dpi_scale_override();
+    if combined.is_finite() && combined > 0.0 {
+        combined
+    } else {
+        log::warn!("[GTK] Ignoring GDK_DPI_SCALE that overflows the display scale");
+        scale
     }
 }
 
@@ -428,9 +451,8 @@ impl Platform for LinuxPlatform {
             // with no display session the call reports `PathPickerError::Unavailable`, which is
             // exactly the case that variant is documented for.
             file_dialog: cfg!(all(unix_desktop, feature = "gtk-native")),
-            // `fc-list` is the fontconfig enumerator on X11/BSD sessions; a host without it
-            // answers an empty list (B28.39).
-            system_fonts: true,
+            // `mini` compiles out the fontconfig enumerator entirely.
+            system_fonts: cfg!(not(alloc_frugal)),
         }
     }
 
@@ -777,12 +799,12 @@ impl Platform for LinuxPlatform {
                         if scale > 0 {
                             // GDK's fractional component layers on the integer factor; applying
                             // both is what matches how GTK sized the widgets.
-                            return (scale as f32) * gdk_dpi_scale_override();
+                            return apply_gdk_dpi_scale(scale as f32);
                         }
                     }
                 }
             }
-            gdk_scale_override() * gdk_dpi_scale_override()
+            apply_gdk_dpi_scale(gdk_scale_override())
         }
         #[cfg(not(all(unix_desktop, feature = "gtk-native")))]
         {
@@ -1141,6 +1163,30 @@ impl Platform for LinuxPlatform {
             // allows the call — the toolkit is main-thread-only, and `create_window` is the only
             // path that can have built a native toplevel at all.
             let on_gtk_thread = gtk::is_initialized_main_thread();
+            #[cfg(widgets_unstripped)]
+            if on_gtk_thread {
+                let surfaces: Vec<_> = {
+                    let native = self.native.lock_guard();
+                    match native.windows.get(&widget_id) {
+                        Some(window) => native
+                            .canvases
+                            .iter()
+                            .filter_map(|(&id, area)| {
+                                (area.toplevel().as_ref()
+                                    == Some(window.upcast_ref::<gtk::Widget>()))
+                                .then_some(id)
+                            })
+                            .collect(),
+                        None => Vec::new(),
+                    }
+                };
+                for id in surfaces {
+                    if !super::canvas::unmount_canvas(self, id) {
+                        log::error!("[linux] destroy_widget: failed to unmount surface id={id}");
+                        return false;
+                    }
+                }
+            }
             let mut native = self.native.lock_guard();
             let window = native.windows.remove(&widget_id);
             // Resolve and drop the input-method context *before* the toolkit tears the widget
@@ -1812,7 +1858,8 @@ impl Platform for LinuxPlatform {
 
     #[cfg(unix_desktop)]
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
-        if native_ime_available(self) {
+        // Preserve the IBus bridge for hosts that explicitly deliver composition events.
+        if native_ime_available(self) || self.ime_bridge.is_ibus_available() {
             Some(&self.ime_bridge)
         } else {
             None
@@ -2267,8 +2314,8 @@ impl Platform for LinuxPlatform {
     /// read back — the write and the read answered from two different places.
     fn get_clipboard_text(&self) -> String {
         #[cfg(all(unix_desktop, feature = "gtk-native"))]
-        if let Some(text) = super::gdk_clipboard::text() {
-            return text;
+        if super::gdk_clipboard::available() {
+            return super::gdk_clipboard::text().unwrap_or_default();
         }
         self.state.clipboard_text()
     }
@@ -2358,16 +2405,95 @@ impl Platform for LinuxPlatform {
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "gtk-native"))]
+    #[test]
+    #[ignore = "requires an isolated D-Bus session"]
+    fn ibus_connection_alone_does_not_claim_host_input() {
+        struct IbusProbe;
+
+        #[zbus::interface(name = "org.freedesktop.IBus")]
+        impl IbusProbe {
+            fn create_input_context(&self, _name: &str) -> zbus::zvariant::OwnedObjectPath {
+                zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/IBus/InputContext_1")
+                    .expect("valid input context path")
+            }
+        }
+
+        let _service = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", IbusProbe)
+                .expect("valid IBus object")
+                .build()
+                .await
+                .expect("start isolated IBus probe")
+        });
+        let platform = LinuxPlatform::new();
+        assert!(platform.ime_bridge.is_ibus_available(), "probe must create an IBus context");
+        assert!(
+            !platform.capabilities().ime,
+            "an IBus connection alone does not wire native key or composition events"
+        );
+        assert!(platform.ime_bridge().is_some(), "keep the existing host-driven bridge");
+        #[cfg(not(alloc_frugal))]
+        {
+            use crate::core::Rect;
+            use crate::event::{Event, EventHandler};
+            use crate::widget::{BaseWidget, Widget, WidgetKind};
+            use std::cell::RefCell;
+            use std::rc::Rc;
+
+            struct Receiver {
+                base: BaseWidget,
+                received: Rc<RefCell<String>>,
+            }
+            impl Widget for Receiver {
+                fn base(&self) -> &BaseWidget {
+                    &self.base
+                }
+                fn base_mut(&mut self) -> &mut BaseWidget {
+                    &mut self.base
+                }
+            }
+            impl EventHandler for Receiver {
+                fn handle_event(&mut self, event: &Event) {
+                    if let Event::ImeCommit { text } = event {
+                        *self.received.borrow_mut() = text.clone();
+                    }
+                }
+            }
+            let received = Rc::new(RefCell::new(String::new()));
+            let id = crate::widget::runtime::register(Box::new(Receiver {
+                base: BaseWidget::new(WidgetKind::LineEdit, Rect::new(0, 0, 10, 10), "receiver"),
+                received: Rc::clone(&received),
+            }))
+            .expect("register IME receiver");
+            let bridge = platform.ime_bridge().expect("host-driven bridge");
+            bridge.focus_in(id);
+            bridge.commit_text("host");
+            assert_eq!(received.borrow().as_str(), "host");
+            bridge.focus_out(id);
+            crate::widget::runtime::unregister(id);
+        }
+    }
+
     #[test]
     fn capability_flags_follow_native_ime_and_accessibility_availability() {
         let platform = LinuxPlatform::new();
         let caps = platform.capabilities();
-        assert_eq!(
-            caps.ime,
-            cfg!(feature = "gtk-native") || platform.ime_bridge.is_ibus_available()
-        );
+        #[cfg(not(feature = "gtk-native"))]
+        assert!(!caps.ime);
+        #[cfg(feature = "gtk-native")]
+        if !gtk::is_initialized_main_thread() {
+            assert!(!caps.ime);
+        }
         assert_eq!(caps.accessibility, linux_accessibility_bridge().atspi_registry_available());
-        assert_eq!(caps.ime, platform.ime_bridge().is_some());
+        assert_eq!(
+            caps.ime || platform.ime_bridge.is_ibus_available(),
+            platform.ime_bridge().is_some()
+        );
         assert_eq!(caps.accessibility, platform.accessibility_bridge().is_some());
         eprintln!(
             "native capability availability: ime={}, accessibility={}",

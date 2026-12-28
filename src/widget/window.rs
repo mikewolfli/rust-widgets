@@ -123,6 +123,10 @@ impl Window {
         }
         self.title = title;
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
     /// Returns the title bar height.
     pub fn title_bar_height(&self) -> u32 {

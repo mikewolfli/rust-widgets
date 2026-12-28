@@ -49,8 +49,8 @@ hand; the gate does it for every backend on every run.
 
 # What is checked, and how
 
-For each backend that defines `capabilities()`, the flag's literal is read **from the source
-text** and compared against whether the same backend defines the promised method. The method
+For each backend, explicit flags and flags inherited from the trait's default are read **from
+the source text** and compared against whether the same backend defines the promised method. The method
 search is deliberately textual and per-file, because that is exactly the granularity at which
 the defect occurs: the question is "does *this* backend implement it", not "does some type in
 the crate".
@@ -89,8 +89,10 @@ import sys
 
 if __package__:
     from . import lib_source_scan
+    from . import generate_platform_facts_matrix
 else:
     import lib_source_scan
+    import generate_platform_facts_matrix
 
 # The `supports_*` claims. Same shape as the flags above — a boolean that promises a method —
 # and the same defect happened here once already: `wasm` reported `supports_surfaces() == true`
@@ -185,7 +187,7 @@ NON_BACKEND_CAPABILITY_FILES = (
     "src/platform/state.rs",
 )
 
-METHOD_RE = re.compile(r"\bfn\s+([a-z0-9_]+)\s*\(")
+METHOD_RE = re.compile(r"^    fn\s+([a-z0-9_]+)\s*\(", re.MULTILINE)
 def production_part(text: str) -> str:
     """`text` with every `#[cfg(test)]` module removed.
 
@@ -200,22 +202,30 @@ def production_part(text: str) -> str:
     return text
 
 
-def capabilities_flag_values(text: str) -> dict[str, str]:
-    """The raw source spelling of each flag inside this backend's `capabilities()`.
-
-    Returns only the flags actually written there. Fields inherited through a struct update are
-    not evaluated by this source scan.
-    """
+def capability_literal(text: str, function: str) -> tuple[dict[str, str], str | None]:
+    """Read explicit flag values and the optional struct update from a function."""
     text = lib_source_scan.strip_comments(text)
-    method = re.search(r"\bfn\s+capabilities\s*\(", text)
+    if function == "capabilities":
+        pattern = r"^    fn\s+capabilities\s*\("
+        close = r"^    }\s*$"
+    elif function == "default_capabilities_for":
+        pattern = r"^pub\s+fn\s+default_capabilities_for\s*\("
+        close = r"^}\s*$"
+    else:
+        raise ValueError(f"unrecognised capability function: {function}")
+    method = re.search(pattern, text, re.MULTILINE)
     if method is None:
-        return {}
+        return {}, None
     method_body = text.find("{", method.end())
     if method_body < 0:
         raise ValueError("capabilities() has no body")
-    literal = re.search(r"\bPlatformCapabilities\s*\{", text[method_body + 1:])
+    end = re.search(close, text[method_body + 1:], re.MULTILINE)
+    if end is None:
+        raise ValueError(f"{function} has no recognised closing brace")
+    method_end = method_body + 1 + end.start()
+    literal = re.search(r"\bPlatformCapabilities\s*\{", text[method_body + 1:method_end])
     if literal is None:
-        raise ValueError("capabilities() does not contain a PlatformCapabilities literal")
+        raise ValueError(f"{function} does not contain a PlatformCapabilities literal")
     start = method_body + 1 + literal.end()
     stack = ["}"]
     pairs = {"{": "}", "(": ")", "[": "]"}
@@ -223,7 +233,7 @@ def capabilities_flag_values(text: str) -> dict[str, str]:
     field_start = start
     in_string = False
     escaped = False
-    for index in range(start, len(text)):
+    for index in range(start, method_end):
         char = text[index]
         if in_string:
             if escaped:
@@ -249,8 +259,14 @@ def capabilities_flag_values(text: str) -> dict[str, str]:
     else:
         raise ValueError("unterminated PlatformCapabilities literal")
     values: dict[str, str] = {}
+    update = None
     for field in fields:
-        if not field or field.startswith(".."):
+        if not field:
+            continue
+        if field.startswith(".."):
+            if update is not None:
+                raise ValueError("duplicate capability struct update")
+            update = field[2:].strip()
             continue
         match = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s*:\s*(.+))?", field, re.DOTALL)
         if match is None:
@@ -261,11 +277,35 @@ def capabilities_flag_values(text: str) -> dict[str, str]:
         if flag in values:
             raise ValueError(f"duplicate capability field: {flag}")
         values[flag] = (match.group(2) or flag).strip()
+    return values, update
+
+
+def capabilities_flag_values(text: str) -> dict[str, str]:
+    """Return flags explicitly written in a backend's `capabilities()`."""
+    return capability_literal(text, "capabilities")[0]
+
+
+def default_capability_values() -> dict[str, str]:
+    """Read the default flags used by the Platform trait."""
+    root = pathlib.Path(__file__).resolve().parent.parent
+    trait = lib_source_scan.strip_comments(
+        (root / "src/platform/types/traits.rs").read_text(encoding="utf-8")
+    )
+    if not re.search(
+        r"\bfn\s+capabilities\s*\([^)]*\)\s*->\s*PlatformCapabilities\s*"
+        r"\{\s*default_capabilities_for\s*\(\s*self\.family\(\)\s*\)\s*\}",
+        trait,
+    ):
+        raise ValueError("Platform::capabilities no longer uses the expected default")
+    source = (root / "src/platform/types/values.rs").read_text(encoding="utf-8")
+    values, update = capability_literal(source, "default_capabilities_for")
+    if set(values) != set(PROMISED) or update is not None:
+        raise ValueError("default capability fields are incomplete or inherited")
     return values
 
 
 def methods_defined(text: str) -> set[str]:
-    """Every `fn` name defined in this file."""
+    """Top-level method names inside a Platform implementation."""
     return set(METHOD_RE.findall(lib_source_scan.strip_comments(text)))
 
 
@@ -278,12 +318,18 @@ def check_backend(name: str, path_str: str) -> list[str]:
 
 def check_backend_text(name: str, path_str: str, source: str) -> list[str]:
     findings: list[str] = []
-    text = production_part(source)
-    values = capabilities_flag_values(text)
-    if not values:
-        # A backend with no `capabilities()` inherits the honest all-`false` default, which
-        # promises nothing. Nothing to check.
-        return findings
+    text = generate_platform_facts_matrix.platform_impl_text(production_part(source), path_str)
+    values, update = capability_literal(text, "capabilities")
+    has_capabilities = re.search(
+        r"^    fn\s+capabilities\s*\(", lib_source_scan.strip_comments(text), re.MULTILINE
+    )
+    if not has_capabilities or update is not None:
+        if update is not None and not re.fullmatch(
+            r"(?:crate::platform::types::)?default_capabilities_for\s*\(\s*self\.family\(\)\s*\)",
+            update,
+        ):
+            raise ValueError(f"{name}: unrecognised capability struct update: {update}")
+        values = {**default_capability_values(), **values}
     defined = methods_defined(text)
 
     for flag, spelling in values.items():
@@ -327,7 +373,9 @@ def check_supports_claims(name: str, path_str: str) -> list[str]:
     path = pathlib.Path(path_str)
     if not path.exists():
         return findings
-    text = production_part(path.read_text(encoding="utf-8"))
+    text = generate_platform_facts_matrix.platform_impl_text(
+        production_part(path.read_text(encoding="utf-8")), path_str
+    )
     defined = methods_defined(text)
 
     for claim, promised in SUPPORTS_CLAIMS:
@@ -418,7 +466,9 @@ def main() -> int:
     declared = 0
     for name, path_str in BACKENDS:
         values = capabilities_flag_values(
-            production_part(pathlib.Path(path_str).read_text(encoding="utf-8"))
+            generate_platform_facts_matrix.platform_impl_text(
+                production_part(pathlib.Path(path_str).read_text(encoding="utf-8")), path_str
+            )
         ) if pathlib.Path(path_str).exists() else {}
         if values:
             checked += 1
@@ -427,8 +477,8 @@ def main() -> int:
         findings += check_supports_claims(name, path_str)
 
     print(
-        f"capability flags: {declared} declared flag(s) across {checked} of {len(BACKENDS)} "
-        f"listed backend(s)"
+        f"capability flags: {declared} explicit flag(s) across {checked} backend(s); "
+        f"inherited defaults checked for all {len(BACKENDS)} listed backend(s)"
     )
     print()
     if findings:

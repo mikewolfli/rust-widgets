@@ -688,6 +688,13 @@ impl BaseWidget {
     pub fn children(&self) -> &[ObjectId] {
         &self.children
     }
+
+    #[cfg(not(alloc_frugal))]
+    fn submit_a11y_children_changed(&self) {
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.id()) {
+            crate::widget::a11y_submit::submit_structure_changed(id);
+        }
+    }
     /// Appends `child` to the child list, without touching the child's own parent
     /// link.
     ///
@@ -891,7 +898,10 @@ impl BaseWidget {
         }
         self.request_layout();
         #[cfg(not(alloc_frugal))]
-        crate::widget::runtime::note_structure_changed();
+        {
+            crate::widget::runtime::note_structure_changed();
+            self.submit_a11y_children_changed();
+        }
         true
     }
 
@@ -922,6 +932,7 @@ impl BaseWidget {
             // `subtree_metrics` table records — so it is stale from here (RD3-02). One bump at the
             // primitive covers `add_child`, `Widget::add_child` and `add_child_linked`.
             crate::widget::runtime::note_structure_changed();
+            self.submit_a11y_children_changed();
             true
         }
     }
@@ -963,7 +974,10 @@ impl BaseWidget {
             // The subtree's painted bounds changed; see `try_add_child` (RD3-02). A no-op removal
             // does not bump, so a repeat call stays free.
             #[cfg(not(alloc_frugal))]
-            crate::widget::runtime::note_structure_changed();
+            {
+                crate::widget::runtime::note_structure_changed();
+                self.submit_a11y_children_changed();
+            }
         }
     }
     /// Makes the widget visible by setting its visibility flag.
@@ -1308,7 +1322,14 @@ impl BaseWidget {
     }
     /// Replaces the tooltip text with an already-localised string.
     pub fn set_tooltip(&mut self, tooltip: crate::compat::MiniString) {
+        if self.tooltip == tooltip {
+            return;
+        }
         self.tooltip = tooltip;
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
     /// The current tooltip text; an empty string when none was set.
     pub fn tooltip(&self) -> &str {

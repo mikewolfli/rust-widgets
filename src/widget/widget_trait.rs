@@ -621,11 +621,19 @@ pub trait Widget: EventHandler + Any {
             if let Some(property) =
                 crate::control_backend::custom::widget_label_property_name(props)
             {
-                if let Ok(crate::widget::capability::CapabilityValue::String(label)) =
-                    props.get(property)
-                {
-                    if !label.trim().is_empty() {
-                        return label;
+                let protected_text = property == "text"
+                    && matches!(
+                        props.get("echo_mode"),
+                        Ok(crate::widget::capability::CapabilityValue::String(mode))
+                            if mode == "password" || mode == "no_echo"
+                    );
+                if !protected_text {
+                    if let Ok(crate::widget::capability::CapabilityValue::String(label)) =
+                        props.get(property)
+                    {
+                        if !label.trim().is_empty() {
+                            return label;
+                        }
                     }
                 }
             }

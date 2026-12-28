@@ -200,6 +200,10 @@ impl ProgressCircle {
             self.value_animation.jump_to(clamped);
         }
         self.request_frame_repaint(None);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
         if !self.base.is_enabled() {
             // The value is stored and painted; a disabled ring does not announce it.
             return;

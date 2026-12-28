@@ -9,6 +9,30 @@
 use crate::compat::{lock, String, ToString};
 use crate::core::ObjectId;
 
+pub(crate) struct HostImeReadiness {
+    ready: crate::compat::atomic::AtomicBool,
+}
+
+impl HostImeReadiness {
+    pub(crate) const fn new() -> Self {
+        Self { ready: crate::compat::atomic::AtomicBool::new(false) }
+    }
+
+    pub(crate) fn is_ready(&self) -> bool {
+        self.ready.load(crate::compat::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn set(&self, ready: i32) -> bool {
+        let value = match ready {
+            0 => false,
+            1 => true,
+            _ => return false,
+        };
+        self.ready.store(value, crate::compat::atomic::Ordering::Release);
+        true
+    }
+}
+
 /// IME composition state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ImeComposition {

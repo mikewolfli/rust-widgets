@@ -84,6 +84,10 @@ struct NumericLinkState {
 /// change made on the other side.
 pub(crate) struct NumericLink {
     state: crate::compat::Mutex<NumericLinkState>,
+    #[cfg(not(alloc_frugal))]
+    slider_id: crate::core::ObjectId,
+    #[cfg(not(alloc_frugal))]
+    spin_id: crate::core::ObjectId,
     /// A clone of the spin box's `value_changed`, so a slider-driven change reaches its
     /// subscribers.
     spin_changed: Signal1<i32>,
@@ -104,6 +108,8 @@ impl NumericLink {
         slider_value: i32,
         spin_changed: Signal1<i32>,
         slider_changed: Signal1<i32>,
+        #[cfg(not(alloc_frugal))] slider_id: crate::core::ObjectId,
+        #[cfg(not(alloc_frugal))] spin_id: crate::core::ObjectId,
     ) -> Self {
         Self {
             state: crate::compat::Mutex::new(NumericLinkState {
@@ -116,6 +122,10 @@ impl NumericLink {
                 syncing: false,
                 attached: true,
             }),
+            #[cfg(not(alloc_frugal))]
+            slider_id,
+            #[cfg(not(alloc_frugal))]
+            spin_id,
             spin_changed,
             slider_changed,
             scope: ConnectionScope::new(),
@@ -223,6 +233,15 @@ impl NumericLink {
         };
         if changed {
             self.slider_changed.emit(value);
+            #[cfg(not(alloc_frugal))]
+            Self::notify_accessible_value(self.slider_id);
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
+    fn notify_accessible_value(own_id: crate::core::ObjectId) {
+        if let Some(id) = crate::widget::runtime::registry_id_of(own_id) {
+            crate::widget::a11y_submit::submit_value_changed(id);
         }
     }
 
@@ -231,15 +250,22 @@ impl NumericLink {
     /// Returns the spin box's integer payload. The `syncing` flag is held across the emit, so the
     /// spin-box listener recognises this as a value it has already seen and does not push back.
     fn slider_drives_spin(&self, slider_value: i32) -> i32 {
-        let payload = {
+        let (payload, spin_changed) = {
             let mut state = crate::compat::lock(&self.state);
+            let spin_changed = state.spin_value != f64::from(slider_value);
             state.slider_value = slider_value;
             state.spin_value = f64::from(slider_value);
             state.syncing = true;
-            state.spin_value as i32
+            (state.spin_value as i32, spin_changed)
         };
         self.spin_changed.emit(payload);
         crate::compat::lock(&self.state).syncing = false;
+        #[cfg(not(alloc_frugal))]
+        if spin_changed {
+            Self::notify_accessible_value(self.spin_id);
+        }
+        #[cfg(alloc_frugal)]
+        let _ = spin_changed;
         payload
     }
 
@@ -266,6 +292,8 @@ impl NumericLink {
         }
         self.slider_changed.emit(slider);
         crate::compat::lock(&self.state).syncing = false;
+        #[cfg(not(alloc_frugal))]
+        Self::notify_accessible_value(self.slider_id);
     }
 }
 /// Slider widget.
@@ -580,6 +608,10 @@ impl Slider {
             slider_value,
             spin.value_changed.clone(),
             self.value_changed.clone(),
+            #[cfg(not(alloc_frugal))]
+            self.base.id(),
+            #[cfg(not(alloc_frugal))]
+            spin.id(),
         ));
 
         // The spin box's own changes reach the slider only in `TwoWay`; `on_spin_changed` checks
@@ -739,6 +771,10 @@ impl Slider {
         self.slider_position = clamped;
         self.value_changed.emit(self.value());
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
     }
     /// Returns single step value.
     pub fn single_step(&self) -> i32 {

@@ -61,6 +61,10 @@ pub(crate) fn mount_canvas(
         );
         return false;
     }
+    if platform.native.lock_guard().canvases.contains_key(&id) {
+        log::error!("[linux] mount_surface: id={id} is already mounted");
+        return false;
+    }
 
     let area = gtk::DrawingArea::new();
     // Position and size are assigned by the container, not claimed as a minimum.
@@ -118,6 +122,7 @@ pub(crate) fn mount_canvas(
     // The area must be able to take keyboard focus for the editor to be usable.
     area.set_can_focus(true);
     let ime = ImeContext::new(&area);
+    let ime_for_keys = Rc::downgrade(&ime);
 
     // GTK reports pointer positions in this area's local space, but widget geometry
     // is absolute, so each event is offset by where this surface was placed. Without
@@ -318,7 +323,10 @@ pub(crate) fn mount_canvas(
         // preedit characters **and** the committed string. `filter_keypress` answers whether the
         // context consumed the key, so a consumed key stops here and an unconsumed one follows
         // the ordinary path (which is what keeps a keyboard-us IME typing normally).
-        if ime.borrow().as_ref().is_some_and(|ime| ime.filter_keypress(event)) {
+        if ime_for_keys
+            .upgrade()
+            .is_some_and(|ime| ime.borrow().as_ref().is_some_and(|ime| ime.filter_keypress(event)))
+        {
             widget.queue_draw();
             note_canvas_redraw(id);
             return glib::Propagation::Stop;
@@ -400,6 +408,7 @@ pub(crate) fn mount_canvas(
     if placed {
         native.widgets.insert(id, area.clone().upcast::<gtk::Widget>());
         native.canvases.insert(id, area.clone());
+        native.canvas_ime_contexts.insert(id, ime);
         // Reveal the child just added, but **not** as a side effect of showing the window.
         //
         // This used to be `window.show_all()`, which made a window visible only because a
@@ -435,6 +444,9 @@ pub(crate) fn mount_canvas(
 fn paint_area_for(native: &LinuxNativeState, id: ObjectId) -> Option<&gtk::DrawingArea> {
     if let Some(area) = native.canvases.get(&id) {
         return Some(area);
+    }
+    if let Some(surface) = crate::widget::runtime::surface_root_of(id) {
+        return native.canvases.get(&surface);
     }
     // A control created in the widget tree is painted by its **window's** area, not by an
     // area of its own. `host_window_for(id)` only answers for a window id, so asking it
@@ -489,37 +501,49 @@ pub(crate) fn note_canvas_redraw(id: ObjectId) {
 ///
 /// # Why GTK can narrow this and the caller still must check the answer
 ///
-/// `queue_draw_area` takes widget-local coordinates, and this function converts from
-/// the caller's surface-local rectangle. The conversion is why this returns `false`
-/// for a rectangle that lies wholly outside the widget: GTK would accept any numbers,
-/// but a redraw request for a region that does not intersect the widget draws
-/// nothing, and reporting `true` would tell the caller its damage had been delivered
-/// when nothing was invalidated. An out-of-bounds rectangle means the caller's
-/// coordinate space and this widget's disagree, which is worth surfacing.
+/// `queue_draw_area` takes widget-local coordinates; the caller uses window-content
+/// coordinates. GTK allocations can include window decorations, so translate from the
+/// content overlay rather than subtracting the allocation's origin.
 pub(crate) fn repaint_canvas_rect(platform: &LinuxPlatform, id: ObjectId, rect: Rect) -> bool {
     let native = platform.native.lock_guard();
     let Some(area) = paint_area_for(&native, id) else {
         return false;
     };
-
+    let Some(parent) = area.parent() else {
+        log::warn!("[linux] invalidate_surface_rect: painter for id={id} has no parent");
+        return false;
+    };
+    let Some((offset_x, offset_y)) = parent.translate_coordinates(area, 0, 0) else {
+        log::warn!("[linux] invalidate_surface_rect: cannot translate coordinates for id={id}");
+        return false;
+    };
     let allocation = area.allocation();
-    let local =
-        Rect::new(rect.x - allocation.x(), rect.y - allocation.y(), rect.width, rect.height);
-    if local.width == 0 || local.height == 0 {
+    let Some(local) =
+        clipped_damage(rect, offset_x, offset_y, allocation.width(), allocation.height())
+    else {
         return false;
-    }
-    // Reject a rectangle wholly outside the widget rather than queueing a redraw
-    // that cannot draw anything. `GTK` does not check this itself.
-    if local.x >= allocation.width()
-        || local.y >= allocation.height()
-        || local.x + local.width as i32 <= 0
-        || local.y + local.height as i32 <= 0
-    {
-        return false;
-    }
-
+    };
     area.queue_draw_area(local.x, local.y, local.width as i32, local.height as i32);
     true
+}
+
+fn clipped_damage(
+    rect: Rect,
+    offset_x: i32,
+    offset_y: i32,
+    width: i32,
+    height: i32,
+) -> Option<Rect> {
+    let x = i64::from(rect.x) + i64::from(offset_x);
+    let y = i64::from(rect.y) + i64::from(offset_y);
+    let left = x.max(0);
+    let top = y.max(0);
+    let right = (x + i64::from(rect.width)).min(i64::from(width));
+    let bottom = (y + i64::from(rect.height)).min(i64::from(height));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some(Rect::new(left as i32, top as i32, (right - left) as u32, (bottom - top) as u32))
 }
 
 /// Moves and resizes a mounted canvas.
@@ -542,12 +566,32 @@ pub(crate) fn resize_canvas(platform: &LinuxPlatform, id: ObjectId, rect: Rect) 
 
 /// Removes a mounted canvas from its window.
 pub(crate) fn unmount_canvas(platform: &LinuxPlatform, id: ObjectId) -> bool {
+    if !gtk::is_initialized_main_thread() {
+        log::error!("[linux] unmount_surface: refused off the GTK main thread (id={id})");
+        return false;
+    }
     let mut native = platform.native.lock_guard();
-    let Some(area) = native.canvases.remove(&id) else {
+    if !native.canvases.contains_key(&id) {
         log::error!("[linux] unmount_surface: id={id} is not mounted");
         return false;
+    }
+    let Some(ime) = native.canvas_ime_contexts.get(&id).cloned() else {
+        log::error!("[linux] unmount_surface: id={id} has no input context");
+        return false;
     };
+    let Ok(mut slot) = ime.try_borrow_mut() else {
+        log::error!("[linux] unmount_surface: input context for id={id} is in use");
+        return false;
+    };
+    let area = native.canvases.remove(&id).expect("canvas checked above");
+    native.canvas_ime_contexts.remove(&id);
     native.widgets.remove(&id);
+    drop(native);
+    if let Some(context) = slot.take() {
+        context.release();
+        drop(context);
+    }
+    drop(slot);
     // `Fixed` has no per-child removal in gtk-rs 0.18; destroying the child is
     // the supported way to take it out of the container. `WidgetExtManual::destroy`
     // is unsafe because the caller must be on the GTK main thread, which every
@@ -1033,7 +1077,7 @@ impl ImeContext {
     ///
     /// # Why the return value is a shared slot, and why every signal holds a `Weak`
     ///
-    /// The window state owns the strong reference (`LinuxNativeState::ime_contexts`) so teardown
+    /// The native state owns the strong reference so teardown
     /// can drop the `IMMulticontext` **before** `gtk_widget_destroy`. The signals connected here
     /// therefore hold a `Weak`: a strong capture would keep the context alive until the widget's
     /// handlers are destroyed, which releases the IM module's object from inside GTK's own
@@ -1050,7 +1094,9 @@ impl ImeContext {
             let borrowed = this.borrow();
             let context = &borrowed
                 .as_ref()
-                .expect("the IME bridge for this widget must be present; it was constructed just above")
+                .expect(
+                    "the IME bridge for this widget must be present; it was constructed just above",
+                )
                 .context;
             context.set_use_preedit(true);
             if let Some(window) = area.window() {
@@ -1067,12 +1113,7 @@ impl ImeContext {
                 if !control_accepts_ime(widget) {
                     return;
                 }
-                let composition = crate::platform::ime::ImeComposition {
-                    text: text.to_string(),
-                    cursor_position: cursor.max(0) as usize,
-                    selection_length: 0,
-                };
-                let _ = crate::platform::ime::deliver_composition_owned(widget, composition);
+                deliver_gtk_preedit(widget, &text, cursor);
             });
             // A withdrawn composition clears the preview; without this an input method that ends a
             // session without committing would leave the underlined text painted forever.
@@ -1214,6 +1255,22 @@ impl ImeContext {
     }
 }
 
+fn deliver_gtk_preedit(widget: ObjectId, text: &str, cursor: i32) {
+    let cursor_position = usize::try_from(cursor).ok().and_then(|offset| {
+        text.char_indices().map(|(byte, _)| byte).chain(core::iter::once(text.len())).nth(offset)
+    });
+    let Some(cursor_position) = cursor_position else {
+        log::warn!("[gtk] invalid preedit cursor offset: {cursor}");
+        return;
+    };
+    let composition = crate::platform::ime::ImeComposition {
+        text: text.to_string(),
+        cursor_position,
+        selection_length: 0,
+    };
+    let _ = crate::platform::ime::deliver_composition_owned(widget, composition);
+}
+
 /// Whether `id` may take part in an input-method session.
 ///
 /// Two layers must allow it: the control's kind (does it carry committed text?) and the host's
@@ -1227,6 +1284,101 @@ pub(crate) fn control_accepts_ime(id: ObjectId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gtk_preedit_character_offsets_reach_widget_as_utf8_bytes() {
+        use crate::event::{Event, EventHandler};
+        use crate::widget::{BaseWidget, Widget, WidgetKind};
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        struct Recorder {
+            base: BaseWidget,
+            cursors: Rc<RefCell<Vec<usize>>>,
+        }
+        impl Widget for Recorder {
+            fn base(&self) -> &BaseWidget {
+                &self.base
+            }
+            fn base_mut(&mut self) -> &mut BaseWidget {
+                &mut self.base
+            }
+        }
+        impl EventHandler for Recorder {
+            fn handle_event(&mut self, event: &Event) {
+                if let Event::ImePreedit { cursor, .. } = event {
+                    self.cursors.borrow_mut().push(*cursor);
+                }
+            }
+        }
+
+        let cursors = Rc::new(RefCell::new(Vec::new()));
+        let id = crate::widget::runtime::register(Box::new(Recorder {
+            base: BaseWidget::new(WidgetKind::LineEdit, Rect::new(0, 0, 10, 10), "ime"),
+            cursors: cursors.clone(),
+        }))
+        .expect("mount input");
+        for offset in 0..=4 {
+            deliver_gtk_preedit(id, "你好🙂x", offset);
+        }
+        deliver_gtk_preedit(id, "你好🙂x", -1);
+        deliver_gtk_preedit(id, "你好🙂x", 5);
+        assert_eq!(*cursors.borrow(), [0, 3, 6, 10, 11]);
+        assert!(crate::widget::runtime::unregister(id));
+    }
+
+    #[test]
+    #[ignore = "requires an isolated GTK display with a seat"]
+    fn gtk_ime_commit_reaches_a_focused_text_widget() {
+        use crate::core::MutexExt;
+        use crate::platform::Platform;
+        use crate::widget::input_widgets::lineedit::LineEdit;
+
+        gtk::init().expect("GTK display");
+        assert!(gtk::gdk::Display::default().and_then(|display| display.default_seat()).is_some());
+        let platform = LinuxPlatform::new();
+        platform.init();
+        let window = platform.create_window("ime", 0, 0, 200, 100);
+        assert_ne!(window, 0);
+        assert!(platform.capabilities().ime);
+        let field =
+            crate::widget::runtime::register(Box::new(LineEdit::new(Rect::new(0, 0, 80, 24))))
+                .expect("register text widget");
+        assert!(crate::widget::runtime::focus_widget(field));
+        let context = platform.native.lock_guard().ime_contexts.get(&window).unwrap().clone();
+        {
+            let context = context.borrow();
+            context.as_ref().unwrap().context.emit_by_name::<()>("commit", &[&"test"]);
+        }
+        let text = crate::widget::runtime::with_widget(field, |widget| {
+            (widget as &dyn std::any::Any)
+                .downcast_ref::<LineEdit>()
+                .map(|field| field.text().to_string())
+        })
+        .flatten();
+        assert_eq!(text.as_deref(), Some("test"));
+        crate::widget::runtime::clear_focus();
+        crate::widget::runtime::unregister(field);
+        assert!(platform.destroy_widget(window));
+    }
+
+    #[test]
+    fn damage_is_translated_and_clipped_to_the_painter() {
+        assert_eq!(
+            clipped_damage(Rect::new(100, 70, 10, 10), -100, -70, 80, 40),
+            Some(Rect::new(0, 0, 10, 10))
+        );
+        assert_eq!(
+            clipped_damage(Rect::new(95, 65, 10, 10), -100, -70, 80, 40),
+            Some(Rect::new(0, 0, 5, 5))
+        );
+        assert_eq!(clipped_damage(Rect::new(0, 0, 10, 10), -100, -70, 80, 40), None);
+        assert_eq!(clipped_damage(Rect::new(100, 70, 0, 10), -100, -70, 80, 40), None);
+        assert_eq!(
+            clipped_damage(Rect::new(i32::MIN, 0, u32::MAX, 10), 0, 0, 80, 40),
+            Some(Rect::new(0, 0, 80, 10))
+        );
+    }
 
     #[test]
     fn modifier_bits_map_shift_control_and_alt() {

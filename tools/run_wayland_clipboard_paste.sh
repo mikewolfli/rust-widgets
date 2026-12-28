@@ -64,4 +64,4 @@ export XDG_RUNTIME_DIR="$RUNTIME"
 echo "PLAT-12: backend=$WLR_BACKENDS cage=$CAGE_BIN wl-copy=$WL_COPY"
 rw_run_test_probe "${RW_GATE_TIMEOUT:-600}" "test result: ok. 1 passed; 0 failed; 0 ignored" \
   env RW_WL_COPY="$WL_COPY" "$CAGE_BIN" -- cargo test --lib --features wayland-native \
-  platform::wayland::tests::first_paste_reads_an_external_source -- --exact --nocapture
+  platform::wayland::tests::first_paste_reads_an_external_source -- --exact --ignored --nocapture

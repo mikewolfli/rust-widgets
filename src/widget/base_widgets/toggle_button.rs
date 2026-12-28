@@ -211,6 +211,10 @@ impl ToggleButton {
             // Invalidates the cached hint through the key rather than by a separate flag.
             self.text_revision = self.text_revision.wrapping_add(1);
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_name_changed(id);
+            }
         }
     }
     /// Returns the latched checked flag.
@@ -318,6 +322,10 @@ impl ToggleButton {
                 self.id(),
                 button_group::MemberEvent::Toggled(checked),
             );
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
         }
     }
     /// Flips the checked flag through [`ToggleButton::set_checked`], so the
@@ -338,6 +346,8 @@ impl ToggleButton {
         if self.auto_exclusive == exclusive {
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        let previous_checked = self.is_checked();
         let previous_key = self.exclusive_key();
         self.auto_exclusive = exclusive;
         if let Some(key) = previous_key {
@@ -348,6 +358,12 @@ impl ToggleButton {
             self.claim_group_selection();
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if previous_checked != self.is_checked() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
     /// Returns the group this button belongs to, or `None` when ungrouped.
     ///
@@ -362,6 +378,8 @@ impl ToggleButton {
         if self.group_id.as_deref() == group_id.as_deref() {
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        let previous_checked = self.is_checked();
         let previous_key = self.exclusive_key();
         self.group_id = group_id.map(|id| Rc::from(id.as_str()));
         if let Some(key) = previous_key {
@@ -372,6 +390,12 @@ impl ToggleButton {
             self.claim_group_selection();
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if previous_checked != self.is_checked() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     /// Whether the button hides its chrome until the pointer or the latch lights it.
@@ -832,12 +856,20 @@ impl Widget for ToggleButton {
 
     /// Keeps the exclusive group in step with the parent it may be keyed by.
     fn set_parent(&mut self, parent: Option<ObjectId>) {
+        #[cfg(not(alloc_frugal))]
+        let previous_checked = self.is_checked();
         let previous = self.exclusive_key();
         self.base.set_parent(parent);
         if let Some(key) = previous {
             button_group::unregister(&key, self.id());
         }
         self.sync_group_registration();
+        #[cfg(not(alloc_frugal))]
+        if previous_checked != self.is_checked() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     /// Keeps the group's enabled snapshot current, so a peer excludes it correctly.

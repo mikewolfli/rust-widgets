@@ -119,6 +119,14 @@ impl NumberPicker {
         self.value
     }
 
+    fn emit_value_changed(&self, value: i64) {
+        self.value_changed.emit(value);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
+    }
+
     /// Sets the value, clamped to the range and snapped to the step grid.
     ///
     /// Emits `value_changed` only when the result differs from the current value,
@@ -129,7 +137,7 @@ impl NumberPicker {
             return;
         }
         self.value = next;
-        self.value_changed.emit(next);
+        self.emit_value_changed(next);
         self.base.request_redraw();
     }
 
@@ -162,7 +170,7 @@ impl NumberPicker {
         let snapped = self.snap(self.value);
         if self.value != snapped {
             self.value = snapped;
-            self.value_changed.emit(snapped);
+            self.emit_value_changed(snapped);
         }
         self.base.request_redraw();
     }
@@ -179,7 +187,7 @@ impl NumberPicker {
         let snapped = self.snap(self.value);
         if self.value != snapped {
             self.value = snapped;
-            self.value_changed.emit(snapped);
+            self.emit_value_changed(snapped);
         }
         self.base.request_redraw();
     }
@@ -376,7 +384,7 @@ impl NumberPicker {
             return false;
         }
         self.value = next;
-        self.value_changed.emit(next);
+        self.emit_value_changed(next);
         self.base.request_redraw();
         true
     }
@@ -688,7 +696,7 @@ impl EventHandler for NumberPicker {
                     let next = self.snap(next);
                     if next != self.value {
                         self.value = next;
-                        self.value_changed.emit(next);
+                        self.emit_value_changed(next);
                         self.base.request_redraw();
                     }
                 }

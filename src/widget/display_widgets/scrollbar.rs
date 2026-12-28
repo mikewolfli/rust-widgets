@@ -268,6 +268,10 @@ impl ScrollBar {
         // `set_value`/the `value` property left the thumb painted at its old position.
         self.base.request_redraw();
         self.value_changed.emit(self.value);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
     }
     /// Returns single step value.
     pub fn single_step(&self) -> i32 {

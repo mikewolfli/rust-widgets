@@ -386,7 +386,7 @@ impl Platform for IosMobilePlatform {
     /// The iOS host's marked-text/commit bridge (B28.12).
     ///
     /// The platform-independent `ime_macos` state machine is reused; `focus_in`/`focus_out` come
-    /// from the widget runtime, and the host forwards composition and commit through
+    /// from the widget runtime. A connected host forwards composition and commit through
     /// `rw_ios_ime_marked_text` / `rw_ios_ime_commit`.
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
         Some(super::host_facts::ime_bridge())
@@ -403,17 +403,14 @@ impl Platform for IosMobilePlatform {
     /// boolean about it.
     ///
     /// `dpi_scaling` follows the UIKit FFI because `dpi_scale_factor()` reads `UIScreen.scale`;
-    /// `ime` is `true` because `ime_bridge()` is implemented over the shared marked-text state
-    /// machine and the host feeds it through the C entry points (B28.12). `typed_widget_trigger`
-    /// stays `true` — this backend implements the queue (`poll_widget_trigger_event` et al.).
+    /// `ime` follows the host's declaration that both text-input callbacks are connected.
+    /// `typed_widget_trigger` stays `true` — this backend implements the queue.
     fn capabilities(&self) -> PlatformCapabilities {
         PlatformCapabilities {
             // The UIKit FFI can read `UIScreen.scale`; without it (a host preview build, or an
             // iOS build that did not enable the FFI) there is no measurement to promise.
             dpi_scaling: cfg!(all(apple_uikit, feature = "ios-uikit-ffi")),
-            // The state machine is always compiled; the host feeds it through
-            // `rw_ios_ime_marked_text`/`rw_ios_ime_commit` (B28.12).
-            ime: true,
+            ime: super::host_facts::ime_ready(),
             accessibility: false,
             native_menu: false,
             typed_widget_trigger: true,
@@ -873,9 +870,8 @@ mod tests {
     /// The flags are promises about methods. The backend overrides no
     /// `accessibility_bridge()`, and its menu tree is in-process, so neither flag may claim a
     /// bridge that does not exist. `dpi_scaling` follows the UIKit FFI gate because
-    /// `dpi_scale_factor()` reads `UIScreen.scale`; `ime` is now `true` because `ime_bridge()`
-    /// exists over the shared marked-text state machine (BLUE28 B28.12), fed by
-    /// `rw_ios_ime_marked_text`/`rw_ios_ime_commit`.
+    /// `dpi_scale_factor()` reads `UIScreen.scale`; the IME bridge remains available independently
+    /// of the host's runtime readiness declaration.
     #[test]
     fn ios_platform_reports_explicit_mobile_capabilities() {
         let platform = IosMobilePlatform::new();
@@ -888,11 +884,7 @@ mod tests {
             "`dpi_scaling` must track whether `dpi_scale_factor()` can read `UIScreen.scale`; \
              without the UIKit FFI there is no measurement to promise"
         );
-        assert!(
-            caps.ime,
-            "`ime_bridge()` is implemented over the shared state machine, and the host feeds it \
-             through `rw_ios_ime_marked_text`/`rw_ios_ime_commit`"
-        );
+        assert!(platform.ime_bridge().is_some());
         assert!(
             !caps.accessibility,
             "no `accessibility_bridge()` override exists, so the flag would promise `None`"

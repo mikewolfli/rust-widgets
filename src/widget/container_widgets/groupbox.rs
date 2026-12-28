@@ -265,6 +265,10 @@ impl GroupBox {
         // allocation.
         self.base.request_layout();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
     /// Returns alignment.
     pub fn alignment(&self) -> Alignment {
@@ -300,6 +304,10 @@ impl GroupBox {
             self.apply_content_enabled();
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_state_changed(id);
+        }
     }
     /// Returns whether group box is checked.
     pub fn is_checked(&self) -> bool {
@@ -337,6 +345,10 @@ impl GroupBox {
         self.apply_content_enabled();
         self.base.request_redraw();
         self.toggled.emit(checked);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_state_changed(id);
+        }
     }
     /// Toggles checked state.
     pub fn toggle(&mut self) {

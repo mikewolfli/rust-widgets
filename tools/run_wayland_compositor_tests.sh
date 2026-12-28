@@ -271,7 +271,5 @@ rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" "test result: ok. 1 passed; 0 failed
   platform::wayland::tests::native_session_stays_empty_without_compositor -- --exact --nocapture
 
 echo
-if [[ -z "${RW_WL_COPY:-}" ]]; then
-  echo "partial-skip: external clipboard probe was not run; use bash tools/run_wayland_clipboard_paste.sh"
-fi
+echo "partial-skip: external clipboard probe was not run; use bash tools/run_wayland_clipboard_paste.sh"
 echo "✅ Wayland live compositor binding and state-only negative control passed (pid $WESTON_PID)"

@@ -378,6 +378,8 @@ impl CheckBox {
         if self.auto_exclusive == exclusive {
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        let previous_state = self.state();
         let previous_key = self.exclusive_key();
         self.auto_exclusive = exclusive;
         if let Some(key) = previous_key {
@@ -388,6 +390,12 @@ impl CheckBox {
             self.claim_group_selection();
         }
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if previous_state != self.state() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     /// Returns current check state.
@@ -464,6 +472,10 @@ impl CheckBox {
             if previous_checked != current_checked {
                 self.toggled.emit(current_checked);
             }
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
         }
         self.base.request_redraw();
     }
@@ -510,6 +522,10 @@ impl CheckBox {
             self.text = text;
             self.text_revision = self.text_revision.wrapping_add(1);
             self.base.request_redraw();
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_name_changed(id);
+            }
         }
     }
     /// Enables or disables tristate behavior.
@@ -718,12 +734,20 @@ impl Widget for CheckBox {
     /// belongs to. Leaving the old registration behind would let a control in one container
     /// uncheck a control in another, which is the one thing the rule is meant to prevent.
     fn set_parent(&mut self, parent: Option<ObjectId>) {
+        #[cfg(not(alloc_frugal))]
+        let previous_state = self.state();
         let previous = self.exclusive_key();
         self.base.set_parent(parent);
         if let Some(key) = previous {
             button_group::unregister(&key, self.id());
         }
         self.sync_group_registration();
+        #[cfg(not(alloc_frugal))]
+        if previous_state != self.state() {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_state_changed(id);
+            }
+        }
     }
 
     fn set_enabled(&mut self, enabled: bool) {

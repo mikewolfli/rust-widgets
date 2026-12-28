@@ -7,12 +7,10 @@
 //! state, and (when the `linux-a11y`/zbus feature is active) probes the IBus
 //! daemon over DBus to detect availability.
 //!
-//! **Protocol status**: the full IBus *engine* protocol (CreateInputContext,
-//! ProcessKeyEvent round-trips, preedit streaming from the daemon) is not
-//! wired here; that requires the active engine context, which this bridge
-//! does not own. Commit/preedit operations are therefore modeled in-process
-//! and published through the [`ImeBridge`](crate::platform::ime::ImeBridge) state, which the compositor or
-//! host toolkit layer consumes.
+//! **Protocol status**: an optional IBus connection creates an input context and can issue
+//! `ProcessKeyEvent`, but the Linux platform does not route native key events through it and
+//! this bridge does not receive engine preedit or commit signals. A host may explicitly deliver
+//! commit and preedit operations through [`ImeBridge`](crate::platform::ime::ImeBridge).
 
 #![cfg(unix_desktop)]
 

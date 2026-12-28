@@ -118,19 +118,13 @@ impl Platform for HarmonyPlatform {
     ///
     /// # `accessibility` is now `true`, and why
     ///
-    /// This backend now implements `accessibility_bridge()`
-    /// ([`super::accessibility::HarmonyAccessibilityBridge`]), so the flag has a real
-    /// method behind it and the pair is consistent. The bridge is gated on `xcomponent`
-    /// like the XComponent bind it depends on, because the `ArkUI_AccessibilityProvider`
-    /// is only reachable through a bound `OH_NativeXComponent`.
+    /// The bridge is compiled with `xcomponent`, but the flag is true only on OpenHarmony
+    /// while an accessibility provider is attached to the bound component.
     ///
-    /// # `dpi_scaling` follows the device build; `ime` is a real bridge
+    /// # `dpi_scaling` follows the device build; `ime` follows host readiness
     ///
-    /// * `dpi_scaling` — no `dpi_scale_factor()` override exists. ArkUI reports the
-    ///   component's size in pixels, not a density, so this backend genuinely cannot answer.
-    /// * `ime` — `ime_bridge()` is implemented over the shared marked-text state machine, and the
-    ///   ArkTS host forwards composition/commit through `rw_harmony_ime_marked_text` /
-    ///   `rw_harmony_ime_commit` (B28.12).
+    /// * `dpi_scaling` — the device build reads density from the native display manager.
+    /// * `ime` — the host has declared its text-input and composition/commit callbacks connected.
     ///
     /// `typed_widget_trigger` is `true` and stays `true`: unlike the others it is implemented
     /// by this backend (`inject_widget_trigger_event`, `poll_widget_trigger_event`) over the
@@ -142,10 +136,17 @@ impl Platform for HarmonyPlatform {
             // the stand-in reports no displays, so the flag follows the build fact (the same
             // rule the pasteboard flag below uses).
             dpi_scaling: cfg!(target_env = "ohos"),
-            // ArkTS owns the soft keyboard and forwards composition/commit through
-            // `rw_harmony_ime_marked_text`/`rw_harmony_ime_commit` (B28.12).
-            ime: true,
-            accessibility: cfg!(all(feature = "xcomponent", not(alloc_frugal))),
+            ime: super::host_facts::ime_ready(),
+            accessibility: {
+                #[cfg(all(feature = "xcomponent", not(alloc_frugal), target_env = "ohos"))]
+                {
+                    super::accessibility::bridge().has_provider()
+                }
+                #[cfg(not(all(feature = "xcomponent", not(alloc_frugal), target_env = "ohos")))]
+                {
+                    false
+                }
+            },
             native_menu: false,
             typed_widget_trigger: true,
             // `OH_Pasteboard` over UDMF, linked from the SDK's `libpasteboard`/`libudmf`. The
@@ -168,8 +169,8 @@ impl Platform for HarmonyPlatform {
     /// The ArkTS host's marked-text/commit bridge (B28.12).
     ///
     /// The platform-independent state machine is shared with the iOS/macOS bridges; the ArkTS
-    /// host calls `rw_harmony_ime_marked_text` and `rw_harmony_ime_commit` from its input-method
-    /// callbacks. `focus_in`/`focus_out` come from the widget runtime.
+    /// host must call `rw_harmony_ime_marked_text` and `rw_harmony_ime_commit` from its
+    /// input-method callbacks. `focus_in`/`focus_out` come from the widget runtime.
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
         Some(super::host_facts::ime_bridge())
     }

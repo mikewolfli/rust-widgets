@@ -188,6 +188,10 @@ impl LCDNumber {
         if value_changed {
             self.value = clamped;
             self.value_changed.emit(clamped);
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
+            }
         }
         // A same-value display update is a no-op; this is written once per progress tick.
         if value_changed || overflow_changed {

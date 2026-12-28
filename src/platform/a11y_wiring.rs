@@ -6,23 +6,31 @@
 #[cfg(not(alloc_frugal))]
 use crate::event::focus::FocusManager;
 
+#[cfg(not(alloc_frugal))]
+pub(crate) fn snapshot_bridge(
+    platform: &dyn crate::platform::Platform,
+) -> Option<&dyn crate::platform::accessibility::AccessibilityBridge> {
+    #[cfg(all(unix_desktop, feature = "linux-a11y"))]
+    if platform.as_any().is::<crate::platform::linux::LinuxPlatform>() {
+        // Keep local snapshots current even while the public native capability is unavailable.
+        return Some(crate::platform::linux::platform_impl::linux_accessibility_bridge());
+    }
+    platform.accessibility_bridge()
+}
+
 /// Wire a `FocusManager` to the platform's `AccessibilityBridge` if available.
 ///
-/// When the platform has an accessibility bridge, this connects focus
-/// changes to `notify_focus_changed` so screen readers can track focus.
-/// This is a no-op when no bridge is available.
+/// When the platform has an accessibility bridge, this connects focus gains
+/// to `notify_focus_changed` so screen readers can track focus.
+/// On Linux, wiring remains installed while the native service is unavailable.
 #[cfg(not(alloc_frugal))]
 pub fn wire_focus_manager_to_a11y(fm: &mut FocusManager) {
     let platform = crate::platform::runtime::get_platform();
-    if let Some(bridge) = platform.accessibility_bridge() {
-        // `get_platform()` returns `&'static dyn Platform` (it is a `OnceLock`, and the test
-        // override is also `&'static`), so the bridge reference already has the `'static` lifetime
-        // the callback needs. Capturing it directly is sound and needs no `unsafe`; the previous
-        // version erased it to a `*const dyn AccessibilityBridge` and re-dereferenced it inside the
-        // closure, asserting a lifetime relationship the type system could not enforce.
-        let bridge: &'static dyn crate::platform::accessibility::AccessibilityBridge = bridge;
-        fm.set_a11y_callback(Box::new(move |id| {
-            bridge.notify_focus_changed(id);
+    if snapshot_bridge(platform).is_some() {
+        fm.set_a11y_focus_transition_callback(Box::new(move |_, new| {
+            if let (Some(id), Some(bridge)) = (new, platform.accessibility_bridge()) {
+                bridge.notify_focus_changed(id);
+            }
         }));
     }
 }

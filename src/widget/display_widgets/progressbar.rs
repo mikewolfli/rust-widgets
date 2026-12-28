@@ -190,6 +190,10 @@ impl ProgressBar {
         self.value = clamped;
         self.value_changed.emit(self.value);
         self.request_frame_repaint(None);
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_value_changed(id);
+        }
     }
     /// Resets progress bar to minimum value.
     pub fn reset(&mut self) {

@@ -76,11 +76,11 @@ backend running on an OS it was not compiled for reports `false`.
 |----|:-----------:|:---:|:-------------:|:-----------:|
 | Windows | ✅ | ✅ | ✅ | ❌ |
 | macOS | ❌ | ✅ | ✅ | ❌ |
-| Linux / BSD (GTK) | ✅ ¹ | ✅ | ✅ | ❌ |
-| Linux / BSD (Wayland) | ✅ | ❌ | ❌ | ❌ |
-| iOS / tvOS / visionOS | ✅ ³ | ❌ | ❌ | ❌ |
+| Linux / BSD (GTK) | ✅ ¹ | Runtime ⁷ | ✅ | ❌ |
+| Linux / BSD (Wayland) | ✅ | Runtime ⁶ | ❌ | ❌ |
+| iOS / tvOS / visionOS | ✅ ³ | Runtime ⁵ | ❌ | ❌ |
 | Android | ✅ ³ | ✅ ⁴ | ❌ | ❌ |
-| HarmonyOS | ✅ ³ | ❌ | ✅ ² | ❌ |
+| HarmonyOS | ✅ ³ | Runtime ⁵ | Runtime ² | ❌ |
 | WASM | ❌ | ❌ | ❌ | ❌ |
 | Portable | ❌ | ❌ | ❌ | ❌ |
 
@@ -97,8 +97,19 @@ UIKit platforms share one backend (`cfg(apple_uikit)`).
 (the operation winit's Android backend performs). Composition text still comes from the host
 Activity; this backend does not claim the `GameTextInput` protocol.
 
-² HarmonyOS reports `accessibility` only when the `xcomponent` feature is on — which is
-exactly when `accessibility_bridge()` is compiled in. Both the flag and the method are
+² HarmonyOS reports `accessibility` when a bound XComponent has an ArkUI provider. The bridge
+posts notifications but does not yet answer accessibility tree queries.
+
+⁵ iOS and Harmony start with IME unavailable. The host declares it ready only after its input
+component forwards marked text and commits, and clears readiness before detaching it. This
+declaration does not prove that native input has been exercised.
+
+⁶ Wayland reports IME available when a text-input-v3 object has been bound; a retained focus
+bridge alone does not establish protocol availability.
+
+⁷ GTK IME requires the unstripped GTK backend, its main thread, a display and a seat.
+An IBus connection alone does not establish native event delivery. This does not prove a user
+composition.
 
 Two further platform facts are **methods**, not capability flags, so they are not columns above:
 `Platform::system_theme()` (`Some(true)` = dark, `None` = the OS did not say) is implemented on
@@ -107,10 +118,6 @@ on iOS/tvOS/visionOS, macOS and Android, answers `Some(zero)` on Windows/GTK/Way
 desktop client area has no system-UI overlay) and `None` on HarmonyOS/Web. `text_scale()` reads
 Windows' `TextScaleFactor` and Android's `Configuration.fontScale`; the other backends keep the
 honest `1.0`.
-produced from the same `cfg`, so they cannot disagree: with the feature off, neither
-exists. Its `ime` is `false` on purpose — the XComponent bridge delivers keys and asks
-ArkUI for the on-screen keyboard, but that is direct key input, not an input-method
-*client*.
 
 This table is only as good as the last time someone checked it against `Platform::
 capabilities`. The values above were read from each backend's `platform_impl.rs`; when
@@ -145,16 +152,16 @@ discovering the absence from a call that returns nothing.
 | Windows | ✅ | ✅ | ✅ ⁴ |
 | macOS | ✅ | ✅ | ✅ ⁴ |
 | Linux / GTK | ✅ ¹ | ✅ | ✅ ¹ |
-| Linux / Wayland | ❌ | ❌ | ❌ |
+| Linux / Wayland | Runtime ⁵ | ✅ ⁵ | ❌ |
 | iOS | ✅ ² | ❌ | ❌ |
-| Android | ✅ ² | ❌ | ❌ |
+| Android | ✅ ² | ❌ | Runtime ⁶ |
 | HarmonyOS | ✅ ³ | ❌ | ❌ |
-| WASM | ❌ | ❌ | ❌ |
+| WASM | ❌ | Browser ⁷ | ❌ |
 | Portable | ❌ | ❌ | ❌ |
 
-¹ Linux is the one desktop where the answer has a *session* half: `gtk-native` links the interface
-(`GtkClipboard`) and a display must be there behind it, so the flag is `gtk-native` **and** a
-display clipboard being reachable right now. Without `gtk-native` — and on every state-only
+¹ Linux/GTK's clipboard answer has a *session* half: `gtk-native` links the interface
+(`GtkClipboard`) and a display with a seat must be there behind it, so the flag is `gtk-native`
+**and** a display clipboard being reachable on the GTK main thread. Without `gtk-native` — and on every state-only
 backend — `set_clipboard_text` writes an **in-process** record, which is useful inside the library
 but invisible to other applications, so the flag is `false` rather than a promise the host would
 act on wrongly.
@@ -166,6 +173,13 @@ the flag says so.
 
 ³ HarmonyOS links the SDK's `libpasteboard`/`libudmf` on an OpenHarmony target; a host build
 compiles the inert stand-in and reports `false`.
+
+⁵ Wayland reports clipboard support once a `wl_data_device` is bound. External opening hands the
+target to `xdg-open`; its flag does not guarantee an installed handler.
+
+⁶ Android's asynchronous picker depends on its JNI host readiness.
+
+⁷ Browser builds can request `window.open`; non-browser previews cannot.
 
 ⁴ Windows and macOS report the picker as a **build** fact: `GetOpenFileNameW` / `SHBrowseForFolderW`
 and `NSOpenPanel` / `NSSavePanel` are called from the backend, and every failure to *present* them
@@ -516,11 +530,10 @@ The `Platform` trait exposes `clipboard_backend()` which returns
 `Option<&dyn RichClipboardBackend>`. It answers `Some` where the backend reaches the *host*
 clipboard — macOS (`NSPasteboard`), Windows (`CF_UNICODETEXT`/`CF_HTML`), Linux/GTK (GDK),
 iOS (`UIPasteboard`), Android (`ClipboardManager`), HarmonyOS (`OH_Pasteboard` over UDMF) — and
-`None` where the only clipboard is the in-process record (Wayland, WASM, portable, and any build
-without the platform's own path compiled in). Each of those backends carries **text and HTML**;
-the remaining content kinds are refused rather than silently dropped, because a backend that
-answers `true` for a format it did not store is the fake-success shape the capability contract
-forbids.
+`None` on WASM, portable, and builds without the platform's own path. Wayland also returns a
+rich clipboard object before a host channel exists; consult `capabilities().clipboard` for the
+host-service state. Supported formats depend on the backend, so check the requested format rather
+than assuming all backends carry the same set.
 
 Two host facts worth knowing before you branch on it: on Linux/GTK a *display* must be reachable
 as well as the feature being on, and on the mobile backends the host handshake (iOS: UIKit FFI

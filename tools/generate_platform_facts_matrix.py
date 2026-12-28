@@ -75,8 +75,8 @@ def macro_methods(mode: str = "") -> set[str]:
     return methods
 
 
-def platform_impl(path: str) -> str:
-    text = lib_source_scan.strip_comments((ROOT / path).read_text(encoding="utf-8"))
+def platform_impl_text(source: str, path: str) -> str:
+    text = lib_source_scan.strip_comments(source)
     matches = list(re.finditer(
         r"^impl Platform for [A-Za-z_][A-Za-z_0-9]* \{\s*$"
         r"(.*?)^}",
@@ -86,6 +86,10 @@ def platform_impl(path: str) -> str:
     if len(matches) != 1:
         raise ValueError(f"{path}: expected exactly one Platform implementation, found {len(matches)}")
     return matches[0].group(1)
+
+
+def platform_impl(path: str) -> str:
+    return platform_impl_text((ROOT / path).read_text(encoding="utf-8"), path)
 
 
 def overridden(path: str) -> set[str]:

@@ -296,9 +296,7 @@ fn destroy_widget_reports_existence() {
 ///
 /// * `dpi_scaling` — always `false`: no `dpi_scale_factor()` override exists, and ArkUI
 ///   reports the component's size in pixels, not a density.
-/// * `ime` — always `true`: `ime_bridge()` is implemented over the shared marked-text state
-///   machine, and the ArkTS host feeds composition/commit through
-///   `rw_harmony_ime_marked_text`/`rw_harmony_ime_commit` (BLUE28 B28.12).
+/// * `ime` — follows the host's declaration that composition and commit callbacks are connected.
 /// * `accessibility` — **tracks the `xcomponent` feature**, because that is exactly when
 ///   `accessibility_bridge()` is implemented. Asserting `false` unconditionally would be
 ///   wrong in one of the two configurations, so the expectation is written as the same
@@ -320,7 +318,7 @@ fn capabilities_are_explicit_and_honest() {
         "`dpi_scaling` must track whether the display-manager binding is compiled in; on a host \
          build the stand-in reports no display, so the flag is false"
     );
-    assert!(caps.ime, "`ime_bridge()` is implemented over the shared state machine");
+    assert!(backend.ime_bridge().is_some());
     assert_eq!(
         caps.accessibility,
         cfg!(all(feature = "xcomponent", not(alloc_frugal))),
@@ -361,24 +359,14 @@ fn the_clipboard_flag_matches_its_backend() {
     );
 }
 
-/// The accessibility flag and its method must agree — the capability contract, locally.
-///
-/// `src/platform/tests.rs` states this relation for every backend the host can construct,
-/// but only in the one direction (`flag ⇒ method`). This asserts the pair for Harmony in
-/// **both** directions, because here the flag is not a constant: it is derived from the same
-/// `cfg` as the method, and a future edit that changed one and not the other would silently
-/// produce either an over-claim (a `true` promising `None`) or an under-claim that hides a
-/// working bridge.
 #[test]
 fn the_accessibility_flag_matches_its_bridge() {
     let backend = HarmonyPlatform::new();
     let claimed = backend.capabilities().accessibility;
     let answers = backend.accessibility_bridge().is_some();
-    assert_eq!(
-        claimed, answers,
-        "`accessibility: {claimed}` but `accessibility_bridge()` answers \
-         {answers}; the two are one statement about one fact and must not drift"
-    );
+    assert!(!claimed || answers, "a ready provider requires a bridge");
+    #[cfg(not(target_env = "ohos"))]
+    assert!(!claimed, "a preview host has no ArkUI accessibility provider");
     if answers {
         // A bridge that answers must be usable for the half that needs no provider.
         let bridge = backend.accessibility_bridge().expect("just asserted");

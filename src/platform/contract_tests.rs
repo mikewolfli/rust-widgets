@@ -296,39 +296,65 @@ fn stub_window_surface_lifecycle_releases_pending_work() {
     assert!(!platform.mount_surface(window, window, rect));
 }
 
-fn assert_ime_capability_matches_bridge(platform: &dyn Platform) {
+fn assert_ime_capability_has_bridge(platform: &dyn Platform) {
+    if platform.capabilities().ime {
+        assert!(platform.ime_bridge().is_some(), "IME capability claims a missing bridge");
+    }
+}
+
+fn assert_unsupported_path_picker(platform: &dyn Platform) {
+    use crate::platform::{PathFilter, PathPickerError, PathPurpose};
+
+    assert!(!platform.capabilities().file_dialog, "{}", platform.backend_name());
+    let filters = [PathFilter { description: "Text".into(), extensions: vec!["txt".into()] }];
+    for purpose in [PathPurpose::OpenFile, PathPurpose::SaveFile, PathPurpose::SelectDirectory] {
+        assert_eq!(
+            platform.choose_path_with_filters(purpose, "contract", &filters),
+            Err(PathPickerError::Unsupported),
+            "{}",
+            platform.backend_name()
+        );
+    }
+    for purpose in [PathPurpose::OpenFile, PathPurpose::SaveFile, PathPurpose::SelectDirectory] {
+        assert!(!platform.request_path(purpose, "contract"), "{}", platform.backend_name());
+    }
+    assert_eq!(platform.take_path_choice(), None, "{}", platform.backend_name());
+}
+
+fn assert_unsupported_external_handler(platform: &dyn Platform) {
+    assert!(!platform.capabilities().open_external, "{}", platform.backend_name());
+    assert!(!platform.has_external_handler(), "{}", platform.backend_name());
     assert_eq!(
-        platform.capabilities().ime,
-        platform.ime_bridge().is_some(),
-        "IME capability and bridge disagree"
+        platform.open_external("https://example.invalid"),
+        Err(crate::platform::OpenError::Unsupported),
+        "{}",
+        platform.backend_name()
     );
+}
+
+fn assert_unavailable_system_fonts(platform: &dyn Platform) {
+    assert!(!platform.capabilities().system_fonts, "{}", platform.backend_name());
+    assert!(platform.system_fonts().is_empty(), "{}", platform.backend_name());
 }
 
 #[test]
 fn stub_host_capabilities_do_not_claim_local_services_as_native() {
     use crate::core::PlatformFamily;
     use crate::platform::stub::StubPlatform;
-    use crate::platform::{OpenError, PathPickerError, PathPurpose};
 
     let host = StubPlatform::new("capability-stub", PlatformFamily::Embedded);
     let platform: &dyn Platform = &host;
     let caps = platform.capabilities();
-    assert_ime_capability_matches_bridge(platform);
+    assert_ime_capability_has_bridge(platform);
     assert!(!caps.accessibility);
     assert!(platform.accessibility_bridge().is_none());
     assert!(!caps.clipboard);
     assert!(platform.clipboard_backend().is_none());
     assert!(platform.set_clipboard_text("local clipboard"));
     assert_eq!(platform.get_clipboard_text(), "local clipboard");
-    assert!(!caps.open_external);
-    assert_eq!(platform.open_external("https://example.invalid"), Err(OpenError::Unsupported));
-    assert!(!caps.file_dialog);
-    assert_eq!(
-        platform.choose_path(PathPurpose::OpenFile, "contract"),
-        Err(PathPickerError::Unsupported)
-    );
-    assert!(!caps.system_fonts);
-    assert!(platform.system_fonts().is_empty());
+    assert_unsupported_external_handler(platform);
+    assert_unsupported_path_picker(platform);
+    assert_unavailable_system_fonts(platform);
     let window = platform.create_window("capability", 0, 0, 100, 100);
     assert_ne!(window, 0);
     assert!(!caps.native_menu);
@@ -350,7 +376,200 @@ fn stub_host_capabilities_do_not_claim_local_services_as_native() {
 }
 
 #[test]
-#[should_panic(expected = "IME capability and bridge disagree")]
+fn local_clipboards_do_not_advertise_host_services() {
+    fn assert_local(platform: &dyn Platform, has_rich_backend: bool) {
+        let name = platform.backend_name();
+        assert!(!platform.capabilities().clipboard, "{name}");
+        assert_eq!(platform.clipboard_backend().is_some(), has_rich_backend, "{name}");
+        for text in ["first", "组合 🦀", ""] {
+            assert!(platform.set_clipboard_text(text), "{name}");
+            assert_eq!(platform.get_clipboard_text(), text, "{name}");
+            assert_eq!(
+                platform.clipboard_text().as_deref(),
+                if text.is_empty() { None } else { Some(text) },
+                "{name}"
+            );
+            assert!(!platform.capabilities().clipboard, "{name}");
+        }
+    }
+
+    #[cfg(not(all(apple_uikit, feature = "ios-uikit-ffi")))]
+    assert_local(&crate::platform::ios::IosMobilePlatform::new(), false);
+    #[cfg(all(any(target_env = "ohos", feature = "harmony"), not(target_env = "ohos")))]
+    assert_local(&crate::platform::harmony::HarmonyPlatform::new(), false);
+    #[cfg(all(unix_desktop, not(feature = "gtk-native")))]
+    assert_local(&crate::platform::linux::LinuxPlatform::new(), false);
+    #[cfg(all(unix_desktop, feature = "wayland-native"))]
+    assert_local(&crate::platform::wayland::WaylandPlatform::new(), true);
+    #[cfg(all(feature = "wasm", not(wasm_browser)))]
+    assert_local(&crate::platform::wasm::WasmPlatform::default(), false);
+    #[cfg(all(
+        any(feature = "macos", feature = "cocoa-legacy"),
+        not(all(target_os = "macos", feature = "macos"))
+    ))]
+    assert_local(&crate::platform::macos_objc2::MacOSObjc2Platform::default(), false);
+}
+
+#[test]
+fn unavailable_host_services_report_absence() {
+    let ios = crate::platform::ios::IosMobilePlatform::new();
+    assert_unsupported_external_handler(&ios);
+    #[cfg(not(all(apple_uikit, feature = "ios-uikit-ffi")))]
+    assert_unavailable_system_fonts(&ios);
+
+    #[cfg(any(target_env = "ohos", feature = "harmony"))]
+    {
+        let harmony = crate::platform::harmony::HarmonyPlatform::new();
+        assert_unsupported_external_handler(&harmony);
+        assert_unavailable_system_fonts(&harmony);
+    }
+
+    #[cfg(feature = "wasm")]
+    {
+        let wasm = crate::platform::wasm::WasmPlatform::default();
+        #[cfg(not(wasm_browser))]
+        assert_unsupported_external_handler(&wasm);
+        assert_unavailable_system_fonts(&wasm);
+    }
+
+    #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
+    {
+        let objc2 = crate::platform::macos_objc2::MacOSObjc2Platform::default();
+        assert_unsupported_external_handler(&objc2);
+        #[cfg(not(all(target_os = "macos", feature = "macos")))]
+        assert_unavailable_system_fonts(&objc2);
+    }
+}
+
+#[cfg(unix_desktop)]
+#[test]
+fn external_handler_rejects_invalid_targets_before_spawning() {
+    fn assert_rejects(platform: &dyn Platform) {
+        assert!(platform.capabilities().open_external, "{}", platform.backend_name());
+        for target in ["", "-", "--help"] {
+            assert_eq!(
+                platform.open_external(target),
+                Err(crate::platform::OpenError::InvalidTarget),
+                "{}: {target:?}",
+                platform.backend_name()
+            );
+        }
+    }
+
+    assert_rejects(&crate::platform::linux::LinuxPlatform::new());
+    #[cfg(feature = "wayland-native")]
+    assert_rejects(&crate::platform::wayland::WaylandPlatform::new());
+}
+
+#[cfg(all(unix_desktop, not(target_env = "ohos")))]
+#[test]
+fn external_handler_handoff_and_missing_program_are_isolated() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    const CHILD: &str = "RW_PLATFORM_EXTERNAL_CONTRACT_CHILD";
+    const RECEIPT: &str = "RW_PLATFORM_EXTERNAL_CONTRACT_RECEIPT";
+    const TARGET: &str = "https://example.invalid/a path?value=1";
+
+    if let Some(mode) = std::env::var_os(CHILD) {
+        let platform = crate::platform::linux::LinuxPlatform::new();
+        #[cfg(feature = "wayland-native")]
+        let wayland = crate::platform::wayland::WaylandPlatform::new();
+        let platforms: &[&dyn Platform] = &[
+            &platform,
+            #[cfg(feature = "wayland-native")]
+            &wayland,
+        ];
+        for backend in platforms {
+            assert!(backend.capabilities().open_external);
+            if mode == "missing" {
+                assert!(!backend.has_external_handler());
+                assert_eq!(
+                    backend.open_external(TARGET),
+                    Err(crate::platform::OpenError::NoHandler)
+                );
+            } else {
+                assert_eq!(mode, "present");
+                assert!(backend.has_external_handler());
+                let receipt = std::env::var_os(RECEIPT).expect("receipt path");
+                let receipt = std::path::Path::new(&receipt);
+                assert_eq!(backend.open_external(TARGET), Ok(()));
+                let deadline = Instant::now() + Duration::from_secs(3);
+                loop {
+                    let received = match std::fs::read_to_string(receipt) {
+                        Ok(contents) => contents == TARGET,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                        Err(error) => panic!("read handler receipt: {error}"),
+                    };
+                    if received {
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "handler did not receive the exact target");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                std::fs::remove_file(receipt).expect("remove handler receipt");
+            }
+        }
+        return;
+    }
+
+    let temp = tempfile::tempdir().expect("isolated handler directory");
+    let present = temp.path().join("present");
+    let missing = temp.path().join("missing");
+    std::fs::create_dir(&present).expect("create handler directory");
+    std::fs::create_dir(&missing).expect("create empty directory");
+    let handler = present.join("xdg-open");
+    std::fs::write(
+        &handler,
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$RW_PLATFORM_EXTERNAL_CONTRACT_RECEIPT\"\n",
+    )
+    .expect("write isolated handler");
+    std::fs::set_permissions(&handler, std::fs::Permissions::from_mode(0o700))
+        .expect("make isolated handler executable");
+
+    for (mode, path) in [("present", present), ("missing", missing)] {
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "platform::contract_tests::external_handler_handoff_and_missing_program_are_isolated",
+                "--nocapture",
+            ])
+            .env(CHILD, mode)
+            .env(RECEIPT, temp.path().join("receipt"))
+            .env("PATH", path)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .output()
+            .expect("run isolated handler contract");
+        assert!(
+            output.status.success(),
+            "{mode} handler contract failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn unavailable_path_pickers_reject_synchronous_and_asynchronous_requests() {
+    assert_unsupported_path_picker(&crate::platform::ios::IosMobilePlatform::new());
+
+    #[cfg(all(unix_desktop, not(feature = "gtk-native")))]
+    assert_unsupported_path_picker(&crate::platform::linux::LinuxPlatform::new());
+    #[cfg(any(target_env = "ohos", feature = "harmony"))]
+    assert_unsupported_path_picker(&crate::platform::harmony::HarmonyPlatform::new());
+    #[cfg(all(unix_desktop, feature = "wayland-native"))]
+    assert_unsupported_path_picker(&crate::platform::wayland::WaylandPlatform::new());
+    #[cfg(feature = "wasm")]
+    assert_unsupported_path_picker(&crate::platform::wasm::WasmPlatform::default());
+    #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
+    assert_unsupported_path_picker(&crate::platform::macos_objc2::MacOSObjc2Platform::default());
+}
+
+#[test]
+#[should_panic(expected = "IME capability claims a missing bridge")]
 fn ime_contract_rejects_an_injected_false_claim() {
     use crate::core::{ObjectId, PlatformFamily};
     use crate::platform::stub::StubPlatform;
@@ -384,7 +603,7 @@ fn ime_contract_rejects_an_injected_false_claim() {
         }
     }
 
-    assert_ime_capability_matches_bridge(&FalseClaim(StubPlatform::new(
+    assert_ime_capability_has_bridge(&FalseClaim(StubPlatform::new(
         "false-claim",
         PlatformFamily::Embedded,
     )));

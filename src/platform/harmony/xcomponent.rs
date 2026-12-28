@@ -882,6 +882,13 @@ unsafe fn record_surface_size(component: *mut NativeXComponent, window: *mut cor
 #[cfg(target_env = "ohos")]
 extern "C" fn on_surface_created(component: *mut NativeXComponent, window: *mut core::ffi::c_void) {
     BOUND_COMPONENT.store(component as usize, Ordering::Release);
+    BOUND.store(true, Ordering::Release);
+    // SAFETY: ArkUI supplies the live component to this lifecycle callback.
+    if !unsafe {
+        super::accessibility::attach_for_component(super::accessibility::bridge(), component.cast())
+    } {
+        log::debug!("[harmony] xcomponent: no accessibility provider for the created surface");
+    }
     // SAFETY: forwarded from ArkUI's own call.
     unsafe { record_surface_size(component, window) };
     {
@@ -929,6 +936,7 @@ extern "C" fn on_surface_destroyed(
     // being refused forever; the compare-exchange keeps a late callback from an older
     // component from unbinding a newer one.
     if !component.is_null() {
+        super::accessibility::bridge().detach_component(component.cast());
         let _ = BOUND_COMPONENT.compare_exchange(
             component as usize,
             0,

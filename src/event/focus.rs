@@ -140,7 +140,7 @@ pub struct FocusManager {
     /// restores the order the widgets were registered in (see [`Self::reorder_by_strategy`]).
     registration_order: Vec<ObjectId>,
     /// Callback invoked when focus changes (used by AccessibilityBridge).
-    on_focus_changed: Option<Box<dyn Fn(ObjectId)>>,
+    on_focus_changed: Option<Box<dyn Fn(Option<ObjectId>, Option<ObjectId>)>>,
     /// Focus traversal strategy (BLUE11 R7.2).
     traversal_strategy: FocusTraversalStrategy,
     /// Widget positions for RowMajor/ColumnMajor traversal.
@@ -199,12 +199,7 @@ impl FocusManager {
         self.focused_widget = Some(widget_id);
         self.focus_changed.emit();
         if let Some(ref cb) = self.on_focus_changed {
-            // Notify the previously focused widget that it lost focus.
-            if let Some(old_id) = old {
-                (cb)(old_id);
-            }
-            // Notify the newly focused widget.
-            (cb)(widget_id);
+            (cb)(old, Some(widget_id));
         }
         true
     }
@@ -217,9 +212,7 @@ impl FocusManager {
         self.focused_widget = None;
         self.focus_changed.emit();
         if let Some(ref cb) = self.on_focus_changed {
-            if let Some(id) = old {
-                (cb)(id);
-            }
+            (cb)(old, None);
         }
         true
     }
@@ -290,7 +283,7 @@ impl FocusManager {
             self.focused_widget = None;
             self.focus_changed.emit();
             if let Some(ref cb) = self.on_focus_changed {
-                (cb)(id);
+                (cb)(Some(id), None);
             }
         }
     }
@@ -306,7 +299,7 @@ impl FocusManager {
                 self.focused_widget = None;
                 self.focus_changed.emit();
                 if let Some(ref cb) = self.on_focus_changed {
-                    (cb)(focused);
+                    (cb)(Some(focused), None);
                 }
             }
         }
@@ -511,6 +504,21 @@ impl FocusManager {
 
     /// Set the callback invoked when focus changes (used by AccessibilityBridge).
     pub fn set_a11y_callback(&mut self, cb: Box<dyn Fn(ObjectId)>) {
+        self.on_focus_changed = Some(Box::new(move |old, new| {
+            if let Some(id) = old {
+                cb(id);
+            }
+            if let Some(id) = new {
+                cb(id);
+            }
+        }));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    pub(crate) fn set_a11y_focus_transition_callback(
+        &mut self,
+        cb: Box<dyn Fn(Option<ObjectId>, Option<ObjectId>)>,
+    ) {
         self.on_focus_changed = Some(cb);
     }
 }
@@ -732,21 +740,27 @@ mod tests {
 
     #[test]
     fn test_a11y_callback_fires() {
-        use alloc::sync::Arc;
-        use core::sync::atomic::{AtomicU64, Ordering};
+        use alloc::rc::Rc;
+        use core::cell::RefCell;
 
         let mut fm = FocusManager::new();
-        let last_id = Arc::new(AtomicU64::new(0));
-        let cb_last = Arc::clone(&last_id);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let cb_calls = Rc::clone(&calls);
         fm.set_a11y_callback(Box::new(move |id| {
-            cb_last.store(id, Ordering::SeqCst);
+            cb_calls.borrow_mut().push(id);
         }));
 
-        fm.set_focus(42);
-        assert_eq!(last_id.load(Ordering::SeqCst), 42);
-
-        fm.set_focus(99);
-        assert_eq!(last_id.load(Ordering::SeqCst), 99);
+        assert!(fm.set_focus(42));
+        assert!(!fm.set_focus(42));
+        assert!(fm.set_focus(99));
+        assert!(fm.clear_focus());
+        assert!(!fm.clear_focus());
+        fm.register_focusable(7);
+        assert!(fm.set_focus(7));
+        fm.unregister_focusable(7);
+        assert!(fm.set_focus(8));
+        fm.set_focus_order(vec![]);
+        assert_eq!(&*calls.borrow(), &[42, 42, 99, 99, 7, 7, 8, 8]);
     }
 
     #[test]

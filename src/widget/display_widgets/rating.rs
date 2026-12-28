@@ -144,6 +144,10 @@ impl Rating {
                     crate::widget::a11y_submit::submit_state_changed(id);
                 }
             }
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
+            }
             self.base.request_redraw();
         }
     }
@@ -209,6 +213,10 @@ impl Rating {
             self.rating = max as f32;
             if whole_before != max {
                 self.rating_changed.emit(max);
+            }
+            #[cfg(not(alloc_frugal))]
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_value_changed(id);
             }
         }
         self.base.request_redraw();

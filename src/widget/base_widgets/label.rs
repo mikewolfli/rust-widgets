@@ -771,6 +771,10 @@ impl Label {
         self.text = text;
         self.rebuild_text_state();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+            crate::widget::a11y_submit::submit_name_changed(id);
+        }
     }
 
     /// Clears the label's contents.
@@ -779,6 +783,8 @@ impl Label {
     /// paints nothing. Caller-declared links are dropped with the text because their offsets index
     /// a string that is no longer there; rich-markup links disappear with the markup.
     pub fn clear(&mut self) {
+        #[cfg(not(alloc_frugal))]
+        let text_changed = !self.text.is_empty();
         self.explicit_links.clear();
         self.text.clear();
         #[cfg(feature = "image")]
@@ -789,6 +795,12 @@ impl Label {
         // already-empty string, which would leave the cleared links in the effective table.
         self.rebuild_text_state();
         self.base.request_redraw();
+        #[cfg(not(alloc_frugal))]
+        if text_changed {
+            if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                crate::widget::a11y_submit::submit_name_changed(id);
+            }
+        }
     }
 
     /// Sets the text to the decimal rendering of `num`.

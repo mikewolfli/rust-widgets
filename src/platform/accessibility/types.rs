@@ -343,7 +343,9 @@ impl A11yState {
             label: widget.accessible_name(),
             description: widget.accessible_description(),
             enabled: widget.is_enabled(),
+            focused: widget.base().focus_reason().is_some(),
             value: widget.accessible_value(),
+            children: widget.children().to_vec(),
             ..Default::default()
         };
         state.fill_checked_from_contract(widget.properties_dyn());
@@ -361,6 +363,9 @@ impl A11yState {
         let Some(properties) = properties else {
             return;
         };
+        if matches!(properties.get("checkable"), Ok(CapabilityValue::Bool(false))) {
+            return;
+        }
         // The tri-state spelling wins when present, because it is strictly more informative: a
         // `state`-carrying control also publishes `checked`, and `checked == true` cannot say "mixed".
         if let Ok(CapabilityValue::String(token)) = properties.get("state") {
@@ -368,20 +373,21 @@ impl A11yState {
                 "checked" => {
                     self.checked = Some(true);
                     self.mixed = false;
+                    return;
                 }
                 "partiallychecked" => {
                     self.checked = Some(true);
                     self.mixed = true;
+                    return;
                 }
                 "unchecked" => {
                     self.checked = Some(false);
                     self.mixed = false;
+                    return;
                 }
-                // An unrecognised token is not a state this type can express, so nothing is
-                // claimed — the same "must not invent a value" rule the rest of the struct follows.
+                // Other controls use `state` for interaction, not the check-state vocabulary.
                 _ => {}
             }
-            return;
         }
         if let Ok(CapabilityValue::Bool(checked)) = properties.get("checked") {
             self.checked = Some(checked);
@@ -786,7 +792,9 @@ impl From<WidgetKind> for AccessibleRole {
             | WidgetKind::Chart3D
             | WidgetKind::PlotFigure
             | WidgetKind::ParasitePlot => AccessibleRole::Image,
-            WidgetKind::SpinBox | WidgetKind::DoubleSpinBox => AccessibleRole::SpinButton,
+            WidgetKind::SpinBox | WidgetKind::DoubleSpinBox | WidgetKind::NumberPicker => {
+                AccessibleRole::SpinButton
+            }
             WidgetKind::TabWidget | WidgetKind::TabBar => AccessibleRole::TabGroup,
             WidgetKind::Table | WidgetKind::DataView => AccessibleRole::Table,
             WidgetKind::ToolBar => AccessibleRole::ToolBar,
@@ -952,7 +960,10 @@ impl From<WidgetKind> for A11yRole {
             | WidgetKind::Dial
             | WidgetKind::CupertinoSlider
             | WidgetKind::RangeSlider => A11yRole::Slider,
-            WidgetKind::SpinBox | WidgetKind::DoubleSpinBox | WidgetKind::Stepper => {
+            WidgetKind::SpinBox
+            | WidgetKind::DoubleSpinBox
+            | WidgetKind::Stepper
+            | WidgetKind::NumberPicker => {
                 A11yRole::SpinButton
             }
             WidgetKind::TabWidget | WidgetKind::TabBar | WidgetKind::TabView => A11yRole::Tab,

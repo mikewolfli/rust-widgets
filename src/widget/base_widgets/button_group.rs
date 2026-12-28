@@ -243,7 +243,7 @@ pub(crate) fn unregister(key: &GroupKey, id: ObjectId) {
 /// had no selection or `id` already held it. Callers use that distinction to decide whether a
 /// peer needs to be told, so a repeat selection does not walk the group.
 pub(crate) fn select(key: &GroupKey, id: ObjectId) -> Option<ObjectId> {
-    GROUPS
+    let previous = GROUPS
         .try_with(|groups| {
             let mut groups = groups.borrow_mut();
             let group = groups.entry(key.clone()).or_default();
@@ -254,7 +254,12 @@ pub(crate) fn select(key: &GroupKey, id: ObjectId) -> Option<ObjectId> {
             previous.filter(|previous| *previous != id)
         })
         .ok()
-        .flatten()
+        .flatten();
+    #[cfg(not(alloc_frugal))]
+    if let Some(registry_id) = previous.and_then(crate::widget::runtime::registry_id_of) {
+        crate::widget::a11y_submit::submit_state_changed(registry_id);
+    }
+    previous
 }
 
 /// Clears the group's selection, returning the member that held it.
@@ -356,9 +361,15 @@ pub(crate) fn notify_checked(ids: &[ObjectId], checked: bool) {
     use crate::widget::capability::properties_trait::widget_property_set;
     use crate::widget::capability::types::CapabilityValue;
     for id in ids {
-        let _ = crate::widget::runtime::with_widget_mut(*id, |widget| {
-            let _ = widget_property_set(widget, "checked", CapabilityValue::Bool(checked));
-        });
+        if let Some(registry_id) = crate::widget::runtime::registry_id_of(*id) {
+            let _ = crate::widget::runtime::with_widget_mut(registry_id, |widget| {
+                if let Err(error) =
+                    widget_property_set(widget, "checked", CapabilityValue::Bool(checked))
+                {
+                    log::warn!("Failed to update checked state for group member {id}: {error:?}");
+                }
+            });
+        }
     }
 }
 

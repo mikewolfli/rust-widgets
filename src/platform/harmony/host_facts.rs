@@ -122,10 +122,26 @@ pub extern "C" fn rw_harmony_set_lifecycle(state: i32) -> i32 {
 
 /// The one IME state machine the HarmonyOS backend exposes (BLUE28 B28.12).
 ///
-/// ArkTS owns the soft keyboard and the composition protocol; it forwards both through the C
-/// entry points below. The platform-independent `ime_macos` state machine is reused unchanged
-/// because its AppKit calls are gated on macOS.
+/// ArkTS owns the soft keyboard and the composition protocol; a connected host forwards both
+/// through the C entry points below. The platform-independent `ime_macos` state machine is reused
+/// unchanged because its AppKit calls are gated on macOS.
 static IME_BRIDGE: OnceLock<crate::platform::ime_macos::MacOsImeBridge> = OnceLock::new();
+static IME_READINESS: crate::platform::ime::HostImeReadiness =
+    crate::platform::ime::HostImeReadiness::new();
+
+pub(crate) fn ime_ready() -> bool {
+    IME_READINESS.is_ready()
+}
+
+/// Reports whether the ArkTS host has connected its text input and both IME callbacks.
+///
+/// Pass `1` after the input component forwards marked text and commits to the exports below,
+/// and `0` before it is detached or destroyed. Other values are rejected without changing
+/// readiness. This is a host declaration, not proof that the system input method has run.
+#[no_mangle]
+pub extern "C" fn rw_harmony_set_ime_ready(ready: i32) -> i32 {
+    i32::from(IME_READINESS.set(ready))
+}
 
 pub(crate) fn ime_bridge() -> &'static crate::platform::ime_macos::MacOsImeBridge {
     IME_BRIDGE.get_or_init(crate::platform::ime_macos::MacOsImeBridge::new)
@@ -214,4 +230,68 @@ pub extern "C" fn rw_harmony_set_safe_area(top: i32, bottom: i32, left: i32, rig
     SAFE_AREA_SET.store(true, Ordering::Relaxed);
     bump();
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::Platform;
+
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            rw_harmony_set_ime_ready(0);
+        }
+    }
+
+    #[test]
+    fn ime_capability_tracks_host_registration_and_teardown() {
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+        let _reset = Reset;
+        let platform = crate::platform::harmony::HarmonyPlatform::new();
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_harmony_set_ime_ready(0), 1);
+        assert!(!platform.capabilities().ime);
+        assert!(platform.ime_bridge().is_some());
+        assert_eq!(rw_harmony_set_ime_ready(1), 1);
+        assert!(platform.capabilities().ime);
+        let text = std::ffi::CString::new("ime").unwrap();
+        assert_eq!(rw_harmony_ime_marked_text(text.as_ptr(), 0), 1);
+        assert!(ime_bridge().has_marked_text());
+        let invalid = [0xffu8, 0];
+        assert_eq!(rw_harmony_ime_marked_text(invalid.as_ptr().cast(), 0), 0);
+        assert_eq!(rw_harmony_ime_commit(invalid.as_ptr().cast()), 0);
+        assert_eq!(rw_harmony_ime_marked_text(core::ptr::null(), 0), 0);
+        assert_eq!(rw_harmony_ime_commit(core::ptr::null()), 0);
+        assert!(ime_bridge().has_marked_text());
+        assert_eq!(rw_harmony_ime_commit(text.as_ptr()), 1);
+        assert!(!ime_bridge().has_marked_text());
+        assert_eq!(rw_harmony_set_ime_ready(2), 0);
+        assert!(platform.capabilities().ime);
+        assert_eq!(rw_harmony_set_ime_ready(0), 1);
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_harmony_set_ime_ready(-1), 0);
+        assert!(!platform.capabilities().ime);
+        assert_eq!(rw_harmony_set_ime_ready(1), 1);
+        assert!(platform.capabilities().ime);
+    }
+
+    #[cfg(all(
+        any(feature = "desktop", feature = "jni", feature = "mobile-api"),
+        not(alloc_frugal),
+        not(embedded_surface),
+        not(target_os = "android")
+    ))]
+    #[test]
+    fn ime_public_mask_tracks_host_readiness() {
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+        let _reset = Reset;
+        assert_eq!(crate::platform::backend_name(), "harmony-state-backend");
+        assert_eq!(rw_harmony_set_ime_ready(0), 1);
+        assert_eq!(crate::bindings::rw_platform_capabilities() & (1 << 1), 0);
+        assert_eq!(rw_harmony_set_ime_ready(1), 1);
+        assert_ne!(crate::bindings::rw_platform_capabilities() & (1 << 1), 0);
+        assert_eq!(rw_harmony_set_ime_ready(0), 1);
+        assert_eq!(crate::bindings::rw_platform_capabilities() & (1 << 1), 0);
+    }
 }

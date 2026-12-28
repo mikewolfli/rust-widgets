@@ -229,6 +229,27 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | `bash tools/run_harmony_testapp.sh` | Harmony `device`/模拟目标的 embedded 程序 | 需要 SDK、`cargo-ohos`、`hdc` 和已连接目标；该 ELF 是 embedded profile，不证明 ArkUI/XComponent 呈现 |
 | `bash tools/run_wayland_compositor_tests.sh` | Wayland 专属 compositor | 需要可执行的 Weston 及其依赖；脚本的获取模式可能安装或下载软件，执行前先核对环境与模式；仅已确认执行的 live 分支可计为 compositor 证据 |
 | `bash tools/run_wayland_clipboard_paste.sh` | Wayland compositor 与外部 clipboard | 需要 `cage`、`wl-copy` 和具有键盘的 seat；默认 X11 后端需可用显示，可用 `xvfb-run -a bash tools/run_wayland_clipboard_paste.sh` 隔离运行；纯 headless 无键盘时不满足前置条件。验证外部来源的首次粘贴，不替代全部 IME 或输入测试 |
+| Wayland 外部剪贴板定点测试 | Wayland compositor 与跨进程 clipboard | 在隔离 compositor 设置 `RW_WL_COPY`、`RW_WL_PASTE`，使用 `cargo test --lib --no-default-features --features wayland-native platform::wayland::tests:: -- --ignored --test-threads=1`；默认测试将其标为 ignored，不计作通过 |
+| GTK 显示/无显示定点测试 | GTK native 或 state | 分别在具备 seat 的隔离显示和无显示环境运行 `platform::linux::tests::gtk_native_backend_lifecycle` 或 `gtk_state_backend_without_display`，均需 `-- --exact --ignored`；无 seat 的隔离显示另运行 `gtk_clipboard_without_seat_reports_unavailable`；默认测试将其标为 ignored |
+| GTK DPI 定点测试 | GTK native 显示比例 | 在有认证的隔离显示中，分别设置 `GDK_SCALE=1 GDK_DPI_SCALE=1` 与 `GDK_SCALE=2 GDK_DPI_SCALE=1.5`，运行 `cargo test --lib --no-default-features --features desktop,gtk-native platform::linux::tests::gtk_dpi_scale_tracks_live_monitor -- --exact --ignored --nocapture`；要求监视器实际比例匹配整数设置，并核对测量值，不替代真实多显示器测试 |
+| GTK 窗口重绘定点测试 | GTK native drawing | 在隔离显示环境运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::tests::gtk_native_window_damage -- --exact --ignored`，单独验证窗口坐标，不要求剪贴板可用 |
+| GTK 文件选择器定点测试 | GTK native chooser | 在隔离显示环境运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::tests::gtk_native_path_picker_cancels -- --exact --ignored`；自动取消三种用途，不替代真实用户选择路径的测试 |
+| GTK 文件选择器选中路径测试 | GTK native chooser | 在有认证的隔离显示中设置 `RW_TEST_GTK_PICKER_DIR` 为本次专用空目录，运行 `cargo test --lib --no-default-features --features desktop,gtk-native platform::linux::tests::gtk_native_path_picker_returns_selected_paths -- --exact --ignored`；程序化选择打开文件、保存路径与目录并核对返回值，不替代人工交互 |
+| GTK IME 回调定点测试 | GTK native commit 接线 | 在有 seat 的隔离显示运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::canvas::tests::gtk_ime_commit_reaches_a_focused_text_widget -- --exact --ignored`；程序化发出 `commit` 信号，不替代真实输入法和组合文本测试 |
+| IBus 连接与输入能力定点测试 | 隔离 D-Bus 契约 | 使用 `dbus-run-session` 运行 `cargo test --lib --no-default-features --features embedded,linux-a11y platform::linux::platform_impl::tests::ibus_connection_alone_does_not_claim_host_input -- --exact --ignored`；模拟服务仅证明连接探测及宿主主动提交，不替代真实 IBus 引擎和组合输入 |
+| Linux 无障碍对象导出定点测试 | 隔离 D-Bus 对象 | 使用 `dbus-run-session` 运行 `cargo test --lib --no-default-features --features embedded,linux-a11y platform::accessibility::linux::tests::exported_node_ -- --ignored --test-threads=1`；验证对象查询、更新、路径冲突、注销，以及所测属性、状态和信号的 wire 签名，不替代屏幕阅读器实测 |
+| Linux 无障碍总线地址定点测试 | 隔离 D-Bus 地址 | 在私有 `dbus-run-session` 中分别设置 `AT_SPI_BUS_ADDRESS` 或既有 `AT_SPI_BUS`，并将会话总线地址设为不可用后运行相应的 `*_atspi_bus_address_exports_nodes_without_a_session_bus -- --exact --ignored`；再以无效地址运行 `invalid_explicit_atspi_bus_address_does_not_claim_export -- --exact --ignored`，不替代 registry 注册和屏幕阅读器实测 |
+| Linux 无障碍总线发现定点测试 | 两条隔离 D-Bus 总线 | 以私有会话总线上的 `org.a11y.Bus` 测试服务返回另一条私有总线地址，运行 `session_bus_discovers_and_uses_the_accessibility_bus -- --exact --ignored`；以不可达地址另运行 `invalid_discovered_bus_does_not_claim_a_registry -- --exact --ignored`；测试服务不代替真实桌面服务 |
+| Linux 无障碍真实 registry 定点测试 | 私有 D-Bus 与真实 registry | 在隔离的 `dbus-run-session` 中启动系统 `at-spi2-registryd`，设置 `AT_SPI_BUS_ADDRESS` 指向私有总线，运行 `platform::accessibility::linux::tests::real_registry_ -- --ignored --test-threads=1`；验证应用注册、树查询与销毁，不替代真实屏幕阅读器交互 |
+| Linux 无障碍客户端定点测试 | 私有 D-Bus、registry 与 pyatspi | 以 `tests/fixtures/private-dbus.conf` 启动私有 `dbus-run-session`，设置 `AT_SPI_BUS_ADDRESS`、`AT_SPI_BUS` 为私有总线地址，`RW_TEST_PRIVATE_ATSPI=1`，`RW_TEST_PYATSPI_PYTHON` 为可导入 pyatspi 的 Python；以 `--exact --ignored` 运行 `isolated_pyatspi_discovers_application_and_nodes`，核对真实客户端树、父节点、索引、应用和角色。客户端诊断不可忽略，测试不替代屏幕阅读器语音交互 |
+| Linux 无障碍缓存定点测试 | 私有 D-Bus 与测试自行启动的 registry | 同样配置私有总线和 `RW_TEST_PRIVATE_ATSPI=1`，以 `--exact --ignored` 运行 `isolated_cache_tracks_exported_node_lifecycle` 和 `isolated_cache_snapshot_stays_consistent_during_updates`，核对标准快照、并发更新及节点增删信号；再设置 `RW_TEST_PYATSPI_PYTHON` 并运行 `isolated_pyatspi_cache_tracks_dynamic_nodes`，显式启用客户端缓存，验证属性、重父、饱和和线程恢复。总线重启另运行总线重启测试；不替代真实屏幕阅读器交互 |
+| Linux 已挂载按钮名称更新定点测试 | 私有 D-Bus 与测试自行启动的 registry | 同样配置私有总线和 `RW_TEST_PRIVATE_ATSPI=1`，使用 `desktop,linux-a11y` 以 `--exact --ignored` 运行 `mounted_button_name_change_reaches_atspi`；核对控件文本变更后的实际名称属性与事件。其他基础控件及 tooltip 另运行 `widget::a11y_submit::tests::`；不代表所有控件均已覆盖 |
+| Linux 已挂载数值更新定点测试 | 私有 D-Bus 与测试自行启动的 registry | 同样配置私有总线和 `RW_TEST_PRIVATE_ATSPI=1`，使用 `desktop,linux-a11y` 以 `--exact --ignored` 分别运行 `mounted_progress_value_change_reaches_atspi`、`linked_numeric_value_changes_reach_atspi`，核对实际事件与桥快照；另运行 `widget::a11y_submit::tests::` 核对单向、双向、精度和延迟通知。事件不证明 AT-SPI `Value` 接口可查询或所有数值控件已覆盖 |
+| Linux 无障碍事件队列定点测试 | 隔离 D-Bus 与按用例自行启动的 registry | 在禁用自动启动的私有 `dbus-run-session` 中设置 `AT_SPI_BUS_ADDRESS`、`AT_SPI_BUS` 及 `RW_TEST_PRIVATE_ATSPI=1`，运行 `queued_ -- --ignored --test-threads=1` 和 `stopped_event_worker_is_restarted -- --exact --ignored`；另运行 `overflow_coalesces_by_generation_in_last_update_order -- --exact` 与 `recovery_snapshot_replays_values_for_exported_nodes -- --exact`。重启测试核对停机期间更新的值事件；饱和时仅保留同节点代数和事件类型的最新状态，不证明逐事件恰好一次投递 |
+| Linux 无障碍 registry 生命周期定点测试 | 私有 D-Bus 与测试自行启动的 registry | 在无现有 registry 的 `dbus-run-session` 中将 `AT_SPI_BUS`、`AT_SPI_BUS_ADDRESS` 指向该私有总线，设置 `RW_TEST_PRIVATE_ATSPI=1`；分别以 `--exact --ignored` 运行 `registry_restart_updates_capability_and_reregisters_application`、`registry_started_after_bridge_registers_existing_nodes` 和 `registry_started_after_widget_mount_exposes_the_mounted_widget`；测试只停止自行启动的 registry，不证明总线重连或屏幕阅读器交互。拒绝注册与退避另运行 `rejected_registry_registration_remains_unavailable_and_retries_with_backoff` |
+| Linux 无障碍总线重启定点测试 | 测试自行启动的私有 D-Bus 和 registry | 创建仅本次使用的空临时目录，将 `RW_TEST_PRIVATE_ATSPI_BUS_PATH` 设为其中尚不存在的 `bus` 路径，将 `AT_SPI_BUS`、`AT_SPI_BUS_ADDRESS`、`DBUS_SESSION_BUS_ADDRESS` 均设为该路径对应的 `unix:path=` 地址；分别以 `--exact --ignored` 运行 `bus_start_and_restart_reexport_existing_nodes` 和 `bus_restart_restores_mounted_platform_widgets`。测试只停止自行启动的进程，验证节点与事件恢复，不替代真实屏幕阅读器交互 |
+| Linux 无障碍延迟发现定点测试 | 禁止服务自动启动的两条私有 D-Bus | 两层 `dbus-run-session` 均使用 `tests/fixtures/private-dbus.conf`；外层地址传入 `RW_TEST_A11Y_BUS_ADDRESS`，内层设置 `RW_TEST_PRIVATE_ATSPI=1` 并清除 `AT_SPI_BUS` 与 `AT_SPI_BUS_ADDRESS`，运行 `late_bus_discovery_migrates_existing_nodes -- --exact --ignored`。验证无效发现地址不丢失旧节点、有效地址出现后迁移节点并清理旧对象，不替代真实桌面服务 |
+| Linux / Wayland 外部打开定点测试 | 隔离处理器交接 | 在相应 feature 下运行 `platform::contract_tests::external_handler_handoff_and_missing_program_are_isolated`；子进程只使用临时 `PATH` 中的测试处理器或空目录，不调用用户桌面应用 |
 | `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期探针与无窗口 bitmap 运算分别计证据 |
 | `bash tools/check_present_matrix.sh` | macOS 专属 `native` 呈现；其余按输出 | macOS 须有可呈现的 AppKit 会话；Android/Harmony 设备枚举仅是可用性探测，不是呈现测试；零 probe 运行不能记为通过 |
 | WASM target 的 `cargo check`、`tests/wasm_logic_suites_test.rs` 与浏览器测试 | 分别为 `cross`、Node 纯逻辑与浏览器 runtime | Node 入口为 `wasm-pack test --node --no-default-features --features wasm`，只测所列纯逻辑；交叉编译和 Node 均不能证明浏览器权限、事件或 Canvas；缺少实际运行入口/证据的格保持 `NOT-RUN` |
@@ -421,8 +442,28 @@ flowchart TD
 `clipboard=false` 指没有宿主剪贴板服务，不否定进程内剪贴板；测试应验证宿主能力未被
 冒报，同时保留并验证现有进程内读写语义，不把进程内往返记作宿主服务成功。
 
+Wayland 的 `ime=false` 表示没有可用的 text-input 协议，不要求移除保留焦点状态的
+IME 桥；应验证无协议时桥不报告活动连接，且焦点记录与清理仍可用。桥对象存在不等于
+宿主 IME 可用，也不作为正向运行证据。
+Wayland clipboard/IME 对底层已检测的连接错误撤销 capability；私有 socket
+回归覆盖读写错误和重新接入。registry 事件处理器的定点回归覆盖 seat、IME 和
+clipboard global 移除及重新绑定，但不证明真实 compositor 的事件序列或窗口
+断线重建。
+隔离嵌套 Cage 上已执行四项外部 clipboard 测试（首次粘贴、延迟发布、RTF 和
+选择替换）；该 compositor 未公告 text-input-v3，不能作为 Wayland IME 正向证据。
+
+Wayland 和 GTK 的多字节 preedit 光标已有控件事件定点测试；这不替代真实输入法
+测试。Wayland 当前仍需处理 text-input-v3 的 `done` 事件批处理、删除、离开时
+清理，以及隐藏光标状态；按 P3-05、P4-05 和 P5-06 继续验证，不能据此宣布
+IME 路径完整。
+
 **出口**：contract 测试与现有 `check_platform_facts_matrix.sh`、`check_platform_capability_matrix.sh`
 全绿；新增的门禁至少通过一次反向注入。
+
+`check_capability_flags_match_their_methods.sh` 同时核对显式声明、直接继承默认值
+和经 `default_capabilities_for` 结构体更新继承的声明；其反向测试包含缺少 typed
+trigger 方法的两种继承路径，并限制声明和方法均来自同一后端的 `Platform` 实现。
+该静态检查不证明方法体或目标设备的运行行为。
 
 ### P2 — target、profile、backend 选择和 feature 组合
 

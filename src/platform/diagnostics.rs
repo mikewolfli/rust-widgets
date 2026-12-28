@@ -26,7 +26,7 @@
 //! | 5 | `system_theme()` answers `Some(..)` |
 //! | 6 | `text_scale()` answers a usable multiplier |
 //! | 7 | `safe_area_insets()` answers `Some(..)` |
-//! | 8 | `ime_bridge()` is present |
+//! | 8 | IME is declared ready and `ime_bridge()` is present |
 //! | 9 | `accessibility_bridge()` is present |
 //! | 10 | the host picker is declared (`choose_path` / `file_dialog`) |
 //! | 11 | external opening is declared (`open_external`) |
@@ -217,6 +217,16 @@ fn entry(bit: usize, status: DiagnosticStatus, detail: &'static str) -> Diagnost
     DiagnosticEntry { bit: bit as u8, name: DIAGNOSTIC_NAMES[bit], status, detail }
 }
 
+fn ime_entry(ready: bool, bridge_present: bool) -> DiagnosticEntry {
+    match (ready, bridge_present) {
+        (true, true) => entry(8, DiagnosticStatus::Pass, "IME input delivery not exercised"),
+        (true, false) => {
+            entry(8, DiagnosticStatus::Fail, "IME declared ready but bridge is absent")
+        }
+        (false, _) => entry(8, DiagnosticStatus::Skip, "IME not declared ready"),
+    }
+}
+
 /// Runs every diagnostic fact against the active backend.
 ///
 /// This drives the real platform methods; it is not a capability-flag summary. The only side
@@ -344,10 +354,7 @@ pub fn run() -> PlatformDiagnostics {
     }
 
     // 8 — IME.
-    entries[8] = match platform.ime_bridge() {
-        Some(_) => entry(8, DiagnosticStatus::Pass, ""),
-        None => entry(8, DiagnosticStatus::Skip, "no IME bridge"),
-    };
+    entries[8] = ime_entry(capabilities.ime, platform.ime_bridge().is_some());
 
     // 9 — accessibility.
     entries[9] = match platform.accessibility_bridge() {
@@ -414,6 +421,16 @@ mod tests {
         let result = PlatformDiagnostics { backend: "test", entries };
         assert!(!result.is_pass());
         assert_eq!(result.failed(), 1);
+    }
+
+    #[test]
+    fn ime_diagnostic_distinguishes_readiness_from_bridge_presence() {
+        assert_eq!(ime_entry(false, false).status, DiagnosticStatus::Skip);
+        assert_eq!(ime_entry(false, true).status, DiagnosticStatus::Skip);
+        assert_eq!(ime_entry(true, false).status, DiagnosticStatus::Fail);
+        let ready = ime_entry(true, true);
+        assert_eq!(ready.status, DiagnosticStatus::Pass);
+        assert_eq!(ready.detail, "IME input delivery not exercised");
     }
 
     #[test]

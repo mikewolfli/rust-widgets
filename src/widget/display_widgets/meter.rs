@@ -202,6 +202,10 @@ impl Meter {
             self.value = clamped;
             if self.value() != whole_before {
                 self.base.changed.emit();
+                #[cfg(not(alloc_frugal))]
+                if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                    crate::widget::a11y_submit::submit_value_changed(id);
+                }
             }
             self.base.request_redraw();
         }
@@ -221,6 +225,10 @@ impl Meter {
             self.value = clamped;
             if self.value() != whole_before {
                 self.base.changed.emit();
+                #[cfg(not(alloc_frugal))]
+                if let Some(id) = crate::widget::runtime::registry_id_of(self.base.id()) {
+                    crate::widget::a11y_submit::submit_value_changed(id);
+                }
             }
         }
         self.base.request_redraw();

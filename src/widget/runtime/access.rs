@@ -203,6 +203,11 @@ pub fn with_widget_mut<R>(id: ObjectId, f: impl FnOnce(&mut dyn Widget) -> R) ->
             let mut map = map.borrow_mut();
             map.entry(id).or_insert(mounted);
         });
+        flush_pending_focus_change(id);
+        crate::widget::a11y_submit::flush_pending_changes(id);
+    } else {
+        discard_pending_focus_change(id);
+        crate::widget::a11y_submit::discard_pending_changes(id);
     }
     Some(result)
 }
@@ -240,6 +245,8 @@ impl InFlightGuard {
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
         if !self.finished {
+            discard_pending_focus_change(self.id);
+            crate::widget::a11y_submit::discard_pending_changes(self.id);
             let _ = DISPATCHING.try_with(|set| {
                 set.borrow_mut().remove(&self.id);
             });

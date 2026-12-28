@@ -273,7 +273,7 @@ pub extern "C" fn rw_backend_name() -> *const c_char {
 }
 
 #[no_mangle]
-/// The platform's supported-capability bitmask, negotiated at compile time.
+/// The platform's current supported-capability bitmask.
 ///
 /// Bit layout:
 /// - bit0: DPI scaling
@@ -287,6 +287,7 @@ pub extern "C" fn rw_backend_name() -> *const c_char {
 ///
 /// The last three are appended, so a host compiled against an earlier layout still reads bits 0-4
 /// exactly as before. See `PlatformCapabilities::clipboard` for what each one means.
+/// IME readiness can change at runtime; hosts must re-read the mask after binding or unbinding.
 ///
 /// This reflects the platform's *general* capabilities; use
 /// [`rw_platform_capability_contract`] for the contract of a specific runtime

@@ -214,9 +214,8 @@ fn published_os_capability_matrix_matches_the_trait_default() {
     use crate::core::PlatformFamily;
     use crate::platform::{default_capabilities_for, PlatformCapabilities};
 
-    // The published table, as (name, dpi, ime, a11y, native_menu).
-    // Transcribed from the cookbook's `chapters/platform-support.md` § "1.3 Platform services
-    // do vary by OS", which is the matrix a host reads before choosing a build.
+    // Representative rows, as (name, dpi, ime, a11y, native_menu). Runtime-dependent
+    // values cannot be checked against a single static table.
     //
     // `windows` and `macos` are `native_menu: false` and `macos` is additionally
     // `dpi_scaling: false`, because the column records an implementation rather than an
@@ -225,11 +224,9 @@ fn published_os_capability_matrix_matches_the_trait_default() {
     let documented: &[(&str, PlatformFamily, bool, bool, bool, bool)] = &[
         ("windows", PlatformFamily::Desktop, true, true, true, false),
         ("macos", PlatformFamily::Desktop, false, true, true, false),
+        // This is the Desktop trait default, not GTK's runtime-dependent IME result.
         ("linux-gtk", PlatformFamily::Desktop, true, true, true, false),
-        // Wayland answers `dpi_scale_factor()` from `GDK_SCALE`/`scale factor` (so `dpi_scaling`
-        // is honest) but overrides neither `ime_bridge()` nor `accessibility_bridge()`: there is no
-        // Wayland `text-input` binding and no Wayland a11y bridge in this crate, so both flags would
-        // promise a method that answers `None`.
+        // A newly constructed Wayland backend has no text-input protocol session.
         ("wayland", PlatformFamily::Desktop, true, false, false, false),
         ("ios", PlatformFamily::Mobile, true, false, false, false),
         ("android", PlatformFamily::Mobile, true, true, true, false),
@@ -291,8 +288,7 @@ fn published_os_capability_matrix_matches_the_trait_default() {
     }
 }
 
-/// Every backend that can be constructed on this host must report the capability row
-/// the README publishes for it.
+/// Constructible backends must match the test's feature- and host-dependent capability rows.
 ///
 /// # The defect this exists to catch
 ///
@@ -308,7 +304,7 @@ fn published_os_capability_matrix_matches_the_trait_default() {
 /// # How this one differs
 ///
 /// It builds each backend for real and calls `capabilities()` on the live object, then
-/// compares against the published row. Backends that are not compiled into this build —
+/// compares against the test row. This does not parse the cookbook. Backends not compiled into this build —
 /// another OS's backend, or one behind a disabled feature — are skipped by name and
 /// counted, so the test cannot pass by having checked nothing. On this macOS host the
 /// reachable set is macOS, iOS, portable and wasm; a Windows CI job reaches the Windows
@@ -317,6 +313,8 @@ fn published_os_capability_matrix_matches_the_trait_default() {
 fn documented_matrix_matches_real_backends() {
     use crate::core::PlatformFamily;
     use crate::platform::{Platform, PlatformCapabilities};
+
+    let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
 
     /// `(published_name, family, dpi, ime, a11y, native_menu)` — the per-backend row, keyed by
     /// the name the test's own `built` list uses.
@@ -343,8 +341,8 @@ fn documented_matrix_matches_real_backends() {
     /// any host the test runs on.)
     type Row = (&'static str, PlatformFamily, bool, bool, bool, bool, bool, bool, bool);
     // Linux's `clipboard` flag is computed the same way its `dpi_scaling` is. The GDK display
-    // clipboard needs **both** halves: `gtk-native` is the build half, but a build without an X11
-    // session has the interface and no display behind it, so `LinuxPlatform::capabilities()` asks
+    // clipboard needs **both** halves: `gtk-native` is the build half, but a build without a display
+    // or seat has the interface and no usable session, so `LinuxPlatform::capabilities()` asks
     // `gdk_clipboard::available()` (the same predicate the backend's own flag uses). Expecting
     // `cfg!(feature = "gtk-native")` here made the row a pure build fact and disagreed with the
     // backend on every headless run — which is exactly what this test caught on a Linux host
@@ -373,6 +371,29 @@ fn documented_matrix_matches_real_backends() {
             true
         }
     };
+    // GTK readiness is independent of the retained host-driven IBus bridge.
+    let expect_linux_ime = {
+        #[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
+        {
+            gtk::is_initialized_main_thread()
+                && gtk::gdk::Display::default().and_then(|display| display.default_seat()).is_some()
+        }
+        #[cfg(not(all(unix_desktop, feature = "gtk-native", widgets_unstripped)))]
+        {
+            false
+        }
+    };
+    let expect_linux_accessibility = {
+        #[cfg(unix_desktop)]
+        {
+            let backend = crate::platform::linux::LinuxPlatform::new();
+            backend.accessibility_bridge().is_some()
+        }
+        #[cfg(not(unix_desktop))]
+        {
+            false
+        }
+    };
     // objc2's `clipboard` flag is computed the same way Linux's is: the AppKit pasteboard is
     // wired only under `cfg!(all(target_os = "macos", feature = "macos"))`, so a build that
     // compiles the backend without that feature reports `false`. See its `capabilities()`.
@@ -395,10 +416,9 @@ fn documented_matrix_matches_real_backends() {
             "macos-objc2-preview",
             PlatformFamily::Desktop,
             expect_objc2_dpi,
-            // `NSTextInputClient` on the canvas view (B28.12) and the `NSAccessibility`
-            // bridge (B28.13) are AppKit-bound, so both follow the `macos` feature.
+            // Both native bridges require an AppKit-bound build.
             cfg!(all(target_os = "macos", feature = "macos")),
-            cfg!(feature = "macos"),
+            cfg!(all(target_os = "macos", feature = "macos")),
             false,
             expect_objc2_clipboard,
             false,
@@ -408,8 +428,8 @@ fn documented_matrix_matches_real_backends() {
             "linux-gtk",
             PlatformFamily::Desktop,
             expect_linux_dpi,
-            true,
-            true,
+            expect_linux_ime,
+            expect_linux_accessibility,
             false,
             expect_linux_clipboard,
             true,
@@ -419,22 +439,17 @@ fn documented_matrix_matches_real_backends() {
             // probe that settled it).
             cfg!(all(unix_desktop, feature = "gtk-native")),
         ),
-        // Wayland: `dpi_scaling` is true because `dpi_scale_factor()` really answers; `ime` and
-        // `accessibility` are false because neither bridge method is overridden. See its
-        // `capabilities()` doc for the grep evidence.
-        ("wayland", PlatformFamily::Desktop, true, false, false, false, false, false, false),
-        // iOS reports a real IME bridge over the shared marked-text state machine (B28.12);
-        // accessibility stays false because no UIAccessibility element is published. DPI is real
-        // when the UIKit FFI is compiled in (`UIScreen.scale`), and `expect_ios_dpi` follows that
-        // gate.
+        // A newly constructed Wayland backend has no compositor session yet.
+        ("wayland", PlatformFamily::Desktop, true, false, false, false, false, true, false),
+        // The iOS IME flag is a host readiness declaration, not bridge presence.
         (
             "ios-state-backend",
             PlatformFamily::Mobile,
             expect_ios_dpi,
-            true,
+            crate::platform::ios::host_facts::ime_ready(),
             false,
             false,
-            false,
+            cfg!(all(apple_uikit, feature = "ios-uikit-ffi")),
             false,
             false,
         ),
@@ -442,23 +457,41 @@ fn documented_matrix_matches_real_backends() {
         (
             "harmony-state-backend",
             PlatformFamily::Desktop,
-            true,
-            true,
-            true,
+            cfg!(target_env = "ohos"),
+            {
+                #[cfg(any(target_env = "ohos", feature = "harmony"))]
+                {
+                    crate::platform::harmony::host_facts::ime_ready()
+                }
+                #[cfg(not(any(target_env = "ohos", feature = "harmony")))]
+                {
+                    false
+                }
+            },
+            {
+                #[cfg(all(feature = "xcomponent", not(alloc_frugal), target_env = "ohos"))]
+                {
+                    crate::platform::harmony::accessibility::bridge().has_provider()
+                }
+                #[cfg(not(all(feature = "xcomponent", not(alloc_frugal), target_env = "ohos")))]
+                {
+                    false
+                }
+            },
             false,
-            false,
+            cfg!(target_env = "ohos"),
             false,
             false,
         ),
         (
             "wasm-state-backend",
             PlatformFamily::Embedded,
+            cfg!(wasm_browser),
             false,
             false,
             false,
             false,
-            false,
-            false,
+            cfg!(wasm_browser),
             false,
         ),
         ("portable", PlatformFamily::Embedded, false, false, false, false, false, false, false),
@@ -482,7 +515,7 @@ fn documented_matrix_matches_real_backends() {
         let mut built: Vec<(&'static str, Box<dyn Platform>)> = Vec::new();
         #[cfg(all(target_os = "macos", feature = "cocoa-legacy"))]
         built.push(("cocoa", Box::<crate::platform::macos::MacOSPlatform>::default()));
-        #[cfg(all(target_os = "macos", any(feature = "macos", feature = "cocoa-legacy")))]
+        #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
         built.push((
             "macos-objc2-preview",
             Box::<crate::platform::macos_objc2::MacOSObjc2Platform>::default(),
@@ -493,8 +526,12 @@ fn documented_matrix_matches_real_backends() {
         built.push(("linux-gtk", Box::new(crate::platform::linux::LinuxPlatform::new())));
         #[cfg(all(unix_desktop, feature = "wayland-native"))]
         built.push(("wayland", Box::new(crate::platform::wayland::WaylandPlatform::new())));
-        #[cfg(apple_uikit)]
         built.push(("ios-state-backend", Box::new(crate::platform::ios::IosMobilePlatform::new())));
+        #[cfg(any(target_env = "ohos", feature = "harmony"))]
+        built.push((
+            "harmony-state-backend",
+            Box::new(crate::platform::harmony::HarmonyPlatform::new()),
+        ));
         #[cfg(feature = "wasm")]
         built.push(("wasm-state-backend", Box::<crate::platform::wasm::WasmPlatform>::default()));
         // Built directly rather than via `portable::instance()`, which hands back a
@@ -530,11 +567,7 @@ fn documented_matrix_matches_real_backends() {
             // the only source for it until the matrix gains a column.
             system_fonts: actual.system_fonts,
         };
-        assert_eq!(
-            actual, expected,
-            "backend '{name}' does not match its published README capability row; \
-             the README is the contract a host reads before choosing a build"
-        );
+        assert_eq!(actual, expected, "backend '{name}' does not match its expected capability row");
         assert_eq!(
             backend.family(),
             row.1,

@@ -64,7 +64,7 @@ for development and testing.
 | Drag & drop | ✅ Implemented | injectable drop-event queue |
 | IME / accessibility **metadata** (per-widget flags and names) | ✅ Implemented | `BackendState` fields that round-trip a boolean and a string |
 | Accessibility **bridge** | ✅ Implemented (`feature = "xcomponent"`) | `HarmonyAccessibilityBridge` over the XComponent's `ArkUI_AccessibilityProvider`; see below |
-| IME **bridge** | ⛔ Not implemented, on purpose | `ime_bridge()` is not overridden, so `capabilities()` reports `ime: false`. The XComponent bridge *does* deliver keys with their modifier state and *does* ask ArkUI for the on-screen keyboard, but that is direct key input, not an input-method **client** — nothing here speaks a composition protocol, and a `true` would claim one |
+| IME **bridge** | 🔶 Library callbacks available; host wiring required | `ime_bridge()` keeps composition state; `ime` remains false until the host reports that its input component and both callbacks are connected. XComponent key handling alone is not composition input |
 | Typed widget-trigger events | ✅ Implemented | delegated to the shared `BackendState` queue |
 | Backend auto-selection on `ohos` target | ✅ Implemented | via `target_env`, see above |
 | **Widget surfaces** (`mount_surface` + repaint queue) | ✅ Implemented | records which widgets are displayed; the ArkTS side pulls frames, **and the bridge is told** so input can be routed |
@@ -187,22 +187,35 @@ successfully, reported success, and then dropped every event on the first line. 
 `HarmonyPlatform::capabilities()` declares the flags explicitly rather than
 inheriting desktop defaults:
 
-- `accessibility: cfg!(all(feature = "xcomponent", not(alloc_frugal)))` — `true`
-exactly when `accessibility_bridge()` is compiled in, which is exactly when the
-XComponent bridge is. Flag and method are produced from the **same** `cfg`, so they
-cannot drift; `the_accessibility_flag_matches_its_bridge` asserts the pair in both
-directions. The bridge posts real notifications through the component's
-`ArkUI_AccessibilityProvider` (`@since 13`).
+- `accessibility` — true on OpenHarmony when the `xcomponent` bridge has an attached
+  `ArkUI_AccessibilityProvider` (`@since 13`); false on preview hosts and after the
+  component is destroyed. The bridge object may exist without a provider. The provider
+  posts notifications but does not yet answer accessibility tree queries.
 - `dpi_scaling: cfg!(target_env = "ohos")` — `true` exactly when the
   `OH_NativeDisplayManager` binding is compiled in (an OpenHarmony target). The method behind
   it, `dpi_scale_factor()`, reads the primary display's `densityPixels`; on a host preview build
   the stand-in reports no display, so both the flag and the reading are honestly absent.
-- `ime: false` — **not** because OpenHarmony lacks an input method, but because this backend
-  implements no composition client. The flag names `ime_bridge()`, so a `true` would promise
-  `None`. ArkUI exposes display density, and that is now wired (`dpi_scaling` above); an
-  input-method client becomes honest when the bridge is implemented, not before. For `ime`, see
-  the note in the table above: the bridge's key handling is not a composition client, so this is
-  deliberate under-claiming, which is the direction a capability default must err.
+- `ime` — false until the ArkTS host has connected its text input to both
+  `rw_harmony_ime_marked_text` and `rw_harmony_ime_commit` and calls
+  `rw_harmony_set_ime_ready(1)`. Call `rw_harmony_set_ime_ready(0)` before detaching or
+  destroying that input. The setter returns `1` for these values and `0` for any other value
+  without changing the state. This declaration is process-wide; hosts must coordinate it if
+  they have multiple input components. It does not indicate current focus or prove an IME event
+  has been delivered. The bridge and existing callbacks remain callable while the flag is false.
+  Existing hosts that previously relied on an unconditional true bit must explicitly report
+  readiness after completing the wiring and re-read bit 1 of `rw_platform_capabilities()` when it
+  changes. The IME diagnostic checks the declaration and bridge presence, not native event
+  delivery. The embedded ELF test app is not an ArkUI host and cannot demonstrate that wiring.
+
+  The mobile host ABI is separate from the generated shared C header; a native bridge used by
+  the ArkTS host can declare the entry points as:
+
+  ```c
+  #include <stdint.h>
+  int32_t rw_harmony_set_ime_ready(int32_t ready);
+  int32_t rw_harmony_ime_marked_text(const char *text, int32_t cursor_utf16);
+  int32_t rw_harmony_ime_commit(const char *text);
+  ```
 - `native_menu: false` — the menu is an in-process tree served through an injectable
   queue, **not** an OS menu. This is asserted by `capabilities_are_explicit_and_honest`.
 - `typed_widget_trigger: true` — implemented by this backend
