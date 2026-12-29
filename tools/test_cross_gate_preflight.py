@@ -29,16 +29,27 @@ class CrossGatePreflightTests(unittest.TestCase):
         probe_pass = "macos_canvas_lifecycle_probe: PASS cycles=2000 reuse_cycles=200"
         cocoa_pass = f"macos_canvas_lifecycle_probe: backend=cocoa\n{probe_pass}"
         objc2_pass = f"macos_canvas_lifecycle_probe: backend=macos-objc2-preview\n{probe_pass}"
+        cocoa_accessibility = "macos_accessibility_probe: PASS backend=cocoa"
+        objc2_accessibility = "macos_accessibility_probe: PASS backend=macos-objc2-preview"
         cases = (
-            (test_pass, cocoa_pass, objc2_pass, 0, 3),
-            ("test result: ok. 0 passed; 0 failed; 0 ignored", cocoa_pass, objc2_pass, 1, 1),
-            ("test result: ok. 0 passed; 0 failed; 3 ignored", cocoa_pass, objc2_pass, 1, 1),
-            (test_pass, "probe produced no result", objc2_pass, 1, 2),
-            (test_pass, cocoa_pass, "probe produced no result", 1, 3),
-            (test_pass, cocoa_pass, cocoa_pass, 1, 3),
+            (test_pass, cocoa_pass, objc2_pass, cocoa_accessibility, objc2_accessibility, 0, 5),
+            ("test result: ok. 0 passed; 0 failed; 0 ignored", cocoa_pass, objc2_pass,
+             cocoa_accessibility, objc2_accessibility, 1, 1),
+            ("test result: ok. 0 passed; 0 failed; 3 ignored", cocoa_pass, objc2_pass,
+             cocoa_accessibility, objc2_accessibility, 1, 1),
+            (test_pass, "probe produced no result", objc2_pass,
+             cocoa_accessibility, objc2_accessibility, 1, 2),
+            (test_pass, cocoa_pass, "probe produced no result",
+             cocoa_accessibility, objc2_accessibility, 1, 3),
+            (test_pass, cocoa_pass, cocoa_pass, cocoa_accessibility, objc2_accessibility, 1, 3),
+            (test_pass, cocoa_pass, objc2_pass, "probe produced no result", objc2_accessibility, 1, 4),
+            (test_pass, cocoa_pass, objc2_pass, cocoa_accessibility, "probe produced no result", 1, 5),
+            (test_pass, cocoa_pass, objc2_pass, cocoa_accessibility + "-wrong", objc2_accessibility, 1, 4),
+            (test_pass, cocoa_pass, objc2_pass, cocoa_accessibility, objc2_accessibility + "-wrong", 1, 5),
         )
-        for bitmap, cocoa, objc2, expected, calls in cases:
-            with self.subTest(bitmap=bitmap, cocoa=cocoa, objc2=objc2):
+        for bitmap, cocoa, objc2, cocoa_a11y, objc2_a11y, expected, calls in cases:
+            with self.subTest(bitmap=bitmap, cocoa=cocoa, objc2=objc2, cocoa_a11y=cocoa_a11y,
+                              objc2_a11y=objc2_a11y):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     tools = root / "tools"
@@ -53,6 +64,8 @@ class CrossGatePreflightTests(unittest.TestCase):
                         '#!/bin/sh\nprintf "%s\\n" "$*" >> "$MOCK_CALLS"\n'
                         'case "$*" in\n'
                         '  test*) printf "%s\\n" "$MOCK_BITMAP" ;;\n'
+                        '  *desktop,macos*macos_accessibility_probe*) printf "%s\\n" "$MOCK_OBJC2_A11Y" ;;\n'
+                        '  *macos_accessibility_probe*) printf "%s\\n" "$MOCK_COCOA_A11Y" ;;\n'
                         '  *desktop,macos*) printf "%s\\n" "$MOCK_OBJC2" ;;\n'
                         '  *) printf "%s\\n" "$MOCK_COCOA" ;;\n'
                         'esac\n',
@@ -68,6 +81,8 @@ class CrossGatePreflightTests(unittest.TestCase):
                         MOCK_BITMAP=bitmap,
                         MOCK_COCOA=cocoa,
                         MOCK_OBJC2=objc2,
+                        MOCK_COCOA_A11Y=cocoa_a11y,
+                        MOCK_OBJC2_A11Y=objc2_a11y,
                     )
                     result = subprocess.run(
                         ["bash", str(tools / "check_macos_canvas_lifecycle.sh")],

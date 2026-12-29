@@ -81,17 +81,17 @@ fn cached_density_scale() -> f32 {
 /// lookup, a `ContentResolver` query, `Locale.getDefault`), while the style layer re-reads the
 /// revision on a 250 ms poll. They share the process-wide TTL wrapper so the invalidation rule is
 /// the same one every other backend uses, and so a host notification drops them immediately
-/// (P-02 / P-201).
-#[cfg(feature = "android-jni")]
+/// (P-02 / P-201). The allocation-frugal profile reads these facts directly.
+#[cfg(all(feature = "android-jni", not(alloc_frugal)))]
 static SYSTEM_THEME_CACHE: crate::platform::environment_cache::EnvironmentFactCache<Option<bool>> =
     crate::compat::OnceLock::new();
-#[cfg(feature = "android-jni")]
+#[cfg(all(feature = "android-jni", not(alloc_frugal)))]
 static HIGH_CONTRAST_CACHE: crate::platform::environment_cache::EnvironmentFactCache<Option<bool>> =
     crate::compat::OnceLock::new();
-#[cfg(feature = "android-jni")]
+#[cfg(all(feature = "android-jni", not(alloc_frugal)))]
 static REDUCE_MOTION_CACHE: crate::platform::environment_cache::EnvironmentFactCache<Option<bool>> =
     crate::compat::OnceLock::new();
-#[cfg(feature = "android-jni")]
+#[cfg(all(feature = "android-jni", not(alloc_frugal)))]
 static LOCALE_CACHE: crate::platform::environment_cache::EnvironmentFactCache<
     Option<&'static str>,
 > = crate::compat::OnceLock::new();
@@ -224,13 +224,18 @@ impl Platform for AndroidPlatform {
     /// until the host has handed it over. The reading is cached for
     /// `crate::platform::environment_cache::ENVIRONMENT_TTL` because the style layer re-reads the
     /// environment revision on a 250 ms poll and each read is a JNI round trip (P-02).
+    /// Allocation-frugal builds read the fact directly.
     fn system_theme(&self) -> Option<bool> {
-        #[cfg(feature = "android-jni")]
+        #[cfg(all(feature = "android-jni", not(alloc_frugal)))]
         {
             crate::platform::environment_cache::cached_environment_fact(
                 &SYSTEM_THEME_CACHE,
                 crate::platform::android_jni::system_theme,
             )
+        }
+        #[cfg(all(feature = "android-jni", alloc_frugal))]
+        {
+            crate::platform::android_jni::system_theme()
         }
         #[cfg(not(feature = "android-jni"))]
         {
@@ -240,15 +245,19 @@ impl Platform for AndroidPlatform {
 
     /// Whether Android's high-text-contrast setting is on.
     ///
-    /// Cached like [`Self::system_theme`]: the answer comes from an `AccessibilityManager` lookup
-    /// over JNI, not a local field.
+    /// Like [`Self::system_theme`], this is cached outside allocation-frugal builds. The answer
+    /// comes from an `AccessibilityManager` lookup over JNI, not a local field.
     fn high_contrast(&self) -> Option<bool> {
-        #[cfg(feature = "android-jni")]
+        #[cfg(all(feature = "android-jni", not(alloc_frugal)))]
         {
             crate::platform::environment_cache::cached_environment_fact(
                 &HIGH_CONTRAST_CACHE,
                 crate::platform::android_jni::high_contrast,
             )
+        }
+        #[cfg(all(feature = "android-jni", alloc_frugal))]
+        {
+            crate::platform::android_jni::high_contrast()
         }
         #[cfg(not(feature = "android-jni"))]
         {
@@ -258,14 +267,19 @@ impl Platform for AndroidPlatform {
 
     /// Whether the animator duration scale is zero.
     ///
-    /// Cached like [`Self::system_theme`]: reading it goes through the `ContentResolver` over JNI.
+    /// Like [`Self::system_theme`], this is cached outside allocation-frugal builds. Reading it
+    /// goes through the `ContentResolver` over JNI.
     fn reduce_motion(&self) -> Option<bool> {
-        #[cfg(feature = "android-jni")]
+        #[cfg(all(feature = "android-jni", not(alloc_frugal)))]
         {
             crate::platform::environment_cache::cached_environment_fact(
                 &REDUCE_MOTION_CACHE,
                 crate::platform::android_jni::reduce_motion,
             )
+        }
+        #[cfg(all(feature = "android-jni", alloc_frugal))]
+        {
+            crate::platform::android_jni::reduce_motion()
         }
         #[cfg(not(feature = "android-jni"))]
         {
@@ -275,14 +289,18 @@ impl Platform for AndroidPlatform {
 
     /// The default locale, from `Locale.getDefault()`.
     ///
-    /// The JNI call and the interning happen once per
+    /// Outside the allocation-frugal profile, the JNI call and the interning happen once per
     /// `crate::platform::environment_cache::ENVIRONMENT_TTL`, not once per environment poll.
     fn system_locale(&self) -> Option<&'static str> {
-        #[cfg(feature = "android-jni")]
+        #[cfg(all(feature = "android-jni", not(alloc_frugal)))]
         {
             crate::platform::environment_cache::cached_environment_fact(&LOCALE_CACHE, || {
                 crate::platform::locale::intern(crate::platform::android_jni::system_locale())
             })
+        }
+        #[cfg(all(feature = "android-jni", alloc_frugal))]
+        {
+            crate::platform::locale::intern(crate::platform::android_jni::system_locale())
         }
         #[cfg(not(feature = "android-jni"))]
         {

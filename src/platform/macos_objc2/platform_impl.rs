@@ -582,8 +582,9 @@ impl Platform for MacOSObjc2Platform {
     fn get_native_handle(&self, widget: u64) -> Option<usize> {
         #[cfg(all(target_os = "macos", feature = "macos"))]
         {
-            let host = resolve_host(widget);
-            super::native::native_handle(host)
+            super::native::surface_view_handle(widget)
+                .map(|view| view as usize)
+                .or_else(|| super::native::native_handle(resolve_host(widget)))
         }
         #[cfg(not(all(target_os = "macos", feature = "macos")))]
         {
@@ -597,8 +598,8 @@ impl Platform for MacOSObjc2Platform {
     fn raw_window_handle(&self, window_id: u64) -> Option<raw_window_handle::RawWindowHandle> {
         #[cfg(all(target_os = "macos", feature = "macos"))]
         {
-            let host = resolve_host(window_id);
-            let view = super::native::raw_view_handle(host)?;
+            let view = super::native::surface_view_handle(window_id)
+                .or_else(|| super::native::raw_view_handle(resolve_host(window_id)))?;
             let ns_view = core::ptr::NonNull::new(view)?;
             Some(raw_window_handle::RawWindowHandle::AppKit(
                 raw_window_handle::AppKitWindowHandle::new(ns_view),

@@ -21,14 +21,14 @@
 //
 // The probe now asserts what the architecture actually guarantees:
 //   1. `UIApplication.sharedApplication` exists (the host is live).
-//   2. `rw_create_window` returns a live handle, and the backend creates no
-//      native UIKit window of its own (the host owns the surface).
+//   2. `rw_create_window` returns a live handle and creates a painting window.
 //   3. `rw_create_*` returns live handles for the controls.
 //   4. Text round-trips through the C ABI.
 //   5. Geometry and visibility are reported back correctly.
 //   6. **No** `UIButton` / `UILabel` / `UITextField` exists in the hierarchy —
 //      this is the positive assertion of self-painting, and the one that would
 //      catch a regression back to native construction.
+//   7. A synthetic text-field delegate callback reaches the library's line edit.
 //
 // Exit protocol: the app posts `RESULT: PASS` or `RESULT: FAIL — <reasons>`
 // through the `rw_results` file in the app's Documents directory and also logs
@@ -140,6 +140,8 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
 @property(nonatomic) uint64_t rwWindow;
 /// The line-edit widget id that receives committed text in this probe.
 @property(nonatomic) uint64_t rwEdit;
+@property(nonatomic) NSUInteger textDelegateCalls;
+@property(nonatomic) BOOL textForwarded;
 @end
 
 @implementation RWAppDelegate
@@ -277,6 +279,26 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
     record(@"input_forwarding_installed", hostPress != nil && textInput.delegate == self,
            [NSString stringWithFormat:@"gesture=%p textField=%p", hostPress, textInput]);
 
+    // Exercise the host delegate with a synthetic UIKit callback.
+    rw_set_widget_text(edit, "");
+    NSString *inserted = @"\u4f60\U0001f642";
+    BOOL accepted = [textInput.delegate textField:textInput
+                    shouldChangeCharactersInRange:NSMakeRange(0, 0)
+                                replacementString:inserted];
+    const char *inputResult = rw_get_widget_text(edit);
+    BOOL inputForwarded = !accepted && self.textDelegateCalls == 1 && self.textForwarded &&
+                          inputResult != NULL && strcmp(inputResult, inserted.UTF8String) == 0;
+    record(@"host_text_delegate_forwarding", inputForwarded,
+           [NSString stringWithFormat:@"accepted=%d callbacks=%lu delivered=%d text_matches=%d",
+                                      accepted, (unsigned long)self.textDelegateCalls,
+                                      self.textForwarded, inputForwarded]);
+    if (inputResult) {
+        rw_free_string((char *)inputResult);
+    }
+    BOOL unknownRejected = !rw_dispatch_text_event(0, inserted.UTF8String);
+    record(@"unknown_text_target_rejected", unknownRejected,
+           [NSString stringWithFormat:@"rejected=%d", unknownRejected]);
+
     // 3b. The positive assertion of self-painting: the backend must NOT have
     //     installed native UIKit controls into the host hierarchy. This is what
     //     catches a regression back to the pre-BLUE15 native-control model.
@@ -328,23 +350,24 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
     //
     // # Why this is asserted on-device rather than in a unit test
     //
-    // `rw_platform_capabilities` is a **claim** about the host: bit 0 promises DPI scaling,
-    // bit 1 reports host IME readiness. A backend that sets one it cannot honour makes the host
-    // offer an affordance nothing answers — the "reported a capability it does not have"
-    // defect (principle #37). The claim can only be checked where the platform actually is,
-    // so the probe reads it here and cross-checks the flags that *can* be cross-checked:
-    // a positive DPI-scaling bit must be accompanied by a positive scale factor.
+    // `rw_platform_capabilities` reports platform capabilities; `rw_backend_name` names the
+    // control backend instead. Compare the platform scale against UIKit's primary screen.
     const char *backend = rw_backend_name();
     unsigned caps = rw_platform_capabilities();
     float scale = rw_platform_dpi_scale_factor();
     record(@"backend_identified", backend != NULL && backend[0] != '\0',
            [NSString stringWithFormat:@"rw_backend_name = %s",
                                       (backend && backend[0]) ? backend : "(empty)"]);
+    if (backend) {
+        rw_free_string((char *)backend);
+    }
 
     BOOL dpi_bit = (caps & (1u << 0)) != 0;
-    record(@"dpi_claim_matches_the_measurement", !dpi_bit || scale > 0.0f,
-           [NSString stringWithFormat:@"caps=0x%x dpi_scaling=%d scale=%.3f", caps, dpi_bit,
-                                      scale]);
+    CGFloat screenScale = UIScreen.mainScreen.scale;
+    record(@"dpi_claim_matches_the_measurement",
+           dpi_bit && screenScale > 0 && fabs((double)scale - screenScale) < 0.0001,
+           [NSString stringWithFormat:@"caps=0x%x dpi_scaling=%d scale=%.3f screen=%.3f", caps,
+                                      dpi_bit, scale, screenScale]);
 
     // This host forwards committed text but does not connect marked-text callbacks.
     BOOL ime_bit = (caps & (1u << 1)) != 0;
@@ -416,7 +439,8 @@ static BOOL writeResultFile(NSString *text, NSString **errorOut) {
     shouldChangeCharactersInRange:(NSRange)range
                 replacementString:(NSString *)string {
     if (string.length > 0) {
-        rw_dispatch_text_event(self.rwEdit, string.UTF8String);
+        self.textDelegateCalls += 1;
+        self.textForwarded = rw_dispatch_text_event(self.rwEdit, string.UTF8String);
     }
     // The library owns the text; the hidden field must not accumulate a second copy.
     return NO;

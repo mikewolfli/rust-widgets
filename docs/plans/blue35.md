@@ -226,6 +226,7 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | `src/platform/docs_paths_tests.rs` | 共享文档 API 与控件行为测试 | 需要 `full_widgets`；只覆盖文档路径及相应控件行为，不证明 native 平台服务 |
 | `bash tools/check_android_runtime.sh` | Android 专属 `simulator`/`device` | 需要 Android SDK、JDK、可用 AVD 或已连接设备；仅证明应用实际执行的 JNI probe |
 | `bash tools/check_apple_native.sh` | 静态 FFI 检查与 iOS `simulator` | 需要 macOS、Xcode 和可用 iOS Simulator；显式跳过 iOS 不证明模拟器运行，也不证明两个 macOS backend 的 native 测试 |
+| `bash tools/run_ios_clipboard_probe.sh` | iOS `simulator` 系统剪贴板 | 创建并删除本次专用模拟器；默认测 `mobile`，设置 `IOS_CLIPBOARD_PROFILE=mini` 测 mini。同应用验证 HTML、纯文本回退、自定义类型及拒绝路径，不替代跨应用粘贴、隐私授权或真机测试 |
 | `bash tools/run_harmony_testapp.sh` | Harmony `device`/模拟目标的 embedded 程序 | 需要 SDK、`cargo-ohos`、`hdc` 和已连接目标；该 ELF 是 embedded profile，不证明 ArkUI/XComponent 呈现 |
 | `bash tools/run_wayland_compositor_tests.sh` | Wayland 专属 compositor | 需要可执行的 Weston 及其依赖；脚本的获取模式可能安装或下载软件，执行前先核对环境与模式；仅已确认执行的 live 分支可计为 compositor 证据 |
 | `bash tools/run_wayland_clipboard_paste.sh` | Wayland compositor 与外部 clipboard | 需要 `cage`、`wl-copy` 和具有键盘的 seat；默认 X11 后端需可用显示，可用 `xvfb-run -a bash tools/run_wayland_clipboard_paste.sh` 隔离运行；纯 headless 无键盘时不满足前置条件。验证外部来源的首次粘贴，不替代全部 IME 或输入测试 |
@@ -250,7 +251,7 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | Linux 无障碍总线重启定点测试 | 测试自行启动的私有 D-Bus 和 registry | 创建仅本次使用的空临时目录，将 `RW_TEST_PRIVATE_ATSPI_BUS_PATH` 设为其中尚不存在的 `bus` 路径，将 `AT_SPI_BUS`、`AT_SPI_BUS_ADDRESS`、`DBUS_SESSION_BUS_ADDRESS` 均设为该路径对应的 `unix:path=` 地址；分别以 `--exact --ignored` 运行 `bus_start_and_restart_reexport_existing_nodes` 和 `bus_restart_restores_mounted_platform_widgets`。测试只停止自行启动的进程，验证节点与事件恢复，不替代真实屏幕阅读器交互 |
 | Linux 无障碍延迟发现定点测试 | 禁止服务自动启动的两条私有 D-Bus | 两层 `dbus-run-session` 均使用 `tests/fixtures/private-dbus.conf`；外层地址传入 `RW_TEST_A11Y_BUS_ADDRESS`，内层设置 `RW_TEST_PRIVATE_ATSPI=1` 并清除 `AT_SPI_BUS` 与 `AT_SPI_BUS_ADDRESS`，运行 `late_bus_discovery_migrates_existing_nodes -- --exact --ignored`。验证无效发现地址不丢失旧节点、有效地址出现后迁移节点并清理旧对象，不替代真实桌面服务 |
 | Linux / Wayland 外部打开定点测试 | 隔离处理器交接 | 在相应 feature 下运行 `platform::contract_tests::external_handler_handoff_and_missing_program_are_isolated`；子进程只使用临时 `PATH` 中的测试处理器或空目录，不调用用户桌面应用 |
-| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期探针与无窗口 bitmap 运算分别计证据 |
+| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期、挂载画布无障碍属性探针与无窗口 bitmap 运算分别计证据，不代替 VoiceOver 测试 |
 | `bash tools/check_present_matrix.sh` | macOS 专属 `native` 呈现；其余按输出 | macOS 须有可呈现的 AppKit 会话；Android/Harmony 设备枚举仅是可用性探测，不是呈现测试；零 probe 运行不能记为通过 |
 | WASM target 的 `cargo check`、`tests/wasm_logic_suites_test.rs` 与浏览器测试 | 分别为 `cross`、Node 纯逻辑与浏览器 runtime | Node 入口为 `wasm-pack test --node --no-default-features --features wasm`，只测所列纯逻辑；交叉编译和 Node 均不能证明浏览器权限、事件或 Canvas；缺少实际运行入口/证据的格保持 `NOT-RUN` |
 
@@ -445,17 +446,15 @@ flowchart TD
 Wayland 的 `ime=false` 表示没有可用的 text-input 协议，不要求移除保留焦点状态的
 IME 桥；应验证无协议时桥不报告活动连接，且焦点记录与清理仍可用。桥对象存在不等于
 宿主 IME 可用，也不作为正向运行证据。
-Wayland clipboard/IME 对底层已检测的连接错误撤销 capability；私有 socket
-回归覆盖读写错误和重新接入。registry 事件处理器的定点回归覆盖 seat、IME 和
-clipboard global 移除及重新绑定，但不证明真实 compositor 的事件序列或窗口
-断线重建。
-隔离嵌套 Cage 上已执行四项外部 clipboard 测试（首次粘贴、延迟发布、RTF 和
-选择替换）；该 compositor 未公告 text-input-v3，不能作为 Wayland IME 正向证据。
+验证 Wayland clipboard/IME 在检测到底层连接错误时撤销 capability；使用私有 socket
+覆盖读写错误和重新接入，并验证 registry 的 seat、IME 和 clipboard global
+移除及重新绑定。定点测试不代替真实 compositor 的事件序列或窗口断线重建验证。
+外部 clipboard 测试应覆盖首次粘贴、延迟发布、RTF 和选择替换；只有公告并实际
+执行 text-input-v3 的 compositor 才能提供该协议的 IME 正向证据。
 
-Wayland 和 GTK 的多字节 preedit 光标已有控件事件定点测试；这不替代真实输入法
-测试。Wayland 当前仍需处理 text-input-v3 的 `done` 事件批处理、删除、离开时
-清理，以及隐藏光标状态；按 P3-05、P4-05 和 P5-06 继续验证，不能据此宣布
-IME 路径完整。
+验证 Wayland 和 GTK 的多字节 preedit 光标对应控件事件，并另外运行真实输入法测试。
+按 P3-05、P4-05 和 P5-06 验证 Wayland text-input-v3 的 `done` 事件批处理、
+删除、离开时清理及隐藏光标状态，不以单项测试代替完整 IME 路径验证。
 
 **出口**：contract 测试与现有 `check_platform_facts_matrix.sh`、`check_platform_capability_matrix.sh`
 全绿；新增的门禁至少通过一次反向注入。

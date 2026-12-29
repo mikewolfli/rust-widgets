@@ -684,6 +684,11 @@ pub(crate) fn raw_view_handle(window_id: u64) -> Option<*mut core::ffi::c_void> 
     Some(objc2::rc::Retained::as_ptr(&view) as *mut core::ffi::c_void)
 }
 
+pub(crate) fn surface_view_handle(id: u64) -> Option<*mut core::ffi::c_void> {
+    let _mtm = MainThreadMarker::new()?;
+    surface_view(id).map(|view| view.cast())
+}
+
 /// The safe-area insets of a window (or of a view this backend owns), in logical pixels.
 ///
 /// `NSView.safeAreaInsets` exists on macOS 11+; older systems answer `None` rather than zero, which
@@ -2618,6 +2623,7 @@ pub(crate) fn unmount_surface_native(id: u64) -> bool {
         log::error!("[macos-objc2] unmount_surface: id={id} is not mounted");
         return false;
     };
+    crate::platform::accessibility::macos_objc2::bridge().unregister_handle(id);
     // SAFETY: the side-table entry was removed just above, so the view has no
     // other owner in this module and detaching it from its superview is the
     // correct teardown.

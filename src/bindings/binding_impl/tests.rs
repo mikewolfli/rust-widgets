@@ -5,7 +5,9 @@
 
 use alloc::boxed::Box;
 use alloc::ffi::CString;
-use core::ffi::{c_char, c_int, c_uint, CStr};
+#[cfg(full_widgets)]
+use core::ffi::c_int;
+use core::ffi::{c_char, c_uint, CStr};
 
 use super::*;
 
@@ -28,6 +30,7 @@ use super::*;
 /// the items itself. Writing through one entry point and reading through another is what
 /// pins that the two agree — which is exactly the property that was broken, and the one a
 /// split between storage locations breaks again the moment either side moves.
+#[cfg(full_widgets)]
 #[test]
 fn combo_box_items_round_trip_through_the_c_abi() {
     crate::init();
@@ -59,6 +62,7 @@ fn combo_box_items_round_trip_through_the_c_abi() {
 }
 
 /// The list box is the same contract through its own entry points.
+#[cfg(full_widgets)]
 #[test]
 fn list_box_items_round_trip_through_the_c_abi() {
     crate::init();
@@ -263,6 +267,7 @@ fn a_released_byte_buffer_is_reclaimed_by_rw_free_bytes() {
 ///
 /// Strings are freed before the assertion so the test also proves the encoder
 /// hands back an owned pointer the caller is expected to release.
+#[cfg(not(stripped_widgets))]
 #[test]
 fn capability_values_round_trip_through_the_abi() {
     use crate::widget::capability::CapabilityValue;
@@ -342,6 +347,7 @@ fn capability_values_round_trip_through_the_abi() {
 /// payload, but hands back **no** pointer, so there is nothing to leak. `kind` and
 /// `num` must be identical to the allocating path — suppressing the text must not
 /// suppress the discriminator.
+#[cfg(not(stripped_widgets))]
 #[test]
 fn encoding_without_a_string_output_allocates_nothing() {
     use crate::widget::capability::CapabilityValue;
@@ -392,6 +398,7 @@ fn encoding_without_a_string_output_allocates_nothing() {
 /// This drives the real entry point rather than the encoder alone, so the branch
 /// that decides `want_text` is under test: a caller reading a string property with
 /// `out_str == null` gets `RW_VALUE_STRING` back and an untouched null pointer.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_get_property_with_null_string_output_reports_the_kind() {
     use std::ffi::CString;
@@ -463,11 +470,13 @@ fn c_abi_get_property_with_null_string_output_reports_the_kind() {
 fn render_surface_frame_without_a_pixel_output_does_not_leak() {
     use crate::core::Rect;
 
-    #[cfg(feature = "code-editor")]
+    #[cfg(all(feature = "code-editor", full_widgets))]
     let mut editor =
         crate::widget::special_widgets::code_editor::CodeEditor::new(Rect::new(0, 0, 64, 48));
-    #[cfg(not(feature = "code-editor"))]
+    #[cfg(all(not(all(feature = "code-editor", full_widgets)), widgets_unstripped))]
     let mut editor = crate::widget::input_widgets::TextEdit::new(Rect::new(0, 0, 64, 48));
+    #[cfg(stripped_widgets)]
+    let mut editor = crate::widget::input_widgets::LineEdit::new(Rect::new(0, 0, 64, 48));
     editor.set_text("fn main() {}");
     let id = crate::widget::runtime::register(Box::new(editor)).expect("the registry");
 
@@ -523,6 +532,7 @@ fn render_surface_frame_without_a_pixel_output_does_not_leak() {
 ///
 /// The decoder parses these from the string the caller passed, so the failure mode
 /// to guard is a bad string silently becoming black or an empty rectangle.
+#[cfg(not(stripped_widgets))]
 #[test]
 fn malformed_color_and_rect_are_refused() {
     for bad in ["not-a-color", "#12", "rgb(1,2)", ""] {
@@ -548,6 +558,7 @@ fn malformed_color_and_rect_are_refused() {
 /// This is the contract C/Java callers depend on, so it asserts the return
 /// conventions (0 on failure, non-zero handles) and that `rw_free_string`
 /// releases what `rw_get_widget_text` allocated.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_widget_lifecycle_roundtrip() {
     use std::ffi::{CStr, CString};
@@ -610,6 +621,14 @@ fn c_abi_unknown_widget_text_is_empty_not_null() {
     }
 }
 
+#[cfg(not(full_widgets))]
+#[test]
+fn unavailable_factory_reports_window_and_kind_enumeration_unavailable() {
+    let title = CString::new("stripped-window").unwrap();
+    assert_eq!(rw_create_window(title.as_ptr(), 0, 0, 320, 240), 0);
+    assert_eq!(rw_widget_kind_names(core::ptr::null_mut(), 0), 0);
+}
+
 // -----------------------------------------------------------------------
 // Generic (name-based) creation and property access
 // -----------------------------------------------------------------------
@@ -622,6 +641,7 @@ fn c_abi_unknown_widget_text_is_empty_not_null() {
 /// A buffer that was filled but not NUL-terminated, or a required size that
 /// disagreed with what was written, would still "succeed" if the test only
 /// checked a non-zero return. Parsing the result is what proves both.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_widget_kind_names_enumerates_the_registry() {
     use std::ffi::CStr;
@@ -650,6 +670,7 @@ fn c_abi_widget_kind_names_enumerates_the_registry() {
 /// `rw_widget_kind_names` takes no raw pointers it dereferences when `out` is
 /// null, so this needs no `unsafe` block — and saying so is what keeps the
 /// `unsafe` blocks elsewhere meaningful.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_name_enumeration_size_query_is_side_effect_free() {
     let first = rw_widget_kind_names(core::ptr::null_mut(), 0);
@@ -660,6 +681,7 @@ fn c_abi_name_enumeration_size_query_is_side_effect_free() {
 
 /// `rw_create_widget_of_kind` must reach controls the typed `create_*`
 /// functions have no method for, and must reject an unknown name.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_create_widget_of_kind_reaches_registered_controls() {
     use std::ffi::CString;
@@ -723,6 +745,7 @@ fn c_abi_create_widget_of_kind_reaches_registered_controls() {
 ///
 /// This is the whole point of the generic property layer: without it the
 /// `tooltip` and `value` names were unreachable from C at all.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_set_and_get_widget_property_round_trip() {
     use std::ffi::{CStr, CString};
@@ -810,6 +833,7 @@ fn c_abi_set_and_get_widget_property_round_trip() {
 ///
 /// The assertions are on the count the control itself reports, so a stub that
 /// returned a plausible number without storing anything would fail.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_widget_list_entry_points_change_the_real_collection() {
     use std::ffi::CString;
@@ -868,6 +892,7 @@ fn c_abi_widget_list_entry_points_change_the_real_collection() {
 /// never being able to read what it had added — the collection's *contents* were
 /// write-only across the whole declarative surface. Only a read-back assertion
 /// catches that, because every other entry point keeps working.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_widget_list_items_can_be_read_back() {
     use std::ffi::{CStr, CString};
@@ -930,6 +955,7 @@ fn c_abi_widget_list_items_can_be_read_back() {
 
 /// The scroll entry points must move a control's real scroll offset, which is
 /// read back from the control rather than from a return value.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_scroll_entry_points_move_the_real_offset() {
     use std::ffi::CString;
@@ -998,6 +1024,7 @@ fn c_abi_scroll_entry_points_move_the_real_offset() {
 ///
 /// Asserted against the widget's `WidgetStyle` rather than against the return
 /// value, so a stub that reported success without writing would fail.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_set_style_reaches_the_widget_style_record() {
     use std::ffi::CString;
@@ -1078,6 +1105,7 @@ fn c_abi_set_style_reaches_the_widget_style_record() {
 ///
 /// Asserted against the children's `geometry()` after the apply call, so a stub
 /// that stored a layout without arranging anything would fail.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_layout_entry_points_move_the_widgets() {
     use std::ffi::CString;
@@ -1167,6 +1195,7 @@ fn c_abi_layout_entry_points_move_the_widgets() {
 
 /// An unknown property and an unknown widget must both be refused, and the
 /// distinction must survive into `rw_error_code`.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_property_errors_are_distinguishable() {
     use std::ffi::CString;
@@ -1212,6 +1241,7 @@ fn c_abi_property_errors_are_distinguishable() {
 
 /// An unrecognised `rw_value_kind` must be refused rather than silently
 /// treated as zero, which would write data the caller never supplied.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_set_widget_property_rejects_unknown_value_kind() {
     use std::ffi::CString;
@@ -1237,6 +1267,7 @@ fn c_abi_set_widget_property_rejects_unknown_value_kind() {
 }
 
 /// `rw_widget_property_names` must describe the control it is given.
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_widget_property_names_lists_the_controls_contract() {
     use std::ffi::{CStr, CString};
@@ -1310,7 +1341,7 @@ fn c_abi_theme_entry_points_round_trip() {
 
 /// The high-contrast override must reach a control created afterwards, so the
 /// entry point is not merely recorded.
-#[cfg(device_profile)]
+#[cfg(full_widgets)]
 #[test]
 fn c_abi_high_contrast_reaches_a_new_control() {
     use std::ffi::CString;
@@ -1430,6 +1461,7 @@ fn embedded_target_fps_abi_roundtrip_clamps_values() {
 /// and then drops the event. So the test creates a real button through the C ABI, dispatches
 /// a press and a release at its centre, and reads back the trigger the widget produced.
 /// That is the only evidence that the event reached a control and it acted.
+#[cfg(full_widgets)]
 #[test]
 fn a_host_can_deliver_a_pointer_event_through_the_c_abi() {
     use std::ffi::CString;

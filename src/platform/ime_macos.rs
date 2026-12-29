@@ -346,9 +346,11 @@ impl MacOsImeBridge {
             }
         }
 
-        // A composition becomes visible before it commits; deliver it to the focused control
-        // (BLUE28 B28.12). `deliver_preedit` is a no-op when nothing is focused.
-        let _ = self.deliver_preedit();
+        if text.is_empty() {
+            Self::clear_widget_preedit(self.focused_widget_id());
+        } else {
+            let _ = self.deliver_preedit();
+        }
     }
 
     /// Get the current marked (preedit) text, if any.
@@ -376,10 +378,12 @@ impl MacOsImeBridge {
             return None;
         }
         let (offset, length) = *lock(&self.selected_range);
+        let start = utf16_offset_to_byte(&text, offset);
+        let end = utf16_offset_to_byte(&text, offset.saturating_add(length));
         Some(ImeComposition {
-            cursor_position: utf16_offset_to_byte(&text, offset),
+            cursor_position: start,
             text,
-            selection_length: length,
+            selection_length: end.saturating_sub(start),
         })
     }
 
@@ -412,9 +416,20 @@ impl MacOsImeBridge {
     /// Discard / clear the current marked text without committing.
     pub fn discard_marked_text(&self) {
         log::debug!("[macOS IME] discard_marked_text");
-        *lock(&self.marked_text) = String::new();
-        *lock(&self.marked_range) = (0, 0);
-        *lock(&self.selected_range) = (0, 0);
+        let focused = self.focused_widget_id();
+        self.clear_composition();
+        Self::clear_widget_preedit(focused);
+    }
+
+    fn clear_widget_preedit(widget: Option<ObjectId>) {
+        #[cfg(not(alloc_frugal))]
+        if let Some(widget) = widget {
+            if !crate::platform::ime::deliver_composition_owned(widget, ImeComposition::default()) {
+                log::debug!("[macOS IME] cannot clear preedit for unmounted widget {widget}");
+            }
+        }
+        #[cfg(alloc_frugal)]
+        let _ = widget;
     }
 
     /// Returns the UTF-16 length of a string.
@@ -429,8 +444,16 @@ impl MacOsImeBridge {
 
 impl ImeBridge for MacOsImeBridge {
     fn focus_in(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = Some(widget_id);
-        *lock(&self.active) = true;
+        let previous = {
+            let mut focused = lock(&self.focused_widget);
+            let previous = focused.filter(|current| *current != widget_id);
+            if previous.is_some() {
+                self.clear_composition();
+            }
+            *focused = Some(widget_id);
+            *lock(&self.active) = true;
+            previous
+        };
         log::info!("[macOS IME] focus_in: widget={}", widget_id);
 
         // On native macOS, activate NSTextInputContext for the view.
@@ -456,15 +479,20 @@ impl ImeBridge for MacOsImeBridge {
                 }
             }
         }
+        Self::clear_widget_preedit(previous);
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = None;
-        *lock(&self.active) = false;
-        // Discard any pending composition.
-        *lock(&self.marked_text) = String::new();
-        *lock(&self.marked_range) = (0, 0);
-        *lock(&self.selected_range) = (0, 0);
+        let previous = {
+            let mut focused = lock(&self.focused_widget);
+            if focused.is_some_and(|current| current != widget_id) {
+                return;
+            }
+            let previous = focused.take();
+            *lock(&self.active) = false;
+            self.clear_composition();
+            previous
+        };
         log::info!("[macOS IME] focus_out: widget={}", widget_id);
 
         #[cfg(all(target_os = "macos", feature = "macos"))]
@@ -489,6 +517,7 @@ impl ImeBridge for MacOsImeBridge {
                 }
             }
         }
+        Self::clear_widget_preedit(previous);
     }
 
     fn commit_text(&self, text: &str) {
@@ -526,9 +555,11 @@ impl ImeBridge for MacOsImeBridge {
         // Convert byte cursor to UTF-16 offset — cap at utf16_len.
         let cursor_utf16 = byte_offset_to_utf16(text, composition.cursor_position).min(utf16_len);
 
-        // Selection length in UTF-16 units.
-        let sel_length_utf16 =
-            composition.selection_length.min(utf16_len.saturating_sub(cursor_utf16));
+        let selection_end_utf16 = byte_offset_to_utf16(
+            text,
+            composition.cursor_position.saturating_add(composition.selection_length),
+        );
+        let sel_length_utf16 = selection_end_utf16.saturating_sub(cursor_utf16);
 
         *lock(&self.marked_text) = text.to_string();
         *lock(&self.marked_range) = (0, utf16_len);
@@ -715,6 +746,101 @@ mod tests {
         bridge.set_composition(&comp);
         assert!(bridge.has_marked_text());
         assert_eq!(bridge.get_marked_text(), Some("composing".to_string()));
+    }
+
+    #[test]
+    fn composition_selection_round_trips_utf8_bytes_and_utf16_units() {
+        let bridge = MacOsImeBridge::new();
+        bridge.set_marked_text("A你🚀B", 1, 4);
+        let composition = bridge.composition().unwrap();
+        assert_eq!(composition.cursor_position, 1);
+        assert_eq!(composition.selection_length, "你🚀".len());
+
+        bridge.set_composition(&composition);
+        assert_eq!(*lock(&bridge.selected_range), (1, 3));
+        assert_eq!(bridge.composition(), Some(composition));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    fn assert_withdrawal_clears_widget_preedit(withdraw: impl FnOnce(&MacOsImeBridge, ObjectId)) {
+        use crate::widget::input_widgets::LineEdit;
+
+        let field = LineEdit::new(crate::core::Rect::new(0, 0, 100, 30));
+        let id = crate::widget::runtime::register(Box::new(field)).expect("mount line edit");
+        let bridge = MacOsImeBridge::new();
+        bridge.focus_in(id);
+        bridge.set_marked_text("ni", 2, 2);
+        let composition = || {
+            crate::widget::runtime::with_widget(id, |widget| {
+                (widget as &dyn std::any::Any)
+                    .downcast_ref::<LineEdit>()
+                    .expect("line edit")
+                    .composition()
+                    .map(str::to_string)
+            })
+            .expect("mounted line edit")
+        };
+        assert_eq!(composition().as_deref(), Some("ni"));
+        withdraw(&bridge, id);
+        assert_eq!(composition(), None, "withdrawn preedit must disappear from the widget");
+        assert!(crate::widget::runtime::unregister(id));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn empty_marked_text_clears_widget_preedit() {
+        assert_withdrawal_clears_widget_preedit(|bridge, _| bridge.set_marked_text("", 0, 0));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn discard_marked_text_clears_widget_preedit() {
+        assert_withdrawal_clears_widget_preedit(|bridge, _| bridge.discard_marked_text());
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn focus_out_clears_widget_preedit() {
+        assert_withdrawal_clears_widget_preedit(|bridge, id| bridge.focus_out(id));
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn focus_transfer_clears_old_widget_preedit() {
+        let next = crate::widget::runtime::register(Box::new(
+            crate::widget::input_widgets::LineEdit::new(crate::core::Rect::new(0, 0, 100, 30)),
+        ))
+        .expect("mount next line edit");
+        assert_withdrawal_clears_widget_preedit(|bridge, _| bridge.focus_in(next));
+        assert!(crate::widget::runtime::unregister(next));
+    }
+
+    #[test]
+    fn stale_focus_out_preserves_the_new_widgets_composition() {
+        let bridge = MacOsImeBridge::new();
+        bridge.focus_in(2);
+        bridge.set_marked_text("pending", 7, 7);
+        bridge.focus_out(1);
+        assert_eq!(bridge.focused_widget_id(), Some(2));
+        assert!(bridge.is_active());
+        assert_eq!(bridge.get_marked_text().as_deref(), Some("pending"));
+
+        bridge.focus_out(2);
+        assert!(!bridge.is_active());
+        assert!(bridge.get_marked_text().is_none());
+    }
+
+    #[test]
+    fn composition_selection_clamps_invalid_byte_boundaries() {
+        let bridge = MacOsImeBridge::new();
+        bridge.set_composition(&ImeComposition {
+            text: "A你🚀B".to_string(),
+            cursor_position: 2,
+            selection_length: 4,
+        });
+        assert_eq!(*lock(&bridge.selected_range), (1, 1));
+        let composition = bridge.composition().unwrap();
+        assert_eq!((composition.cursor_position, composition.selection_length), (1, "你".len()));
     }
 
     #[test]
@@ -959,5 +1085,58 @@ mod tests {
         );
 
         crate::widget::runtime::unregister(id);
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn preedit_clear_allows_focus_reentry() {
+        use crate::event::{Event, EventHandler};
+        use std::rc::Rc;
+
+        struct Reentrant {
+            bridge: Rc<MacOsImeBridge>,
+            id: Rc<core::cell::Cell<ObjectId>>,
+            called: Rc<core::cell::Cell<bool>>,
+            base: crate::widget::BaseWidget,
+        }
+        impl crate::widget::Widget for Reentrant {
+            fn base(&self) -> &crate::widget::BaseWidget {
+                &self.base
+            }
+            fn base_mut(&mut self) -> &mut crate::widget::BaseWidget {
+                &mut self.base
+            }
+        }
+        impl EventHandler for Reentrant {
+            fn handle_event(&mut self, event: &Event) {
+                if matches!(event, Event::ImePreedit { text, .. } if text.is_empty()) {
+                    assert!(crate::compat::try_lock(&self.bridge.focused_widget).is_some());
+                    self.bridge.focus_in(self.id.get());
+                    self.called.set(true);
+                }
+            }
+        }
+
+        let bridge = Rc::new(MacOsImeBridge::new());
+        let id = Rc::new(core::cell::Cell::new(0));
+        let called = Rc::new(core::cell::Cell::new(false));
+        let mounted = crate::widget::runtime::register(Box::new(Reentrant {
+            bridge: Rc::clone(&bridge),
+            id: Rc::clone(&id),
+            called: Rc::clone(&called),
+            base: crate::widget::BaseWidget::new(
+                crate::widget::WidgetKind::LineEdit,
+                crate::core::Rect::new(0, 0, 10, 10),
+                "reentrant preedit",
+            ),
+        }))
+        .expect("mount widget");
+        id.set(mounted);
+        bridge.focus_in(mounted);
+        bridge.set_marked_text("ni", 2, 2);
+        bridge.focus_out(mounted);
+        assert!(called.get());
+        assert_eq!(bridge.focused_widget_id(), Some(mounted));
+        assert!(crate::widget::runtime::unregister(mounted));
     }
 }

@@ -116,32 +116,17 @@ const FRAME_INTERVAL_MS: u64 = crate::platform::types::FRAME_INTERVAL_MS;
 /// second clipboard call.
 #[cfg(target_os = "windows")]
 fn read_clipboard_text() -> Option<String> {
-    use winapi::um::winbase::GlobalLock;
-    use winapi::um::winuser::{CloseClipboard, GetClipboardData, OpenClipboard, CF_UNICODETEXT};
+    use winapi::um::winuser::{CloseClipboard, OpenClipboard};
 
-    // SAFETY: every Win32 call below is checked; `p_src` points into the clipboard's own memory,
-    // which stays valid until `CloseClipboard`, and the scan stops at its NUL terminator.
+    // SAFETY: the clipboard is open while the shared reader accesses its allocation.
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
             return None;
         }
-        let h_mem = GetClipboardData(CF_UNICODETEXT);
-        if h_mem.is_null() {
-            CloseClipboard();
-            return None;
-        }
-        let p_src = GlobalLock(h_mem) as *const u16;
-        if p_src.is_null() {
-            CloseClipboard();
-            return None;
-        }
-        let mut len = 0;
-        while *p_src.add(len) != 0 {
-            len += 1;
-        }
-        let text = String::from_utf16_lossy(std::slice::from_raw_parts(p_src, len));
+        let text =
+            crate::platform::clipboard_native::windows::WindowsClipboard::read_unicode_text();
         CloseClipboard();
-        Some(text)
+        text
     }
 }
 
@@ -2370,47 +2355,8 @@ impl Platform for WindowsPlatform {
     fn set_clipboard_text(&self, _text: &str) -> bool {
         #[cfg(target_os = "windows")]
         {
-            use winapi::um::winbase::GlobalAlloc;
-            use winapi::um::winbase::{GlobalFree, GlobalLock, GlobalUnlock, GHND};
-            use winapi::um::winuser::{
-                CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData, CF_UNICODETEXT,
-            };
-
-            let text_utf16: Vec<u16> = _text.encode_utf16().chain(std::iter::once(0)).collect();
-            let byte_size = text_utf16.len() * 2;
-            // SAFETY: Win32 clipboard API calls with proper error checking.
-
-            unsafe {
-                if OpenClipboard(std::ptr::null_mut()) == 0 {
-                    return false;
-                }
-                if EmptyClipboard() == 0 {
-                    CloseClipboard();
-                    return false;
-                }
-                let h_mem = GlobalAlloc(GHND, byte_size);
-                if h_mem.is_null() {
-                    CloseClipboard();
-                    return false;
-                }
-                let p_dest = GlobalLock(h_mem) as *mut u16;
-                if p_dest.is_null() {
-                    GlobalUnlock(h_mem);
-                    CloseClipboard();
-                    return false;
-                }
-                std::ptr::copy_nonoverlapping(text_utf16.as_ptr(), p_dest, text_utf16.len());
-                GlobalUnlock(h_mem);
-                let ret = SetClipboardData(CF_UNICODETEXT, h_mem as _);
-                if ret.is_null() {
-                    // The system refused the handle, so ownership never transferred and the
-                    // allocation is still ours. Freeing it here keeps this path's ownership
-                    // rule identical to the rich-clipboard backend's.
-                    GlobalFree(h_mem);
-                }
-                CloseClipboard();
-                ret as isize != 0
-            }
+            self.clipboard
+                .set_contents(crate::platform::clipboard::ClipboardContent::Text(_text.into()))
         }
         #[cfg(not(target_os = "windows"))]
         {

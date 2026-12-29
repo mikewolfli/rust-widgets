@@ -187,21 +187,14 @@ mod tsf {
     /// Holds the thread in the STA for as long as it lives, undoing **only** what this scope added.
     ///
     /// TSF creates a thread-affine `ITfThreadMgr` and documents an STA requirement, so the probe
-    /// must run inside one. `CoInitializeEx` is reference-counted per thread and *does not* switch a
-    /// thread that is already in the MTA (`RPC_E_CHANGED_MODE`), so the guard records whether
-    /// **this** call did the initialisation and calls `CoUninitialize` only then — it never
-    /// disturbs an apartment the host, or a previous test on a reused worker thread, established.
-    pub struct ComStaGuard {
-        /// Whether this scope owns one `CoInitializeEx` reference to release.
-        owned: bool,
-    }
+    /// must run inside one. Every successful `CoInitializeEx`, including `S_FALSE`, owns one
+    /// reference that must be released on the same thread.
+    pub struct ComStaGuard(core::marker::PhantomData<*mut ()>);
 
     impl Drop for ComStaGuard {
         fn drop(&mut self) {
-            if self.owned {
-                // SAFETY: balances the `CoInitializeEx` that returned `S_OK` for this scope.
-                unsafe { CoUninitialize() };
-            }
+            // SAFETY: the guard cannot move across threads and balances its successful init.
+            unsafe { CoUninitialize() };
         }
     }
 
@@ -211,10 +204,8 @@ mod tsf {
         // apartment this scope changes is restored by `ComStaGuard::drop`.
         unsafe {
             let hr = CoInitializeEx(core::ptr::null_mut(), COINIT_APARTMENTTHREADED);
-            if hr == S_OK {
-                Ok(ComStaGuard { owned: true })
-            } else if hr == S_FALSE {
-                Ok(ComStaGuard { owned: false })
+            if hr == S_OK || hr == S_FALSE {
+                Ok(ComStaGuard(core::marker::PhantomData))
             } else if hr == RPC_E_CHANGED_MODE {
                 Err(ComStaError::Multithreaded(hr))
             } else {
@@ -637,8 +628,14 @@ impl ImeBridge for WindowsImeBridge {
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = None;
-        self.clear_composition();
+        {
+            let mut focused = lock(&self.focused_widget);
+            if focused.is_some_and(|current| current != widget_id) {
+                return;
+            }
+            *focused = None;
+            self.clear_composition();
+        }
         log::info!("[Windows IME] focus_out: widget={}", widget_id);
 
         // Popping the edit context would happen here if one had been pushed; none is, because
@@ -710,6 +707,19 @@ impl ImeBridge for WindowsImeBridge {
 mod tests {
     use super::*;
     use crate::platform::ime::ImeComposition;
+
+    #[test]
+    fn stale_focus_out_preserves_the_new_widgets_composition() {
+        let bridge = WindowsImeBridge::new();
+        bridge.focus_in(2);
+        bridge.set_marked_text("pending", 7, 7);
+        bridge.focus_out(1);
+        assert_eq!(*lock(&bridge.focused_widget), Some(2));
+        assert_eq!(bridge.get_marked_text().as_deref(), Some("pending"));
+        bridge.focus_out(2);
+        assert!(lock(&bridge.focused_widget).is_none());
+        assert!(bridge.get_marked_text().is_none());
+    }
 
     #[test]
     fn test_focus_in_out() {
@@ -947,6 +957,34 @@ mod tests {
             );
             assert!(!reprobe, "re-probing on the same MTA thread must agree");
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn existing_sta_reference_is_balanced_after_probe_guard_drops() {
+        unsafe extern "system" {
+            fn CoInitializeEx(pv_reserved: *mut std::ffi::c_void, dw_coinit: u32) -> i32;
+            fn CoUninitialize();
+        }
+
+        std::thread::spawn(|| {
+            // SAFETY: this new thread balances each successful initialization below.
+            unsafe {
+                let initial = CoInitializeEx(std::ptr::null_mut(), 0x2);
+                assert_eq!(initial, tsf::S_OK, "fresh thread must enter an STA");
+                let guard = tsf::enter_sta().expect("a second STA initialization succeeds");
+                drop(guard);
+                CoUninitialize();
+
+                let mta = CoInitializeEx(std::ptr::null_mut(), 0);
+                if mta >= 0 {
+                    CoUninitialize();
+                }
+                assert_eq!(mta, tsf::S_OK, "the original STA references must all be released");
+            }
+        })
+        .join()
+        .expect("COM apartment test thread");
     }
 
     /// On every non-Windows target the bridge must report TSF as unavailable — the honest

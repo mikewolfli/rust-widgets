@@ -14,6 +14,8 @@
 #   * PF-X06 — a same-size repaint must reuse the cached `CGBitmapContext`, a size change must
 #     rebuild it, and the blit must premultiply translucent pixels while copying opaque rows
 #     verbatim.
+#   * Mounted Cocoa and objc2 canvases expose the expected accessibility role and label, and
+#     unregister their native handle when the surface is detached.
 #
 # # Why this is a gate and not a unit test
 #
@@ -52,22 +54,32 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 2
 fi
 
-# Three bounded cargo invocations: a lib-test build plus two example builds+runs. 900 s is the
+# Five bounded cargo invocations: a lib-test build plus four example builds+runs. 900 s is the
 # floor the runner uses; a cold tree is still well inside it.
 BUDGET="${RW_GATE_TIMEOUT:-900}"
 
-echo "[1/3] bitmap-context reuse, resize rebuild and blit arithmetic (no window needed)"
+echo "[1/5] bitmap-context reuse, resize rebuild and blit arithmetic (no window needed)"
 rw_run_test_probe_regex "$BUDGET" 'test result: ok[.] [1-9][0-9]* passed; 0 failed; 0 ignored' \
     "${CARGO:-cargo}" test -q --lib --features macos -- canvas_bitmap_cache_tests
 
-echo "[2/3] cocoa-legacy surface lifecycle (2000 distinct + 200 reused ids)"
+echo "[2/5] cocoa-legacy surface lifecycle (2000 distinct + 200 reused ids)"
 rw_run_test_probe_regex "$BUDGET" $'^macos_canvas_lifecycle_probe: backend=cocoa$\n^macos_canvas_lifecycle_probe: PASS cycles=2000 reuse_cycles=200$' \
     "${CARGO:-cargo}" run -q --no-default-features --features desktop \
     --example macos_canvas_lifecycle_probe
 
-echo "[3/3] objc2 surface lifecycle (2000 distinct + 200 reused ids)"
+echo "[3/5] objc2 surface lifecycle (2000 distinct + 200 reused ids)"
 rw_run_test_probe_regex "$BUDGET" $'^macos_canvas_lifecycle_probe: backend=macos-objc2-preview$\n^macos_canvas_lifecycle_probe: PASS cycles=2000 reuse_cycles=200$' \
     "${CARGO:-cargo}" run -q --no-default-features --features desktop,macos \
     --example macos_canvas_lifecycle_probe
+
+echo "[4/5] cocoa-legacy mounted canvas accessibility"
+RW_GUI_PROBE_OK=1 rw_run_test_probe_regex "$BUDGET" '^macos_accessibility_probe: PASS backend=cocoa$' \
+    "${CARGO:-cargo}" run -q --no-default-features --features desktop,raw-window-handle \
+    --example macos_accessibility_probe
+
+echo "[5/5] objc2 mounted canvas accessibility"
+RW_GUI_PROBE_OK=1 rw_run_test_probe_regex "$BUDGET" '^macos_accessibility_probe: PASS backend=macos-objc2-preview$' \
+    "${CARGO:-cargo}" run -q --no-default-features --features desktop,macos,raw-window-handle \
+    --example macos_accessibility_probe
 
 echo "check_macos_canvas_lifecycle: OK"

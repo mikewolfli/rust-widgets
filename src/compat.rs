@@ -347,7 +347,7 @@ pub fn write_lock<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 // ── OnceLock compat (thread-safe static init for both std and no_std) ──
 
 /// Thread-safe once-cell for static initialization.
-/// Under mini (no_std), backed by a spin-based atomic flag + UnsafeCell.
+/// Under mini (no_std), backed by a spin mutex and an atomic publication flag.
 /// Under desktop, re-exports `std::sync::OnceLock`.
 ///
 /// # Why not `std::sync::OnceLock`
@@ -358,15 +358,24 @@ pub fn write_lock<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 ///
 /// # Thread safety
 ///
-/// `Send` and `Sync` are asserted unconditionally below even though the type
-/// holds a `UnsafeCell<MaybeUninit<T>>` and never synchronises a *second*
-/// initialiser: the initialisation path is a plain load, a write, and a store,
-/// with no compare-exchange, so two threads racing [`OnceLock::get_or_init`] on
-/// the same cell would both write. That is sound only because `mini` is
-/// single-threaded. [`OnceLock::set`] is the exception — it does use a
-/// compare-exchange, so it reports the loser rather than overwriting.
+/// Sharing a cell requires a value that can be sent and shared between threads.
+///
+/// ```compile_fail
+/// use core::cell::Cell;
+/// use rust_widgets::compat::OnceLock;
+/// static CELL: OnceLock<Cell<u8>> = OnceLock::new();
+/// ```
+///
+/// ```compile_fail
+/// use rust_widgets::compat::OnceLock;
+/// use std::rc::Rc;
+/// let cell = OnceLock::new();
+/// let _ = cell.set(Rc::new(()));
+/// std::thread::spawn(move || drop(cell));
+/// ```
 #[cfg(alloc_frugal)]
 pub struct OnceLock<T> {
+    initializing: spin::Mutex<()>,
     initialized: core::sync::atomic::AtomicBool,
     data: core::cell::UnsafeCell<core::mem::MaybeUninit<T>>,
 }
@@ -376,6 +385,7 @@ impl<T> OnceLock<T> {
     /// Creates an empty cell. `const`, so it can initialise a `static` directly.
     pub const fn new() -> Self {
         Self {
+            initializing: spin::Mutex::new(()),
             initialized: core::sync::atomic::AtomicBool::new(false),
             data: core::cell::UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         }
@@ -384,21 +394,20 @@ impl<T> OnceLock<T> {
     /// Returns the cell's value, initialising it with `f` if this is the first
     /// call.
     ///
-    /// `f` runs at most once *when calls are serialised*; see the type-level note
-    /// on concurrency. The returned reference is valid for as long as the cell is,
-    /// and the value is never dropped — a `OnceLock` in a `static` leaks its
-    /// contents at process exit, which is the intended meaning of "lives
-    /// forever".
+    /// Concurrent initializers are serialized. If `f` panics, another call may
+    /// retry initialization.
     pub fn get_or_init<F: FnOnce() -> T>(&self, f: F) -> &T {
         if !self.initialized.load(core::sync::atomic::Ordering::Acquire) {
-            let val = f();
-            // SAFETY: Under mini (single-threaded), no concurrent access is possible.
-            // The Acquire-Release ordering on `initialized` guarantees that the write
-            // in `get_or_init` is visible to any subsequent `get` call.
-            unsafe {
-                (*self.data.get()).write(val);
+            let _guard = self.initializing.lock();
+            if !self.initialized.load(core::sync::atomic::Ordering::Acquire) {
+                let val = f();
+                // SAFETY: The mutex excludes all other initializers, and the value is
+                // published only after this write.
+                unsafe {
+                    (*self.data.get()).write(val);
+                }
+                self.initialized.store(true, core::sync::atomic::Ordering::Release);
             }
-            self.initialized.store(true, core::sync::atomic::Ordering::Release);
         }
         // SAFETY: Once `initialized` is true, the data has been written and will not
         // be mutated again. The Acquire ordering ensures we see the write above.
@@ -425,30 +434,33 @@ impl<T> OnceLock<T> {
     /// Returns `Ok(())` on first initialization, or `Err(value)` with the
     /// rejected value if the cell was already set.
     ///
-    /// Unlike [`Self::get_or_init`], the already-set case is detected with a
-    /// compare-exchange, so this is safe against a racing writer and returns the
-    /// value rather than dropping it.
     pub fn set(&self, value: T) -> Result<(), T> {
-        if self
-            .initialized
-            .compare_exchange(
-                false,
-                true,
-                core::sync::atomic::Ordering::AcqRel,
-                core::sync::atomic::Ordering::Acquire,
-            )
-            .is_ok()
-        {
-            // SAFETY: We won the compare-exchange race, so this is the only
-            // writer and no reader can observe the cell until the Release store
-            // above flips `initialized`. Under mini (single-threaded) there is
-            // no concurrent access; the ordering keeps the API equivalent to std.
+        if self.initialized.load(core::sync::atomic::Ordering::Acquire) {
+            return Err(value);
+        }
+        let _guard = self.initializing.lock();
+        if self.initialized.load(core::sync::atomic::Ordering::Acquire) {
+            return Err(value);
+        }
+        // SAFETY: The mutex excludes all other initializers, and readers cannot
+        // observe the value before the release store.
+        unsafe {
+            (*self.data.get()).write(value);
+        }
+        self.initialized.store(true, core::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+}
+
+#[cfg(alloc_frugal)]
+impl<T> Drop for OnceLock<T> {
+    fn drop(&mut self) {
+        if *self.initialized.get_mut() {
+            // SAFETY: Exclusive access prevents concurrent readers, and an initialized
+            // value is written exactly once before the flag is set.
             unsafe {
-                (*self.data.get()).write(value);
+                self.data.get_mut().assume_init_drop();
             }
-            Ok(())
-        } else {
-            Err(value)
         }
     }
 }
@@ -462,10 +474,12 @@ impl<T> Default for OnceLock<T> {
 }
 
 #[cfg(alloc_frugal)]
-// SAFETY: Under mini (no_std, single-threaded), no concurrent access is possible.
-unsafe impl<T> Sync for OnceLock<T> {}
+// SAFETY: Initialization is serialized, publication uses release/acquire ordering,
+// and sharing a stored value requires both Send and Sync.
+unsafe impl<T: Send + Sync> Sync for OnceLock<T> {}
 #[cfg(alloc_frugal)]
-unsafe impl<T> Send for OnceLock<T> {}
+// SAFETY: Moving the cell between threads moves its stored value at most once.
+unsafe impl<T: Send> Send for OnceLock<T> {}
 
 #[cfg(not(alloc_frugal))]
 pub use std::sync::OnceLock;
@@ -848,6 +862,151 @@ crate::impl_default_via_new!(Condvar);
 /// what makes the blocking paths of `crate::event::queue` possible on this
 /// profile.
 pub use std::sync::Condvar;
+
+#[cfg(all(test, alloc_frugal))]
+mod mini_once_lock_tests {
+    use super::OnceLock;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn concurrent_initializers_do_not_run_together() {
+        let cell = OnceLock::new();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let (second_tx, second_rx) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let cell_ref = &cell;
+            let first = scope.spawn(move || {
+                cell_ref.get_or_init(|| {
+                    entered_tx.send(()).unwrap();
+                    resume_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                    1
+                });
+            });
+            entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(cell.get().is_none());
+            let second = scope.spawn(|| {
+                started_tx.send(()).unwrap();
+                cell.get_or_init(|| {
+                    second_tx.send(()).unwrap();
+                    2
+                });
+            });
+            started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second_entered = second_rx.recv_timeout(Duration::from_millis(250)).is_ok();
+            if second_entered {
+                second.join().unwrap();
+                resume_tx.send(()).unwrap();
+            } else {
+                resume_tx.send(()).unwrap();
+                second.join().unwrap();
+            }
+            first.join().unwrap();
+            assert!(!second_entered, "a second initializer ran while the first was pending");
+        });
+        assert_eq!(cell.get(), Some(&1));
+    }
+
+    #[test]
+    fn setting_during_initialization_does_not_replace_the_value() {
+        let cell = OnceLock::new();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let (set_tx, set_rx) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let cell_ref = &cell;
+            let first = scope.spawn(move || {
+                cell_ref.get_or_init(|| {
+                    entered_tx.send(()).unwrap();
+                    resume_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                    1
+                });
+            });
+            entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second = scope.spawn(|| {
+                started_tx.send(()).unwrap();
+                set_tx.send(cell.set(2)).unwrap();
+            });
+            started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let early_result = set_rx.recv_timeout(Duration::from_millis(250));
+            let result = if let Ok(result) = early_result {
+                second.join().unwrap();
+                resume_tx.send(()).unwrap();
+                result
+            } else {
+                resume_tx.send(()).unwrap();
+                let result = set_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                second.join().unwrap();
+                result
+            };
+            first.join().unwrap();
+            assert_eq!(result, Err(2));
+        });
+        assert_eq!(cell.get(), Some(&1));
+    }
+
+    #[test]
+    fn initialization_can_retry_after_panic() {
+        let cell = OnceLock::new();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            cell.get_or_init(|| -> u32 { panic!("injected initializer failure") });
+        }));
+        assert!(result.is_err());
+        assert!(cell.get().is_none());
+        assert_eq!(*cell.get_or_init(|| 7), 7);
+    }
+
+    #[test]
+    fn concurrent_setters_have_exactly_one_winner() {
+        let cell = OnceLock::new();
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            let threads = (0..8)
+                .map(|value| {
+                    let cell = &cell;
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        (value, cell.set(value))
+                    })
+                })
+                .collect::<std::vec::Vec<_>>();
+            let results = threads
+                .into_iter()
+                .map(|thread| thread.join().unwrap())
+                .collect::<std::vec::Vec<_>>();
+            let winners = results.iter().filter(|(_, result)| result.is_ok()).count();
+            assert_eq!(winners, 1);
+            assert!(results
+                .iter()
+                .any(|(value, result)| result.is_ok() && cell.get() == Some(value)));
+            assert!(results.iter().all(|(value, result)| result.is_ok() || *result == Err(*value)));
+        });
+    }
+
+    #[test]
+    fn dropping_the_cell_drops_its_initialized_value_once() {
+        use core::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountDrop<'a>(&'a AtomicUsize);
+        impl Drop for CountDrop<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let drops = AtomicUsize::new(0);
+        {
+            let cell = OnceLock::new();
+            cell.get_or_init(|| CountDrop(&drops));
+            assert_eq!(drops.load(Ordering::SeqCst), 0);
+        }
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+}
 
 #[cfg(test)]
 mod mini_capacity_tests {

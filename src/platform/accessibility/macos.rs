@@ -23,7 +23,7 @@
 // silenced for this module only — never crate-wide, where they still guard new code.
 #![allow(deprecated)]
 use super::{A11yState, AccessibilityBridge};
-use crate::compat::{HashMap, MiniToString, Mutex, String};
+use crate::compat::{lock, HashMap, MiniToString, Mutex, String};
 use crate::core::ObjectId;
 use cocoa::base::{id, nil};
 use cocoa::foundation::{NSAutoreleasePool, NSString};
@@ -71,27 +71,28 @@ impl MacOSAccessibilityBridge {
         }
     }
 
-    /// Register a native Cocoa handle for the given widget id.
+    /// Register a native Cocoa handle, or remove the registration if it is null.
     pub fn register_handle(&self, id: ObjectId, ptr: usize) {
-        if let Some(mut handles) = crate::compat::try_lock(&self.native_handles) {
+        let mut handles = lock(&self.native_handles);
+        if ptr == 0 {
+            handles.remove(&id);
+        } else {
             handles.insert(id, ptr);
         }
     }
 
     /// Remove a native handle registration.
     pub fn unregister_handle(&self, id: ObjectId) {
-        if let Some(mut handles) = crate::compat::try_lock(&self.native_handles) {
-            handles.remove(&id);
-        }
+        lock(&self.native_handles).remove(&id);
+    }
+
+    fn native_handle(&self, id: ObjectId) -> Option<usize> {
+        lock(&self.native_handles).get(&id).copied()
     }
 
     /// Post an NSAccessibility notification on the native element for the given widget.
     fn post_notification(&self, id: ObjectId, notification_name: &str) -> bool {
-        let ptr = match crate::compat::try_lock(&self.native_handles) {
-            Some(h) => h.get(&id).copied(),
-            None => return false,
-        };
-        let Some(ptr) = ptr else { return false };
+        let Some(ptr) = self.native_handle(id) else { return false };
         // SAFETY: `ptr` is an object pointer this backend stored from a live native
         // accessibility element; the `id` transmute is the standard pointer-width
         // reinterpretation (usize -> object pointer), and the AppKit notification
@@ -112,43 +113,33 @@ crate::impl_default_via_new!(MacOSAccessibilityBridge);
 
 impl AccessibilityBridge for MacOSAccessibilityBridge {
     fn set_accessibility_name(&self, id: ObjectId, name: &str) {
-        if let Some(mut names) = crate::compat::try_lock(&self.names) {
-            names.insert(id, name.to_string());
-        }
+        lock(&self.names).insert(id, name.to_string());
     }
 
     fn accessibility_name(&self, id: ObjectId) -> Option<String> {
-        crate::compat::try_lock(&self.names).and_then(|names| names.get(&id).cloned())
+        lock(&self.names).get(&id).cloned()
     }
 
     /// Stores the full node state (D09-A11Y-02) alongside the name, so a VoiceOver client can be
     /// handed a control's role, value and checked state rather than only its name.
     fn submit_node_state(&self, id: ObjectId, state: &A11yState) {
-        if let Some(mut names) = crate::compat::try_lock(&self.names) {
-            names.insert(id, state.label.clone());
-        }
-        if let Some(mut nodes) = crate::compat::try_lock(&self.nodes) {
-            nodes.insert(id, state.clone());
-        }
+        lock(&self.names).insert(id, state.label.clone());
+        lock(&self.nodes).insert(id, state.clone());
     }
 
     fn node_state(&self, id: ObjectId) -> Option<A11yState> {
-        crate::compat::try_lock(&self.nodes).and_then(|nodes| nodes.get(&id).cloned())
+        lock(&self.nodes).get(&id).cloned()
     }
 
-    /// Removes the name and state entries on unmount (D09-A11Y-03), so the maps do not keep one
-    /// entry per historical widget id.
+    /// Removes the name, state and native handle entries on unmount.
     fn unregister_node(&self, id: ObjectId) {
-        if let Some(mut names) = crate::compat::try_lock(&self.names) {
-            names.remove(&id);
-        }
-        if let Some(mut nodes) = crate::compat::try_lock(&self.nodes) {
-            nodes.remove(&id);
-        }
+        lock(&self.names).remove(&id);
+        lock(&self.nodes).remove(&id);
+        self.unregister_handle(id);
     }
 
     fn node_count(&self) -> usize {
-        crate::compat::try_lock(&self.nodes).map(|nodes| nodes.len()).unwrap_or(0)
+        lock(&self.nodes).len()
     }
 
     fn notify_name_changed(&self, id: ObjectId) {
@@ -325,5 +316,57 @@ mod tests {
         assert_eq!(bridge.node_count(), 0, "the node is gone");
         assert!(bridge.accessibility_name(id).is_none(), "and the name is gone");
         assert!(bridge.node_state(id).is_none(), "and the state is gone");
+    }
+
+    #[test]
+    fn zero_and_unregistered_nodes_do_not_keep_native_handles() {
+        let bridge = MacOSAccessibilityBridge::new();
+        let id = 13;
+        bridge.register_handle(id, 0x1000);
+        bridge.register_handle(id, 0);
+        assert!(!crate::compat::lock(&bridge.native_handles).contains_key(&id));
+
+        bridge.register_handle(id, 0x1000);
+        bridge.unregister_node(id);
+        assert!(!crate::compat::lock(&bridge.native_handles).contains_key(&id));
+    }
+
+    #[test]
+    fn native_handle_updates_recover_a_poisoned_lock() {
+        let bridge = MacOSAccessibilityBridge::new();
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = crate::compat::lock(&bridge.native_handles);
+            panic!("poison native handle lock");
+        });
+
+        bridge.register_handle(14, 0x1000);
+        assert_eq!(bridge.native_handle(14), Some(0x1000));
+        bridge.unregister_handle(14);
+        assert_eq!(bridge.native_handle(14), None);
+    }
+
+    #[test]
+    fn node_state_and_name_recover_poisoned_locks() {
+        let bridge = MacOSAccessibilityBridge::new();
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = crate::compat::lock(&bridge.names);
+            panic!("poison accessibility name lock");
+        });
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = crate::compat::lock(&bridge.nodes);
+            panic!("poison accessibility node lock");
+        });
+
+        let state = A11yState { label: "Button".to_string(), ..A11yState::default() };
+        bridge.submit_node_state(15, &state);
+        assert_eq!(bridge.accessibility_name(15).as_deref(), Some("Button"));
+        assert_eq!(bridge.node_state(15), Some(state));
+        assert_eq!(bridge.node_count(), 1);
+        bridge.set_accessibility_name(15, "Updated");
+        assert_eq!(bridge.accessibility_name(15).as_deref(), Some("Updated"));
+        bridge.unregister_node(15);
+        assert!(bridge.accessibility_name(15).is_none());
+        assert!(bridge.node_state(15).is_none());
+        assert_eq!(bridge.node_count(), 0);
     }
 }

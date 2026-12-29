@@ -51,6 +51,8 @@
 //! `JAVA_VM` is set once during initialization and is then immutable. The context
 //! slot is a `Mutex`. Every JNI entry point is safe to call from any thread.
 
+#[cfg(alloc_frugal)]
+use crate::compat::{String, ToString, Vec};
 use std::sync::{Mutex, OnceLock};
 
 // ---------------------------------------------------------------------------
@@ -62,7 +64,8 @@ use std::sync::{Mutex, OnceLock};
 /// Without this the bridge's `log::info!` / `log::error!` diagnostics go
 /// nowhere on-device, because no global logger is set. `__android_log_write`
 /// comes from liblog, which every Android process already links, so this adds
-/// no dependency. Installed once from `nativeInit`; safe to call repeatedly.
+/// no dependency. On non-Android hosts it writes to stderr instead. Installed once from
+/// `nativeInit`; safe to call repeatedly.
 pub fn init_logging() {
     static INSTALLED: std::sync::Once = std::sync::Once::new();
     INSTALLED.call_once(|| {
@@ -84,6 +87,7 @@ static LOGCAT_LOGGER: LogcatLogger = LogcatLogger;
 
 struct LogcatLogger;
 
+#[cfg(any(test, target_os = "android"))]
 fn logcat_priority(level: log::Level) -> i32 {
     // Priorities from `<android/log.h>`: VERBOSE=2 … FATAL=7.
     match level {
@@ -104,12 +108,22 @@ impl log::Log for LogcatLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let tag = std::ffi::CString::new("rust_widgets").unwrap_or_default();
-        let message = std::ffi::CString::new(record.args().to_string()).unwrap_or_default();
-        // SAFETY: both pointers come from live `CString`s in this scope and are NUL-terminated.
-        unsafe {
-            let _ =
-                android_log_write(logcat_priority(record.level()), tag.as_ptr(), message.as_ptr());
+        #[cfg(target_os = "android")]
+        {
+            let tag = std::ffi::CString::new("rust_widgets").unwrap_or_default();
+            let message = std::ffi::CString::new(record.args().to_string()).unwrap_or_default();
+            // SAFETY: both pointers come from live CStrings and are NUL-terminated.
+            unsafe {
+                let _ = android_log_write(
+                    logcat_priority(record.level()),
+                    tag.as_ptr(),
+                    message.as_ptr(),
+                );
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            std::eprintln!("[android-jni] {}: {}", record.level(), record.args());
         }
     }
 
@@ -122,6 +136,7 @@ impl log::Log for LogcatLogger {
 // `expected *const i8, found *const u8`, which is exactly the kind of target-specific
 // breakage a host-only build never sees. `tools/check_android_cross.sh` now compiles
 // both targets so it cannot come back.
+#[cfg(target_os = "android")]
 extern "C" {
     fn __android_log_write(
         prio: i32,
@@ -134,6 +149,7 @@ extern "C" {
 ///
 /// # Safety
 /// `tag` and `text` must be valid NUL-terminated C strings that outlive the call.
+#[cfg(target_os = "android")]
 unsafe fn android_log_write(
     prio: i32,
     tag: *const core::ffi::c_char,
@@ -2420,6 +2436,19 @@ mod tests {
         assert_eq!(logcat_priority(log::Level::Info), 4);
         assert_eq!(logcat_priority(log::Level::Debug), 3);
         assert_eq!(logcat_priority(log::Level::Trace), 2);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn host_logger_writes_without_android_log_library() {
+        use log::Log;
+
+        let record = log::Record::builder()
+            .level(log::Level::Info)
+            .args(format_args!("host-logcat-probe"))
+            .build();
+        assert!(LOGCAT_LOGGER.enabled(record.metadata()));
+        LOGCAT_LOGGER.log(&record);
     }
 
     /// Every byte value survives the text-channel encoding used for a custom MIME payload.

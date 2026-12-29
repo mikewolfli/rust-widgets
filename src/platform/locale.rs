@@ -276,6 +276,29 @@ fn hash_facts(
     hash
 }
 
+#[cfg(all(test, alloc_frugal))]
+mod mini_tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn concurrent_first_interning_reuses_the_same_tag() {
+        let barrier = Arc::new(Barrier::new(8));
+        let threads = (0..8)
+            .map(|_| {
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    intern(Some(String::from("en-US"))).expect("a tag")
+                })
+            })
+            .collect::<std::vec::Vec<_>>();
+        let tags =
+            threads.into_iter().map(|thread| thread.join().unwrap()).collect::<std::vec::Vec<_>>();
+        assert!(tags.iter().all(|tag| tag.as_ptr() == tags[0].as_ptr()));
+    }
+}
+
 #[cfg(all(test, not(alloc_frugal)))]
 mod tests {
     use super::*;

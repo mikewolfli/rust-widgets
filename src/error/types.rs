@@ -14,22 +14,19 @@ use crate::compat::{fmt, format, Box, MiniToString, String};
 /// deleted once published in a C header.  New IDs are appended.
 ///
 /// # Usage
-/// - **Produced at runtime today**: `INVALID_ARGUMENT` (every capability and style
-///   refusal records it — see `ffi::record_capability_error`) and `GENERAL`
-///   (a caught panic). `ffi`'s reader reports `SUCCESS` as the literal `0`
-///   [`ErrorId::SUCCESS`] holds when no failure was recorded.
+/// - **Produced at runtime today**: `INVALID_ARGUMENT`, `WIDGET_NOT_FOUND`,
+///   `WIDGET_INVALID_STATE` and `UNSUPPORTED_OPERATION` for FFI refusals, and
+///   `GENERAL` for a caught panic. `ffi`'s reader reports `SUCCESS` as zero
+///   when no failure was recorded.
 /// - **Reserved for future use** (stable API, not yet wired):
-///   `NOT_IMPLEMENTED`, `UNSUPPORTED_OPERATION`, `NULL_POINTER`, `OUT_OF_MEMORY`,
-///   `LOCK_POISONED`, `WIDGET_BASE_NOT_IMPL`, `WIDGET_NOT_FOUND`,
-///   `WIDGET_INVALID_STATE`, `WIDGET_DEPRECATED`, `PLATFORM_UNSUPPORTED`,
+///   `NULL_POINTER`, `OUT_OF_MEMORY`, `LOCK_POISONED`, `WIDGET_BASE_NOT_IMPL`,
+///   `WIDGET_DEPRECATED`, `PLATFORM_UNSUPPORTED`,
 ///   `PLATFORM_INIT_FAILED`, `CLIPBOARD_FAILED`, `DRAG_DROP_FAILED`,
 ///   `RENDER_CONTEXT_INVALID`, `RENDER_PIPELINE_FAILED`, `I18N_LOAD_FAILED`
 ///
-/// `NOT_IMPLEMENTED`, `UNSUPPORTED_OPERATION` and `FILE_NOT_FOUND` are reachable
-/// only through [`From<crate::core::CoreError>`] — `FILE_NOT_FOUND` additionally
-/// through the FFI file helpers' own call sites. An earlier revision of this list
-/// named `NOT_IMPLEMENTED`/`UNSUPPORTED_OPERATION`/`FILE_NOT_FOUND` as
-/// "used in production", which no production path constructed.
+/// `NOT_IMPLEMENTED` is reachable through [`From<crate::core::CoreError>`].
+/// `UNSUPPORTED_OPERATION` is also used when stripped profiles reject the property ABI;
+/// `FILE_NOT_FOUND` is also used by the FFI file helpers.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub struct ErrorId(pub i32);
 
@@ -43,7 +40,7 @@ impl ErrorId {
     /// implementation yet. Callers should surface this as a hard failure and
     /// not retry.
     pub const NOT_IMPLEMENTED: Self = Self(1);
-    /// The current backend or platform cannot perform the operation at all.
+    /// The current backend, platform or profile cannot perform the operation at all.
     /// Unlike [`ErrorId::NOT_IMPLEMENTED`], this is a permanent capability gap
     /// rather than missing code.
     pub const UNSUPPORTED_OPERATION: Self = Self(2);

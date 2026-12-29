@@ -651,8 +651,9 @@ pub unsafe extern "C" fn rw_widget_property_tokens(
 /// with [`rw_free_string`]). `RW_VALUE_NULL` writes neither.
 ///
 /// Returns `false` for an unknown widget or property; [`rw_error_code`] then
-/// distinguishes the cases. Null out-pointers are permitted and simply not
-/// written, so a caller that only wants the kind can pass nulls for the rest.
+/// distinguishes the cases. A stripped build reports unsupported property access.
+/// Null out-pointers are permitted and simply not written, so a caller that only
+/// wants the kind can pass nulls for the rest.
 ///
 /// # Safety
 ///
@@ -669,38 +670,55 @@ pub unsafe extern "C" fn rw_get_widget_property(
     out_str: *mut *mut c_char,
 ) -> CBool {
     c_try!({
-        let property = c_str_or_default(name);
-        match crate::widget::capability::read_widget_property_by_id(widget_id, &property) {
-            Ok(value) => {
-                // The output pointer's existence is checked *before* encoding, not
-                // after. `encode_capability_value` hands back an owning `CString`
-                // (via `into_raw`) for the string-carrying kinds; if `out_str` were
-                // null at write time that pointer would have no destination and no
-                // free path, leaking one allocation per read. A caller that only
-                // wants the kind (the documented use — see the safety notes above)
-                // must not pay for a string it will never receive, so the encoder is
-                // told whether anyone can accept the text.
-                let (kind, num, text) = encode_capability_value(value, !out_str.is_null());
-                // SAFETY: each out-pointer is null-checked before the store, as the C ABI permits callers to pass null.
-                unsafe {
-                    if !out_kind.is_null() {
-                        *out_kind = kind;
+        #[cfg(stripped_widgets)]
+        {
+            let _ = (widget_id, name, out_kind, out_num, out_str);
+            stripped_property_access_error()
+        }
+        #[cfg(not(stripped_widgets))]
+        {
+            let property = c_str_or_default(name);
+            match crate::widget::capability::read_widget_property_by_id(widget_id, &property) {
+                Ok(value) => {
+                    // The output pointer's existence is checked *before* encoding, not
+                    // after. `encode_capability_value` hands back an owning `CString`
+                    // (via `into_raw`) for the string-carrying kinds; if `out_str` were
+                    // null at write time that pointer would have no destination and no
+                    // free path, leaking one allocation per read. A caller that only
+                    // wants the kind (the documented use — see the safety notes above)
+                    // must not pay for a string it will never receive, so the encoder is
+                    // told whether anyone can accept the text.
+                    let (kind, num, text) = encode_capability_value(value, !out_str.is_null());
+                    // SAFETY: each out-pointer is null-checked before the store, as the C ABI permits callers to pass null.
+                    unsafe {
+                        if !out_kind.is_null() {
+                            *out_kind = kind;
+                        }
+                        if !out_num.is_null() {
+                            *out_num = num;
+                        }
+                        if !out_str.is_null() {
+                            *out_str = text.unwrap_or(core::ptr::null_mut());
+                        }
                     }
-                    if !out_num.is_null() {
-                        *out_num = num;
-                    }
-                    if !out_str.is_null() {
-                        *out_str = text.unwrap_or(core::ptr::null_mut());
-                    }
+                    true
                 }
-                true
-            }
-            Err(error) => {
-                crate::error::ffi::record_capability_error(error);
-                false
+                Err(error) => {
+                    crate::error::ffi::record_capability_error(error);
+                    false
+                }
             }
         }
     })
+}
+
+#[cfg(stripped_widgets)]
+fn stripped_property_access_error() -> CBool {
+    crate::error::ffi::record_last_ffi_error(crate::error::RwError::new(
+        crate::error::ErrorId::UNSUPPORTED_OPERATION,
+        "widget property access is unavailable in stripped profiles",
+    ));
+    false
 }
 
 #[no_mangle]
@@ -713,7 +731,7 @@ pub unsafe extern "C" fn rw_get_widget_property(
 ///
 /// Returns `false` when the widget or property is unknown, the property is
 /// read-only, or the value kind does not match what the control expects. See
-/// [`rw_error_code`] for which.
+/// [`rw_error_code`] for which. A stripped build reports unsupported property access.
 ///
 /// # Safety
 ///
@@ -729,19 +747,29 @@ pub unsafe extern "C" fn rw_set_widget_property(
     str_value: *const c_char,
 ) -> CBool {
     c_try!({
-        let property = c_str_or_default(name);
-        let value = decode_capability_value(kind, num, str_value);
-        let Some(value) = value else {
-            crate::error::ffi::record_capability_error(
-                crate::widget::capability::CapabilityAccessError::TypeMismatch,
-            );
-            return false;
-        };
-        match crate::widget::capability::write_widget_property_by_id(widget_id, &property, value) {
-            Ok(()) => true,
-            Err(error) => {
-                crate::error::ffi::record_capability_error(error);
-                false
+        #[cfg(stripped_widgets)]
+        {
+            let _ = (widget_id, name, kind, num, str_value);
+            stripped_property_access_error()
+        }
+        #[cfg(not(stripped_widgets))]
+        {
+            let property = c_str_or_default(name);
+            let value = decode_capability_value(kind, num, str_value);
+            let Some(value) = value else {
+                crate::error::ffi::record_capability_error(
+                    crate::widget::capability::CapabilityAccessError::TypeMismatch,
+                );
+                return false;
+            };
+            match crate::widget::capability::write_widget_property_by_id(
+                widget_id, &property, value,
+            ) {
+                Ok(()) => true,
+                Err(error) => {
+                    crate::error::ffi::record_capability_error(error);
+                    false
+                }
             }
         }
     })

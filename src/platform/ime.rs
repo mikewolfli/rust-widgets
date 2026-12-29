@@ -40,7 +40,7 @@ pub struct ImeComposition {
     pub text: String,
     /// Cursor position within the composition (byte offset).
     pub cursor_position: usize,
-    /// Length of the selected text within the composition.
+    /// Length of the selected text within the composition, in UTF-8 bytes.
     pub selection_length: usize,
 }
 
@@ -183,6 +183,54 @@ pub fn deliver_commit(_widget_id: ObjectId, _text: &str) -> bool {
     false
 }
 
+#[cfg(all(test, not(alloc_frugal)))]
+pub(crate) fn assert_host_ime_callbacks(
+    platform: &dyn crate::platform::Platform,
+    marked: extern "C" fn(*const core::ffi::c_char, i32) -> i32,
+    commit: extern "C" fn(*const core::ffi::c_char) -> i32,
+) {
+    use crate::widget::input_widgets::LineEdit;
+    use std::{cell::RefCell, rc::Rc};
+
+    let id = crate::widget::runtime::register(Box::new(LineEdit::new(crate::core::Rect::new(
+        0, 0, 100, 30,
+    ))))
+    .expect("mount line edit");
+    let preedits = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&preedits);
+    assert!(crate::widget::runtime::register_ime_preedit_callback(id, move |text, cursor| {
+        observed.borrow_mut().push((text.to_owned(), cursor));
+    }));
+    let bridge = platform.ime_bridge().expect("host IME bridge");
+    bridge.focus_in(id);
+    let composition = std::ffi::CString::new("你🚀").unwrap();
+    let empty = std::ffi::CString::new("").unwrap();
+    let field_state = || {
+        crate::widget::runtime::with_widget(id, |widget| {
+            let field = (widget as &dyn std::any::Any).downcast_ref::<LineEdit>().unwrap();
+            (field.text().to_owned(), field.composition().map(str::to_owned))
+        })
+        .expect("mounted line edit")
+    };
+
+    assert_eq!(marked(composition.as_ptr(), 1), 1);
+    assert_eq!(field_state(), (String::new(), Some("你🚀".to_owned())));
+    assert_eq!(preedits.borrow().last(), Some(&("你🚀".to_owned(), "你".len())));
+    let invalid = [0xffu8, 0];
+    assert_eq!(marked(invalid.as_ptr().cast(), 0), 0);
+    assert_eq!(commit(invalid.as_ptr().cast()), 0);
+    assert_eq!(marked(core::ptr::null(), 0), 0);
+    assert_eq!(commit(core::ptr::null()), 0);
+    assert_eq!(field_state(), (String::new(), Some("你🚀".to_owned())));
+    assert_eq!(marked(empty.as_ptr(), 0), 1);
+    assert_eq!(field_state(), (String::new(), None));
+    assert_eq!(marked(composition.as_ptr(), 1), 1);
+    assert_eq!(commit(composition.as_ptr()), 1);
+    assert_eq!(field_state(), ("你🚀".to_owned(), None));
+    bridge.focus_out(id);
+    assert!(crate::widget::runtime::unregister(id));
+}
+
 /// Mock IME bridge for testing.
 #[derive(Debug)]
 pub struct MockImeBridge {
@@ -219,8 +267,7 @@ impl MockImeBridge {
         *lock(&self.active) = active;
     }
 
-    /// Returns the widget id passed to the most recent `focus_in`, or `None`
-    /// after a `focus_out` or before any focus call.
+    /// Returns the currently focused widget id, if any.
     pub fn focused_widget(&self) -> Option<ObjectId> {
         *lock(&self.focused_widget)
     }
@@ -246,8 +293,11 @@ impl ImeBridge for MockImeBridge {
         *lock(&self.focused_widget) = Some(widget_id);
     }
 
-    fn focus_out(&self, _widget_id: ObjectId) {
-        *lock(&self.focused_widget) = None;
+    fn focus_out(&self, widget_id: ObjectId) {
+        let mut focused = lock(&self.focused_widget);
+        if *focused == Some(widget_id) {
+            *focused = None;
+        }
     }
 
     fn commit_text(&self, text: &str) {
@@ -270,6 +320,16 @@ impl ImeBridge for MockImeBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_focus_out_preserves_the_new_widget() {
+        let bridge = MockImeBridge::new();
+        bridge.focus_in(2);
+        bridge.focus_out(1);
+        assert_eq!(bridge.focused_widget(), Some(2));
+        bridge.focus_out(2);
+        assert_eq!(bridge.focused_widget(), None);
+    }
 
     #[test]
     fn test_mock_focus_in_out() {

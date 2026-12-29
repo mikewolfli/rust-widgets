@@ -62,10 +62,13 @@ impl MacOSObjc2AccessibilityBridge {
         }
     }
 
-    /// Records the `NSView` that draws `id`, so notifications can name it.
+    /// Records the `NSView` that draws `id`, or removes its registration if it is null.
     pub fn register_handle(&self, id: ObjectId, view_ptr: usize) {
-        if view_ptr != 0 {
-            lock(&self.handles).insert(id, view_ptr);
+        let mut handles = lock(&self.handles);
+        if view_ptr == 0 {
+            handles.remove(&id);
+        } else {
+            handles.insert(id, view_ptr);
         }
     }
 
@@ -199,6 +202,7 @@ mod tests {
     #[test]
     fn a_zero_handle_is_not_registered() {
         let bridge = MacOSObjc2AccessibilityBridge::new();
+        bridge.register_handle(6, 0x1000);
         bridge.register_handle(6, 0);
         assert!(lock(&bridge.handles).get(&6).is_none());
     }

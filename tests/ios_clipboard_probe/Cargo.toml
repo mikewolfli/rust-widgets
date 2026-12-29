@@ -1,0 +1,15 @@
+[package]
+name = "ios-clipboard-probe"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+default = ["mobile"]
+mini = ["rust_widgets/mini"]
+mobile = ["rust_widgets/mobile"]
+
+[dependencies]
+rust_widgets = { path = "../..", default-features = false, features = ["ios-uikit-ffi"] }

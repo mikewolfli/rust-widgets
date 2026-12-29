@@ -173,6 +173,17 @@ mod tests {
         assert_eq!(rw_ios_ime_commit(std::ptr::null()), 0);
     }
 
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn host_ime_callbacks_reach_the_focused_line_edit() {
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+        crate::platform::ime::assert_host_ime_callbacks(
+            &crate::platform::ios::IosMobilePlatform::new(),
+            rw_ios_ime_marked_text,
+            rw_ios_ime_commit,
+        );
+    }
+
     #[test]
     fn ime_capability_tracks_host_registration_and_teardown() {
         use crate::platform::Platform;

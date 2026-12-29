@@ -43,6 +43,8 @@
 #![cfg(apple_uikit)]
 #![cfg(feature = "ios-uikit-ffi")]
 
+#[cfg(alloc_frugal)]
+use crate::compat::ToString;
 use crate::compat::{BTreeMap, String, Vec};
 use crate::core::Rect;
 use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};

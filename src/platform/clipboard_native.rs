@@ -72,29 +72,87 @@ pub(crate) mod cf_html {
     pub(crate) fn parse_cf_html(cf_html: &str) -> String {
         let mut start_fragment = 0usize;
         let mut end_fragment = 0usize;
+        let mut end_html = None;
+        let mut header_end = cf_html.len();
+        let mut header_fields_end = 0usize;
+        let mut line_start = 0;
 
-        for line in cf_html.lines() {
-            if let Some(val) = line.strip_prefix("StartFragment:") {
+        for line in cf_html.split_inclusive(['\r', '\n']) {
+            if line_start >= header_end {
+                break;
+            }
+            line_start += line.len();
+            let line_ending_end = line_start
+                + usize::from(
+                    line.ends_with('\r') && cf_html.as_bytes().get(line_start) == Some(&b'\n'),
+                );
+            let line = line.trim_end_matches(['\r', '\n']);
+            if [
+                "Version:",
+                "StartHTML:",
+                "EndHTML:",
+                "StartFragment:",
+                "EndFragment:",
+                "StartSelection:",
+                "EndSelection:",
+                "SourceURL:",
+            ]
+            .iter()
+            .any(|field| line.starts_with(field))
+            {
+                header_fields_end = line_ending_end;
+            }
+            if let Some(val) = line.strip_prefix("StartHTML:") {
+                if let Ok(start_html) = val.trim().parse::<usize>() {
+                    if start_html >= line_start {
+                        header_end = header_end.min(start_html);
+                    }
+                }
+            } else if let Some(val) = line.strip_prefix("EndHTML:") {
+                end_html = val.trim().parse::<usize>().ok();
+            } else if let Some(val) = line.strip_prefix("StartFragment:") {
                 start_fragment = val.trim().parse().unwrap_or(0);
+                if start_fragment >= line_start {
+                    header_end = header_end.min(start_fragment);
+                }
             } else if let Some(val) = line.strip_prefix("EndFragment:") {
                 end_fragment = val.trim().parse().unwrap_or(0);
             }
         }
 
-        if start_fragment > 0 && end_fragment > start_fragment && end_fragment <= cf_html.len() {
-            cf_html[start_fragment..end_fragment].to_string()
-        } else {
-            let start_tag = "<!--StartFragment-->";
-            let end_tag = "<!--EndFragment-->";
-
-            if let Some(start) = cf_html.find(start_tag) {
-                let content_start = start + start_tag.len();
-                if let Some(end) = cf_html[content_start..].find(end_tag) {
-                    return cf_html[content_start..content_start + end].to_string();
-                }
+        if start_fragment > 0
+            && start_fragment >= header_end
+            && start_fragment >= header_fields_end
+            && end_fragment >= start_fragment
+            && end_html.is_none_or(|end| end_fragment <= end)
+        {
+            if let Some(fragment) = cf_html.get(start_fragment..end_fragment) {
+                return fragment.to_string();
             }
-            cf_html.to_string()
         }
+
+        let start_tag = "<!--StartFragment-->";
+        let end_tag = "<!--EndFragment-->";
+
+        if let Some(start) = cf_html.find(start_tag) {
+            let content_start = start + start_tag.len();
+            if let Some(end) = cf_html[content_start..].find(end_tag) {
+                return cf_html[content_start..content_start + end].to_string();
+            }
+        }
+        cf_html.to_string()
+    }
+
+    pub(crate) fn parse_cf_html_bytes(bytes: &[u8]) -> Option<String> {
+        let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
+        let document = match core::str::from_utf8(&bytes[..end]) {
+            Ok(document) => document,
+            Err(error) => {
+                log::warn!("[Windows clipboard] CF_HTML is not UTF-8: {error}");
+                return None;
+            }
+        };
+        Some(parse_cf_html(document))
     }
 
     #[cfg(test)]
@@ -127,6 +185,446 @@ pub(crate) mod cf_html {
             let encoded = format_cf_html("");
             let doc = String::from_utf8(encoded).unwrap();
             assert_eq!(parse_cf_html(&doc), "");
+        }
+
+        #[test]
+        fn empty_fragment_with_offsets_and_no_markers_is_empty() {
+            let header = "Version:1.0\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
+            let offset = header.len() + "<html>".len();
+            let doc = format!(
+                "Version:1.0\r\nStartFragment:{offset:010}\r\nEndFragment:{offset:010}\r\n<html></html>"
+            );
+            assert_eq!(parse_cf_html(&doc), "");
+        }
+
+        #[test]
+        fn empty_offset_range_takes_precedence_over_nonempty_markers() {
+            let doc = String::from_utf8(format_cf_html("not selected")).unwrap();
+            let start = doc.find("not selected").unwrap();
+            let end = start + "not selected".len();
+            let doc =
+                doc.replace(&format!("EndFragment:{end:010}"), &format!("EndFragment:{start:010}"));
+            assert_eq!(parse_cf_html(&doc), "");
+        }
+
+        #[test]
+        fn invalid_empty_offsets_fall_back_to_markers() {
+            let doc = String::from_utf8(format_cf_html("中文")).unwrap();
+            let start = doc.find("中文").unwrap();
+            let end = start + "中文".len();
+            for invalid in [0, start + 1, doc.len() + 1] {
+                let invalid_doc = doc
+                    .replace(
+                        &format!("StartFragment:{start:010}"),
+                        &format!("StartFragment:{invalid:010}"),
+                    )
+                    .replace(
+                        &format!("EndFragment:{end:010}"),
+                        &format!("EndFragment:{invalid:010}"),
+                    );
+                assert_eq!(parse_cf_html(&invalid_doc), "中文");
+            }
+        }
+
+        #[test]
+        fn malformed_utf8_is_rejected_without_changing_byte_offsets() {
+            let mut document = format_cf_html("<b>ok</b>");
+            let html_start = document.windows(6).position(|bytes| bytes == b"<html>").unwrap();
+            document[html_start + 1] = 0xff;
+            assert_eq!(parse_cf_html_bytes(&document), None);
+        }
+
+        #[test]
+        fn bytes_after_nul_do_not_affect_utf8_validation() {
+            let mut document = format_cf_html("中文");
+            assert_eq!(parse_cf_html_bytes(&document).as_deref(), Some("中文"));
+            document.extend_from_slice(&[0, 0xff]);
+            assert_eq!(parse_cf_html_bytes(&document).as_deref(), Some("中文"));
+        }
+
+        #[test]
+        fn malformed_offsets_inside_utf8_fall_back_to_fragment_markers() {
+            let doc = String::from_utf8(format_cf_html("中文")).unwrap();
+            let start = doc.find("中文").unwrap();
+            let end = start + "中文".len();
+            let bad_start = doc.replace(
+                &format!("StartFragment:{start:010}"),
+                &format!("StartFragment:{:010}", start + 1),
+            );
+            let bad_end = doc.replace(
+                &format!("EndFragment:{end:010}"),
+                &format!("EndFragment:{:010}", end - 1),
+            );
+            assert_eq!(parse_cf_html(&bad_start), "中文");
+            assert_eq!(parse_cf_html(&bad_end), "中文");
+        }
+
+        #[test]
+        fn fragment_offsets_inside_the_header_fall_back_to_markers() {
+            let doc = String::from_utf8(format_cf_html("<b>ok</b>")).unwrap();
+            let start = doc.find("<b>ok</b>").unwrap();
+            let end = start + "<b>ok</b>".len();
+            for (bad_start, bad_end) in [(1, 2), (1, 1)] {
+                let invalid_doc = doc
+                    .replace(
+                        &format!("StartFragment:{start:010}"),
+                        &format!("StartFragment:{bad_start:010}"),
+                    )
+                    .replace(
+                        &format!("EndFragment:{end:010}"),
+                        &format!("EndFragment:{bad_end:010}"),
+                    );
+                assert_eq!(parse_cf_html(&invalid_doc), "<b>ok</b>");
+            }
+        }
+
+        #[test]
+        fn reversed_fragment_headers_cannot_select_their_own_contents() {
+            let template = "Version:1.0\r\nStartHTML:-1\r\nEndFragment:0000000000\r\nStartFragment:0000000000\r\n<!--StartFragment-->ok<!--EndFragment-->";
+            let start = template.find("StartFragment:").unwrap() + 1;
+            let end = start + 1;
+            let doc = template
+                .replace("EndFragment:0000000000", &format!("EndFragment:{end:010}"))
+                .replace("StartFragment:0000000000", &format!("StartFragment:{start:010}"));
+            assert_eq!(parse_cf_html(&doc), "ok");
+        }
+
+        #[test]
+        fn fragment_offsets_cannot_select_a_later_header_field() {
+            let template = "Version:1.0\r\nStartHTML:-1\r\nEndFragment:0000000000\r\nStartFragment:0000000000\r\nSourceURL:secret\r\n<!--StartFragment-->ok<!--EndFragment-->";
+            let start = template.find("secret").unwrap();
+            let end = start + 1;
+            let doc = template
+                .replace("EndFragment:0000000000", &format!("EndFragment:{end:010}"))
+                .replace("StartFragment:0000000000", &format!("StartFragment:{start:010}"));
+            assert_eq!(parse_cf_html(&doc), "ok");
+
+            let start = template.find(">ok<").unwrap() + 1;
+            let end = start + 2;
+            let doc = template
+                .replace("EndFragment:0000000000", &format!("EndFragment:{end:010}"))
+                .replace("StartFragment:0000000000", &format!("StartFragment:{start:010}"));
+            assert_eq!(parse_cf_html(&doc), "ok");
+        }
+
+        #[test]
+        fn fragment_cannot_extend_past_the_html_context() {
+            let mut doc = String::from_utf8(format_cf_html("<b>ok</b>")).unwrap();
+            let start = doc.find("<b>ok</b>").unwrap();
+            let end = start + "<b>ok</b>".len();
+            let context_end = doc.len();
+            let at_context_end = doc.replace(
+                &format!("EndFragment:{end:010}"),
+                &format!("EndFragment:{context_end:010}"),
+            );
+            assert_eq!(parse_cf_html(&at_context_end), doc[start..]);
+
+            let outside = doc.len() + "trailing".len();
+            doc = doc
+                .replace(&format!("EndFragment:{end:010}"), &format!("EndFragment:{outside:010}"));
+            doc.push_str("trailing");
+            assert_eq!(parse_cf_html(&doc), "<b>ok</b>");
+        }
+
+        #[test]
+        fn fragment_offsets_accept_all_documented_header_line_endings() {
+            for newline in ["\r", "\n", "\r\n"] {
+                let prefix = format!(
+                    "Version:1.0{newline}StartFragment:0000000000{newline}EndFragment:0000000000{newline}"
+                );
+                let start = prefix.len() + "<html>".len();
+                let end = start + "中文".len();
+                let doc = format!(
+                    "Version:1.0{newline}StartFragment:{start:010}{newline}EndFragment:{end:010}{newline}<html>中文</html>"
+                );
+                assert_eq!(parse_cf_html(&doc), "中文", "newline {newline:?}");
+            }
+        }
+
+        #[test]
+        fn fragment_lines_cannot_override_header_offsets() {
+            let fragment = "<pre>\nStartFragment:1\nEndFragment:2\n</pre>";
+            let doc = String::from_utf8(format_cf_html(fragment)).unwrap();
+            assert_eq!(parse_cf_html(&doc), fragment);
+
+            let header = "Version:1.0\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
+            let start = header.len();
+            let end = start + fragment.len();
+            let doc = format!(
+                "Version:1.0\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:{start:010}\r\nEndFragment:{end:010}\r\n{fragment}"
+            );
+            assert_eq!(parse_cf_html(&doc), fragment);
+        }
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn decode_windows_unicode_text(wide: &[u16]) -> Option<crate::compat::String> {
+    let end = wide.iter().position(|&unit| unit == 0)?;
+    Some(crate::compat::String::from_utf16_lossy(&wide[..end]))
+}
+
+#[cfg(test)]
+mod windows_unicode_text_tests {
+    use super::decode_windows_unicode_text;
+
+    #[test]
+    fn terminated_text_preserves_empty_unicode_and_ignores_padding() {
+        assert_eq!(decode_windows_unicode_text(&[0]), Some("".into()));
+        assert_eq!(
+            decode_windows_unicode_text(&[0x4e2d, 0xd83d, 0xde00, 0, 0x41]),
+            Some("中😀".into())
+        );
+    }
+
+    #[test]
+    fn unterminated_text_is_not_reported_as_an_empty_clip() {
+        assert_eq!(decode_windows_unicode_text(&[]), None);
+        assert_eq!(decode_windows_unicode_text(&[0x41, 0x42]), None);
+    }
+}
+
+#[cfg(any(
+    target_os = "windows",
+    all(target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+))]
+fn prepare_supported_clipboard_content<T>(
+    content: &crate::platform::clipboard::ClipboardContent,
+    prepare: impl FnOnce() -> T,
+) -> Option<T> {
+    use crate::platform::clipboard::ClipboardContent;
+
+    match content {
+        ClipboardContent::Text(_)
+        | ClipboardContent::Html { .. }
+        | ClipboardContent::Custom { .. } => Some(prepare()),
+        other => {
+            log::warn!("[clipboard] {} is not supported by this backend", other.content_type());
+            None
+        }
+    }
+}
+
+#[cfg(any(
+    target_os = "windows",
+    all(test, target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+))]
+pub(crate) fn windows_clipboard_text_valid(text: &str) -> bool {
+    if text.contains('\0') {
+        log::warn!("[Windows clipboard] text contains an embedded NUL");
+        false
+    } else {
+        true
+    }
+}
+
+#[cfg(any(
+    target_os = "windows",
+    all(test, target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+))]
+fn prepare_windows_clipboard_content<T>(
+    content: &crate::platform::clipboard::ClipboardContent,
+    register: impl FnOnce(&str) -> u32,
+    prepare: impl FnOnce(u32) -> T,
+) -> Option<(u32, T)> {
+    use crate::platform::clipboard::ClipboardContent;
+
+    prepare_supported_clipboard_content(content, || {
+        let format = match content {
+            ClipboardContent::Text(text) if windows_clipboard_text_valid(text) => 0,
+            ClipboardContent::Html { html, plain }
+                if windows_clipboard_text_valid(html) && windows_clipboard_text_valid(plain) =>
+            {
+                register("HTML Format")
+            }
+            ClipboardContent::Custom { content_type, .. } => register(content_type),
+            _ => return None,
+        };
+        if !matches!(content, ClipboardContent::Text(_)) && format == 0 {
+            log::warn!("[Windows clipboard] clipboard format registration failed");
+            return None;
+        }
+        Some((format, prepare(format)))
+    })
+    .flatten()
+}
+
+#[cfg(any(
+    target_os = "windows",
+    all(test, target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+))]
+fn prepare_windows_clipboard_write<P, O>(
+    prepare: impl FnOnce() -> Option<P>,
+    open: impl FnOnce() -> Option<O>,
+) -> Option<(P, O)> {
+    let prepared = prepare()?;
+    let clipboard = open()?;
+    Some((prepared, clipboard))
+}
+
+#[cfg(any(
+    target_os = "windows",
+    all(test, target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+))]
+fn open_and_empty_clipboard(
+    open: impl FnOnce() -> bool,
+    empty: impl FnOnce() -> bool,
+    close: impl FnOnce(),
+) -> bool {
+    if !open() {
+        return false;
+    }
+    if !empty() {
+        close();
+        return false;
+    }
+    true
+}
+
+#[cfg(all(
+    test,
+    any(
+        target_os = "windows",
+        all(target_os = "macos", any(feature = "cocoa-legacy", feature = "macos"))
+    )
+))]
+mod supported_content_tests {
+    use super::open_and_empty_clipboard;
+    use super::prepare_supported_clipboard_content;
+    use super::prepare_windows_clipboard_content;
+    use super::prepare_windows_clipboard_write;
+    use crate::platform::clipboard::ClipboardContent;
+    use std::cell::Cell;
+
+    #[test]
+    fn unsupported_content_never_starts_a_system_write() {
+        let contents = [
+            ClipboardContent::Rtf(vec![1]),
+            ClipboardContent::Image { width: 1, height: 1, data: vec![0, 0, 0, 255] },
+            #[cfg(not(alloc_frugal))]
+            ClipboardContent::Files(vec!["example".into()]),
+        ];
+        for content in contents {
+            let called = Cell::new(false);
+            assert!(prepare_supported_clipboard_content(&content, || {
+                called.set(true);
+                true
+            })
+            .is_none());
+            assert!(!called.get(), "{} started a system write", content.content_type());
+        }
+    }
+
+    #[test]
+    fn supported_content_preserves_the_system_write_result() {
+        let contents = [
+            ClipboardContent::Text("text".into()),
+            ClipboardContent::Html { html: "<b>text</b>".into(), plain: "text".into() },
+            ClipboardContent::Custom { content_type: "application/test".into(), data: vec![1] },
+        ];
+        for content in contents {
+            for expected in [false, true] {
+                let called = Cell::new(false);
+                assert_eq!(
+                    prepare_supported_clipboard_content(&content, || {
+                        called.set(true);
+                        expected
+                    }),
+                    Some(expected)
+                );
+                assert!(called.get(), "{} did not start a system write", content.content_type());
+            }
+        }
+    }
+
+    #[test]
+    fn clipboard_open_and_empty_failures_stop_the_write() {
+        for (opened, emptied, expected, empty_calls, close_calls) in
+            [(false, false, false, 0, 0), (true, false, false, 1, 1), (true, true, true, 1, 0)]
+        {
+            let empty_count = Cell::new(0);
+            let close_count = Cell::new(0);
+            assert_eq!(
+                open_and_empty_clipboard(
+                    || opened,
+                    || {
+                        empty_count.set(empty_count.get() + 1);
+                        emptied
+                    },
+                    || close_count.set(close_count.get() + 1)
+                ),
+                expected
+            );
+            assert_eq!(empty_count.get(), empty_calls);
+            assert_eq!(close_count.get(), close_calls);
+        }
+    }
+
+    #[test]
+    fn preparation_failure_does_not_open_and_open_failure_drops_prepared_data() {
+        struct Prepared<'a>(&'a Cell<bool>);
+        impl Drop for Prepared<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+
+        let opened = Cell::new(false);
+        let failed = prepare_windows_clipboard_write(
+            || None::<Prepared<'_>>,
+            || {
+                opened.set(true);
+                Some(())
+            },
+        );
+        assert!(failed.is_none());
+        assert!(!opened.get());
+
+        let dropped = Cell::new(false);
+        let failed = prepare_windows_clipboard_write(
+            || Some(Prepared(&dropped)),
+            || {
+                assert!(!dropped.get());
+                None::<()>
+            },
+        );
+        assert!(failed.is_none());
+        assert!(dropped.get());
+    }
+
+    #[test]
+    fn invalid_windows_content_is_rejected_before_opening() {
+        let contents = [
+            ClipboardContent::Text("before\0after".into()),
+            ClipboardContent::Html { html: "<b>ok</b>".into(), plain: "bad\0text".into() },
+            ClipboardContent::Html { html: "<b>\0</b>".into(), plain: "ok".into() },
+            ClipboardContent::Custom { content_type: "bad\0type".into(), data: vec![1] },
+            ClipboardContent::Html { html: "<b>ok</b>".into(), plain: "ok".into() },
+        ];
+        for content in contents {
+            let opened = Cell::new(false);
+            assert!(
+                prepare_windows_clipboard_content(&content, |_| 0, |_| opened.set(true)).is_none()
+            );
+            assert!(!opened.get(), "invalid content opened the clipboard");
+        }
+
+        for content in [
+            ClipboardContent::Text("中文".into()),
+            ClipboardContent::Html { html: "<b>ok</b>".into(), plain: "ok".into() },
+            ClipboardContent::Custom { content_type: "application/test".into(), data: vec![0] },
+        ] {
+            let opened = Cell::new(false);
+            let result = prepare_windows_clipboard_content(
+                &content,
+                |_| 123,
+                |_| {
+                    opened.set(true);
+                    false
+                },
+            );
+            assert_eq!(result.map(|(_, opened)| opened), Some(false));
+            assert!(opened.get());
         }
     }
 }
@@ -211,9 +709,17 @@ pub mod macos {
 
     impl RichClipboardBackend for MacOsClipboard {
         fn set_contents(&self, content: ClipboardContent) -> bool {
+            if !crate::platform::macos::types::is_main_thread() {
+                log::debug!("[macOS clipboard] refusing a write off the AppKit main thread");
+                return false;
+            }
             // SAFETY: FFI transition inside `catch_unwind`; the enclosing method checks thread affinity and contains any panic.
             let result = std::panic::catch_unwind(|| unsafe {
-                let pb = Self::prepare_pasteboard();
+                let Some(pb) = super::prepare_supported_clipboard_content(&content, || {
+                    Self::prepare_pasteboard()
+                }) else {
+                    return false;
+                };
                 match &content {
                     ClipboardContent::Text(text) => {
                         let item: id = msg_send![class!(NSPasteboardItem), alloc];
@@ -298,6 +804,9 @@ pub mod macos {
         }
 
         fn get_contents(&self) -> Option<ClipboardContent> {
+            if !crate::platform::macos::types::is_main_thread() {
+                return None;
+            }
             // SAFETY: FFI transition inside `catch_unwind`; the enclosing method checks thread affinity and contains any panic.
             let result = std::panic::catch_unwind(|| unsafe {
                 let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
@@ -326,6 +835,9 @@ pub mod macos {
         }
 
         fn has_format(&self, content_type: &str) -> bool {
+            if !crate::platform::macos::types::is_main_thread() {
+                return false;
+            }
             // SAFETY: FFI transition inside `catch_unwind`; the enclosing method checks thread affinity and contains any panic.
             let result = std::panic::catch_unwind(|| unsafe {
                 let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
@@ -345,6 +857,9 @@ pub mod macos {
         /// pasteboard's own `dataForType:`, which is the accessor that carries an arbitrary type
         /// string verbatim (see `set_contents`' `Custom` arm).
         fn get_contents_for_type(&self, content_type: &str) -> Option<Vec<u8>> {
+            if !crate::platform::macos::types::is_main_thread() {
+                return None;
+            }
             // SAFETY: FFI transition inside `catch_unwind`; the enclosing method checks thread affinity and contains any panic.
             let result = std::panic::catch_unwind(|| unsafe {
                 let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
@@ -394,6 +909,50 @@ pub mod macos {
     }
 }
 
+#[cfg(all(test, target_os = "macos", any(feature = "cocoa-legacy", feature = "macos")))]
+mod macos_thread_tests {
+    use super::super::clipboard::{ClipboardContent, RichClipboardBackend};
+    use crate::platform::Platform;
+
+    fn assert_off_main_refused(clipboard: &dyn RichClipboardBackend) {
+        assert!(!clipboard.set_contents(ClipboardContent::Text("thread-probe".into())));
+        assert!(clipboard.get_contents().is_none());
+        assert!(!clipboard.has_format("text/plain"));
+        assert!(clipboard.get_contents_for_type("text/plain").is_none());
+    }
+
+    fn assert_off_main_local_text(platform: &dyn Platform) {
+        for text in ["thread-probe", "中文 🦀", ""] {
+            assert!(platform.set_clipboard_text(text));
+            assert_eq!(platform.get_clipboard_text(), text);
+        }
+    }
+
+    #[cfg(feature = "cocoa-legacy")]
+    #[test]
+    fn cocoa_rich_clipboard_refuses_worker_thread_access() {
+        std::thread::spawn(|| {
+            let platform = crate::platform::macos::MacOSPlatform::new();
+            assert_off_main_refused(platform.clipboard_backend().expect("clipboard backend"));
+            assert_off_main_local_text(&platform);
+        })
+        .join()
+        .expect("clipboard worker");
+    }
+
+    #[cfg(feature = "macos")]
+    #[test]
+    fn objc2_rich_clipboard_refuses_worker_thread_access() {
+        std::thread::spawn(|| {
+            let platform = crate::platform::macos_objc2::MacOSObjc2Platform::new();
+            assert_off_main_refused(platform.clipboard_backend().expect("clipboard backend"));
+            assert_off_main_local_text(&platform);
+        })
+        .join()
+        .expect("clipboard worker");
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub mod windows {
     //! Real Windows clipboard using Win32 clipboard API.
@@ -405,14 +964,264 @@ pub mod windows {
     // and this module failed to compile with 8 errors under
     // `--target x86_64-pc-windows-msvc --features mini`.
     use crate::compat::{String, Vec};
-    use winapi::shared::minwindef::{FALSE, UINT};
+    use winapi::shared::minwindef::{FALSE, HGLOBAL, UINT};
+    use winapi::shared::windef::HWND;
+    use winapi::um::errhandlingapi::GetLastError;
+    use winapi::um::libloaderapi::GetModuleHandleW;
     use winapi::um::winbase::GlobalAlloc;
     use winapi::um::winbase::{GlobalFree, GlobalLock, GlobalSize, GlobalUnlock, GHND};
     use winapi::um::winuser::CF_UNICODETEXT;
     use winapi::um::winuser::{
-        CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatA,
-        SetClipboardData,
+        CloseClipboard, CreateWindowExW, DestroyWindow, EmptyClipboard, GetClipboardData,
+        OpenClipboard, RegisterClipboardFormatA, SetClipboardData, HWND_MESSAGE,
     };
+
+    // Every format is rendered before CloseClipboard, so the owner need only outlive the write.
+    struct ClipboardOwner(HWND);
+
+    impl ClipboardOwner {
+        fn new() -> Option<Self> {
+            const STATIC_CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0];
+            // SAFETY: STATIC is a predefined class, its name is NUL-terminated, and the
+            // message-only window has no borrowed data or caller-owned parent.
+            unsafe {
+                let module = GetModuleHandleW(std::ptr::null());
+                if module.is_null() {
+                    log::error!("[Windows clipboard] GetModuleHandleW failed: {}", GetLastError());
+                    return None;
+                }
+                let hwnd = CreateWindowExW(
+                    0,
+                    STATIC_CLASS.as_ptr(),
+                    std::ptr::null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    std::ptr::null_mut(),
+                    module,
+                    std::ptr::null_mut(),
+                );
+                if hwnd.is_null() {
+                    log::error!("[Windows clipboard] owner creation failed: {}", GetLastError());
+                    None
+                } else {
+                    Some(Self(hwnd))
+                }
+            }
+        }
+    }
+
+    impl Drop for ClipboardOwner {
+        fn drop(&mut self) {
+            // SAFETY: this window is created and destroyed on the calling thread.
+            unsafe {
+                if DestroyWindow(self.0) == FALSE {
+                    log::error!("[Windows clipboard] owner destruction failed: {}", GetLastError());
+                }
+            }
+        }
+    }
+
+    struct ClipboardWrite {
+        _owner: ClipboardOwner,
+        open: bool,
+    }
+
+    impl ClipboardWrite {
+        fn open() -> Option<Self> {
+            let owner = ClipboardOwner::new()?;
+            // SAFETY: owner is a live window on this thread and each failure closes the clipboard
+            // if it was opened. Success transfers responsibility to the returned guard.
+            let ready = unsafe {
+                super::open_and_empty_clipboard(
+                    || OpenClipboard(owner.0) != FALSE,
+                    || EmptyClipboard() != FALSE,
+                    || {
+                        if CloseClipboard() == FALSE {
+                            log::error!(
+                                "[Windows clipboard] close after empty failure failed: {}",
+                                GetLastError()
+                            );
+                        }
+                    },
+                )
+            };
+            if ready {
+                Some(Self { _owner: owner, open: true })
+            } else {
+                log::warn!("[Windows clipboard] failed to open or empty clipboard");
+                None
+            }
+        }
+
+        fn close(mut self) -> bool {
+            // SAFETY: the guard owns the clipboard opened on this thread.
+            let closed = unsafe { CloseClipboard() != FALSE };
+            if closed {
+                self.open = false;
+            } else {
+                log::error!("[Windows clipboard] close failed: {}", unsafe { GetLastError() });
+            }
+            closed
+        }
+    }
+
+    impl Drop for ClipboardWrite {
+        fn drop(&mut self) {
+            if self.open {
+                // SAFETY: this guard has not yet closed the clipboard it opened on this thread.
+                unsafe {
+                    if CloseClipboard() == FALSE {
+                        log::error!("[Windows clipboard] close failed: {}", GetLastError());
+                    }
+                }
+            }
+        }
+    }
+
+    struct ClipboardMemory(HGLOBAL);
+
+    impl ClipboardMemory {
+        fn from_bytes(bytes: &[u8], terminator: bool) -> Option<Self> {
+            let Some(size) = bytes.len().checked_add(usize::from(terminator)) else {
+                log::error!("[Windows clipboard] payload size overflow");
+                return None;
+            };
+            // SAFETY: GHND allocates movable, zero-initialized memory; the guard owns it until
+            // SetClipboardData succeeds, and the copy is bounded by the allocation size.
+            unsafe {
+                let handle = GlobalAlloc(GHND, size.max(1));
+                if handle.is_null() {
+                    log::error!("[Windows clipboard] allocation failed: {}", GetLastError());
+                    return None;
+                }
+                let memory = Self(handle);
+                let ptr = GlobalLock(handle);
+                if ptr.is_null() {
+                    log::error!("[Windows clipboard] allocation lock failed: {}", GetLastError());
+                    return None;
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast::<u8>(), bytes.len());
+                GlobalUnlock(handle);
+                Some(memory)
+            }
+        }
+
+        fn from_wide(wide: &[u16]) -> Option<Self> {
+            let size = std::mem::size_of_val(wide);
+            // SAFETY: every u16 is initialized and the byte slice borrows exactly its storage.
+            let bytes = unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), size) };
+            Self::from_bytes(bytes, false)
+        }
+
+        fn transfer(mut self, format: UINT) -> bool {
+            // SAFETY: the clipboard is open on this thread, and self owns a movable allocation.
+            unsafe {
+                if SetClipboardData(format, self.0).is_null() {
+                    log::error!("[Windows clipboard] format submission failed: {}", GetLastError());
+                    return false;
+                }
+            }
+            self.0 = std::ptr::null_mut();
+            true
+        }
+    }
+
+    impl Drop for ClipboardMemory {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: ownership remains with this guard until a successful transfer.
+                unsafe {
+                    if !GlobalFree(self.0).is_null() {
+                        log::error!(
+                            "[Windows clipboard] allocation release failed: {}",
+                            GetLastError()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod owner_tests {
+        use super::{ClipboardMemory, ClipboardOwner, WindowsClipboard};
+        use crate::compat::Vec;
+        use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
+        use crate::platform::Platform;
+        use winapi::shared::minwindef::FALSE;
+        use winapi::um::winbase::{GlobalLock, GlobalUnlock};
+        use winapi::um::winuser::IsWindow;
+
+        fn read_memory(memory: &ClipboardMemory, len: usize) -> Vec<u8> {
+            // SAFETY: the test supplies a length within the allocation prepared below.
+            unsafe {
+                let ptr = GlobalLock(memory.0);
+                assert!(!ptr.is_null());
+                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len).to_vec();
+                GlobalUnlock(memory.0);
+                bytes
+            }
+        }
+
+        #[test]
+        fn prepared_html_and_plain_text_are_terminated() {
+            let content =
+                ClipboardContent::Html { html: "<b>中文</b>".into(), plain: "中文".into() };
+            let buffers = WindowsClipboard::prepare_data(&content, 0xC001).unwrap();
+            assert_eq!(buffers.len(), 2);
+            assert_eq!(buffers[0].0, 0xC001);
+            let encoded = super::super::cf_html::format_cf_html("<b>中文</b>");
+            let bytes = read_memory(&buffers[0].1, encoded.len() + 1);
+            assert_eq!(&bytes[..encoded.len()], encoded);
+            assert_eq!(bytes[encoded.len()], 0);
+
+            let wide: Vec<u16> = "中文".encode_utf16().chain(std::iter::once(0)).collect();
+            let expected: Vec<u8> = wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect();
+            assert_eq!(read_memory(&buffers[1].1, expected.len()), expected);
+        }
+
+        #[test]
+        fn message_only_owner_is_destroyed_after_use() {
+            let owner = ClipboardOwner::new().expect("message-only clipboard owner");
+            let hwnd = owner.0;
+            // SAFETY: hwnd was just created on this thread.
+            assert_ne!(unsafe { IsWindow(hwnd) }, FALSE);
+            drop(owner);
+            // SAFETY: IsWindow accepts a stale handle and does not dereference it.
+            assert_eq!(unsafe { IsWindow(hwnd) }, FALSE);
+        }
+
+        #[test]
+        #[ignore = "requires an isolated Windows system clipboard"]
+        fn rendered_contents_survive_owner_and_writer_thread() {
+            let clipboard = WindowsClipboard;
+            let text = "中文 🦀";
+            assert!(std::thread::spawn(move || {
+                WindowsClipboard.set_contents(ClipboardContent::Text(text.into()))
+            })
+            .join()
+            .expect("clipboard writer"));
+            assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Text(text.into())));
+
+            let platform = crate::platform::windows::WindowsPlatform::new();
+            assert!(platform.set_clipboard_text("platform text"));
+            assert!(!platform.set_clipboard_text("bad\0text"));
+            assert!(!clipboard.set_contents(ClipboardContent::Custom {
+                content_type: "bad\0type".into(),
+                data: vec![1],
+            }));
+            assert_eq!(platform.clipboard_text().as_deref(), Some("platform text"));
+
+            let html =
+                ClipboardContent::Html { html: "<b>中文</b>".into(), plain: "中文".into() };
+            assert!(clipboard.set_contents(html.clone()));
+            assert_eq!(clipboard.get_contents(), Some(html));
+        }
+    }
 
     /// Pure-text clipboard backend for Windows, backed by the real Win32
     /// clipboard API (`OpenClipboard`/`SetClipboardData`).
@@ -422,26 +1231,64 @@ pub mod windows {
     pub struct WindowsClipboard;
 
     impl WindowsClipboard {
+        fn prepare_data(
+            content: &ClipboardContent,
+            registered_format: UINT,
+        ) -> Option<Vec<(UINT, ClipboardMemory)>> {
+            let mut buffers = Vec::new();
+            match content {
+                ClipboardContent::Text(text) => {
+                    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+                    buffers.push((CF_UNICODETEXT, ClipboardMemory::from_wide(&wide)?));
+                }
+                ClipboardContent::Html { html, plain } => {
+                    let html_bytes = Self::format_cf_html(html);
+                    buffers
+                        .push((registered_format, ClipboardMemory::from_bytes(&html_bytes, true)?));
+                    let wide: Vec<u16> = plain.encode_utf16().chain(std::iter::once(0)).collect();
+                    buffers.push((CF_UNICODETEXT, ClipboardMemory::from_wide(&wide)?));
+                }
+                ClipboardContent::Custom { data, .. } => {
+                    buffers.push((registered_format, ClipboardMemory::from_bytes(data, false)?));
+                }
+                other => {
+                    log::warn!("[Windows clipboard] {} is not supported", other.content_type());
+                    return None;
+                }
+            }
+            Some(buffers)
+        }
+
         /// The clipboard text, or `None` when it holds none.
         ///
         /// # Safety
         /// The clipboard must already be open on the calling thread; callers own that state.
-        unsafe fn read_unicode_text() -> Option<String> {
+        pub(crate) unsafe fn read_unicode_text() -> Option<String> {
             let h_mem = GetClipboardData(CF_UNICODETEXT);
             if h_mem.is_null() {
+                return None;
+            }
+            let byte_size = GlobalSize(h_mem);
+            if byte_size < std::mem::size_of::<u16>() || byte_size > isize::MAX as usize {
+                log::warn!("[Windows clipboard] invalid Unicode text allocation size");
                 return None;
             }
             let ptr = GlobalLock(h_mem);
             if ptr.is_null() {
                 return None;
             }
-            let byte_size = GlobalSize(h_mem);
-            let char_count = byte_size / 2;
-            let wide_slice = std::slice::from_raw_parts(ptr as *const u16, char_count as usize);
-            let nul_pos = wide_slice.iter().position(|&c| c == 0).unwrap_or(0);
-            let result = String::from_utf16_lossy(&wide_slice[..nul_pos]);
+            // SAFETY: GlobalLock returned the live, aligned allocation; GlobalSize bounds
+            // the number of complete UTF-16 units read until GlobalUnlock below.
+            let wide_slice = std::slice::from_raw_parts(
+                ptr as *const u16,
+                byte_size / std::mem::size_of::<u16>(),
+            );
+            let result = super::decode_windows_unicode_text(wide_slice);
             GlobalUnlock(h_mem);
-            Some(result)
+            if result.is_none() {
+                log::warn!("[Windows clipboard] Unicode text is missing its terminator");
+            }
+            result
         }
 
         /// The CF_HTML fragment the clipboard holds, or `None` when it holds none.
@@ -463,11 +1310,9 @@ pub mod windows {
             }
             let byte_size = GlobalSize(h_html);
             let slice = std::slice::from_raw_parts(ptr as *const u8, byte_size as usize);
-            // The document is a NUL-terminated string; anything after the terminator is padding.
-            let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-            let cf_html_str = String::from_utf8_lossy(&slice[..nul_pos]).into_owned();
+            let fragment = super::cf_html::parse_cf_html_bytes(slice);
             GlobalUnlock(h_html);
-            Some(Self::parse_cf_html(&cf_html_str))
+            fragment
         }
 
         /// Format HTML content into the Windows CF_HTML clipboard format.
@@ -476,11 +1321,6 @@ pub mod windows {
         /// offsets stay testable on a non-Windows host.
         fn format_cf_html(html: &str) -> Vec<u8> {
             super::cf_html::format_cf_html(html)
-        }
-
-        /// Parse a CF_HTML formatted string and extract the HTML fragment.
-        fn parse_cf_html(cf_html: &str) -> String {
-            super::cf_html::parse_cf_html(cf_html)
         }
 
         /// Get the registered clipboard format ID for "HTML Format".
@@ -514,158 +1354,35 @@ pub mod windows {
 
     impl RichClipboardBackend for WindowsClipboard {
         fn set_contents(&self, content: ClipboardContent) -> bool {
-            // SAFETY: FFI transition inside `catch_unwind`; `on_main_thread` was checked above and any panic is contained.
-            let result = std::panic::catch_unwind(|| unsafe {
-                if OpenClipboard(std::ptr::null_mut()) == FALSE {
+            let result = std::panic::catch_unwind(|| {
+                let Some((_, Some((buffers, clipboard)))) =
+                    super::prepare_windows_clipboard_content(
+                        &content,
+                        // SAFETY: registration converts the supplied name to a C string.
+                        |name| unsafe { Self::registered_format_id(name) },
+                        |format| {
+                            super::prepare_windows_clipboard_write(
+                                || Self::prepare_data(&content, format),
+                                ClipboardWrite::open,
+                            )
+                        },
+                    )
+                else {
                     return false;
-                }
-
-                // Win32 requires the clipboard to be emptied between `OpenClipboard`
-                // and `SetClipboardData`. Without this the new data does not replace
-                // what the previous owner left behind, so the result depends on the
-                // clipboard's prior contents — and a stale `CF_HTML` entry keeps
-                // winning over the text we are about to publish.
-                EmptyClipboard();
-
+                };
                 let mut success = true;
-
-                match &content {
-                    ClipboardContent::Text(text) => {
-                        let wide: Vec<u16> =
-                            text.encode_utf16().chain(std::iter::once(0)).collect();
-                        let bytes = wide.len() * 2;
-                        let h_mem = GlobalAlloc(GHND, bytes);
-                        if h_mem.is_null() {
-                            CloseClipboard();
-                            return false;
-                        }
-                        let ptr = GlobalLock(h_mem);
-                        if ptr.is_null() {
-                            GlobalUnlock(h_mem);
-                            CloseClipboard();
-                            return false;
-                        }
-                        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr as *mut u16, wide.len());
-                        GlobalUnlock(h_mem);
-                        let result = SetClipboardData(CF_UNICODETEXT, h_mem);
-                        CloseClipboard();
-                        !result.is_null()
-                    }
-                    ClipboardContent::Html { html, plain } => {
-                        // Set CF_HTML (HTML Format)
-                        let cf_html_bytes = Self::format_cf_html(html);
-                        let cf_html_len = cf_html_bytes.len();
-                        let h_html = GlobalAlloc(GHND, cf_html_len);
-                        if h_html.is_null() {
-                            CloseClipboard();
-                            return false;
-                        }
-                        let html_ptr = GlobalLock(h_html);
-                        if html_ptr.is_null() {
-                            GlobalUnlock(h_html);
-                            CloseClipboard();
-                            return false;
-                        }
-                        std::ptr::copy_nonoverlapping(
-                            cf_html_bytes.as_ptr(),
-                            html_ptr as *mut u8,
-                            cf_html_len,
-                        );
-                        GlobalUnlock(h_html);
-
-                        let cf_html_format = Self::html_format_id();
-                        let html_set = SetClipboardData(cf_html_format, h_html);
-                        if html_set.is_null() {
-                            // `SetClipboardData` did **not** take ownership, so the block
-                            // allocated above is still ours to free. Without this the
-                            // clipboard being busy (or the format being refused) leaked one
-                            // `GHND` block per failed write.
-                            GlobalFree(h_html);
-                            success = false;
-                        }
-
-                        // Set CF_UNICODETEXT (plain text fallback)
-                        let wide: Vec<u16> =
-                            plain.encode_utf16().chain(std::iter::once(0)).collect();
-                        let bytes = wide.len() * 2;
-                        let h_text = GlobalAlloc(GHND, bytes);
-                        if h_text.is_null() {
-                            CloseClipboard();
-                            return false;
-                        }
-                        let text_ptr = GlobalLock(h_text);
-                        if text_ptr.is_null() {
-                            GlobalUnlock(h_text);
-                            CloseClipboard();
-                            return false;
-                        }
-                        std::ptr::copy_nonoverlapping(
-                            wide.as_ptr(),
-                            text_ptr as *mut u16,
-                            wide.len(),
-                        );
-                        GlobalUnlock(h_text);
-                        let text_set = SetClipboardData(CF_UNICODETEXT, h_text);
-                        if text_set.is_null() {
-                            // Same ownership rule as the HTML block above: only a successful
-                            // `SetClipboardData` transfers the handle to the system.
-                            GlobalFree(h_text);
-                            success = false;
-                        }
-
-                        CloseClipboard();
-                        success
-                    }
-                    ClipboardContent::Custom { content_type, data } => {
-                        // The application-defined type is carried under a clipboard format
-                        // registered by its MIME name — the Win32 mechanism for a type Windows
-                        // does not itself define through a `CF_*` constant. This is what makes the
-                        // type negotiable by name instead of smuggled through `text/plain`.
-                        let format = Self::registered_format_id(content_type);
-                        if format == 0 {
-                            CloseClipboard();
-                            return false;
-                        }
-                        // `GlobalAlloc` of a zero-byte payload may answer null; an empty payload
-                        // is still a legitimate write, so at least one byte is allocated for it.
-                        let h_mem = GlobalAlloc(GHND, data.len().max(1));
-                        if h_mem.is_null() {
-                            CloseClipboard();
-                            return false;
-                        }
-                        let ptr = GlobalLock(h_mem);
-                        if ptr.is_null() {
-                            GlobalFree(h_mem);
-                            CloseClipboard();
-                            return false;
-                        }
-                        if !data.is_empty() {
-                            std::ptr::copy_nonoverlapping(
-                                data.as_ptr(),
-                                ptr as *mut u8,
-                                data.len(),
-                            );
-                        }
-                        GlobalUnlock(h_mem);
-                        let set = SetClipboardData(format, h_mem);
-                        if set.is_null() {
-                            // Only a successful `SetClipboardData` transfers ownership to the
-                            // system, so a refused write is ours to free rather than leak.
-                            GlobalFree(h_mem);
-                            CloseClipboard();
-                            return false;
-                        }
-                        CloseClipboard();
-                        true
-                    }
-                    _ => {
-                        CloseClipboard();
-                        log::warn!("[Windows clipboard] non-text/html format not yet supported");
-                        false
+                for (format, memory) in buffers {
+                    if !memory.transfer(format) {
+                        success = false;
                     }
                 }
+                let closed = clipboard.close();
+                success && closed
             });
-            result.unwrap_or(false)
+            result.unwrap_or_else(|_| {
+                log::error!("[Windows clipboard] write panicked");
+                false
+            })
         }
 
         fn get_contents(&self) -> Option<ClipboardContent> {
@@ -907,7 +1624,11 @@ pub mod objc2_macos {
             }
             // SAFETY: FFI transition inside `catch_unwind`; the enclosing method checks thread affinity and contains any panic.
             let result = std::panic::catch_unwind(|| unsafe {
-                let pb = Self::prepare_pasteboard();
+                let Some(pb) = super::prepare_supported_clipboard_content(&content, || {
+                    Self::prepare_pasteboard()
+                }) else {
+                    return false;
+                };
 
                 match &content {
                     ClipboardContent::Text(text) => {

@@ -475,8 +475,11 @@ impl LinuxImeBridge {
 
 impl ImeBridge for LinuxImeBridge {
     fn focus_in(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = Some(widget_id);
-        *lock(&self.active) = true;
+        {
+            let mut focused = lock(&self.focused_widget);
+            *focused = Some(widget_id);
+            *lock(&self.active) = true;
+        }
         log::info!("[Linux IME] focus_in: widget={widget_id}");
         // Announce capabilities, then focus the engine so it starts composing into this
         // context. Both calls are queued to the IBus worker rather than awaited: a focus move
@@ -491,9 +494,15 @@ impl ImeBridge for LinuxImeBridge {
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = None;
-        *lock(&self.active) = false;
-        self.clear_composition();
+        {
+            let mut focused = lock(&self.focused_widget);
+            if focused.is_some_and(|current| current != widget_id) {
+                return;
+            }
+            *focused = None;
+            *lock(&self.active) = false;
+            self.clear_composition();
+        }
         log::info!("[Linux IME] focus_out: widget={widget_id}");
         // Queued, not awaited, for the same reason as `focus_in`.
         #[cfg(feature = "linux-a11y")]
@@ -589,6 +598,19 @@ impl ImeBridge for LinuxImeBridge {
 mod tests {
     use super::*;
     use crate::platform::ime::ImeComposition;
+
+    #[test]
+    fn stale_focus_out_preserves_the_new_widgets_composition() {
+        let bridge = LinuxImeBridge::new();
+        bridge.focus_in(2);
+        bridge.set_marked_text("pending", 7, 7);
+        bridge.focus_out(1);
+        assert_eq!(*lock(&bridge.focused_widget), Some(2));
+        assert_eq!(bridge.get_marked_text().as_deref(), Some("pending"));
+        bridge.focus_out(2);
+        assert!(lock(&bridge.focused_widget).is_none());
+        assert!(bridge.get_marked_text().is_none());
+    }
 
     #[test]
     fn test_focus_in_out() {

@@ -66,14 +66,20 @@ pub(crate) fn peek(window: u64) -> Option<usize> {
 
 #[cfg(all(test, feature = "android-jni"))]
 mod tests {
-    use super::{clear, peek, register};
+    #[cfg(not(target_os = "android"))]
+    use super::clear;
+    #[cfg(feature = "raw-window-handle")]
+    use super::peek;
+    use super::register;
 
     /// A host build has no `ANativeWindow`, so the tests exercise the registry itself: a pointer
     /// that is never dereferenced, released by a no-op on this target.
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn a_registered_pointer_is_readable_and_clear_releases_it_once() {
         let window = 9_001;
         assert!(register(window, 0x1000));
+        #[cfg(feature = "raw-window-handle")]
         assert_eq!(peek(window), Some(0x1000));
         assert!(clear(window), "the first clear releases the registration");
         assert!(!clear(window), "a second clear has nothing to release");

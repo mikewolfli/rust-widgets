@@ -32,12 +32,36 @@ use crate::platform::ime::{ImeBridge, ImeCandidatePosition, ImeComposition};
 /// The Android input-method bridge.
 #[derive(Debug)]
 pub struct AndroidImeBridge {
-    focused_widget: Mutex<Option<ObjectId>>,
-    /// Whether the last `focus_in` successfully asked for the soft keyboard.
-    soft_keyboard_shown: Mutex<bool>,
+    focus: Mutex<FocusState>,
     marked_text: Mutex<String>,
     cursor_position: Mutex<usize>,
     composition: Mutex<ImeComposition>,
+}
+
+#[derive(Debug, Default)]
+struct FocusState {
+    focused_widget: Option<ObjectId>,
+    soft_keyboard_shown: bool,
+    request_in_progress: bool,
+    request_pending: bool,
+}
+
+struct FocusRequestGuard<'a> {
+    focus: &'a Mutex<FocusState>,
+    finished: bool,
+}
+
+impl Drop for FocusRequestGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            {
+                let mut state = lock(self.focus);
+                state.request_in_progress = false;
+                state.soft_keyboard_shown = false;
+            }
+            log::error!("[Android IME] focus request aborted before completion");
+        }
+    }
 }
 
 impl Default for AndroidImeBridge {
@@ -50,8 +74,7 @@ impl AndroidImeBridge {
     /// Creates a bridge with no focused widget and no soft-keyboard request.
     pub fn new() -> Self {
         Self {
-            focused_widget: Mutex::new(None),
-            soft_keyboard_shown: Mutex::new(false),
+            focus: Mutex::new(FocusState::default()),
             marked_text: Mutex::new(String::new()),
             cursor_position: Mutex::new(0),
             composition: Mutex::new(ImeComposition::default()),
@@ -74,34 +97,73 @@ impl AndroidImeBridge {
         *lock(&self.cursor_position) = 0;
         *lock(&self.composition) = ImeComposition::default();
     }
+
+    fn update_focus(&self, widget_id: ObjectId, focused: bool, request: impl Fn(bool) -> bool) {
+        {
+            let mut state = lock(&self.focus);
+            if focused {
+                state.focused_widget = Some(widget_id);
+            } else {
+                if state.focused_widget.is_some_and(|current| current != widget_id) {
+                    return;
+                }
+                state.focused_widget = None;
+                self.clear_composition();
+            }
+            state.soft_keyboard_shown = false;
+            state.request_pending = true;
+            if state.request_in_progress {
+                return;
+            }
+            state.request_in_progress = true;
+        }
+
+        let mut guard = FocusRequestGuard { focus: &self.focus, finished: false };
+        loop {
+            let target = {
+                let mut state = lock(&self.focus);
+                state.request_pending = false;
+                state.focused_widget
+            };
+            let accepted = request(target.is_some());
+            if target.is_some() && !accepted {
+                log::warn!(
+                    "[Android IME] focus_in: the soft keyboard could not be shown (no Activity \
+                     decor view, or the host has not attached a Context)"
+                );
+            } else if target.is_none() && !accepted {
+                log::debug!(
+                    "[Android IME] focus_out: the soft keyboard was not visible or the host has \
+                     no decor view"
+                );
+            }
+            log::info!("[Android IME] focus request: widget={target:?} accepted={accepted}");
+            let mut state = lock(&self.focus);
+            if !state.request_pending {
+                state.soft_keyboard_shown = target.is_some() && accepted;
+                state.request_in_progress = false;
+                guard.finished = true;
+                break;
+            }
+        }
+    }
+}
+
+fn request_soft_keyboard(show: bool) -> bool {
+    if show {
+        crate::platform::android_jni::show_soft_input()
+    } else {
+        crate::platform::android_jni::hide_soft_input()
+    }
 }
 
 impl ImeBridge for AndroidImeBridge {
     fn focus_in(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = Some(widget_id);
-        let shown = crate::platform::android_jni::show_soft_input();
-        *lock(&self.soft_keyboard_shown) = shown;
-        if !shown {
-            log::warn!(
-                "[Android IME] focus_in: the soft keyboard could not be shown (no Activity \
-                 decor view, or the host has not attached a Context)"
-            );
-        }
-        log::info!("[Android IME] focus_in: widget={widget_id} soft_keyboard={shown}");
+        self.update_focus(widget_id, true, request_soft_keyboard);
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        *lock(&self.focused_widget) = None;
-        self.clear_composition();
-        let hidden = crate::platform::android_jni::hide_soft_input();
-        *lock(&self.soft_keyboard_shown) = false;
-        if !hidden {
-            log::debug!(
-                "[Android IME] focus_out: the soft keyboard was not visible or the host has no \
-                 decor view"
-            );
-        }
-        log::info!("[Android IME] focus_out: widget={widget_id} soft_keyboard_hidden={hidden}");
+        self.update_focus(widget_id, false, request_soft_keyboard);
     }
 
     fn commit_text(&self, text: &str) {
@@ -111,7 +173,7 @@ impl ImeBridge for AndroidImeBridge {
         {
             // Copy the focused id out before delivering: the widget's handler may change focus,
             // which re-enters this bridge's mutex. The Windows bridge documents the same rule.
-            let focused = *lock(&self.focused_widget);
+            let focused = lock(&self.focus).focused_widget;
             if let Some(widget_id) = focused {
                 if !crate::platform::ime::deliver_commit(widget_id, text) {
                     log::debug!(
@@ -147,13 +209,137 @@ impl ImeBridge for AndroidImeBridge {
     /// plus a live IBus connection) and the Windows bridge uses (focus plus a live TSF
     /// connection).
     fn is_active(&self) -> bool {
-        lock(&self.focused_widget).is_some() && *lock(&self.soft_keyboard_shown)
+        let state = lock(&self.focus);
+        state.focused_widget.is_some() && state.soft_keyboard_shown
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(alloc_frugal)]
+    use crate::compat::ToString;
+
+    #[test]
+    fn delayed_focus_out_cannot_hide_a_new_focused_widget() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+
+        let bridge = AndroidImeBridge::new();
+        let keyboard = AtomicBool::new(false);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let resume_rx = std::sync::Mutex::new(resume_rx);
+        let request = |show: bool| {
+            if !show {
+                entered_tx.send(()).unwrap();
+                resume_rx.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            }
+            keyboard.store(show, Ordering::SeqCst);
+            true
+        };
+        bridge.update_focus(1, true, &request);
+        std::thread::scope(|scope| {
+            let bridge_ref = &bridge;
+            let request_ref = &request;
+            scope.spawn(move || {
+                bridge_ref.update_focus(1, false, request_ref);
+            });
+            entered_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            bridge.update_focus(2, true, &request);
+            resume_tx.send(()).unwrap();
+        });
+        assert!(keyboard.load(Ordering::SeqCst), "the latest focus must leave the keyboard shown");
+        assert!(bridge.is_active(), "the latest successful show must remain active");
+    }
+
+    #[test]
+    fn delayed_focus_in_cannot_show_after_focus_out() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+
+        let bridge = AndroidImeBridge::new();
+        let keyboard = AtomicBool::new(false);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let resume_rx = std::sync::Mutex::new(resume_rx);
+        let request = |show: bool| {
+            if show {
+                entered_tx.send(()).unwrap();
+                resume_rx.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            }
+            keyboard.store(show, Ordering::SeqCst);
+            true
+        };
+        std::thread::scope(|scope| {
+            let bridge_ref = &bridge;
+            let request_ref = &request;
+            scope.spawn(move || {
+                bridge_ref.update_focus(1, true, request_ref);
+            });
+            entered_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            bridge.update_focus(1, false, &request);
+            assert!(!bridge.is_active());
+            resume_tx.send(()).unwrap();
+        });
+        assert!(!keyboard.load(Ordering::SeqCst));
+        assert!(!bridge.is_active());
+    }
+
+    #[test]
+    fn focus_request_can_reenter_without_holding_the_focus_lock() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let bridge = AndroidImeBridge::new();
+        let keyboard = AtomicBool::new(false);
+        bridge.update_focus(1, true, |show| {
+            if show {
+                bridge.focus_out(1);
+            }
+            keyboard.store(show, Ordering::SeqCst);
+            true
+        });
+        assert!(!keyboard.load(Ordering::SeqCst));
+        assert!(!bridge.is_active());
+    }
+
+    #[test]
+    fn rejected_latest_show_does_not_leave_the_bridge_active() {
+        let bridge = AndroidImeBridge::new();
+        bridge.update_focus(1, true, |_| true);
+        assert!(bridge.is_active());
+        bridge.update_focus(2, true, |_| false);
+        assert!(!bridge.is_active());
+    }
+
+    #[test]
+    fn aborted_request_does_not_block_later_focus_requests() {
+        let bridge = AndroidImeBridge::new();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bridge.update_focus(1, true, |_| panic!("injected request failure"));
+        }));
+        assert!(result.is_err());
+        assert!(!bridge.is_active());
+        bridge.update_focus(2, true, |_| true);
+        assert!(bridge.is_active());
+    }
+
+    #[test]
+    fn stale_focus_out_preserves_the_new_widgets_composition() {
+        let bridge = AndroidImeBridge::new();
+        bridge.focus_in(2);
+        bridge.set_composition(&ImeComposition {
+            text: "pending".to_string(),
+            cursor_position: 7,
+            selection_length: 0,
+        });
+        bridge.focus_out(1);
+        assert_eq!(lock(&bridge.focus).focused_widget, Some(2));
+        assert_eq!(&*lock(&bridge.marked_text), "pending");
+        bridge.focus_out(2);
+        assert!(lock(&bridge.focus).focused_widget.is_none());
+        assert!(lock(&bridge.marked_text).is_empty());
+    }
 
     #[test]
     fn focus_out_clears_the_composition_and_the_keyboard_request() {
@@ -177,5 +363,43 @@ mod tests {
         let bridge = AndroidImeBridge::new();
         bridge.commit_text("你好");
         assert_eq!(*lock(&bridge.marked_text), "");
+    }
+
+    #[cfg(not(alloc_frugal))]
+    #[test]
+    fn commit_reaches_only_the_currently_focused_line_edit() {
+        use crate::widget::input_widgets::LineEdit;
+
+        let mount = || {
+            crate::widget::runtime::register(Box::new(LineEdit::new(crate::core::Rect::new(
+                0, 0, 100, 30,
+            ))))
+            .expect("mount line edit")
+        };
+        let first = mount();
+        let second = mount();
+        let text = |id| {
+            crate::widget::runtime::with_widget(id, |widget| {
+                (widget as &dyn std::any::Any)
+                    .downcast_ref::<LineEdit>()
+                    .expect("line edit")
+                    .text()
+                    .to_owned()
+            })
+            .expect("mounted line edit")
+        };
+        let bridge = AndroidImeBridge::new();
+        bridge.update_focus(first, true, |_| true);
+        bridge.commit_text("你");
+        bridge.update_focus(second, true, |_| true);
+        bridge.update_focus(first, false, |_| true);
+        bridge.commit_text("🚀");
+        assert_eq!(text(first), "你");
+        assert_eq!(text(second), "🚀");
+        bridge.update_focus(second, false, |_| true);
+        bridge.commit_text("ignored");
+        assert_eq!(text(second), "🚀");
+        assert!(crate::widget::runtime::unregister(first));
+        assert!(crate::widget::runtime::unregister(second));
     }
 }

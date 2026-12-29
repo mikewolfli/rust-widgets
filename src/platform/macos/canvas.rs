@@ -103,6 +103,30 @@ unsafe extern "C" {
     );
 }
 
+#[link(name = "AppKit", kind = "framework")]
+unsafe extern "C" {
+    static NSAccessibilityButtonRole: id;
+    static NSAccessibilityStaticTextRole: id;
+    static NSAccessibilityTextFieldRole: id;
+    static NSAccessibilityCheckBoxRole: id;
+    static NSAccessibilityRadioButtonRole: id;
+    static NSAccessibilitySliderRole: id;
+    static NSAccessibilityProgressIndicatorRole: id;
+    static NSAccessibilityListRole: id;
+    static NSAccessibilityTableRole: id;
+    static NSAccessibilityImageRole: id;
+    static NSAccessibilityLinkRole: id;
+    static NSAccessibilityGroupRole: id;
+    static NSAccessibilityWindowRole: id;
+    static NSAccessibilityMenuRole: id;
+    static NSAccessibilityMenuItemRole: id;
+    static NSAccessibilityTabGroupRole: id;
+    static NSAccessibilityComboBoxRole: id;
+    static NSAccessibilityIncrementorRole: id;
+    static NSAccessibilityOutlineRole: id;
+    static NSAccessibilityUnknownRole: id;
+}
+
 /// Returns the `NSString` key used for the widget-id association.
 ///
 /// A canvas view stores its widget id as an **associated object** rather than an
@@ -155,6 +179,18 @@ fn canvas_view_class() -> *const Class {
             decl.add_method(
                 sel!(isFlipped),
                 is_flipped as extern "C" fn(&Object, Sel) -> cocoa::base::BOOL,
+            );
+            decl.add_method(
+                sel!(isAccessibilityElement),
+                accessibility_element as extern "C" fn(&Object, Sel) -> BOOL,
+            );
+            decl.add_method(
+                sel!(accessibilityRole),
+                accessibility_role as extern "C" fn(&Object, Sel) -> id,
+            );
+            decl.add_method(
+                sel!(accessibilityLabel),
+                accessibility_label as extern "C" fn(&Object, Sel) -> id,
             );
             // Input forwarding: the widget owns its own interaction model, so the
             // view's only job is to translate AppKit events and hand them over.
@@ -979,19 +1015,15 @@ extern "C" fn set_marked_text(
                 IME_HANDLED.set(true);
             }
             let bridge = super::types::ime_bridge();
+            let bridge_had_focus = bridge.focused_widget_id().is_some();
             bridge.set_marked_text(
                 &text,
                 selected_range.0.location as i32,
                 selected_range.0.location.saturating_add(selected_range.0.length) as i32,
             );
-            // `set_marked_text` delivers the preedit to the widget the bridge has focused. Two
-            // cases are left for this view to cover: nothing has focused the bridge yet (deliver
-            // to this canvas's own widget), and the composition was withdrawn (an empty marked
-            // string produces no `ImePreedit`, so send the empty composition that clears it).
-            let delivered_by_bridge =
-                bridge.focused_widget_id().is_some() && bridge.has_marked_text();
-            if !delivered_by_bridge {
-                if let Some(target) = bridge.focused_widget_id().or_else(|| ime_target(this)) {
+            // The bridge delivers both updates and withdrawals when it has focus.
+            if !bridge_had_focus {
+                if let Some(target) = ime_target(this) {
                     let composition = bridge.composition().unwrap_or_default();
                     let _ = crate::platform::ime::deliver_composition_owned(target, composition);
                 }
@@ -1097,14 +1129,17 @@ fn clear_composition(this: &Object) {
         if !bridge.has_marked_text() {
             return;
         }
+        let bridge_had_focus = bridge.focused_widget_id().is_some();
         bridge.discard_marked_text();
-        if let Some(target) = bridge.focused_widget_id().or_else(|| ime_target(this)) {
+        if !bridge_had_focus {
             // An empty composition is how a control is told to stop painting its preedit; the
             // GTK backend sends the same event on `preedit-end`.
-            let _ = crate::platform::ime::deliver_composition_owned(
-                target,
-                crate::platform::ime::ImeComposition::default(),
-            );
+            if let Some(target) = ime_target(this) {
+                let _ = crate::platform::ime::deliver_composition_owned(
+                    target,
+                    crate::platform::ime::ImeComposition::default(),
+                );
+            }
         }
         redraw_canvas(this);
     }));
@@ -1353,6 +1388,94 @@ unsafe fn widget_id_of(view: id) -> Option<ObjectId> {
     (id != 0).then_some(id)
 }
 
+/// # Safety
+/// `view` must be a live canvas view on the AppKit main thread.
+unsafe fn accessibility_target(view: id) -> Option<ObjectId> {
+    let id = widget_id_of(view)?;
+    if is_window_canvas(view) {
+        crate::widget::runtime::widget_id_for_host_window(id)
+    } else {
+        Some(id)
+    }
+}
+
+extern "C" fn accessibility_element(this: &Object, _: Sel) -> BOOL {
+    // SAFETY: AppKit invokes this selector on its live canvas on the main thread.
+    let outcome = std::panic::catch_unwind(|| unsafe {
+        let view = this as *const Object as id;
+        accessibility_target(view)
+            .and_then(|id| crate::widget::runtime::with_widget(id, |_| ()))
+            .is_some()
+    });
+    match outcome {
+        Ok(true) => YES,
+        Ok(false) => NO,
+        Err(_) => {
+            log::error!("[macos] canvas: panic while reading accessibility element");
+            NO
+        }
+    }
+}
+
+extern "C" fn accessibility_role(this: &Object, _: Sel) -> id {
+    // SAFETY: AppKit calls on the main thread; its immutable role constants live for the process.
+    let outcome = std::panic::catch_unwind(|| unsafe {
+        use crate::platform::accessibility::A11yRole;
+        let view = this as *const Object as id;
+        let role = accessibility_target(view).and_then(|id| {
+            crate::widget::runtime::with_widget(id, |widget| A11yRole::from(widget.kind()))
+        });
+        match role {
+            Some(A11yRole::Button | A11yRole::Switch) => NSAccessibilityButtonRole,
+            Some(A11yRole::Label | A11yRole::Heading | A11yRole::Paragraph) => {
+                NSAccessibilityStaticTextRole
+            }
+            Some(A11yRole::TextField) => NSAccessibilityTextFieldRole,
+            Some(A11yRole::CheckBox) => NSAccessibilityCheckBoxRole,
+            Some(A11yRole::RadioButton) => NSAccessibilityRadioButtonRole,
+            Some(A11yRole::Slider) => NSAccessibilitySliderRole,
+            Some(A11yRole::ProgressBar) => NSAccessibilityProgressIndicatorRole,
+            Some(A11yRole::List) => NSAccessibilityListRole,
+            Some(A11yRole::Table) => NSAccessibilityTableRole,
+            Some(A11yRole::Image) => NSAccessibilityImageRole,
+            Some(A11yRole::Link) => NSAccessibilityLinkRole,
+            Some(A11yRole::Group | A11yRole::StatusBar | A11yRole::ToolTip) => {
+                NSAccessibilityGroupRole
+            }
+            Some(A11yRole::Window | A11yRole::Dialog | A11yRole::Alert) => {
+                NSAccessibilityWindowRole
+            }
+            Some(A11yRole::Menu) => NSAccessibilityMenuRole,
+            Some(A11yRole::MenuItem) => NSAccessibilityMenuItemRole,
+            Some(A11yRole::Tab) => NSAccessibilityTabGroupRole,
+            Some(A11yRole::ComboBox) => NSAccessibilityComboBoxRole,
+            Some(A11yRole::SpinButton) => NSAccessibilityIncrementorRole,
+            Some(A11yRole::Tree) => NSAccessibilityOutlineRole,
+            Some(A11yRole::Unknown) => NSAccessibilityUnknownRole,
+            None => nil,
+        }
+    });
+    outcome.unwrap_or_else(|_| {
+        log::error!("[macos] canvas: panic while reading accessibility role");
+        nil
+    })
+}
+
+extern "C" fn accessibility_label(this: &Object, _: Sel) -> id {
+    // SAFETY: AppKit invokes this on its live canvas with an active autorelease pool.
+    let outcome = std::panic::catch_unwind(|| unsafe {
+        let view = this as *const Object as id;
+        let label = accessibility_target(view).and_then(|id| {
+            crate::widget::runtime::with_widget(id, |widget| widget.accessible_name())
+        });
+        label.map_or(nil, |label| NSString::alloc(nil).init_str(&label).autorelease())
+    });
+    outcome.unwrap_or_else(|_| {
+        log::error!("[macos] canvas: panic while reading accessibility label");
+        nil
+    })
+}
+
 /// Associates `widget_id` with `view`.
 ///
 /// The id is stored directly as a pointer-sized value (no boxing, no retention),
@@ -1527,6 +1650,7 @@ impl MacOSPlatform {
         // same lock this way, so one panic cannot make every later mount fail.
         crate::compat::lock(&self.handles)
             .insert(id, CocoaHandle { ptr: view as usize, kind: HandleKind::Canvas });
+        self.a11y_bridge.register_handle(id, view as usize);
         log::debug!(
             "[macos] mount_surface: id={id} mounted at ({}, {}, {}, {})",
             rect.x,
@@ -1665,8 +1789,13 @@ impl MacOSPlatform {
             log::error!("[macos] unmount_surface: refused off the AppKit main thread");
             return false;
         }
-        if !detach_canvas_view(id) {
+        if view_for(id).is_none() {
             log::error!("[macos] unmount_surface: id={id} is not mounted");
+            return false;
+        }
+        self.a11y_bridge.unregister_handle(id);
+        if !detach_canvas_view(id) {
+            log::error!("[macos] unmount_surface: id={id} disappeared during detach");
             return false;
         }
         crate::compat::lock(&self.handles).remove(&id);

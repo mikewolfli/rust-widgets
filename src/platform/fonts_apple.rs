@@ -103,6 +103,32 @@ fn file_path(url: &CFURL) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    #[cfg(all(target_os = "macos", any(feature = "cocoa-legacy", feature = "macos")))]
+    fn assert_backend_exposes_system_fonts(platform: &dyn crate::platform::Platform) {
+        assert!(platform.capabilities().system_fonts, "{}", platform.backend_name());
+        let fonts = platform.system_fonts();
+        assert!(!fonts.is_empty(), "{} returned no system fonts", platform.backend_name());
+        assert!(
+            fonts.iter().any(|font| font.source.as_ref().is_some_and(|path| path.is_file())),
+            "{} returned no font backed by a file",
+            platform.backend_name()
+        );
+    }
+
+    #[cfg(all(target_os = "macos", feature = "cocoa-legacy"))]
+    #[test]
+    fn cocoa_system_font_capability_reaches_core_text() {
+        assert_backend_exposes_system_fonts(&crate::platform::macos::MacOSPlatform::new());
+    }
+
+    #[cfg(all(target_os = "macos", feature = "macos"))]
+    #[test]
+    fn objc2_system_font_capability_reaches_core_text() {
+        assert_backend_exposes_system_fonts(
+            &crate::platform::macos_objc2::MacOSObjc2Platform::new(),
+        );
+    }
+
     #[test]
     fn core_text_pairs_families_with_readable_files() {
         let fonts = system_fonts();
