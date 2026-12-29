@@ -4,6 +4,8 @@
 use super::*;
 use crate::control_backend::trait_def::ControlBackend;
 use crate::control_backend::types::ControlBackendKind;
+#[cfg(not(alloc_frugal))]
+use crate::platform::WidgetTriggerEvent;
 use crate::platform::WidgetTriggerKind;
 #[cfg(not(alloc_frugal))]
 use crate::widget::WidgetKind;
@@ -376,6 +378,241 @@ fn poll_and_inject_widget_trigger_event() {
     assert_eq!(event.widget_id, 99);
     let triggered = backend.poll_widget_triggered();
     assert!(triggered.is_none());
+}
+
+#[cfg(not(alloc_frugal))]
+#[test]
+fn destroying_a_widget_discards_only_its_pending_triggers() {
+    let backend = CustomPaintControlBackend::new();
+    let first = backend.create_window("first", 0, 0, 100, 100);
+    let second = backend.create_window("second", 0, 0, 100, 100);
+    assert_ne!(first, 0);
+    assert_ne!(second, 0);
+    assert!(backend.inject_widget_trigger_event(first, WidgetTriggerKind::Clicked));
+    assert!(backend.inject_widget_trigger_event(second, WidgetTriggerKind::ValueChanged));
+    assert!(backend.queue_resize_trigger(first, 120, 110));
+    assert!(backend.destroy_widget(first));
+    assert_eq!(
+        backend.poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: second, kind: WidgetTriggerKind::ValueChanged })
+    );
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert!(!backend.queue_resize_trigger(first, 140, 130));
+    assert!(backend.destroy_widget(second));
+}
+
+#[cfg(full_widgets)]
+#[test]
+fn destroying_a_menu_discards_its_entries_and_pending_triggers() {
+    let backend = CustomPaintControlBackend::new();
+    let window = backend.create_window("window", 0, 0, 100, 100);
+    let menu = backend.create_menu(window, "File", 0, 0, 50, 30);
+    let item = backend.menu_add_item(menu, "Open", Some("Ctrl+O"));
+    let other_menu = backend.create_menu(window, "Edit", 0, 0, 50, 30);
+    let other_item = backend.menu_add_item(other_menu, "Copy", Some("Ctrl+C"));
+    assert_ne!(item, 0);
+    assert_ne!(other_item, 0);
+    assert!(backend.inject_menu_trigger(item));
+    assert!(backend.inject_menu_trigger(other_item));
+    assert!(backend.inject_menu_trigger(item));
+    assert!(backend.destroy_widget(menu));
+    assert_eq!(backend.poll_menu_triggered(), Some(other_item));
+    assert_eq!(backend.poll_menu_triggered(), None);
+    backend.note_menu_selection(menu, 0);
+    assert_eq!(backend.poll_menu_triggered(), None);
+    assert_eq!(backend.menu_item_shortcut(item), None);
+    assert_eq!(backend.menu_item_shortcut(other_item).as_deref(), Some("Ctrl+C"));
+    assert!(backend.destroy_widget(other_menu));
+    assert!(backend.destroy_widget(window));
+}
+
+#[cfg(full_widgets)]
+#[test]
+fn custom_queued_triggers_wake_the_host() {
+    let backend = CustomPaintControlBackend::new();
+    let window = backend.create_window("window", 0, 0, 100, 100);
+    let menu = backend.create_menu(window, "File", 0, 0, 50, 30);
+    let item = backend.menu_add_item(menu, "Open", None);
+    assert_ne!(item, 0);
+    let mut missing = Vec::new();
+
+    let before = crate::platform::frame_wait::generation();
+    assert!(backend.inject_widget_trigger_event(window, WidgetTriggerKind::Clicked));
+    if crate::platform::frame_wait::generation() == before {
+        missing.push("widget injection");
+    }
+    let before = crate::platform::frame_wait::generation();
+    assert!(backend.inject_menu_trigger(item));
+    if crate::platform::frame_wait::generation() == before {
+        missing.push("menu injection");
+    }
+    let before = crate::platform::frame_wait::generation();
+    backend.note_menu_selection(menu, 0);
+    if crate::platform::frame_wait::generation() == before {
+        missing.push("menu selection");
+    }
+    let before = crate::platform::frame_wait::generation();
+    assert!(backend.queue_resize_trigger(window, 120, 110));
+    if crate::platform::frame_wait::generation() == before {
+        missing.push("resize");
+    }
+    assert!(backend.queue_resize_trigger(window, 140, 130));
+    assert_eq!(backend.window_client_size(window), Some((140, 130)));
+    assert_eq!(backend.poll_widget_triggered(), Some(window));
+    assert_eq!(
+        backend.poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: window, kind: WidgetTriggerKind::Resized })
+    );
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert_eq!(backend.poll_menu_triggered(), Some(item));
+    assert_eq!(backend.poll_menu_triggered(), Some(item));
+    assert_eq!(backend.poll_menu_triggered(), None);
+    assert!(backend.destroy_widget(menu));
+    assert!(backend.destroy_widget(window));
+    assert!(missing.is_empty(), "queued triggers did not wake the host: {missing:?}");
+}
+
+#[cfg(full_widgets)]
+#[test]
+fn menu_activation_reaches_the_backend_that_created_the_item() {
+    let first = CustomPaintControlBackend::new();
+    let second = CustomPaintControlBackend::new();
+    let window = first.create_window("window", 0, 0, 100, 100);
+    let first_menu = first.create_menu(window, "File", 0, 0, 50, 30);
+    let second_menu = second.create_menu(window, "Edit", 0, 0, 50, 30);
+    let open = first.menu_add_item(first_menu, "&Open", None);
+    let quit = first.menu_add_item(first_menu, "&Quit", None);
+    let copy = second.menu_add_item(second_menu, "&Copy", None);
+    assert_ne!(open, 0);
+    assert_ne!(quit, 0);
+    assert_ne!(copy, 0);
+
+    for (menu_id, mnemonic) in [(first_menu, 'q'), (second_menu, 'c'), (first_menu, 'o')] {
+        assert_eq!(
+            crate::widget::runtime::with_widget_mut(menu_id, |widget| {
+                (widget as &mut dyn std::any::Any)
+                    .downcast_mut::<crate::widget::menu_toolbar::menu::Menu>()
+                    .map(|menu| menu.activate_mnemonic(mnemonic))
+            }),
+            Some(Some(true))
+        );
+    }
+
+    assert_eq!(first.poll_menu_triggered(), Some(quit));
+    assert_eq!(first.poll_menu_triggered(), Some(open));
+    assert_eq!(first.poll_menu_triggered(), None);
+    assert_eq!(second.poll_menu_triggered(), Some(copy));
+    assert_eq!(second.poll_menu_triggered(), None);
+    assert!(first.destroy_widget(first_menu));
+    assert!(second.destroy_widget(second_menu));
+    assert!(first.destroy_widget(window));
+}
+
+#[cfg(full_widgets)]
+#[test]
+fn menu_signal_does_not_keep_its_backend_alive() {
+    let owner = CustomPaintControlBackend::new();
+    let window = owner.create_window("window", 0, 0, 100, 100);
+    let backend = CustomPaintControlBackend::new();
+    let menu = backend.create_menu(window, "File", 0, 0, 50, 30);
+    assert_ne!(backend.menu_add_item(menu, "&Open", None), 0);
+    let state = crate::compat::Arc::downgrade(&backend.state);
+    drop(backend);
+    assert!(state.upgrade().is_none());
+    assert_eq!(
+        crate::widget::runtime::with_widget_mut(menu, |widget| {
+            (widget as &mut dyn std::any::Any)
+                .downcast_mut::<crate::widget::menu_toolbar::menu::Menu>()
+                .map(|menu| menu.activate_mnemonic('o'))
+        }),
+        Some(Some(true))
+    );
+    assert!(owner.destroy_widget(menu));
+    assert!(owner.destroy_widget(window));
+}
+
+#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[test]
+fn host_resize_routes_to_its_owning_backend_across_threads() {
+    let backend = CustomPaintControlBackend::new();
+    let window = backend.create_window("window", 0, 0, 100, 100);
+    let host = crate::widget::runtime::host_window_for(window).expect("host window");
+    let platform = crate::platform::get_platform();
+    assert!(std::thread::spawn(move || platform.queue_resize_trigger(host, 120, 110))
+        .join()
+        .expect("resize worker"));
+    assert_eq!(
+        backend.poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: window, kind: WidgetTriggerKind::Resized })
+    );
+    assert_eq!(backend.window_client_size(window), Some((120, 110)));
+    assert_eq!(platform.poll_widget_triggered(), None);
+    assert!(backend.destroy_widget(window));
+    assert!(!platform.queue_resize_trigger(host, 140, 130));
+}
+
+#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[test]
+fn host_resize_route_follows_reassociation_and_unregister() {
+    let backend = CustomPaintControlBackend::new();
+    let window = backend.create_window("window", 0, 0, 100, 100);
+    let old_host = crate::widget::runtime::host_window_for(window).expect("original host");
+    let platform = crate::platform::get_platform();
+    let new_host = platform.create_window("new host", 0, 0, 100, 100);
+    assert_ne!(new_host, 0);
+    assert!(crate::widget::runtime::set_host_window(window, new_host));
+    assert!(std::thread::spawn(move || platform.queue_resize_trigger(new_host, 120, 110))
+        .join()
+        .expect("resize worker"));
+    assert_eq!(backend.window_client_size(window), Some((120, 110)));
+    assert!(crate::widget::runtime::unregister(window));
+    assert_eq!(backend.poll_widget_trigger_event(), None);
+    assert_eq!(backend.window_client_size(window), None);
+    assert!(platform.queue_resize_trigger(new_host, 140, 130));
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert_eq!(platform.poll_widget_triggered(), Some(new_host));
+    assert!(platform.destroy_widget(new_host));
+    assert!(platform.destroy_widget(old_host));
+}
+
+#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[test]
+fn host_resize_route_is_cleared_on_owner_thread_exit() {
+    let (backend, host) = std::thread::spawn(|| {
+        let backend = CustomPaintControlBackend::new();
+        let window = backend.create_window("window", 0, 0, 100, 100);
+        let host = crate::widget::runtime::host_window_for(window).expect("host window");
+        assert!(crate::platform::get_platform().queue_resize_trigger(host, 120, 110));
+        (backend, host)
+    })
+    .join()
+    .expect("window owner");
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert_eq!(super::custom_paint::queue_host_resize(host, 140, 130), None);
+    assert!(crate::platform::get_platform().destroy_widget(host));
+}
+
+#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[test]
+fn host_resize_racing_destroy_leaves_no_pending_event() {
+    let backend = CustomPaintControlBackend::new();
+    let window = backend.create_window("window", 0, 0, 100, 100);
+    let host = crate::widget::runtime::host_window_for(window).expect("host window");
+    let platform = crate::platform::get_platform();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let worker_barrier = barrier.clone();
+    let worker = std::thread::spawn(move || {
+        worker_barrier.wait();
+        for _ in 0..200 {
+            platform.queue_resize_trigger(host, 120, 110);
+        }
+    });
+    barrier.wait();
+    assert!(backend.destroy_widget(window));
+    worker.join().expect("resize worker");
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert_eq!(platform.poll_widget_triggered(), None);
+    assert!(!platform.queue_resize_trigger(host, 120, 110));
 }
 
 #[test]

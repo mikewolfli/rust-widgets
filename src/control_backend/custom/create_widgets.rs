@@ -146,8 +146,7 @@ impl ControlBackend for super::CustomPaintControlBackend {
     ///
     /// The widget object itself is released through
     /// `widget::runtime::unregister`, which owns it; what remains here is
-    /// the IME policy, the accessible-name override and the last reported client size,
-    /// none of which a widget holds.
+    /// the IME policy, accessible-name override, client size, and pending triggers.
     ///
     /// The client size **must** be dropped here, and that is why it is named explicitly:
     /// it is keyed by widget id, and a destroyed id can be handed out again (the registry
@@ -187,7 +186,38 @@ impl ControlBackend for super::CustomPaintControlBackend {
         let had_ime = state.ime_enabled.remove(&widget_id).is_some();
         let had_a11y = state.accessibility_names.remove(&widget_id).is_some();
         let had_client_size = state.window_client_sizes.remove(&widget_id).is_some();
+        state.widget_trigger_queue.retain(|event| event.widget_id != widget_id);
+        #[cfg(all(not(embedded_surface), full_widgets))]
+        {
+            let state = &mut *state;
+            state.menu_trigger_queue.retain(|item| {
+                *item != widget_id
+                    && !matches!(state.menu_entries.get(item), Some((owner, _)) if *owner == widget_id)
+            });
+        }
+        #[cfg(all(not(embedded_surface), not(full_widgets)))]
+        state.menu_trigger_queue.retain(|item| *item != widget_id);
+        #[cfg(full_widgets)]
+        {
+            state.menu_entries.retain(|_, (owner, _)| *owner != widget_id);
+            state.wired_menu_signals.remove(&widget_id);
+        }
         released || had_ime || had_a11y || had_client_size
     }
     impl_helpers!();
+}
+
+#[cfg(all(test, alloc_frugal))]
+mod mini_tests {
+    use crate::control_backend::custom::CustomPaintControlBackend;
+    use crate::control_backend::trait_def::ControlBackend;
+
+    #[test]
+    fn resize_rejects_an_unregistered_window() {
+        let backend = CustomPaintControlBackend::new();
+        assert_eq!(backend.create_window("window", 0, 0, 100, 100), 0);
+        assert!(!backend.queue_resize_trigger(123, 120, 110));
+        assert_eq!(backend.window_client_size(123), None);
+        assert_eq!(backend.poll_widget_triggered(), None);
+    }
 }

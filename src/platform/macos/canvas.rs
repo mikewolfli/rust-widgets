@@ -125,6 +125,7 @@ unsafe extern "C" {
     static NSAccessibilityIncrementorRole: id;
     static NSAccessibilityOutlineRole: id;
     static NSAccessibilityUnknownRole: id;
+    static NSAccessibilitySwitchSubrole: id;
 }
 
 /// Returns the `NSString` key used for the widget-id association.
@@ -187,6 +188,14 @@ fn canvas_view_class() -> *const Class {
             decl.add_method(
                 sel!(accessibilityRole),
                 accessibility_role as extern "C" fn(&Object, Sel) -> id,
+            );
+            decl.add_method(
+                sel!(accessibilitySubrole),
+                accessibility_subrole as extern "C" fn(&Object, Sel) -> id,
+            );
+            decl.add_method(
+                sel!(accessibilityValue),
+                accessibility_value as extern "C" fn(&Object, Sel) -> id,
             );
             decl.add_method(
                 sel!(accessibilityLabel),
@@ -1399,6 +1408,16 @@ unsafe fn accessibility_target(view: id) -> Option<ObjectId> {
     }
 }
 
+/// # Safety
+/// `view` must be a live canvas view on the AppKit main thread.
+unsafe fn accessibility_widget_role(view: id) -> Option<crate::platform::accessibility::A11yRole> {
+    accessibility_target(view).and_then(|id| {
+        crate::widget::runtime::with_widget(id, |widget| {
+            crate::platform::accessibility::A11yRole::from(widget.kind())
+        })
+    })
+}
+
 extern "C" fn accessibility_element(this: &Object, _: Sel) -> BOOL {
     // SAFETY: AppKit invokes this selector on its live canvas on the main thread.
     let outcome = std::panic::catch_unwind(|| unsafe {
@@ -1422,9 +1441,7 @@ extern "C" fn accessibility_role(this: &Object, _: Sel) -> id {
     let outcome = std::panic::catch_unwind(|| unsafe {
         use crate::platform::accessibility::A11yRole;
         let view = this as *const Object as id;
-        let role = accessibility_target(view).and_then(|id| {
-            crate::widget::runtime::with_widget(id, |widget| A11yRole::from(widget.kind()))
-        });
+        let role = accessibility_widget_role(view);
         match role {
             Some(A11yRole::Button | A11yRole::Switch) => NSAccessibilityButtonRole,
             Some(A11yRole::Label | A11yRole::Heading | A11yRole::Paragraph) => {
@@ -1457,6 +1474,40 @@ extern "C" fn accessibility_role(this: &Object, _: Sel) -> id {
     });
     outcome.unwrap_or_else(|_| {
         log::error!("[macos] canvas: panic while reading accessibility role");
+        nil
+    })
+}
+
+extern "C" fn accessibility_subrole(this: &Object, _: Sel) -> id {
+    // SAFETY: AppKit calls on the main thread; its immutable constant lives for the process.
+    let outcome = std::panic::catch_unwind(|| unsafe {
+        let view = this as *const Object as id;
+        match accessibility_widget_role(view) {
+            Some(crate::platform::accessibility::A11yRole::Switch) => NSAccessibilitySwitchSubrole,
+            _ => nil,
+        }
+    });
+    outcome.unwrap_or_else(|_| {
+        log::error!("[macos] canvas: panic while reading accessibility subrole");
+        nil
+    })
+}
+
+extern "C" fn accessibility_value(this: &Object, _: Sel) -> id {
+    // SAFETY: AppKit calls on the main thread with an active autorelease pool.
+    let outcome = std::panic::catch_unwind(|| unsafe {
+        let view = this as *const Object as id;
+        let value = accessibility_target(view).and_then(|id| {
+            crate::widget::runtime::with_widget(id, |widget| {
+                crate::platform::accessibility::A11yState::checked_from_widget(widget)
+                    .map(|(checked, mixed)| if mixed { -1 } else { isize::from(checked) })
+            })
+            .flatten()
+        });
+        value.map_or(nil, |value| msg_send![class!(NSNumber), numberWithInteger: value])
+    });
+    outcome.unwrap_or_else(|_| {
+        log::error!("[macos] canvas: panic while reading accessibility value");
         nil
     })
 }

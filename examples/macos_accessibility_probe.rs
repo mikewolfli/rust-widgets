@@ -23,9 +23,10 @@ mod gui_probe;
 ))]
 fn main() {
     use cocoa::base::{BOOL, YES};
-    use objc::{msg_send, sel, sel_impl};
+    use objc::{class, msg_send, sel, sel_impl};
     use raw_window_handle::RawWindowHandle;
     use rust_widgets::core::Rect;
+    use rust_widgets::widget::capability::{widget_property_set, CapabilityValue};
     use rust_widgets::widget::WidgetFactory;
     use std::ffi::CStr;
 
@@ -42,9 +43,11 @@ fn main() {
     let Some(RawWindowHandle::AppKit(window_handle)) = platform.raw_window_handle(parent) else {
         panic!("window has no AppKit handle");
     };
-    for (kind, name, expected_role) in
-        [("button", "Probe button", "AXButton"), ("checkbox", "Probe checkbox", "AXCheckBox")]
-    {
+    for (kind, name, expected_role, expected_subrole) in [
+        ("button", "Probe button", "AXButton", None),
+        ("checkbox", "Probe checkbox", "AXCheckBox", None),
+        ("switch", "Switch", "AXButton", Some("AXSwitch")),
+    ] {
         let widget = WidgetFactory::shared().create(kind, rect, name).expect("create widget");
         let id = rust_widgets::widget::runtime::register(widget).expect("register widget");
         assert!(rust_widgets::widget::runtime::set_surface_window(id, window));
@@ -54,11 +57,17 @@ fn main() {
         };
         assert_ne!(handle.ns_view, window_handle.ns_view);
         assert_eq!(platform.get_native_handle(id), Some(handle.ns_view.as_ptr() as usize));
+        let bridge = platform.accessibility_bridge().expect("accessibility bridge");
+        bridge.notify_name_changed(id);
+        bridge.notify_value_changed(id);
+        bridge.notify_state_changed(id);
+        bridge.notify_focus_changed(id);
         let view = handle.ns_view.as_ptr() as *mut objc::runtime::Object;
         // SAFETY: the mounted view is live on the AppKit main thread until the unmount below.
         unsafe {
             let is_element: BOOL = msg_send![view, isAccessibilityElement];
             let role: *mut objc::runtime::Object = msg_send![view, accessibilityRole];
+            let subrole: *mut objc::runtime::Object = msg_send![view, accessibilitySubrole];
             let label: *mut objc::runtime::Object = msg_send![view, accessibilityLabel];
             let string = |value: *mut objc::runtime::Object| {
                 if value.is_null() {
@@ -72,6 +81,7 @@ fn main() {
             };
             assert_eq!(is_element, YES, "mounted {kind} is not an accessibility element");
             assert_eq!(string(role).as_deref(), Some(expected_role));
+            assert_eq!(string(subrole).as_deref(), expected_subrole);
             assert_eq!(string(label).as_deref(), Some(name));
             rust_widgets::widget::runtime::with_widget_mut(id, |widget| {
                 widget.set_tooltip("Updated label".to_string());
@@ -79,6 +89,47 @@ fn main() {
             .expect("mounted widget");
             let updated: *mut objc::runtime::Object = msg_send![view, accessibilityLabel];
             assert_eq!(string(updated).as_deref(), Some("Updated label"));
+            if kind == "checkbox" || kind == "switch" {
+                for checked in [false, true, false] {
+                    rust_widgets::widget::runtime::with_widget_mut(id, |widget| {
+                        widget_property_set(widget, "checked", CapabilityValue::Bool(checked))
+                            .expect("checked property");
+                    })
+                    .expect("mounted widget");
+                    let value: *mut objc::runtime::Object = msg_send![view, accessibilityValue];
+                    assert!(!value.is_null(), "{kind} has no accessibility value");
+                    let is_number: BOOL = msg_send![value, isKindOfClass: class!(NSNumber)];
+                    assert_eq!(is_number, YES, "{kind} accessibility value is not a number");
+                    let actual: i32 = msg_send![value, intValue];
+                    assert_eq!(actual, i32::from(checked), "{kind} accessibility value");
+                }
+                if kind == "checkbox" {
+                    rust_widgets::widget::runtime::with_widget_mut(id, |widget| {
+                        widget_property_set(
+                            widget,
+                            "tristate_enabled",
+                            CapabilityValue::Bool(true),
+                        )
+                        .expect("tristate property");
+                        widget_property_set(
+                            widget,
+                            "state",
+                            CapabilityValue::String("partially_checked".to_string()),
+                        )
+                        .expect("state property");
+                    })
+                    .expect("mounted widget");
+                    let value: *mut objc::runtime::Object = msg_send![view, accessibilityValue];
+                    assert!(!value.is_null(), "checkbox has no mixed accessibility value");
+                    let is_number: BOOL = msg_send![value, isKindOfClass: class!(NSNumber)];
+                    assert_eq!(is_number, YES, "checkbox mixed value is not a number");
+                    let actual: i32 = msg_send![value, intValue];
+                    assert_eq!(actual, -1, "checkbox mixed accessibility value");
+                }
+            } else {
+                let value: *mut objc::runtime::Object = msg_send![view, accessibilityValue];
+                assert!(value.is_null(), "{kind} must not report a checked value");
+            }
         }
         assert!(platform.unmount_surface(id));
         assert_eq!(platform.get_native_handle(id), None);

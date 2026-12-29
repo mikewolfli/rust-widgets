@@ -28,10 +28,13 @@ use crate::core::ObjectId;
 use cocoa::base::{id, nil};
 use cocoa::foundation::{NSAutoreleasePool, NSString};
 
+#[link(name = "AppKit", kind = "framework")]
 extern "C" {
-    /// C function from ApplicationServices framework.
     /// void NSAccessibilityPostNotification(id element, NSString *notification);
     fn NSAccessibilityPostNotification(element: id, notification: id);
+    static NSAccessibilityTitleChangedNotification: id;
+    static NSAccessibilityValueChangedNotification: id;
+    static NSAccessibilityFocusedUIElementChangedNotification: id;
 }
 
 /// macOS NSAccessibility bridge implementation.
@@ -41,6 +44,24 @@ pub struct MacOSAccessibilityBridge {
     nodes: Mutex<HashMap<ObjectId, A11yState>>,
     /// Mapping from widget ObjectId to native NSView/NSControl pointer (as *mut c_void).
     native_handles: Mutex<HashMap<ObjectId, usize>>,
+}
+
+#[derive(Clone, Copy)]
+enum Notification {
+    Title,
+    Value,
+    Focus,
+}
+
+fn notification_name(notification: Notification) -> id {
+    // SAFETY: AppKit exports immutable NSString constants valid for the process lifetime.
+    unsafe {
+        match notification {
+            Notification::Title => NSAccessibilityTitleChangedNotification,
+            Notification::Value => NSAccessibilityValueChangedNotification,
+            Notification::Focus => NSAccessibilityFocusedUIElementChangedNotification,
+        }
+    }
 }
 
 /// Create an autoreleased `NSString` from a Rust string.
@@ -91,7 +112,7 @@ impl MacOSAccessibilityBridge {
     }
 
     /// Post an NSAccessibility notification on the native element for the given widget.
-    fn post_notification(&self, id: ObjectId, notification_name: &str) -> bool {
+    fn post_notification(&self, id: ObjectId, notification: Notification) -> bool {
         let Some(ptr) = self.native_handle(id) else { return false };
         // SAFETY: `ptr` is an object pointer this backend stored from a live native
         // accessibility element; the `id` transmute is the standard pointer-width
@@ -100,8 +121,8 @@ impl MacOSAccessibilityBridge {
         // the FFI boundary.
         let result = std::panic::catch_unwind(|| unsafe {
             let element: id = std::mem::transmute(ptr);
-            let ns_name = autoreleased_nsstring(notification_name);
-            // C function from ApplicationServices: NSAccessibilityPostNotification
+            let ns_name = notification_name(notification);
+            // C function from AppKit: NSAccessibilityPostNotification
             NSAccessibilityPostNotification(element, ns_name);
             true
         });
@@ -143,14 +164,11 @@ impl AccessibilityBridge for MacOSAccessibilityBridge {
     }
 
     fn notify_name_changed(&self, id: ObjectId) {
-        // AppKit's name for this notification is `NSAccessibilityTitleChangedNotification`;
-        // there is no `NameChanged` constant, and posting an invented string delivered no
-        // notification to VoiceOver at all.
-        self.post_notification(id, "NSAccessibilityTitleChangedNotification");
+        self.post_notification(id, Notification::Title);
     }
 
     fn notify_value_changed(&self, id: ObjectId) {
-        self.post_notification(id, "NSAccessibilityValueChangedNotification");
+        self.post_notification(id, Notification::Value);
     }
 
     fn notify_state_changed(&self, id: ObjectId) {
@@ -159,11 +177,11 @@ impl AccessibilityBridge for MacOSAccessibilityBridge {
         // and focus moves differently. Posting the focus constant here (as the
         // code once did) makes assistive output wrong; the Windows backend
         // already distinguishes EVENT_OBJECT_STATECHANGE from EVENT_OBJECT_FOCUS.
-        self.post_notification(id, "NSAccessibilityValueChangedNotification");
+        self.post_notification(id, Notification::Value);
     }
 
     fn notify_focus_changed(&self, id: ObjectId) {
-        self.post_notification(id, "NSAccessibilityFocusedUIElementChangedNotification");
+        self.post_notification(id, Notification::Focus);
     }
 }
 
@@ -176,32 +194,30 @@ impl AccessibilityBridge for MacOSAccessibilityBridge {
 #[cfg(target_os = "macos")]
 pub fn ns_accessibility_role(role: &super::A11yRole) -> &'static str {
     match role {
-        super::A11yRole::Button => "NSAccessibilityButtonRole",
+        super::A11yRole::Button | super::A11yRole::Switch => "AXButton",
         super::A11yRole::Label | super::A11yRole::Heading | super::A11yRole::Paragraph => {
-            "NSAccessibilityStaticTextRole"
+            "AXStaticText"
         }
-        super::A11yRole::TextField => "NSAccessibilityTextFieldRole",
-        super::A11yRole::CheckBox => "NSAccessibilityCheckBoxRole",
-        super::A11yRole::RadioButton => "NSAccessibilityRadioButtonRole",
-        super::A11yRole::Slider => "NSAccessibilitySliderRole",
-        super::A11yRole::ProgressBar => "NSAccessibilityProgressIndicatorRole",
-        super::A11yRole::List => "NSAccessibilityListRole",
-        super::A11yRole::Table => "NSAccessibilityTableRole",
-        super::A11yRole::Image => "NSAccessibilityImageRole",
-        super::A11yRole::Link => "NSAccessibilityLinkRole",
-        super::A11yRole::Group => "NSAccessibilityGroupRole",
-        super::A11yRole::Window => "NSAccessibilityWindowRole",
-        super::A11yRole::Dialog | super::A11yRole::Alert => "NSAccessibilityDialogRole",
-        super::A11yRole::Menu => "NSAccessibilityMenuRole",
-        super::A11yRole::MenuItem => "NSAccessibilityMenuItemRole",
-        super::A11yRole::Tab => "NSAccessibilityTabRole",
-        super::A11yRole::Switch => "NSAccessibilityCheckBoxRole",
-        super::A11yRole::ComboBox => "NSAccessibilityComboBoxRole",
-        super::A11yRole::SpinButton => "NSAccessibilityIncrementorRole",
-        super::A11yRole::StatusBar => "NSAccessibilityGroupRole",
-        super::A11yRole::ToolTip => "NSAccessibilityHelpTagRole",
-        super::A11yRole::Tree => "NSAccessibilityOutlineRole",
-        super::A11yRole::Unknown => "NSAccessibilityUnknownRole",
+        super::A11yRole::TextField => "AXTextField",
+        super::A11yRole::CheckBox => "AXCheckBox",
+        super::A11yRole::RadioButton => "AXRadioButton",
+        super::A11yRole::Slider => "AXSlider",
+        super::A11yRole::ProgressBar => "AXProgressIndicator",
+        super::A11yRole::List => "AXList",
+        super::A11yRole::Table => "AXTable",
+        super::A11yRole::Image => "AXImage",
+        super::A11yRole::Link => "AXLink",
+        super::A11yRole::Group => "AXGroup",
+        super::A11yRole::Window | super::A11yRole::Dialog | super::A11yRole::Alert => "AXWindow",
+        super::A11yRole::Menu => "AXMenu",
+        super::A11yRole::MenuItem => "AXMenuItem",
+        super::A11yRole::Tab => "AXTabGroup",
+        super::A11yRole::ComboBox => "AXComboBox",
+        super::A11yRole::SpinButton => "AXIncrementor",
+        super::A11yRole::StatusBar => "AXGroup",
+        super::A11yRole::ToolTip => "AXHelpTag",
+        super::A11yRole::Tree => "AXOutline",
+        super::A11yRole::Unknown => "AXUnknown",
     }
 }
 
@@ -212,8 +228,7 @@ pub fn ns_accessibility_role(role: &super::A11yRole) -> &'static str {
 #[cfg(target_os = "macos")]
 pub fn ns_accessibility_subrole(role: &super::A11yRole) -> Option<&'static str> {
     match role {
-        super::A11yRole::Switch => Some("NSAccessibilitySwitchSubrole"),
-        super::A11yRole::ToolTip => Some("NSAccessibilityToolbarSubrole"),
+        super::A11yRole::Switch => Some("AXSwitch"),
         _ => None,
     }
 }
@@ -236,35 +251,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notification_names_match_appkit_constants() {
+        use objc::{msg_send, sel, sel_impl};
+        use std::ffi::CStr;
+
+        // SAFETY: AppKit constants are live immutable NSStrings for the process lifetime.
+        unsafe {
+            let pool = NSAutoreleasePool::new(nil);
+            for (notification, expected) in [
+                (Notification::Title, "AXTitleChanged"),
+                (Notification::Value, "AXValueChanged"),
+                (Notification::Focus, "AXFocusedUIElementChanged"),
+            ] {
+                let bytes: *const std::ffi::c_char =
+                    msg_send![notification_name(notification), UTF8String];
+                assert!(!bytes.is_null());
+                assert_eq!(CStr::from_ptr(bytes).to_str().unwrap(), expected);
+            }
+            pool.drain();
+        }
+    }
+
+    #[test]
     fn test_role_mapping() {
-        // Role strings should match expected NSAccessibilityRole constants
-        assert_eq!(
-            ns_accessibility_role(&crate::platform::accessibility::A11yRole::Button),
-            "NSAccessibilityButtonRole"
-        );
-        assert_eq!(
-            ns_accessibility_role(&crate::platform::accessibility::A11yRole::TextField),
-            "NSAccessibilityTextFieldRole"
-        );
-        assert_eq!(
-            ns_accessibility_role(&crate::platform::accessibility::A11yRole::CheckBox),
-            "NSAccessibilityCheckBoxRole"
-        );
-        assert_eq!(
-            ns_accessibility_role(&crate::platform::accessibility::A11yRole::Window),
-            "NSAccessibilityWindowRole"
-        );
-        assert_eq!(
-            ns_accessibility_role(&crate::platform::accessibility::A11yRole::Unknown),
-            "NSAccessibilityUnknownRole"
-        );
+        use crate::platform::accessibility::A11yRole;
+
+        assert_eq!(ns_accessibility_role(&A11yRole::Button), "AXButton");
+        assert_eq!(ns_accessibility_role(&A11yRole::TextField), "AXTextField");
+        assert_eq!(ns_accessibility_role(&A11yRole::CheckBox), "AXCheckBox");
+        assert_eq!(ns_accessibility_role(&A11yRole::Window), "AXWindow");
+        assert_eq!(ns_accessibility_role(&A11yRole::Dialog), "AXWindow");
+        assert_eq!(ns_accessibility_role(&A11yRole::Tab), "AXTabGroup");
+        assert_eq!(ns_accessibility_role(&A11yRole::Switch), "AXButton");
+        assert_eq!(ns_accessibility_role(&A11yRole::ToolTip), "AXHelpTag");
+        assert_eq!(ns_accessibility_role(&A11yRole::Unknown), "AXUnknown");
     }
 
     #[test]
     fn test_subrole_mapping() {
         assert_eq!(
             ns_accessibility_subrole(&crate::platform::accessibility::A11yRole::Switch),
-            Some("NSAccessibilitySwitchSubrole")
+            Some("AXSwitch")
+        );
+        assert_eq!(
+            ns_accessibility_subrole(&crate::platform::accessibility::A11yRole::ToolTip),
+            None
         );
         assert_eq!(
             ns_accessibility_subrole(&crate::platform::accessibility::A11yRole::Button),
@@ -331,6 +362,7 @@ mod tests {
         assert!(!crate::compat::lock(&bridge.native_handles).contains_key(&id));
     }
 
+    #[cfg(not(alloc_frugal))]
     #[test]
     fn native_handle_updates_recover_a_poisoned_lock() {
         let bridge = MacOSAccessibilityBridge::new();
@@ -345,6 +377,7 @@ mod tests {
         assert_eq!(bridge.native_handle(14), None);
     }
 
+    #[cfg(not(alloc_frugal))]
     #[test]
     fn node_state_and_name_recover_poisoned_locks() {
         let bridge = MacOSAccessibilityBridge::new();

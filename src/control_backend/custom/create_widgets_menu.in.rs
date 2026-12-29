@@ -225,16 +225,19 @@ macro_rules! impl_menu_widgets {
                 // the entry id this method handed out and queues it, which is the same observable
                 // contract the native path has.
                 if wire_selection {
+                    let state = crate::compat::Arc::downgrade(&self.state);
                     let _ = crate::widget::runtime::with_widget_mut(parent_menu, |widget| {
                         (widget as &mut dyn std::any::Any)
                             .downcast_mut::<crate::widget::menu_toolbar::menu::Menu>()
                             .map(|menu| {
                                 menu.triggered_index.connect_ref(move |chosen: &usize| {
-                                    // The global backend is the one production callers poll; a
-                                    // backend instance created by a test keeps its own queue and
-                                    // is not the one `crate::poll_menu_triggered` drains.
-                                    crate::control_backend::get_control_backend()
-                                        .note_menu_selection(parent_menu, *chosen);
+                                    if let Some(state) = state.upgrade() {
+                                        super::custom_paint::note_menu_selection(
+                                            &state,
+                                            parent_menu,
+                                            *chosen,
+                                        );
+                                    }
                                 })
                             })
                     });
@@ -260,15 +263,7 @@ macro_rules! impl_menu_widgets {
         fn note_menu_selection(&self, menu: ObjectId, index: usize) {
             #[cfg(all(not(alloc_frugal), full_widgets))]
             {
-                let mut state = lock(&self.state);
-                let entry = state
-                    .menu_entries
-                    .iter()
-                    .find(|(_, (owner, row))| *owner == menu && *row == index)
-                    .map(|(id, _)| *id);
-                if let Some(entry) = entry {
-                    state.menu_trigger_queue.push_back(entry);
-                }
+                super::custom_paint::note_menu_selection(&self.state, menu, index);
             }
             #[cfg(any(alloc_frugal, not(full_widgets)))]
             {
@@ -382,8 +377,8 @@ macro_rules! impl_menu_widgets {
             lock(&self.state).menu_trigger_queue.pop_front()
         }
         fn inject_menu_trigger(&self, menu_item_id: ObjectId) -> bool {
-            let mut state = lock(&self.state);
-            state.menu_trigger_queue.push_back(menu_item_id);
+            lock(&self.state).menu_trigger_queue.push_back(menu_item_id);
+            crate::platform::frame_wait::wake();
             true
         }
     };

@@ -92,6 +92,151 @@ fn consistency_compat_poll_widget_triggered_is_single_delivery_shim() {
     assert_eq!(platform.poll_widget_triggered(), None);
     assert_eq!(platform.poll_widget_trigger_event(), None);
 }
+
+#[cfg(all(not(alloc_frugal), not(apple_uikit)))]
+fn trigger_test_platforms() -> Vec<(&'static str, Box<dyn Platform>, bool)> {
+    vec![
+        ("stub", Box::new(StubPlatform::new("wake-test", PlatformFamily::Desktop)), false),
+        #[cfg(feature = "mobile-api")]
+        ("mobile", Box::new(crate::platform::mobile::AndroidMobilePlatform::new()), true),
+        ("ios-state", Box::new(crate::platform::ios::IosMobilePlatform::new()), true),
+    ]
+}
+
+#[cfg(all(not(alloc_frugal), not(apple_uikit)))]
+#[test]
+fn injected_triggers_wake_state_backend_host_loops() {
+    let mut missing = Vec::new();
+    for (name, platform, has_menu_model) in trigger_test_platforms() {
+        let window = platform.create_window("wake", 0, 0, 10, 10);
+        assert_ne!(window, 0, "{name}");
+        let before = crate::platform::frame_wait::generation();
+        assert!(platform.inject_widget_trigger_event(window, WidgetTriggerKind::Clicked), "{name}");
+        if crate::platform::frame_wait::generation() == before {
+            missing.push(format!("{name}: widget trigger"));
+        }
+        assert_eq!(platform.poll_widget_triggered(), Some(window));
+
+        let item = if has_menu_model {
+            let bar = platform.create_menu_bar(window, 0, 0, 10, 10);
+            let menu = platform.create_menu(bar, "Menu", 0, 0, 10, 10);
+            platform.menu_add_item(menu, "Item", None)
+        } else {
+            window
+        };
+        assert_ne!(item, 0, "{name}");
+        let before = crate::platform::frame_wait::generation();
+        assert!(platform.inject_menu_trigger(item), "{name}");
+        if crate::platform::frame_wait::generation() == before {
+            missing.push(format!("{name}: menu trigger"));
+        }
+        assert_eq!(platform.poll_menu_triggered(), Some(item));
+    }
+    assert!(missing.is_empty(), "queued triggers did not wake the host: {missing:?}");
+}
+
+#[cfg(all(not(alloc_frugal), not(apple_uikit)))]
+#[test]
+fn state_backend_trigger_queues_preserve_order_and_purge_destroyed_items() {
+    for (name, platform, has_menu_model) in trigger_test_platforms() {
+        let first = platform.create_window("first", 0, 0, 10, 10);
+        let second = platform.create_window("second", 0, 0, 10, 10);
+        assert_ne!(first, 0, "{name}");
+        assert_ne!(second, 0, "{name}");
+        assert!(!platform.inject_widget_trigger_event(ObjectId::MAX, WidgetTriggerKind::Clicked));
+        assert!(platform.inject_widget_trigger_event(first, WidgetTriggerKind::Clicked));
+        assert!(platform.inject_widget_trigger_event(second, WidgetTriggerKind::SelectionChanged));
+        assert!(platform.inject_widget_trigger_event(first, WidgetTriggerKind::ValueChanged));
+        assert_eq!(platform.poll_widget_triggered(), Some(first), "{name}");
+        assert_eq!(
+            platform.poll_widget_trigger_event(),
+            Some(WidgetTriggerEvent {
+                widget_id: second,
+                kind: WidgetTriggerKind::SelectionChanged
+            }),
+            "{name}"
+        );
+        assert_eq!(
+            platform.poll_widget_trigger_event(),
+            Some(WidgetTriggerEvent { widget_id: first, kind: WidgetTriggerKind::ValueChanged }),
+            "{name}"
+        );
+        assert_eq!(platform.poll_widget_triggered(), None, "{name}");
+        assert!(platform.inject_widget_trigger_event(second, WidgetTriggerKind::Clicked));
+        assert!(platform.inject_widget_trigger_event(first, WidgetTriggerKind::Clicked));
+        assert!(platform.destroy_widget(second));
+        assert!(!platform.inject_widget_trigger_event(second, WidgetTriggerKind::Clicked));
+        assert_eq!(platform.poll_widget_triggered(), Some(first), "{name}");
+        assert_eq!(platform.poll_widget_trigger_event(), None, "{name}");
+
+        let (item1, item2) = if has_menu_model {
+            let bar = platform.create_menu_bar(first, 0, 0, 10, 10);
+            let menu = platform.create_menu(bar, "Menu", 0, 0, 10, 10);
+            assert_ne!(bar, 0, "{name}");
+            assert_ne!(menu, 0, "{name}");
+            assert!(!platform.inject_menu_trigger(first), "{name}");
+            (platform.menu_add_item(menu, "one", None), platform.menu_add_item(menu, "two", None))
+        } else {
+            (first, platform.create_window("menu", 0, 0, 10, 10))
+        };
+        assert_ne!(item1, 0, "{name}");
+        assert_ne!(item2, 0, "{name}");
+        assert!(!platform.inject_menu_trigger(ObjectId::MAX), "{name}");
+        assert!(platform.inject_menu_trigger(item1), "{name}");
+        assert!(platform.inject_menu_trigger(item2), "{name}");
+        assert!(platform.inject_menu_trigger(item1), "{name}");
+        assert_eq!(platform.poll_menu_triggered(), Some(item1), "{name}");
+        assert!(platform.destroy_widget(item2), "{name}");
+        assert!(!platform.inject_menu_trigger(item2), "{name}");
+        assert_eq!(platform.poll_menu_triggered(), Some(item1), "{name}");
+        assert_eq!(platform.poll_menu_triggered(), None, "{name}");
+    }
+}
+
+#[cfg(all(not(alloc_frugal), not(apple_uikit)))]
+#[test]
+fn state_backend_destroy_racing_trigger_injection_leaves_no_orphan() {
+    use std::sync::Barrier;
+
+    for (name, platform, has_menu_model) in trigger_test_platforms() {
+        let parent = platform.create_window("race", 0, 0, 10, 10);
+        assert_ne!(parent, 0, "{name}");
+        let menu = if has_menu_model {
+            let bar = platform.create_menu_bar(parent, 0, 0, 10, 10);
+            let menu = platform.create_menu(bar, "Menu", 0, 0, 10, 10);
+            assert_ne!(menu, 0, "{name}");
+            menu
+        } else {
+            0
+        };
+        for _ in 0..200 {
+            let item = if has_menu_model {
+                platform.menu_add_item(menu, "item", None)
+            } else {
+                platform.create_window("item", 0, 0, 10, 10)
+            };
+            assert_ne!(item, 0, "{name}");
+            let barrier = Barrier::new(2);
+            let platform = platform.as_ref();
+            std::thread::scope(|scope| {
+                let injector = scope.spawn(|| {
+                    barrier.wait();
+                    platform.inject_widget_trigger_event(item, WidgetTriggerKind::Clicked);
+                    platform.inject_menu_trigger(item);
+                });
+                let destroyer = scope.spawn(|| {
+                    barrier.wait();
+                    assert!(platform.destroy_widget(item));
+                });
+                injector.join().expect("inject thread");
+                destroyer.join().expect("destroy thread");
+            });
+            assert_eq!(platform.poll_widget_trigger_event(), None, "{name}");
+            assert_eq!(platform.poll_menu_triggered(), None, "{name}");
+        }
+    }
+}
+
 #[test]
 fn consistency_list_box_data_path_roundtrip() {
     let platform = StubPlatform::new("test-desktop", PlatformFamily::Desktop);

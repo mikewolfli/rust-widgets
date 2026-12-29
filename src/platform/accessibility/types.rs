@@ -308,6 +308,15 @@ impl A11yNode {
 }
 
 impl A11yState {
+    #[cfg(all(target_os = "macos", widgets_unstripped))]
+    pub(crate) fn checked_from_widget<W: crate::widget::Widget + ?Sized>(
+        widget: &W,
+    ) -> Option<(bool, bool)> {
+        let mut state = Self::default();
+        state.fill_checked_from_contract(widget.properties_dyn());
+        state.checked.map(|checked| (checked, state.mixed))
+    }
+
     /// Derives a node's state from a control, filling every field the control can answer.
     ///
     /// # Why this is a constructor here and not a method on each control

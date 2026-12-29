@@ -5,6 +5,7 @@
 use super::{
     DropAction, DropEvent, EchoMode, WidgetTriggerEvent, WidgetTriggerKind, WindowStateFlag,
 };
+use crate::compat::atomic::{AtomicU64, Ordering};
 use crate::compat::lock;
 use crate::compat::HashMap;
 use crate::compat::Mutex;
@@ -21,7 +22,6 @@ use crate::core::Orientation;
 use crate::core::Rect;
 use alloc::collections::VecDeque;
 use core::hash::Hash;
-use crate::compat::atomic::{AtomicU64, Ordering};
 /// Generic widget state record owned by backend state model.
 #[cfg(all(feature = "serde", widgets_unstripped))]
 use serde::{Deserialize, Serialize};
@@ -522,7 +522,8 @@ where
     /// destroy a single complete operation rather than a partial one a caller must remember to finish
     /// (rule #13).
     pub fn destroy_widget(&self, widget_id: ObjectId) -> bool {
-        let removed = lock(&self.widgets).remove(&widget_id).is_some();
+        let mut widgets = lock(&self.widgets);
+        let removed = widgets.remove(&widget_id).is_some();
         // Id-keyed queues and records: drop everything that names this widget, whether or not the
         // widget record itself was still present, so a partially-cleaned prior destroy still heals.
         lock(&self.widget_events).retain(|event| event.widget_id != widget_id);
@@ -532,6 +533,7 @@ where
         lock(&self.drop_events).retain(|event| {
             event.source_widget_id != widget_id && event.target_widget_id != widget_id
         });
+        drop(widgets);
         removed
     }
 
@@ -1080,13 +1082,48 @@ where
         true
     }
 
+    #[cfg(any(feature = "macos", feature = "cocoa-legacy"))]
+    pub(crate) fn resize_and_inject_trigger(
+        &self,
+        widget_id: ObjectId,
+        window_kind: K,
+        width: u32,
+        height: u32,
+    ) -> bool {
+        let mut widgets = lock(&self.widgets);
+        let Some(widget) = widgets.get_mut(&widget_id) else {
+            return false;
+        };
+        if widget.kind != window_kind {
+            return false;
+        }
+        widget.width = width;
+        widget.height = height;
+        lock(&self.widget_events)
+            .push_back(WidgetTriggerEvent { widget_id, kind: WidgetTriggerKind::Resized });
+        drop(widgets);
+        crate::platform::frame_wait::wake();
+        true
+    }
+
     /// Inject a menu trigger event, atomically with the existence check.
     ///
     /// Same reasoning as [`BackendState::inject_widget_trigger_event`]: the check and the
     /// enqueue must not be separable by a concurrent destroy (D08-P-03).
     pub fn inject_menu_trigger(&self, menu_item_id: ObjectId) -> bool {
+        self.inject_menu_trigger_matching(menu_item_id, None)
+    }
+
+    pub(crate) fn inject_menu_trigger_for_kind(&self, menu_item_id: ObjectId, kind: K) -> bool {
+        self.inject_menu_trigger_matching(menu_item_id, Some(kind))
+    }
+
+    fn inject_menu_trigger_matching(&self, menu_item_id: ObjectId, kind: Option<K>) -> bool {
         let widgets = lock(&self.widgets);
-        if !widgets.contains_key(&menu_item_id) {
+        let Some(widget) = widgets.get(&menu_item_id) else {
+            return false;
+        };
+        if kind.is_some_and(|kind| widget.kind != kind) {
             return false;
         }
         lock(&self.menu_events).push_back(menu_item_id);
@@ -1248,6 +1285,60 @@ mod tests {
         assert_eq!(other.widget_id, 2, "and it is the one that was queued for widget 2");
         assert_eq!(other.kind, WidgetTriggerKind::Clicked);
         assert!(state.pop_widget_event().is_none(), "the queue is now empty");
+    }
+
+    #[test]
+    fn destroy_does_not_remove_events_from_a_reregistered_id() {
+        use std::sync::{mpsc, Arc};
+        use std::time::{Duration, Instant};
+
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum TestKind {
+            Widget,
+        }
+
+        let state = Arc::new(BackendState::<TestKind>::new());
+        let id = state.create_widget(TestKind::Widget, "old", 0, 0, 1, 1);
+        let queue_guard = lock(&state.widget_events);
+        let destroy_state = Arc::clone(&state);
+        let destroyer = std::thread::spawn(move || destroy_state.destroy_widget(id));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            #[cfg(not(alloc_frugal))]
+            match state.widgets.try_lock() {
+                Ok(widgets) if !widgets.contains_key(&id) => break,
+                Err(std::sync::TryLockError::WouldBlock) => break,
+                Ok(_) => {}
+                Err(error) => panic!("widget lock failed: {error}"),
+            }
+            #[cfg(alloc_frugal)]
+            match state.widgets.try_lock() {
+                Some(widgets) if !widgets.contains_key(&id) => break,
+                None => break,
+                Some(_) => {}
+            }
+            assert!(Instant::now() < deadline, "destroy did not reach the queue");
+            std::thread::yield_now();
+        }
+
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let register_state = Arc::clone(&state);
+        let registrar = std::thread::spawn(move || {
+            register_state.register_widget_with_id(id, TestKind::Widget, "new", 0, 0, 1, 1);
+            assert!(register_state.inject_menu_trigger(id));
+            assert!(register_state.mount_surface_record(id, Rect::new(1, 2, 3, 4)));
+            assert!(register_state.invalidate_surface_record(id));
+            assert!(register_state.begin_drag(id, "text/plain", b"new"));
+            ready_tx.send(()).expect("registration notification");
+        });
+        let _ = ready_rx.recv_timeout(Duration::from_millis(100));
+        drop(queue_guard);
+        assert!(destroyer.join().expect("destroy thread"));
+        registrar.join().expect("registration thread");
+        assert_eq!(state.pop_menu_event(), Some(id), "new registration lost its event");
+        assert_eq!(state.surface_rect(id), Some(Rect::new(1, 2, 3, 4)));
+        assert_eq!(state.take_pending_repaint(), Some(id));
+        assert_eq!(state.pop_drop_event().map(|event| event.source_widget_id), Some(id));
     }
 
     /// D08-P-03: a destroy that races an inject must not leave a queued event for a

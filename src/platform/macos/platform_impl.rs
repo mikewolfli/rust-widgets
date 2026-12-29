@@ -741,7 +741,12 @@ impl Platform for MacOSPlatform {
             }
         }
         // The state record is the authority for whether the widget existed.
-        self.state.destroy_widget(widget_id)
+        let existed = self.state.destroy_widget(widget_id);
+        #[cfg(all(full_widgets, not(embedded_surface)))]
+        if existed {
+            crate::control_backend::custom::custom_paint::remove_host_resize(widget_id);
+        }
+        existed
     }
     /// Creates a logical file-chooser handle.
     ///
@@ -900,10 +905,21 @@ impl Platform for MacOSPlatform {
 
     /// Reports a container's new client size and queues a `Resized` trigger.
     fn queue_resize_trigger(&self, window_id: ObjectId, width: u32, height: u32) -> bool {
-        // Forward to the control backend, which owns the window and the queue the app
-        // polls. Writing to the platform's own state would land in a store the host
-        // never reads, because `create_window` goes through the control backend.
-        crate::queue_resize_trigger(window_id, width, height)
+        #[cfg(not(alloc_frugal))]
+        {
+            #[cfg(all(full_widgets, not(embedded_surface)))]
+            if let Some(result) =
+                crate::control_backend::custom::custom_paint::queue_host_resize(
+                    window_id, width, height,
+                )
+            {
+                return result;
+            }
+            if crate::widget::runtime::is_mounted(window_id) {
+                return crate::queue_resize_trigger(window_id, width, height);
+            }
+        }
+        self.state.resize_and_inject_trigger(window_id, HandleKind::Window, width, height)
     }
 
     fn menu_item_shortcut(&self, menu_item: ObjectId) -> Option<String> {

@@ -666,18 +666,23 @@ impl Platform for MacOSObjc2Platform {
 
     /// Reports a container's new client size and queues a `Resized` trigger.
     ///
-    /// Forwarded to the control backend, which owns the window and the queue the app polls;
-    /// writing to this backend's own state would land in a store the host never reads.
+    /// Mounted windows use their control queue; directly owned windows use this backend's queue.
     fn queue_resize_trigger(&self, window_id: u64, width: u32, height: u32) -> bool {
         #[cfg(not(alloc_frugal))]
         {
-            crate::queue_resize_trigger(window_id, width, height)
+            #[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+            if let Some(result) =
+                crate::control_backend::custom::custom_paint::queue_host_resize(
+                    window_id, width, height,
+                )
+            {
+                return result;
+            }
+            if crate::widget::runtime::is_mounted(window_id) {
+                return crate::queue_resize_trigger(window_id, width, height);
+            }
         }
-        #[cfg(alloc_frugal)]
-        {
-            let _ = (window_id, width, height);
-            false
-        }
+        self.state.resize_and_inject_trigger(window_id, MacObjc2HandleKind::Window, width, height)
     }
 
     /// The pasteboard's change counter, from `NSPasteboard.changeCount`.
@@ -1242,6 +1247,10 @@ impl Platform for MacOSObjc2Platform {
         crate::platform::accessibility::macos_objc2::bridge().unregister_handle(widget_id);
 
         let existed = self.state.destroy_widget(widget_id);
+        #[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+        if existed {
+            crate::control_backend::custom::custom_paint::remove_host_resize(widget_id);
+        }
 
         // Drop every bookkeeping entry that names this widget, including any queued
         // trigger events that would otherwise fire for a widget that no longer

@@ -298,7 +298,14 @@ impl CustomPaintControlBackend {
         .unwrap_or((0, 0, 0, 0, crate::compat::String::new()));
         let host = crate::platform::get_platform().create_window(&title, x, y, width, height);
         if host != 0 {
-            crate::widget::runtime::set_host_window(id, host);
+            let associated = crate::widget::runtime::set_host_window(id, host);
+            #[cfg(all(target_os = "macos", not(embedded_surface)))]
+            if associated {
+                super::custom_paint::register_host_resize(host, id, &self.state);
+            }
+            if !associated {
+                log::warn!("custom backend: could not associate window {id} with host {host}");
+            }
             // The association exists, so the window can now resolve a repaint — and it must be
             // asked, because the host may already have painted.
             //

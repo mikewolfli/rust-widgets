@@ -12,6 +12,8 @@
 //!   `invalidate_surface` must both answer `false`. A `false` here is the observable proof that the
 //!   backend removed its entry rather than leaving the view reachable — the half of PF-X03 that
 //!   leaked a per-id record forever.
+//! * programmatically injected window triggers preserve order and are purged on window destruction.
+//! * an AppKit content-size change reaches the control backend's resize queue.
 //!
 //! It drives whichever macOS backend the build selects, so one binary covers both:
 //!
@@ -38,6 +40,7 @@
 #[cfg(all(target_os = "macos", full_widgets))]
 fn main() {
     use rust_widgets::core::Rect;
+    use rust_widgets::platform::{WidgetTriggerEvent, WidgetTriggerKind};
     use rust_widgets::widget::WidgetFactory;
 
     /// Distinct-surface cycles.
@@ -63,6 +66,51 @@ fn main() {
     // `create_window` returns the widget-level id; the backend keys its windows by the host id it
     // minted, which is the translation `mount_widget_object` performs before `mount_surface`.
     let host_parent = rust_widgets::widget::runtime::host_window_for(window).unwrap_or(window);
+    let other_window = platform.create_window("trigger probe", 420, 60, 120, 80);
+    assert_ne!(other_window, 0);
+    assert!(platform.get_native_handle(host_parent).is_some());
+    assert!(platform.get_native_handle(other_window).is_some());
+    assert!(!platform.inject_widget_trigger_event(u64::MAX, WidgetTriggerKind::Clicked));
+    assert!(platform.inject_widget_trigger_event(host_parent, WidgetTriggerKind::Clicked));
+    assert!(platform.inject_widget_trigger_event(other_window, WidgetTriggerKind::ValueChanged));
+    assert!(platform.inject_widget_trigger_event(host_parent, WidgetTriggerKind::SelectionChanged));
+    assert_eq!(platform.poll_widget_triggered(), Some(host_parent));
+    assert!(platform.destroy_widget(other_window));
+    assert!(!platform.inject_widget_trigger_event(other_window, WidgetTriggerKind::Clicked));
+    assert_eq!(
+        platform.poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent {
+            widget_id: host_parent,
+            kind: WidgetTriggerKind::SelectionChanged,
+        })
+    );
+    assert_eq!(platform.poll_widget_triggered(), None);
+
+    for _ in 0..1024 {
+        if rust_widgets::poll_widget_trigger_event().is_none() {
+            break;
+        }
+    }
+    assert_eq!(rust_widgets::poll_widget_triggered(), None);
+    let native_window = platform.get_native_handle(host_parent).expect("native window");
+    // SAFETY: this is AppKit's main thread and `host_parent` names the live window created above.
+    unsafe { resize_native_window(native_window, 360.0, 240.0) };
+    assert_eq!(
+        rust_widgets::poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: window, kind: WidgetTriggerKind::Resized })
+    );
+    assert_eq!(rust_widgets::window_client_size(window), Some((360, 240)));
+    assert_eq!(rust_widgets::poll_widget_triggered(), None);
+    assert!(!platform.queue_resize_trigger(u64::MAX, 1, 1));
+    let accepted = std::thread::spawn(move || platform.queue_resize_trigger(host_parent, 360, 240))
+        .join()
+        .expect("resize worker");
+    assert!(accepted);
+    assert_eq!(
+        rust_widgets::poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: window, kind: WidgetTriggerKind::Resized })
+    );
+    assert_eq!(platform.poll_widget_triggered(), None);
 
     // The same steps `mount_widget_object` uses: register, record the surface's window, mount,
     // unmount, unregister.
@@ -124,6 +172,31 @@ fn main() {
     }
     let _ = rust_widgets::widget::runtime::unregister(id);
 
+    let other = rust_widgets::create_window("resize survivor", 420, 60, 120, 80);
+    assert_ne!(other, 0);
+    let other_host = rust_widgets::widget::runtime::host_window_for(other).expect("other host");
+    let other_native = platform.get_native_handle(other_host).expect("other native window");
+    for _ in 0..1024 {
+        if rust_widgets::poll_widget_trigger_event().is_none() {
+            break;
+        }
+    }
+    assert_eq!(rust_widgets::poll_widget_triggered(), None);
+    // SAFETY: both pointers are live NSWindow objects on the AppKit main thread.
+    unsafe {
+        resize_native_window(native_window, 400.0, 260.0);
+        resize_native_window(other_native, 220.0, 140.0);
+        resize_native_window(native_window, 420.0, 280.0);
+    }
+    assert!(rust_widgets::control_backend::get_control_backend().destroy_widget(window));
+    assert_eq!(
+        rust_widgets::poll_widget_trigger_event(),
+        Some(WidgetTriggerEvent { widget_id: other, kind: WidgetTriggerKind::Resized })
+    );
+    assert_eq!(rust_widgets::window_client_size(other), Some((220, 140)));
+    assert_eq!(rust_widgets::poll_widget_triggered(), None);
+    assert!(rust_widgets::control_backend::get_control_backend().destroy_widget(other));
+
     // Informational only: see the module docs for why this number is not asserted.
     if let (Some(baseline), Some(after)) = (baseline, peak_resident_bytes()) {
         println!(
@@ -133,6 +206,19 @@ fn main() {
         );
     }
     println!("macos_canvas_lifecycle_probe: PASS cycles={CYCLES} reuse_cycles={REUSE_CYCLES}");
+}
+
+#[cfg(all(target_os = "macos", full_widgets))]
+#[allow(deprecated)]
+unsafe fn resize_native_window(native_window: usize, width: f64, height: f64) {
+    use cocoa::base::id;
+    use cocoa::foundation::NSSize;
+    use objc::{msg_send, sel, sel_impl};
+
+    // SAFETY: the caller guarantees a live NSWindow on the AppKit main thread.
+    unsafe {
+        let _: () = msg_send![native_window as id, setContentSize: NSSize::new(width, height)];
+    }
 }
 
 /// This process's peak resident set size in bytes, for the informational line above.

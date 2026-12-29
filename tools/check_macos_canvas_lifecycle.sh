@@ -16,6 +16,8 @@
 #     verbatim.
 #   * Mounted Cocoa and objc2 canvases expose the expected accessibility role and label, and
 #     unregister their native handle when the surface is detached.
+#   * Programmatically injected window triggers retain FIFO order and are purged on destruction.
+#   * A programmatic AppKit content-size change reaches the control backend's resize queue.
 #
 # # Why this is a gate and not a unit test
 #

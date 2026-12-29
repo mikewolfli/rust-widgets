@@ -37,14 +37,14 @@ use objc2_app_kit::{
     NSAccessibilityLinkRole, NSAccessibilityListRole, NSAccessibilityMenuItemRole,
     NSAccessibilityMenuRole, NSAccessibilityOutlineRole, NSAccessibilityProgressIndicatorRole,
     NSAccessibilityRadioButtonRole, NSAccessibilitySliderRole, NSAccessibilityStaticTextRole,
-    NSAccessibilityTabGroupRole, NSAccessibilityTableRole, NSAccessibilityTextFieldRole,
-    NSAccessibilityUnknownRole, NSAccessibilityWindowRole,
+    NSAccessibilitySwitchSubrole, NSAccessibilityTabGroupRole, NSAccessibilityTableRole,
+    NSAccessibilityTextFieldRole, NSAccessibilityUnknownRole, NSAccessibilityWindowRole,
 };
 use objc2_app_kit::{
-    NSAccessibilityRole, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua,
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSColorSpace,
-    NSCursor, NSEventMask, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-    NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
+    NSAccessibilityRole, NSAccessibilitySubrole, NSAppearance, NSAppearanceCustomization,
+    NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType,
+    NSColor, NSColorSpace, NSCursor, NSEventMask, NSScreen, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSWindow, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
 };
 // Named only by the input handlers and the blit, both of which are `widgets_unstripped` code.
 #[cfg(widgets_unstripped)]
@@ -58,6 +58,8 @@ use objc2_core_graphics::{
     CGBitmapContextGetData, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
     CGImageByteOrderInfo, CGInterpolationQuality,
 };
+#[cfg(widgets_unstripped)]
+use objc2_foundation::NSNumber;
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSDate, NSDefaultRunLoopMode, NSEdgeInsets,
     NSLocale, NSNotification, NSRange, NSRect, NSSize, NSString,
@@ -1062,6 +1064,60 @@ define_class!(
             #[cfg(not(widgets_unstripped))]
             {
                 None
+            }
+        }
+
+        #[unsafe(method(accessibilitySubrole))]
+        fn accessibility_subrole(&self) -> Option<&'static NSAccessibilitySubrole> {
+            #[cfg(widgets_unstripped)]
+            {
+                return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if self.accessibility_role_of_widget()
+                        == crate::platform::accessibility::A11yRole::Switch
+                    {
+                        // SAFETY: AppKit's immutable constant lives for the process lifetime.
+                        Some(unsafe { NSAccessibilitySwitchSubrole })
+                    } else {
+                        None
+                    }
+                }))
+                .unwrap_or_else(|_| {
+                    log::error!("[macos-objc2] canvas: panic while reading accessibility subrole");
+                    None
+                });
+            }
+            #[cfg(not(widgets_unstripped))]
+            {
+                None
+            }
+        }
+
+        #[unsafe(method(accessibilityValue))]
+        fn accessibility_value(&self) -> *mut AnyObject {
+            #[cfg(widgets_unstripped)]
+            {
+                let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.widget_target().and_then(|id| {
+                        crate::widget::runtime::with_widget(id, |widget| {
+                            crate::platform::accessibility::A11yState::checked_from_widget(widget)
+                                .map(|(checked, mixed)| {
+                                    if mixed { -1 } else { isize::from(checked) }
+                                })
+                        })
+                        .flatten()
+                    })
+                }))
+                .unwrap_or_else(|_| {
+                    log::error!("[macos-objc2] canvas: panic while reading accessibility value");
+                    None
+                });
+                return value.map_or(core::ptr::null_mut(), |value| {
+                    Retained::autorelease_return(NSNumber::numberWithInteger(value)).cast()
+                });
+            }
+            #[cfg(not(widgets_unstripped))]
+            {
+                core::ptr::null_mut()
             }
         }
 

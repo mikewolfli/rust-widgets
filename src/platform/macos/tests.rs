@@ -35,6 +35,41 @@ fn macos_create_window_succeeds_off_main_thread() {
     assert_eq!(handle.ptr, 0, "no native NSWindow may be constructed off the main thread");
 }
 
+#[test]
+fn macos_backends_queue_resizes_for_owned_windows() {
+    let cocoa = MacOSPlatform::new();
+    let objc2 = crate::platform::macos_objc2::MacOSObjc2Platform::new();
+    let file_dialog = cocoa.create_file_dialog(0, 0, 0, 10, 10);
+    assert_ne!(file_dialog, 0);
+    assert!(!cocoa.queue_resize_trigger(file_dialog, 1, 1));
+    let mut accepted = [false; 2];
+    for (index, platform) in
+        [(&cocoa as &dyn Platform), (&objc2 as &dyn Platform)].into_iter().enumerate()
+    {
+        let window = platform.create_window("resize", 4, 5, 80, 60);
+        assert_ne!(window, 0);
+        assert!(!platform.queue_resize_trigger(u64::MAX, 1, 1));
+        accepted[index] = platform.queue_resize_trigger(window, 120, 110);
+        if accepted[index] {
+            assert_eq!(platform.window_client_size(window), Some((120, 110)));
+            assert_eq!(
+                platform.poll_widget_trigger_event(),
+                Some(crate::platform::WidgetTriggerEvent {
+                    widget_id: window,
+                    kind: crate::platform::WidgetTriggerKind::Resized,
+                })
+            );
+            assert_eq!(platform.poll_widget_triggered(), None);
+            assert!(platform.queue_resize_trigger(window, 140, 130));
+        }
+        assert!(platform.destroy_widget(window));
+        assert!(!platform.queue_resize_trigger(window, 1, 1));
+        assert_eq!(platform.poll_widget_triggered(), None);
+    }
+    assert!(cocoa.destroy_widget(file_dialog));
+    assert_eq!(accepted, [true, true], "Cocoa and objc2 must accept their live window IDs");
+}
+
 /// The backend must not claim native controls it no longer creates.
 ///
 /// This pins the honest-reporting contract: with every control `create_*`

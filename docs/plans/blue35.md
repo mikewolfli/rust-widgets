@@ -278,7 +278,7 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | Linux 无障碍总线重启定点测试 | 测试自行启动的私有 D-Bus 和 registry | 创建仅本次使用的空临时目录，将 `RW_TEST_PRIVATE_ATSPI_BUS_PATH` 设为其中尚不存在的 `bus` 路径，将 `AT_SPI_BUS`、`AT_SPI_BUS_ADDRESS`、`DBUS_SESSION_BUS_ADDRESS` 均设为该路径对应的 `unix:path=` 地址；分别以 `--exact --ignored` 运行 `bus_start_and_restart_reexport_existing_nodes` 和 `bus_restart_restores_mounted_platform_widgets`。测试只停止自行启动的进程，验证节点与事件恢复，不替代真实屏幕阅读器交互 |
 | Linux 无障碍延迟发现定点测试 | 禁止服务自动启动的两条私有 D-Bus | 两层 `dbus-run-session` 均使用 `tests/fixtures/private-dbus.conf`；外层地址传入 `RW_TEST_A11Y_BUS_ADDRESS`，内层设置 `RW_TEST_PRIVATE_ATSPI=1` 并清除 `AT_SPI_BUS` 与 `AT_SPI_BUS_ADDRESS`，运行 `late_bus_discovery_migrates_existing_nodes -- --exact --ignored`。验证无效发现地址不丢失旧节点、有效地址出现后迁移节点并清理旧对象，不替代真实桌面服务 |
 | Linux / Wayland 外部打开定点测试 | 隔离处理器交接 | 在相应 feature 下运行 `platform::contract_tests::external_handler_handoff_and_missing_program_are_isolated`；子进程只使用临时 `PATH` 中的测试处理器或空目录，不调用用户桌面应用 |
-| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期、挂载画布无障碍属性探针与无窗口 bitmap 运算分别计证据，不代替 VoiceOver 测试 |
+| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期、真实窗口上的程序注入触发器队列、通过 AppKit 程序设置内容尺寸触发的 resize 回调、挂载画布无障碍属性探针与无窗口 bitmap 运算分别计证据；程序设置尺寸不代替手动拖拽，属性查询不代替 VoiceOver 测试 |
 | `bash tools/check_present_matrix.sh` | macOS 专属 `native` 呈现；其余按输出 | macOS 须有可呈现的 AppKit 会话；Android/Harmony 设备枚举仅是可用性探测，不是呈现测试；零 probe 运行不能记为通过 |
 | WASM target 的 `cargo check`、`tests/wasm_logic_suites_test.rs` 与浏览器测试 | 分别为 `cross`、Node 纯逻辑与浏览器 runtime | Node 入口为 `wasm-pack test --node --no-default-features --features wasm`，只测所列纯逻辑；交叉编译和 Node 均不能证明浏览器权限、事件或 Canvas；缺少实际运行入口/证据的格保持 `NOT-RUN` |
 
@@ -466,6 +466,11 @@ flowchart TD
 | B35-P1-04 | 事件/菜单/窗口触发队列一致性 | enqueue → poll/pop → exactly-once、顺序、未知 window、销毁期间事件及兼容 API 不重复投递 |
 | B35-P1-05 | 对 trait 新增/删除方法建立反向注入守门 | 故意添加未分类方法/错标 capability 时门禁失败；门禁形状遵守原则 #106 |
 | B35-P1-06 | 独立检查 Stub/Portable truthful fallback | 无 display/native handles/IME/a11y/GPU 等数据返回诚实缺失；不输出固定假数据，不误报支持 |
+
+**推进规则**：B35-P1-03 的全平台闭合不是继续后续条目的必要条件。本机适用的相关验证
+执行完毕并如实记录结果后，可按顺序继续 B35-P1-04 及后续条目；其他机器、设备或环境
+才能验证的事项保留待验证，已发现但未修复的问题保留未闭合状态。继续后续工作不等于
+B35-P1-03 或 P1 出口验收通过，条件具备时仍须补测并闭合。
 
 `clipboard=false` 指没有宿主剪贴板服务，不否定进程内剪贴板；测试应验证宿主能力未被
 冒报，同时保留并验证现有进程内读写语义，不把进程内往返记作宿主服务成功。

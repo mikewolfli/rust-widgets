@@ -14,6 +14,33 @@ use crate::platform::macos_objc2::MacOSObjc2Platform;
 use crate::platform::Platform;
 
 #[test]
+fn resize_queue_accepts_live_windows_and_cleans_up() {
+    let backend = MacOSObjc2Platform::new();
+    let first = backend.create_window("first", 1, 2, 80, 60);
+    let second = backend.create_window("second", 3, 4, 50, 40);
+    assert_ne!(first, 0);
+    assert_ne!(second, 0);
+    assert!(!backend.queue_resize_trigger(u64::MAX, 1, 1));
+    assert!(backend.queue_resize_trigger(first, 120, 110));
+    assert!(backend.queue_resize_trigger(second, 140, 130));
+    assert!(backend.queue_resize_trigger(first, 160, 150));
+    assert_eq!(backend.window_client_size(first), Some((160, 150)));
+    assert_eq!(backend.window_client_size(second), Some((140, 130)));
+    assert_eq!(backend.poll_widget_triggered(), Some(first));
+    assert!(backend.destroy_widget(second));
+    assert_eq!(
+        backend.poll_widget_trigger_event(),
+        Some(crate::platform::WidgetTriggerEvent {
+            widget_id: first,
+            kind: crate::platform::WidgetTriggerKind::Resized,
+        })
+    );
+    assert_eq!(backend.poll_widget_triggered(), None);
+    assert!(!backend.queue_resize_trigger(second, 1, 1));
+    assert!(backend.destroy_widget(first));
+}
+
+#[test]
 fn accessibility_capability_matches_the_appkit_bridge() {
     let backend = MacOSObjc2Platform::new();
     let available = cfg!(all(target_os = "macos", feature = "macos"));
@@ -242,6 +269,7 @@ fn objc2_screen_sampling_answers_an_honest_absence_off_screen() {
 /// `examples/macos_canvas_lifecycle_probe`, whose objc2 run reported `mounted=false`. Both
 /// registries are honest sources, so either one must be enough. This runs off the AppKit main
 /// thread, where the mount is the documented state-only record, so it needs no window session.
+#[cfg(not(alloc_frugal))]
 #[test]
 fn a_runtime_registered_surface_mounts_without_a_backend_widget_record() {
     let backend = MacOSObjc2Platform::new();

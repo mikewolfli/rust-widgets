@@ -60,16 +60,16 @@ macro_rules! impl_helpers {
             widget_id: ObjectId,
             kind: WidgetTriggerKind,
         ) -> bool {
-            let mut state = lock(&self.state);
-            state.widget_trigger_queue.push_back(WidgetTriggerEvent { widget_id, kind });
+            lock(&self.state)
+                .widget_trigger_queue
+                .push_back(WidgetTriggerEvent { widget_id, kind });
+            crate::platform::frame_wait::wake();
             true
         }
 
         /// Reports a container's new client size and queues a `Resized` trigger.
         ///
-        /// Only an id this backend actually created is accepted: the state map is the
-        /// authority on what exists, so a stale id cannot inject a phantom resize that
-        /// would then re-run a layout for a window that is gone.
+        /// Only a mounted id is accepted, so a stale id cannot inject a phantom resize.
         ///
         /// # Why a pending resize is not queued twice
         ///
@@ -89,29 +89,34 @@ macro_rules! impl_helpers {
         /// report the final size keeps the observed behaviour (the layout runs for the size
         /// the window actually has) while removing the work that cannot be observed at all.
         fn queue_resize_trigger(&self, window_id: ObjectId, width: u32, height: u32) -> bool {
-            // Only an id this backend actually created is accepted, so a stale id
-            // cannot inject a phantom resize that would re-run a layout for a window
-            // that is gone. A stripped profile keeps no widget objects in the runtime
-            // (that is what `alloc_frugal`/`embedded_surface` mean), so the record map
-            // itself — written below — is the authority there.
+            #[cfg(alloc_frugal)]
+            {
+                let _ = (window_id, width, height);
+                false
+            }
             #[cfg(not(alloc_frugal))]
-            if !crate::widget::runtime::is_mounted(window_id) {
-                return false;
-            }
-            let mut state = lock(&self.state);
-            // The size is always recorded: it is what the pending event will be read
-            // against, so the latest value must win even when no new event is queued.
-            state.window_client_sizes.insert(window_id, (width, height));
-            let already_pending = state.widget_trigger_queue.iter().any(|event| {
-                event.widget_id == window_id && event.kind == WidgetTriggerKind::Resized
-            });
-            if !already_pending {
-                state.widget_trigger_queue.push_back(WidgetTriggerEvent {
-                    widget_id: window_id,
-                    kind: WidgetTriggerKind::Resized,
+            {
+                if !crate::widget::runtime::is_mounted(window_id) {
+                    return false;
+                }
+                let mut state = lock(&self.state);
+                // The latest size wins even when a resize is already pending.
+                state.window_client_sizes.insert(window_id, (width, height));
+                let already_pending = state.widget_trigger_queue.iter().any(|event| {
+                    event.widget_id == window_id && event.kind == WidgetTriggerKind::Resized
                 });
+                if !already_pending {
+                    state.widget_trigger_queue.push_back(WidgetTriggerEvent {
+                        widget_id: window_id,
+                        kind: WidgetTriggerKind::Resized,
+                    });
+                }
+                drop(state);
+                if !already_pending {
+                    crate::platform::frame_wait::wake();
+                }
+                true
             }
-            true
         }
 
         /// The client size last reported for `window_id`.
