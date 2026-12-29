@@ -3,8 +3,12 @@
 
 //! Gesture recognizer system — engine, trait, and constants.
 
+#[cfg(feature = "mini")]
+use crate::compat::{Box, Vec};
 use crate::core::Point;
 use crate::event::Event;
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 use super::{
     DoubleTapGesture, FlingGesture, LongPressDragGesture, LongPressGesture, PanGesture,
@@ -56,7 +60,7 @@ pub(crate) const TAP_TIMEOUT_MS: u64 = 300;
 /// A named enum rather than a string so a typo cannot silently configure nothing, and rather
 /// than a `TypeId` so a priority table survives a rebuild of the crate (a `TypeId` is not
 /// stable across compilations).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GestureKind {
     /// Single tap.
     Tap,
@@ -242,7 +246,7 @@ pub fn set_tuning(value: Option<GestureTuning>) -> Option<GestureTuning> {
 
 /// A single gesture recognizer that processes raw events and optionally
 /// produces a semantic gesture event.
-pub trait GestureRecognizer: std::fmt::Debug + Send {
+pub trait GestureRecognizer: core::fmt::Debug + Send {
     /// Feed a raw event into the recognizer.
     ///
     /// Returns `Some(Event)` if the recognizer has completed a gesture,

@@ -30,7 +30,7 @@ struct EventEnvelope {
 #[derive(Clone)]
 pub struct EventSender {
     inner: Sender<EventEnvelope>,
-    next_sequence: crate::compat::Arc<core::sync::atomic::AtomicU64>,
+    next_sequence: crate::compat::Arc<crate::compat::atomic::AtomicU64>,
     /// Whether a wake-up is already in flight for the events posted since the consumer last
     /// drained the queue (W-P06).
     ///
@@ -64,7 +64,7 @@ impl EventSender {
         // A backend loop may be blocked between frames; a new event is a reason to run one.
         // Only the transition from "no wake in flight" to "wake in flight" calls the waker; the
         // consumer clears the flag at the top of its drain (see `EventQueue::clear_wake_pending`).
-        if !self.wake_pending.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        if result.is_ok() && !self.wake_pending.swap(true, core::sync::atomic::Ordering::SeqCst) {
             crate::platform::frame_wait::wake();
         }
         result
@@ -96,7 +96,7 @@ impl EventQueue {
         Self {
             sender: EventSender {
                 inner: tx,
-                next_sequence: crate::compat::Arc::new(core::sync::atomic::AtomicU64::new(0)),
+                next_sequence: crate::compat::Arc::new(crate::compat::atomic::AtomicU64::new(0)),
                 wake_pending: crate::compat::Arc::new(core::sync::atomic::AtomicBool::new(false)),
             },
             receiver: rx,
@@ -271,6 +271,17 @@ mod tests {
     fn test_event_queue_new_is_empty() {
         let q = EventQueue::new();
         assert!(q.dequeue().is_none());
+    }
+
+    #[test]
+    fn sender_reports_closed_queue_without_arming_wake() {
+        let queue = EventQueue::new();
+        let sender = queue.sender();
+        let clone = sender.clone();
+        drop(queue);
+        assert!(sender.post(7, Event::Paint).is_err());
+        assert!(clone.post(8, Event::Quit).is_err());
+        assert!(!sender.wake_pending.load(core::sync::atomic::Ordering::SeqCst));
     }
 
     /// W-P06: a burst of posts shares one in-flight wake-up; the consumer's clear re-arms it.

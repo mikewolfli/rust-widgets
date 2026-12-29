@@ -6,6 +6,8 @@
 //!
 //! Methods are implemented as `impl SoftwareSurface` blocks.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 #[cfg(any(
     test,
     feature = "fonts-emoji-color",

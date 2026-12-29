@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Progress bar widget.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::fmt::Write as _;
 
 use crate::compat::{String, ToString};

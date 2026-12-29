@@ -139,15 +139,15 @@ Legend: `✅` real override · `M` shared `impl_platform_state_properties!` expa
 | `create_time_picker` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `create_date_time_picker` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `create_activity_indicator` | · | · | · | · | · | · | · | · | · | · | · | · |
-| `show_widget` | · | · | M | · | M | M | M | M | M | M | M | M |
-| `hide_widget` | · | · | M | · | M | M | M | M | M | M | M | M |
-| `set_widget_geometry` | · | ✅ | M | · | M | M | M | M | M | M | M | M |
+| `show_widget` | · | · | M | ✅ | M | M | M | M | M | M | M | M |
+| `hide_widget` | · | · | M | ✅ | M | M | M | M | M | M | M | M |
+| `set_widget_geometry` | · | ✅ | M | ✅ | M | M | M | M | M | M | M | M |
 | `set_widget_text` | · | ✅ | M | ✅ | M | M | M | M | M | M | M | M |
 | `get_widget_text` | · | ✅ | M | · | M | M | M | M | M | M | M | M |
 | `set_widget_enabled` | · | ✅ | M | · | M | M | M | M | M | M | M | M |
 | `is_widget_enabled` | · | ✅ | M | · | M | M | M | M | M | M | M | M |
 | `set_widget_visible` | ✅ | ✅ | M | ✅ | M | M | M | M | M | M | M | M |
-| `is_widget_visible` | · | ✅ | M | · | M | M | M | M | M | M | M | M |
+| `is_widget_visible` | · | ✅ | M | ✅ | M | M | M | M | M | M | M | M |
 | `set_widget_value` | · | · | M | · | M | M | M | M | M | M | M | M |
 | `widget_value` | · | · | M | · | M | M | M | M | M | M | M | M |
 | `set_widget_range` | · | · | M | · | M | M | M | M | M | M | M | M |
@@ -221,7 +221,7 @@ Legend: `✅` real override · `M` shared `impl_platform_state_properties!` expa
 | Windows | 82 | 0 | 123 |
 | macOS cocoa | 93 | 0 | 112 |
 | macOS objc2 | 73 | 46 | 86 |
-| GTK/X11 | 71 | 0 | 134 |
+| GTK/X11 | 75 | 0 | 130 |
 | Wayland | 52 | 52 | 101 |
 | Android | 57 | 52 | 96 |
 | Harmony | 45 | 52 | 108 |

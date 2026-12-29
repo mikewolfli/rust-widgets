@@ -14,6 +14,8 @@
 
 #![cfg(unix_desktop)]
 
+#[cfg(feature = "linux-a11y")]
+use crate::compat::Box;
 use crate::compat::{lock, Mutex, String, ToString};
 use crate::core::ObjectId;
 use crate::platform::ime::{ImeBridge, ImeCandidatePosition, ImeComposition};
@@ -31,14 +33,9 @@ use crate::platform::ime::{ImeBridge, ImeCandidatePosition, ImeComposition};
 /// is what turns the bridge from a state model into a real IME client.
 #[cfg(feature = "linux-a11y")]
 struct IbusConnection {
-    /// Active zbus session connection. Held (not read) to keep the input context alive: IBus
-    /// destroys the context when the owning bus connection drops.
-    _connection: zbus::Connection,
-    /// Object path of the input context owned by this connection.
-    ///
-    /// IBus destroys the context when the owning bus connection drops, which is
-    /// why the connection is held here for the bridge's lifetime.
-    input_context_path: String,
+    /// Currently usable context, published only after state restoration.
+    route: std::sync::Arc<Mutex<Option<IbusRoute>>>,
+    exposed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Serialises DBus calls onto one worker thread.
     ///
     /// The UI thread used to run `pollster::block_on` for every keystroke, so a busy IBus
@@ -49,7 +46,32 @@ struct IbusConnection {
 
 /// A DBus call executed on the IBus worker thread.
 #[cfg(feature = "linux-a11y")]
-type IbusJob = Box<dyn FnOnce(&zbus::Connection) + Send + 'static>;
+type IbusJob = Box<dyn FnOnce(&mut IbusWorkerState) + Send + 'static>;
+
+#[cfg(feature = "linux-a11y")]
+#[derive(Clone)]
+struct IbusRoute {
+    owner: String,
+    path: String,
+    connection: zbus::Connection,
+}
+
+#[cfg(feature = "linux-a11y")]
+struct IbusWorkerState {
+    connection: Option<zbus::Connection>,
+    route: std::sync::Arc<Mutex<Option<IbusRoute>>>,
+    exposed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    capabilities: Option<u32>,
+    focused: bool,
+    cursor: Option<(i32, i32, i32, i32)>,
+}
+
+#[cfg(feature = "linux-a11y")]
+enum IbusReplay {
+    Capabilities(u32),
+    Focus(bool),
+    Cursor(Option<(i32, i32, i32, i32)>),
+}
 
 /// How long the caller waits for an IBus reply before falling back.
 ///
@@ -58,67 +80,188 @@ type IbusJob = Box<dyn FnOnce(&zbus::Connection) + Send + 'static>;
 #[cfg(feature = "linux-a11y")]
 const IBUS_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(16);
 
+#[cfg(feature = "linux-a11y")]
+const IBUS_OWNER_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// IBus input-context interface name.
 #[cfg(feature = "linux-a11y")]
 const IBUS_IC_INTERFACE: &str = "org.freedesktop.IBus.InputContext";
 
 #[cfg(feature = "linux-a11y")]
+impl IbusWorkerState {
+    fn reset_connection(&mut self) {
+        *lock(&self.route) = None;
+        if let Some(connection) = self.connection.take() {
+            if let Err(error) = pollster::block_on(connection.close()) {
+                log::warn!("[Linux IME] could not close the old session connection: {error}");
+            }
+        }
+    }
+
+    fn call<B>(&self, route: &IbusRoute, method: &str, body: &B) -> Option<zbus::Message>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        match pollster::block_on(route.connection.call_method(
+            Some(route.owner.as_str()),
+            route.path.as_str(),
+            Some(IBUS_IC_INTERFACE),
+            method,
+            body,
+        )) {
+            Ok(reply) => Some(reply),
+            Err(error) => {
+                log::warn!("[Linux IME] IBus {method} failed: {error}");
+                None
+            }
+        }
+    }
+
+    fn owner(&self) -> Option<String> {
+        pollster::block_on(async {
+            let reply = self
+                .connection
+                .as_ref()?
+                .call_method(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    Some("org.freedesktop.DBus"),
+                    "GetNameOwner",
+                    &("org.freedesktop.IBus",),
+                )
+                .await
+                .ok()?;
+            reply.body().deserialize().ok()
+        })
+    }
+
+    fn refresh(&mut self) {
+        if self.connection.as_ref().is_none_or(zbus::Connection::is_closed) {
+            *lock(&self.route) = None;
+            match pollster::block_on(zbus::Connection::session()) {
+                Ok(connection) => self.connection = Some(connection),
+                Err(error) => {
+                    log::debug!("[Linux IME] session bus reconnect failed: {error}");
+                    return;
+                }
+            }
+        }
+
+        let owner = self.owner();
+        let current = lock(&self.route).clone();
+        if current.as_ref().is_some_and(|route| Some(&route.owner) == owner.as_ref()) {
+            return;
+        }
+        if current.is_some() {
+            self.reset_connection();
+            return;
+        }
+        let Some(owner) = owner else {
+            return;
+        };
+        let Some(connection) = self.connection.as_ref().cloned() else {
+            return;
+        };
+        let path: Option<zbus::zvariant::OwnedObjectPath> = pollster::block_on(async {
+            let reply = connection
+                .call_method(
+                    Some(owner.as_str()),
+                    "/org/freedesktop/IBus",
+                    Some("org.freedesktop.IBus"),
+                    "CreateInputContext",
+                    &("rust_widgets",),
+                )
+                .await
+                .ok()?;
+            reply.body().deserialize().ok()
+        });
+        let Some(path) = path else {
+            log::warn!("[Linux IME] could not create an IBus input context for {owner}");
+            return;
+        };
+        let route = IbusRoute { owner, path: path.to_string(), connection };
+        if let Some(capabilities) = self.capabilities {
+            if self.call(&route, "SetCapabilities", &(capabilities,)).is_none() {
+                self.reset_connection();
+                return;
+            }
+        }
+        if self.focused && self.call(&route, "FocusIn", &()).is_none() {
+            self.reset_connection();
+            return;
+        }
+        if let Some((x, y, w, h)) = self.cursor {
+            if self.call(&route, "SetCursorLocation", &(x, y, w, h)).is_none() {
+                self.reset_connection();
+                return;
+            }
+        }
+        if self.owner().as_deref() != Some(route.owner.as_str()) {
+            self.reset_connection();
+            return;
+        }
+        log::info!(
+            "[Linux IME] IBus connected (owner: {}); input context: {}",
+            route.owner,
+            route.path
+        );
+        *lock(&self.route) = Some(route);
+        self.exposed.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(feature = "linux-a11y")]
 impl IbusConnection {
     /// Attempt to connect to the IBus daemon and create an input context.
     ///
-    /// Uses the `org.freedesktop.IBus` well-known name on the session bus.
-    /// If the IBus daemon is not running, the session bus is unavailable, or
-    /// `CreateInputContext` fails, this returns `None` and the bridge falls
-    /// back to state-machine mode.
+    /// Resolves `org.freedesktop.IBus` and creates its input context when available.
+    /// A reachable session bus retains a worker even if IBus starts later.
     fn try_connect() -> Option<Self> {
         // Connect to the DBus session bus.
-        let conn = pollster::block_on(zbus::Connection::session()).ok()?;
+        let conn = pollster::block_on(zbus::Connection::session()).ok();
+        if conn.is_none() && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            return None;
+        }
 
-        let (owner, context_path): (String, String) = pollster::block_on(async {
-            // Resolve the IBus daemon on the session bus.
-            let dbus = zbus::Proxy::new(
-                &conn,
-                "org.freedesktop.DBus",
-                "/org/freedesktop/DBus",
-                "org.freedesktop.DBus",
-            )
-            .await
-            .ok()?;
-            // `GetNameOwner` returns a plain string (`s`), not a variant (`v`);
-            // asking for `OwnedValue` fails the signature check and makes the
-            // whole probe silently report "IBus unavailable".
-            let owner: String = dbus.call("GetNameOwner", &("org.freedesktop.IBus",)).await.ok()?;
-
-            // Create an input context owned by this connection.
-            let ibus = zbus::Proxy::new(
-                &conn,
-                "org.freedesktop.IBus",
-                "/org/freedesktop/IBus",
-                "org.freedesktop.IBus",
-            )
-            .await
-            .ok()?;
-            let path: zbus::zvariant::OwnedObjectPath =
-                ibus.call("CreateInputContext", &("rust_widgets",)).await.ok()?;
-            Some((owner, path.to_string()))
-        })?;
-
-        log::info!("[Linux IME] IBus connected (owner: {owner}); input context: {context_path}");
-
-        // One worker owns the calls. `Connection` is clonable and `Send`; the worker holds its
-        // own handle, so a dropped bridge closes the channel and the thread exits.
-        let worker_conn = conn.clone();
+        let route = std::sync::Arc::new(Mutex::new(None));
+        let exposed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut state = IbusWorkerState {
+            connection: conn,
+            route: route.clone(),
+            exposed: exposed.clone(),
+            capabilities: None,
+            focused: false,
+            cursor: None,
+        };
+        if state.connection.is_some() {
+            state.refresh();
+        }
         let (worker, jobs) = std::sync::mpsc::channel::<IbusJob>();
         std::thread::Builder::new()
             .name("rw-ibus-worker".to_string())
             .spawn(move || {
-                while let Ok(job) = jobs.recv() {
-                    job(&worker_conn);
+                let mut next_check = std::time::Instant::now() + IBUS_OWNER_CHECK_INTERVAL;
+                loop {
+                    match jobs.recv_timeout(
+                        next_check.saturating_duration_since(std::time::Instant::now()),
+                    ) {
+                        Ok(job) => job(&mut state),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                    if std::time::Instant::now() >= next_check {
+                        state.refresh();
+                        next_check = std::time::Instant::now() + IBUS_OWNER_CHECK_INTERVAL;
+                    }
                 }
             })
             .ok()?;
 
-        Some(IbusConnection { _connection: conn, input_context_path: context_path, worker })
+        Some(IbusConnection { route, exposed, worker })
+    }
+
+    fn is_available(&self) -> bool {
+        lock(&self.route).as_ref().is_some_and(|route| !route.connection.is_closed())
     }
 
     /// Build the worker job for one input-context method call.
@@ -136,28 +279,30 @@ impl IbusConnection {
         method: &str,
         body: &B,
         reply_tx: Option<std::sync::mpsc::SyncSender<Option<zbus::Message>>>,
+        replay: Option<IbusReplay>,
+        deadline: Option<std::time::Instant>,
     ) -> IbusJob
     where
         B: serde::Serialize + zbus::zvariant::DynamicType + Clone + Send + 'static,
     {
-        let path = self.input_context_path.clone();
         let method = method.to_string();
         let body = body.clone();
-        Box::new(move |conn| {
-            let reply = pollster::block_on(async {
-                conn.call_method(
-                    Some("org.freedesktop.IBus"),
-                    path.as_str(),
-                    Some(IBUS_IC_INTERFACE),
-                    method.as_str(),
-                    &body,
-                )
-                .await
-                .ok()
-            });
-            if reply.is_none() {
-                log::warn!("[Linux IME] IBus {method} call failed or returned no reply");
+        Box::new(move |state| {
+            if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                log::warn!("[Linux IME] IBus {method} expired before it could be sent");
+                if let Some(reply_tx) = reply_tx {
+                    let _ = reply_tx.send(None);
+                }
+                return;
             }
+            match replay {
+                Some(IbusReplay::Capabilities(flags)) => state.capabilities = Some(flags),
+                Some(IbusReplay::Focus(focused)) => state.focused = focused,
+                Some(IbusReplay::Cursor(cursor)) => state.cursor = cursor,
+                None => {}
+            }
+            let route = lock(&state.route).clone();
+            let reply = route.and_then(|route| state.call(&route, method.as_str(), &body));
             if let Some(reply_tx) = reply_tx {
                 // A send error means the caller already timed out and dropped the receiver; the
                 // reply is no longer observable, which is the documented fallback path.
@@ -176,11 +321,15 @@ impl IbusConnection {
         B: serde::Serialize + zbus::zvariant::DynamicType + Clone + Send + 'static,
     {
         let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
-        let job = self.input_context_job(method, body, Some(reply_tx));
+        let deadline = std::time::Instant::now() + IBUS_REPLY_TIMEOUT;
+        let job = self.input_context_job(method, body, Some(reply_tx), None, Some(deadline));
         if self.worker.send(job).is_err() {
             return None;
         }
-        reply_rx.recv_timeout(IBUS_REPLY_TIMEOUT).ok().flatten()
+        reply_rx
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .ok()
+            .flatten()
     }
 
     /// Queue a method call on the worker and return without waiting for its reply.
@@ -189,61 +338,52 @@ impl IbusConnection {
     /// worker is gone and the call will never reach the daemon. The reply is not observable to
     /// the caller, which is the point: focus transitions run on the UI thread and must not block
     /// on a session-bus round-trip (G-602).
-    fn call_input_context_queued<B>(&self, method: &str, body: &B) -> bool
+    fn call_input_context_queued<B>(&self, method: &str, body: &B, replay: IbusReplay) -> bool
     where
         B: serde::Serialize + zbus::zvariant::DynamicType + Clone + Send + 'static,
     {
-        let job = self.input_context_job(method, body, None);
-        if self.worker.send(job).is_err() {
-            log::warn!("[Linux IME] IBus {method} was not queued: the worker is gone");
-            return false;
-        }
-        true
-    }
-
-    /// Invoke a void method on this connection's input context with no arguments.
-    fn call_input_context_no_args(&self, method: &str) -> bool {
-        self.call_input_context_queued(method, &())
-    }
-
-    /// Invoke a void method on this connection's input context with one `u` argument.
-    fn call_input_context_u(&self, method: &str, arg: u32) -> bool {
-        self.call_input_context_queued(method, &(arg,))
-    }
-
-    /// Invoke a void method on this connection's input context with four `i` args.
-    fn call_input_context_iiii(&self, method: &str, a: i32, b: i32, c: i32, d: i32) -> bool {
-        self.call_input_context_queued(method, &(a, b, c, d))
+        let job = self.input_context_job(method, body, None, Some(replay), None);
+        self.worker.send(job).is_ok()
     }
 
     /// Set input capabilities advertised to the engine.
     ///
-    /// Signature: `SetCapabilities(u)`. `IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS`
-    /// (1 | 4 = 5) tells the engine we can display preedit text and track focus,
-    /// which is what the bridge models.
+    /// Signature: `SetCapabilities(u)`. Only advertise features this context handles.
     fn set_capabilities(&self, flags: u32) -> bool {
-        self.call_input_context_u("SetCapabilities", flags)
+        self.call_input_context_queued(
+            "SetCapabilities",
+            &(flags,),
+            IbusReplay::Capabilities(flags),
+        )
     }
 
     /// Notify the engine that focus entered the input context.
     ///
     /// Signature: `FocusIn()` — takes no arguments.
     fn focus_in(&self) -> bool {
-        self.call_input_context_no_args("FocusIn")
+        self.call_input_context_queued("FocusIn", &(), IbusReplay::Focus(true))
     }
 
     /// Notify the engine that focus left the input context.
     ///
     /// Signature: `FocusOut()` — takes no arguments.
     fn focus_out(&self) -> bool {
-        self.call_input_context_no_args("FocusOut")
+        self.call_input_context_queued("FocusOut", &(), IbusReplay::Focus(false))
     }
 
     /// Tell the engine where the insertion point is (candidate window anchor).
     ///
     /// Signature: `SetCursorLocation(iiii)` in screen coordinates.
-    fn set_cursor_location(&self, x: i32, y: i32, w: u32, h: u32) -> bool {
-        self.call_input_context_iiii("SetCursorLocation", x, y, w as i32, h as i32)
+    fn set_cursor_location(&self, x: i32, y: i32, w: i32, h: i32) -> bool {
+        self.call_input_context_queued(
+            "SetCursorLocation",
+            &(x, y, w, h),
+            IbusReplay::Cursor(Some((x, y, w, h))),
+        )
+    }
+
+    fn clear_cursor_location(&self) -> bool {
+        self.worker.send(Box::new(|state| state.cursor = None)).is_ok()
     }
 
     /// Forward a key event to the engine.
@@ -262,9 +402,9 @@ impl IbusConnection {
     }
 }
 
-/// `IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS`.
+/// IBus focus support; this bridge does not receive preedit or lookup-table signals.
 #[cfg(feature = "linux-a11y")]
-const IBUS_CAP_PREEDIT_TEXT_FOCUS: u32 = 1 | 4;
+const IBUS_CAP_FOCUS: u32 = 1 << 3;
 
 // ──────────────────────────────────────────────
 // Bridge struct
@@ -287,14 +427,9 @@ pub struct LinuxImeBridge {
     cursor_rect: Mutex<(i32, i32, u32, u32)>,
 
     // ── Native IBus handle ──
-    /// Whether an IBus connection was successfully established (probe result).
-    ibus_available: Mutex<bool>,
-    /// Opaque IBus session-bus connection plus its input context.
-    ///
-    /// Held open for the bridge's lifetime: IBus destroys the input context as
-    /// soon as the owning bus connection drops, so this is also the keep-alive.
+    /// IBus worker and the currently published input context, when available.
     #[cfg(feature = "linux-a11y")]
-    ibus_connection: Mutex<Option<IbusConnection>>,
+    ibus_connection: Option<IbusConnection>,
 }
 
 crate::impl_default_via_new!(LinuxImeBridge);
@@ -306,27 +441,8 @@ impl LinuxImeBridge {
     /// connect to the IBus daemon.  On failure or in headless builds it
     /// falls back to pure state tracking.
     pub fn new() -> Self {
-        let ibus_avail: bool;
         #[cfg(feature = "linux-a11y")]
-        let ibus_connection: Option<IbusConnection>;
-
-        #[cfg(feature = "linux-a11y")]
-        {
-            match IbusConnection::try_connect() {
-                Some(c) => {
-                    ibus_avail = true;
-                    ibus_connection = Some(c);
-                }
-                None => {
-                    ibus_avail = false;
-                    ibus_connection = None;
-                }
-            }
-        }
-        #[cfg(not(feature = "linux-a11y"))]
-        {
-            ibus_avail = false;
-        }
+        let ibus_connection = IbusConnection::try_connect();
 
         Self {
             focused_widget: Mutex::new(None),
@@ -334,15 +450,38 @@ impl LinuxImeBridge {
             marked_text: Mutex::new(String::new()),
             cursor_pos: Mutex::new(0),
             cursor_rect: Mutex::new((0, 0, 0, 0)),
-            ibus_available: Mutex::new(ibus_avail),
             #[cfg(feature = "linux-a11y")]
-            ibus_connection: Mutex::new(ibus_connection),
+            ibus_connection,
         }
     }
 
-    /// Whether the IBus daemon was reachable when the bridge was created.
+    /// Whether an IBus input context was usable at the worker's most recent owner check.
+    ///
+    /// The worker checks at most every 250 ms when its D-Bus calls are responsive.
     pub fn is_ibus_available(&self) -> bool {
-        *lock(&self.ibus_available)
+        #[cfg(feature = "linux-a11y")]
+        {
+            self.ibus_connection.as_ref().is_some_and(IbusConnection::is_available)
+        }
+
+        #[cfg(not(feature = "linux-a11y"))]
+        {
+            false
+        }
+    }
+
+    #[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
+    pub(crate) fn has_ibus_bridge(&self) -> bool {
+        #[cfg(feature = "linux-a11y")]
+        {
+            self.ibus_connection.as_ref().is_some_and(|connection| {
+                connection.exposed.load(std::sync::atomic::Ordering::Acquire)
+            })
+        }
+        #[cfg(not(feature = "linux-a11y"))]
+        {
+            false
+        }
     }
 
     // ── Native IME interface (exposed for platform event dispatch) ──
@@ -350,19 +489,28 @@ impl LinuxImeBridge {
     /// Set the cursor (insertion-point) rectangle — tells IBus where
     /// to place the candidate popup.
     ///
-    /// Forwards to `SetCursorLocation` on the IBus input context when IBus is
-    /// connected, and always records the rectangle locally so candidate
-    /// placement works without a daemon too.
+    /// Always records the rectangle locally. When IBus is connected, forwards
+    /// dimensions that fit its signed integer protocol and logs any rejection.
     pub fn set_cursor_rect(&self, x: i32, y: i32, w: u32, h: u32) {
         log::debug!("[Linux IME] set_cursor_rect: x={x}, y={y}, w={w}, h={h}");
-        *lock(&self.cursor_rect) = (x, y, w, h);
+        let mut cursor_rect = lock(&self.cursor_rect);
+        *cursor_rect = (x, y, w, h);
         #[cfg(feature = "linux-a11y")]
-        if let Some(conn) = lock(&self.ibus_connection).as_ref() {
-            if !conn.set_cursor_location(x, y, w, h) {
-                log::warn!(
-                    "[Linux IME] SetCursorLocation was not queued (the IBus worker is gone)"
+        if let Some(conn) = self.ibus_connection.as_ref() {
+            let (queued, invalid) = match (i32::try_from(w), i32::try_from(h)) {
+                (Ok(width), Ok(height)) => (conn.set_cursor_location(x, y, width, height), false),
+                _ => (conn.clear_cursor_location(), true),
+            };
+            drop(cursor_rect);
+            if !queued {
+                log::warn!("[Linux IME] cursor update was not queued (the IBus worker is gone)");
+            }
+            if invalid {
+                log::error!(
+                    "[Linux IME] SetCursorLocation dimensions exceed the IBus integer range: {w}x{h}"
                 );
             }
+            return;
         }
     }
 
@@ -386,12 +534,10 @@ impl LinuxImeBridge {
         // to the local printable-ASCII passthrough.
         #[cfg(feature = "linux-a11y")]
         if pressed {
-            let consumed = {
-                let guard = lock(&self.ibus_connection);
-                guard
-                    .as_ref()
-                    .and_then(|conn| conn.process_key_event(key_code, key_code, modifiers))
-            };
+            let consumed = self
+                .ibus_connection
+                .as_ref()
+                .and_then(|conn| conn.process_key_event(key_code, key_code, modifiers));
             if consumed == Some(true) {
                 // The engine owns the decision; preedit/commit arrive as signals.
                 return None;
@@ -475,26 +621,38 @@ impl LinuxImeBridge {
 
 impl ImeBridge for LinuxImeBridge {
     fn focus_in(&self, widget_id: ObjectId) {
-        {
+        let queued = {
             let mut focused = lock(&self.focused_widget);
             *focused = Some(widget_id);
             *lock(&self.active) = true;
-        }
-        log::info!("[Linux IME] focus_in: widget={widget_id}");
-        // Announce capabilities, then focus the engine so it starts composing into this
-        // context. Both calls are queued to the IBus worker rather than awaited: a focus move
-        // runs on the UI thread and must not wait for the session bus (G-602).
+            // The worker sends D-Bus calls later, in the same order as focus changes.
+            #[cfg(feature = "linux-a11y")]
+            {
+                self.ibus_connection
+                    .as_ref()
+                    .map(|conn| (conn.set_capabilities(IBUS_CAP_FOCUS), conn.focus_in()))
+            }
+            #[cfg(not(feature = "linux-a11y"))]
+            {
+                ()
+            }
+        };
+        #[cfg(not(feature = "linux-a11y"))]
+        let _ = queued;
         #[cfg(feature = "linux-a11y")]
-        if let Some(conn) = lock(&self.ibus_connection).as_ref() {
-            conn.set_capabilities(IBUS_CAP_PREEDIT_TEXT_FOCUS);
-            if !conn.focus_in() {
-                log::warn!("[Linux IME] IBus FocusIn was not queued (the worker is gone)");
+        if let Some((capabilities, focus)) = queued {
+            if !capabilities {
+                log::warn!("[Linux IME] IBus SetCapabilities was not queued");
+            }
+            if !focus {
+                log::warn!("[Linux IME] IBus FocusIn was not queued");
             }
         }
+        log::info!("[Linux IME] focus_in: widget={widget_id}");
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        {
+        let queued = {
             let mut focused = lock(&self.focused_widget);
             if focused.is_some_and(|current| current != widget_id) {
                 return;
@@ -502,15 +660,22 @@ impl ImeBridge for LinuxImeBridge {
             *focused = None;
             *lock(&self.active) = false;
             self.clear_composition();
+            #[cfg(feature = "linux-a11y")]
+            {
+                self.ibus_connection.as_ref().map(IbusConnection::focus_out)
+            }
+            #[cfg(not(feature = "linux-a11y"))]
+            {
+                ()
+            }
+        };
+        #[cfg(not(feature = "linux-a11y"))]
+        let _ = queued;
+        #[cfg(feature = "linux-a11y")]
+        if queued == Some(false) {
+            log::warn!("[Linux IME] IBus FocusOut was not queued");
         }
         log::info!("[Linux IME] focus_out: widget={widget_id}");
-        // Queued, not awaited, for the same reason as `focus_in`.
-        #[cfg(feature = "linux-a11y")]
-        if let Some(conn) = lock(&self.ibus_connection).as_ref() {
-            if !conn.focus_out() {
-                log::warn!("[Linux IME] IBus FocusOut was not queued (the worker is gone)");
-            }
-        }
     }
 
     fn commit_text(&self, text: &str) {
@@ -563,25 +728,14 @@ impl ImeBridge for LinuxImeBridge {
         let _ = position;
     }
 
-    /// Whether an IME session is **actually connected** to a focused widget.
-    ///
-    /// # Why focus alone is not enough
-    ///
-    /// `focus_in` sets the `active` flag unconditionally so the state machine knows a caret is
-    /// present, but that flag says nothing about whether a system IME connection exists: without the
-    /// `linux-a11y` feature IBus availability is `false`, and with it a failed `try_connect` leaves
-    /// the connection `None`. Reporting `active` alone therefore claimed a connected IME whenever a
-    /// widget merely gained focus, so a host that gates its own IME UI on this would enable it over a
-    /// bridge that can never deliver a composition. This reports the conjunction — focus **and** a
-    /// live IBus connection — which is what `is_active` promises (see
-    /// [`ImeBridge::is_active`]]).
+    /// Reports focus and the worker's most recently checked IBus availability.
     fn is_active(&self) -> bool {
         if !*lock(&self.active) {
             return false;
         }
         #[cfg(feature = "linux-a11y")]
         {
-            lock(&self.ibus_connection).is_some()
+            self.is_ibus_available()
         }
         #[cfg(not(feature = "linux-a11y"))]
         {
@@ -597,6 +751,551 @@ impl ImeBridge for LinuxImeBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(feature = "linux-a11y", alloc_frugal))]
+    use crate::compat::Vec;
+
+    #[cfg(feature = "linux-a11y")]
+    #[test]
+    #[ignore = "requires an isolated D-Bus session"]
+    fn ibus_expired_queued_key_is_not_delivered() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        struct Service;
+        #[zbus::interface(name = "org.freedesktop.IBus")]
+        impl Service {
+            fn create_input_context(&self, _name: &str) -> zbus::zvariant::OwnedObjectPath {
+                zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/IBus/InputContext_1")
+                    .expect("valid input context path")
+            }
+        }
+        struct Context(mpsc::Sender<u32>);
+        #[zbus::interface(name = "org.freedesktop.IBus.InputContext")]
+        impl Context {
+            fn process_key_event(&self, keyval: u32, _keycode: u32, _state: u32) -> bool {
+                self.0.send(keyval).expect("observe key event");
+                false
+            }
+        }
+
+        let (keys, observed) = mpsc::channel();
+        let _service = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", Service)
+                .expect("valid IBus object")
+                .serve_at("/org/freedesktop/IBus/InputContext_1", Context(keys))
+                .expect("valid input context")
+                .build()
+                .await
+                .expect("start isolated IBus service")
+        });
+        let bridge = LinuxImeBridge::new();
+        let connection = bridge.ibus_connection.as_ref().expect("IBus worker");
+        assert_eq!(connection.process_key_event(65, 65, 0), Some(false));
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok(65));
+
+        let (started, running) = mpsc::sync_channel(0);
+        let (release, blocked) = mpsc::sync_channel(0);
+        connection
+            .worker
+            .send(Box::new(move |_| {
+                started.send(()).expect("notify blocked IBus worker");
+                blocked.recv_timeout(Duration::from_secs(2)).expect("release worker");
+            }))
+            .expect("block IBus worker");
+        running.recv_timeout(Duration::from_secs(2)).expect("worker blocked");
+        assert_eq!(bridge.process_key_event(66, 0, true).as_deref(), Some("B"));
+        release.send(()).expect("release worker");
+        let (fence, completed) = mpsc::sync_channel(0);
+        connection
+            .worker
+            .send(Box::new(move |_| fence.send(()).expect("complete IBus fence")))
+            .expect("queue IBus fence");
+        completed.recv_timeout(Duration::from_secs(2)).expect("IBus worker fence");
+        assert!(observed.try_recv().is_err(), "expired queued key reached IBus");
+    }
+
+    #[cfg(feature = "linux-a11y")]
+    #[test]
+    #[ignore = "requires a private D-Bus daemon"]
+    fn ibus_recovers_after_session_bus_starts() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "RW_TEST_IBUS_LATE_BUS";
+        const SOCKET: &str = "RW_TEST_IBUS_LATE_BUS_SOCKET";
+        if std::env::var_os(CHILD).is_none() {
+            let directory =
+                std::env::temp_dir().join(format!("rw-ibus-late-{}", std::process::id()));
+            std::fs::create_dir(&directory).expect("create private test directory");
+            let socket = directory.join("bus");
+            let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--exact",
+                    "platform::ime_linux::tests::ibus_recovers_after_session_bus_starts",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env(SOCKET, &socket)
+                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", socket.display()))
+                .output()
+                .expect("run private late-bus test");
+            if socket.exists() {
+                std::fs::remove_file(&socket).expect("remove private bus socket");
+            }
+            std::fs::remove_dir(&directory).expect("remove private test directory");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed; 0 failed"),
+                "late-bus test failed:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        struct Daemon(std::process::Child);
+        impl Drop for Daemon {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        fn start_daemon(address: &str) -> Daemon {
+            Daemon(
+                std::process::Command::new("dbus-daemon")
+                    .arg("--nofork")
+                    .arg(format!(
+                        "--config-file={}/tests/fixtures/private-dbus.conf",
+                        env!("CARGO_MANIFEST_DIR")
+                    ))
+                    .arg(format!("--address={address}"))
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .expect("start private D-Bus daemon"),
+            )
+        }
+        fn wait_for_bus() {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while pollster::block_on(zbus::Connection::session()).is_err() {
+                assert!(Instant::now() < deadline, "private bus did not start");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        struct Service;
+        #[zbus::interface(name = "org.freedesktop.IBus")]
+        impl Service {
+            fn create_input_context(&self, _name: &str) -> zbus::zvariant::OwnedObjectPath {
+                zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/IBus/InputContext_1")
+                    .expect("valid input context path")
+            }
+        }
+        struct Context(mpsc::Sender<()>);
+        #[zbus::interface(name = "org.freedesktop.IBus.InputContext")]
+        impl Context {
+            fn set_capabilities(&self, flags: u32) {
+                assert_eq!(flags, 1 << 3);
+            }
+            fn focus_in(&self) {
+                self.0.send(()).expect("observe restored focus");
+            }
+        }
+
+        let bridge = LinuxImeBridge::new();
+        assert!(bridge.ibus_connection.is_some(), "a configured bus must be retried");
+        assert!(!bridge.is_ibus_available());
+        bridge.focus_in(42);
+        let socket = std::env::var_os(SOCKET).expect("private socket path");
+        let address = format!("unix:path={}", std::path::Path::new(&socket).display());
+        let mut daemon = start_daemon(&address);
+        wait_for_bus();
+        let (events, observed) = mpsc::channel();
+        let _service = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("private bus")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", Service)
+                .expect("valid IBus object")
+                .serve_at("/org/freedesktop/IBus/InputContext_1", Context(events.clone()))
+                .expect("valid context")
+                .build()
+                .await
+                .expect("start private IBus service")
+        });
+        observed.recv_timeout(Duration::from_secs(3)).expect("focus after late bus start");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !bridge.is_active() {
+            assert!(Instant::now() < deadline, "late bus remained unavailable");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        daemon.0.kill().expect("stop private D-Bus daemon");
+        daemon.0.wait().expect("wait for private daemon");
+        drop(daemon);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while bridge.is_active() {
+            assert!(Instant::now() < deadline, "stopped bus remained active");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if std::path::Path::new(&socket).exists() {
+            std::fs::remove_file(&socket).expect("remove stopped private bus socket");
+        }
+        let _restarted = start_daemon(&address);
+        wait_for_bus();
+        let _replacement = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("restarted private bus")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", Service)
+                .expect("valid IBus object")
+                .serve_at("/org/freedesktop/IBus/InputContext_1", Context(events))
+                .expect("valid context")
+                .build()
+                .await
+                .expect("start replacement IBus service")
+        });
+        observed.recv_timeout(Duration::from_secs(3)).expect("focus after bus restart");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !bridge.is_active() {
+            assert!(Instant::now() < deadline, "restarted bus remained unavailable");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(feature = "linux-a11y")]
+    #[test]
+    #[ignore = "requires an isolated D-Bus session"]
+    fn ibus_focus_notifications_follow_the_latest_focus() {
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        const CHILD: &str = "RW_TEST_IBUS_FOCUS_ORDER";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--exact",
+                    "platform::ime_linux::tests::ibus_focus_notifications_follow_the_latest_focus",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .expect("run isolated IBus focus test");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed; 0 failed"),
+                "isolated IBus focus test failed:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        struct IbusProbe;
+        #[zbus::interface(name = "org.freedesktop.IBus")]
+        impl IbusProbe {
+            fn create_input_context(&self, _name: &str) -> zbus::zvariant::OwnedObjectPath {
+                zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/IBus/InputContext_1")
+                    .expect("valid input context path")
+            }
+        }
+
+        struct InputContext {
+            focus: mpsc::Sender<&'static str>,
+            cursor: mpsc::Sender<(i32, i32, i32, i32)>,
+        }
+        #[zbus::interface(name = "org.freedesktop.IBus.InputContext")]
+        impl InputContext {
+            fn set_capabilities(&self, flags: u32) {
+                assert_eq!(flags, 1 << 3, "only IBus focus support is wired to this context");
+            }
+            fn focus_in(&self) {
+                self.focus.send("in").expect("observe FocusIn");
+            }
+            fn focus_out(&self) {
+                self.focus.send("out").expect("observe FocusOut");
+            }
+            fn set_cursor_location(&self, x: i32, y: i32, width: i32, height: i32) {
+                self.cursor.send((x, y, width, height)).expect("observe SetCursorLocation");
+            }
+        }
+
+        struct ReplacementProbe {
+            created: mpsc::Sender<()>,
+        }
+        #[zbus::interface(name = "org.freedesktop.IBus")]
+        impl ReplacementProbe {
+            fn create_input_context(&self, _name: &str) -> zbus::zvariant::OwnedObjectPath {
+                self.created.send(()).expect("observe replacement context creation");
+                zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/IBus/InputContext_2")
+                    .expect("valid replacement context path")
+            }
+        }
+
+        struct PauseFocusOut {
+            entered: mpsc::SyncSender<()>,
+            release: std::sync::Mutex<mpsc::Receiver<()>>,
+        }
+        impl log::Log for PauseFocusOut {
+            fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+                metadata.level() <= log::Level::Info
+            }
+            fn log(&self, record: &log::Record<'_>) {
+                if record.args().to_string() == "[Linux IME] focus_out: widget=1" {
+                    self.entered.send(()).expect("pause old focus out");
+                    self.release
+                        .lock()
+                        .expect("release mutex")
+                        .recv_timeout(Duration::from_secs(2))
+                        .expect("resume focus out");
+                }
+            }
+            fn flush(&self) {
+                std::io::Write::flush(&mut std::io::stderr()).expect("flush test logger");
+            }
+        }
+
+        let (events, observed) = mpsc::channel();
+        let (cursor, locations) = mpsc::channel();
+        let _service = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", IbusProbe)
+                .expect("valid IBus object")
+                .serve_at(
+                    "/org/freedesktop/IBus/InputContext_1",
+                    InputContext { focus: events, cursor },
+                )
+                .expect("valid input context")
+                .build()
+                .await
+                .expect("start isolated IBus service")
+        });
+        let (entered, waiting) = mpsc::sync_channel(0);
+        let (release, resume) = mpsc::channel();
+        log::set_logger(Box::leak(Box::new(PauseFocusOut {
+            entered,
+            release: std::sync::Mutex::new(resume),
+        })))
+        .expect("install isolated test logger");
+        log::set_max_level(log::LevelFilter::Info);
+        let bridge = Arc::new(LinuxImeBridge::new());
+        assert!(bridge.is_ibus_available(), "isolated service must provide a context");
+        bridge.focus_in(1);
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+        let old = Arc::clone(&bridge);
+        let worker = std::thread::spawn(move || old.focus_out(1));
+        waiting.recv_timeout(Duration::from_secs(2)).expect("old focus out must pause");
+        bridge.focus_in(2);
+        release.send(()).expect("resume old focus out");
+        worker.join().expect("old focus worker");
+        let (fence, completed) = mpsc::sync_channel(0);
+        bridge
+            .ibus_connection
+            .as_ref()
+            .expect("IBus connection")
+            .worker
+            .send(Box::new(move |_| fence.send(()).expect("complete IBus fence")))
+            .expect("queue IBus fence");
+        completed.recv_timeout(Duration::from_secs(2)).expect("IBus worker fence");
+        assert_eq!(observed.try_iter().collect::<Vec<_>>(), ["out", "in"]);
+        assert_eq!(*lock(&bridge.focused_widget), Some(2));
+        bridge.focus_out(1);
+        bridge.focus_out(2);
+        bridge.focus_in(3);
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("out"));
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+        assert!(observed.try_recv().is_err(), "stale focus out must not reach IBus");
+        assert_eq!(*lock(&bridge.focused_widget), Some(3));
+
+        let (started, running) = mpsc::sync_channel(0);
+        let (release_worker, blocked) = mpsc::sync_channel(0);
+        bridge
+            .ibus_connection
+            .as_ref()
+            .expect("IBus connection")
+            .worker
+            .send(Box::new(move |_| {
+                started.send(()).expect("notify blocked IBus worker");
+                blocked.recv_timeout(Duration::from_secs(4)).expect("release IBus worker");
+            }))
+            .expect("block IBus worker");
+        running.recv_timeout(Duration::from_secs(2)).expect("IBus worker blocked");
+        let (returned, result) = mpsc::channel();
+        let next = Arc::clone(&bridge);
+        let focus = std::thread::spawn(move || {
+            next.focus_in(4);
+            returned.send(()).expect("notify focus return");
+        });
+        let returned_without_worker = result.recv_timeout(Duration::from_secs(2));
+        release_worker.send(()).expect("release IBus worker");
+        focus.join().expect("focus worker");
+        assert_eq!(returned_without_worker, Ok(()), "focus must not wait for the IBus worker");
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+
+        bridge.set_cursor_rect(-1, -2, i32::MAX as u32, i32::MAX as u32);
+        assert_eq!(
+            locations.recv_timeout(Duration::from_secs(2)),
+            Ok((-1, -2, i32::MAX, i32::MAX))
+        );
+        bridge.set_cursor_rect(1, 2, i32::MAX as u32 + 1, 10);
+        bridge.set_cursor_rect(3, 4, 10, i32::MAX as u32 + 1);
+        let (fence, completed) = mpsc::sync_channel(0);
+        bridge
+            .ibus_connection
+            .as_ref()
+            .expect("IBus connection")
+            .worker
+            .send(Box::new(move |_| fence.send(()).expect("complete IBus fence")))
+            .expect("queue IBus fence");
+        completed.recv_timeout(Duration::from_secs(2)).expect("IBus worker fence");
+        let unexpected = locations.try_iter().collect::<Vec<_>>();
+        assert!(unexpected.is_empty(), "overflow dimensions reached IBus: {unexpected:?}");
+        assert_eq!(*lock(&bridge.cursor_rect), (3, 4, 10, i32::MAX as u32 + 1));
+        bridge.set_cursor_rect(6, 7, 8, 9);
+        assert_eq!(locations.recv_timeout(Duration::from_secs(2)), Ok((6, 7, 8, 9)));
+        pollster::block_on(_service.close()).expect("stop IBus service");
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while bridge.is_active() {
+            assert!(std::time::Instant::now() < deadline, "stopped IBus still appears active");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!bridge.is_ibus_available(), "stopped IBus must be unavailable");
+
+        let (created, contexts) = mpsc::channel();
+        let (old_events, old_observed) = mpsc::channel();
+        let (old_cursor, _) = mpsc::channel();
+        let (replacement_events, replacement_observed) = mpsc::channel();
+        let (replacement_cursor, replacement_locations) = mpsc::channel();
+        let _replacement = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", ReplacementProbe { created })
+                .expect("valid replacement IBus object")
+                .serve_at(
+                    "/org/freedesktop/IBus/InputContext_1",
+                    InputContext { focus: old_events, cursor: old_cursor },
+                )
+                .expect("valid old-path trap")
+                .serve_at(
+                    "/org/freedesktop/IBus/InputContext_2",
+                    InputContext { focus: replacement_events, cursor: replacement_cursor },
+                )
+                .expect("valid input context")
+                .build()
+                .await
+                .expect("start replacement IBus service")
+        });
+        contexts.recv_timeout(Duration::from_secs(3)).expect("replacement context created");
+        assert_eq!(replacement_observed.recv_timeout(Duration::from_secs(3)), Ok("in"));
+        assert_eq!(replacement_locations.recv_timeout(Duration::from_secs(3)), Ok((6, 7, 8, 9)));
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !bridge.is_active() {
+            assert!(std::time::Instant::now() < deadline, "restarted IBus remains inactive");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(bridge.is_ibus_available());
+        bridge.focus_in(5);
+        let (fence, completed) = mpsc::sync_channel(0);
+        bridge
+            .ibus_connection
+            .as_ref()
+            .expect("IBus connection")
+            .worker
+            .send(Box::new(move |_| fence.send(()).expect("complete IBus fence")))
+            .expect("queue IBus fence");
+        completed.recv_timeout(Duration::from_secs(2)).expect("IBus worker fence");
+        assert!(
+            old_observed.try_iter().collect::<Vec<_>>().is_empty(),
+            "an old input context must not be sent to a replacement IBus owner"
+        );
+        assert_eq!(replacement_observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+
+        assert!(pollster::block_on(_replacement.release_name("org.freedesktop.IBus"))
+            .expect("release IBus name"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while bridge.is_active() {
+            assert!(std::time::Instant::now() < deadline, "released IBus name still active");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(bridge);
+        pollster::block_on(_replacement.close()).expect("stop replacement service");
+
+        let late_bridge = LinuxImeBridge::new();
+        assert!(!late_bridge.is_ibus_available(), "no service must mean unavailable");
+        late_bridge.focus_in(20);
+        late_bridge.focus_out(20);
+        late_bridge.focus_in(21);
+        late_bridge.set_cursor_rect(1, 2, 3, 4);
+        late_bridge.set_cursor_rect(1, 2, i32::MAX as u32 + 1, 4);
+        let (fence, completed) = mpsc::sync_channel(0);
+        late_bridge
+            .ibus_connection
+            .as_ref()
+            .expect("session connection")
+            .worker
+            .send(Box::new(move |_| fence.send(()).expect("complete IBus fence")))
+            .expect("queue IBus fence");
+        completed.recv_timeout(Duration::from_secs(2)).expect("IBus worker fence");
+
+        let (created, contexts) = mpsc::channel();
+        let (events, late_observed) = mpsc::channel();
+        let (cursor, late_locations) = mpsc::channel();
+        let _late_service = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", ReplacementProbe { created })
+                .expect("valid IBus object")
+                .serve_at(
+                    "/org/freedesktop/IBus/InputContext_2",
+                    InputContext { focus: events, cursor },
+                )
+                .expect("valid input context")
+                .build()
+                .await
+                .expect("start late IBus service")
+        });
+        contexts.recv_timeout(Duration::from_secs(3)).expect("late context created");
+        assert_eq!(late_observed.recv_timeout(Duration::from_secs(3)), Ok("in"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !late_bridge.is_active() {
+            assert!(std::time::Instant::now() < deadline, "late IBus remains inactive");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(late_locations.try_recv().is_err(), "invalid latest cursor must not be replayed");
+        late_bridge.focus_out(21);
+        assert_eq!(late_observed.recv_timeout(Duration::from_secs(2)), Ok("out"));
+        let client_connection =
+            lock(&late_bridge.ibus_connection.as_ref().expect("IBus worker").route)
+                .as_ref()
+                .expect("live input context")
+                .connection
+                .clone();
+        pollster::block_on(client_connection.close())
+            .expect("close private IBus client connection");
+        assert!(!late_bridge.is_ibus_available(), "closed bus connection must be unavailable");
+        contexts.recv_timeout(Duration::from_secs(3)).expect("reconnected context created");
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !late_bridge.is_ibus_available() {
+            assert!(std::time::Instant::now() < deadline, "IBus client did not reconnect");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!late_bridge.is_active(), "unfocused state must survive reconnection");
+        assert!(late_observed.try_recv().is_err(), "reconnect must not restore stale focus");
+        late_bridge.focus_in(22);
+        assert_eq!(late_observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+    }
     use crate::platform::ime::ImeComposition;
 
     #[test]
@@ -805,53 +1504,58 @@ mod tests {
         }
     }
 
-    /// End-to-end check against a real IBus daemon.
+    /// End-to-end check against an isolated IBus-compatible service.
     ///
-    /// Runs only when `linux-a11y` is on and an IBus service owns
-    /// `org.freedesktop.IBus` on the session bus. It asserts the bridge created
-    /// an input context and that every engine-protocol call
+    /// Requires an isolated session where an IBus service owns `org.freedesktop.IBus`.
+    /// It asserts the bridge created an input context and that each protocol call
     /// (`SetCapabilities`, `FocusIn`, `SetCursorLocation`, `ProcessKeyEvent`,
-    /// `FocusOut`) is accepted by the daemon with its real D-Bus signature.
-    ///
-    /// Note on `ProcessKeyEvent`: the default `keyboard-us` engine *declines*
-    /// plain ASCII (returns `false`) and only consumes keys while composing, so
-    /// the test asserts the call is accepted rather than that it was consumed.
+    /// `FocusOut`) receives a reply with the expected D-Bus signature. It does
+    /// not establish that an input engine processed the key or committed text.
     #[cfg(feature = "linux-a11y")]
     #[test]
+    #[ignore = "requires an isolated session with an IBus-compatible service"]
     fn test_real_ibus_input_context_when_daemon_present() {
         let bridge = LinuxImeBridge::new();
-        if !bridge.is_ibus_available() {
-            // No IBus on this host/CI runner: nothing to verify, and silently
-            // passing would overstate coverage, so say so explicitly.
-            eprintln!("skipped: no IBus daemon on the session bus");
-            return;
-        }
+        assert!(bridge.is_ibus_available(), "an isolated IBus service is required");
 
-        let context_path = {
-            let guard = lock(&bridge.ibus_connection);
-            guard.as_ref().expect("available implies a connection").input_context_path.clone()
-        };
+        let context_path =
+            lock(&bridge.ibus_connection.as_ref().expect("available implies a connection").route)
+                .as_ref()
+                .expect("available implies an input context")
+                .path
+                .clone();
         assert!(
             context_path.starts_with("/org/freedesktop/IBus/InputContext_"),
             "unexpected input-context path: {context_path}"
         );
 
-        // Every engine call must be accepted by the daemon.
         {
-            let guard = lock(&bridge.ibus_connection);
-            let conn = guard.as_ref().unwrap();
-            assert!(conn.set_capabilities(IBUS_CAP_PREEDIT_TEXT_FOCUS), "SetCapabilities");
-            assert!(conn.focus_in(), "FocusIn");
-            assert!(conn.set_cursor_location(10, 20, 100, 30), "SetCursorLocation");
+            let conn = bridge.ibus_connection.as_ref().unwrap();
+            let reply = |method, body: &()| {
+                conn.call_input_context(method, body)
+                    .expect("IBus method reply")
+                    .body()
+                    .deserialize::<()>()
+                    .expect("empty IBus reply");
+            };
+            conn.call_input_context("SetCapabilities", &(IBUS_CAP_FOCUS,))
+                .expect("SetCapabilities reply")
+                .body()
+                .deserialize::<()>()
+                .expect("empty SetCapabilities reply");
+            reply("FocusIn", &());
+            conn.call_input_context("SetCursorLocation", &(10i32, 20i32, 100i32, 30i32))
+                .expect("SetCursorLocation reply")
+                .body()
+                .deserialize::<()>()
+                .expect("empty SetCursorLocation reply");
             assert!(
                 conn.process_key_event('a' as u32, 38, 0).is_some(),
-                "ProcessKeyEvent must reach the engine"
+                "ProcessKeyEvent must receive a reply"
             );
-            assert!(conn.focus_out(), "FocusOut");
+            reply("FocusOut", &());
         }
 
-        // The bridge-level path must also reach the engine (no silent fallback
-        // to the local state machine while an engine is attached).
         bridge.focus_in(1);
         assert!(bridge.is_active(), "focus_in must mark the session active");
         bridge.set_cursor_rect(10, 20, 100, 30);

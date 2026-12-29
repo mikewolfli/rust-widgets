@@ -67,7 +67,7 @@ use crate::platform::types::{frame_interval_ms, FRAME_INTERVAL_MS, IDLE_FRAME_IN
 
 #[cfg(not(alloc_frugal))]
 mod inner {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use crate::compat::atomic::{AtomicU64, Ordering};
     use core::time::Duration;
     use std::sync::{Condvar, Mutex, OnceLock};
 

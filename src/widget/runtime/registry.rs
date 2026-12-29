@@ -261,6 +261,8 @@ pub fn register_with_id(
 /// Removes a mounted widget, dropping it. Returns whether it was present.
 pub fn unregister(id: ObjectId) -> bool {
     discard_pending_focus_change(id);
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    discard_pending_ime_clear(id);
     // A destroyed control must not keep requesting frames through the animation registry.
     note_animating(id, false);
     // G-404: the control's `theme_changed` slot must not outlive it — otherwise a host that

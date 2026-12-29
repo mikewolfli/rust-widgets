@@ -1455,6 +1455,14 @@ fn the_band_width_cache_is_scoped_to_the_revision() {
         1,
         "a hit must not append"
     );
+    let other_width = ta.band_advance(1, 4);
+    assert_eq!(ta.band_advance(0, 4), width);
+    assert_eq!(ta.band_advance(1, 4), other_width);
+    assert_eq!(
+        ta.band_width_cache.borrow().as_ref().map_or(0, |c| c.entries.len()),
+        2,
+        "distinct ranges must remain separately cached"
+    );
     ta.insert_str("x");
     let _ = ta.band_advance(0, 4);
     assert_eq!(

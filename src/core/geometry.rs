@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mike Li/Mikewolfli/Wei Li(mikewolfli@163.com)
 // SPDX-License-Identifier: MIT
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::fmt;
 
 /// Two-dimensional point in logical pixels.

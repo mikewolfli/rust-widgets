@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Render commands for composing widget visuals.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{Arc, Vec};
 use crate::core::{Color, Font, HorizontalAlignment, Point, Rect};
 #[cfg(feature = "3d")]

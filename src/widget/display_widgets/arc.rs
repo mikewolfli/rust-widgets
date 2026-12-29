@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Arc widget — circular progress/indicator (BLUE13 R2.1).
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::fmt::Write as _;
 
 use crate::compat::{String, ToString, Vec};
@@ -860,7 +862,7 @@ impl Draw for Arc {
                 outer_radius,
                 inner_radius,
                 0.0,
-                std::f32::consts::TAU,
+                core::f32::consts::TAU,
                 track_color,
             );
 

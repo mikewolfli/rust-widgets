@@ -18,6 +18,8 @@
 //! A complete solver algebra: the public setters are the solver's contract even where a document
 //! does not exercise every one of them.
 #![allow(dead_code)]
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::types::ChildPlacements;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, HashMap, Rc, RefCell, Vec};

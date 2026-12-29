@@ -35,7 +35,8 @@
 use crate::compat::{lock, read_lock, write_lock, Box, HashMap, Vec};
 use crate::compat::{Mutex, RwLock, VecDeque};
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use crate::compat::atomic::AtomicU64;
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Slot execution priority. Higher-priority slots fire before lower-priority ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

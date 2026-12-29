@@ -7,14 +7,15 @@
 //! The rows here are the one table the paint, the caret and the hit test all read, so a scrolled
 //! or wrapped field draws and hit-tests on the same rows.
 
-use crate::compat::{Rc, Vec};
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
+use crate::compat::{HashMap, Rc, Vec};
 use crate::core::{Color, Font, HorizontalAlignment, Point, Rect};
 use crate::render::RenderContext;
 use crate::widget::metrics::{dimensions, effective_font};
 use crate::widget::text_utils::floor_char_boundary;
 use crate::widget::widget_trait::InputMethodQuery;
 use crate::widget::{Draw, Widget};
-use std::collections::HashMap;
 
 use super::model::{LineSpan, TextArea};
 

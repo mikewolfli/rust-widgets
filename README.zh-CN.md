@@ -9,7 +9,21 @@
 窗口、事件循环、输入转换、IME、剪贴板、文件对话框与 DPI。除此之外的全部逻辑在所有目标上都是同一份
 代码，因此同一棵控件树在每个平台上的外观与行为都一致。
 
-它可以把控件渲染到真实窗口、PNG 或 SVG；`mini` 与 `embedded` 配置完全不依赖操作系统服务。
+它可以把控件渲染到真实窗口、PNG 或 SVG。`mini` 与 `embedded` 都选择软件渲染配置，但目标与支持状态不同。
+
+> **设备目标边界：** `mini` 的目标是走向类似 LVGL 的资源受限配置，面向 MCU、RTOS 与裸机，并最终拥有真正的
+> `no_std` 核心。这是目标，不是当前支持保证：`src/lib.rs` 为 `mini` 启用 `#![no_std]`，但宿主构建仍显式
+> 链接 `std`，裸机构建仍然失败。不得声称已支持 RTOS 或裸机。`embedded` 面向资源相对宽裕的环境，保留现有
+> `std` surface/runtime。GTK 与 Wayland 仅属于可选的 Linux 桌面/宿主集成，不是 `mini` 核心的一部分。
+> `mini` 的设计目标是超越 LVGL 的 RAM 限制，并支持 RAM 比 LVGL 可适配设备更小的设备；这不是已实现或已测得的
+> 能力，也不承诺最低 RAM。任何对比必须固定相同硬件、界面/功能、像素格式与刷新率，测量静态 RAM、堆/栈峰值
+> 及帧缓冲，并公开基准结果与硬件条件。
+> 当前 `mini` 依赖包括启用默认 fallback 与 `require-cas` 的 `portable-atomic` 1.15.0，以及 `num-traits`/`libm`。
+> 在带 CAS 的 32 位目标上，fallback 可能使用全局锁；若在 Cortex-M 中断中重入，可能死锁。当前未接入
+> critical-section 后端，因此不能宣称中断安全。无 CAS 的目标会因 `require-cas` 编译失败。
+> 当前 `mini` 使用 `alloc`，包括整帧缓冲；它尚不是无堆或总内存有界的实现。
+> 触控事件需要另行启用 `touch` feature。同步事件泵交付原始触控事件；宿主仍须提供输入，并按需处理
+> 手势识别或触控到鼠标事件的转换。
 
 ## 特点
 
@@ -20,8 +34,8 @@
 - **能力诚实**——宿主提供不了的服务返回 `false` / `None`；不会先假装成功再报告“已完成”。
 - **运行时可扩展**——可以注册自己的图标与字体，也可以通过稳定的 C ABI 从 C、C++、Python、Java 或 Node
   驱动整个库。
-- **配置可裁剪**——同一套控件既能编译进完整桌面，也能编译进手机、浏览器标签页，或没有操作系统的
-  软件光栅目标。
+- **配置可裁剪**——同一套控件既能编译进完整桌面，也能编译进手机、浏览器标签页，或目标是逐步支持裸机的
+  资源受限软件光栅配置。
 
 ## 截图
 
@@ -90,8 +104,8 @@ rust_widgets = { version = "4.6.1", default-features = false, features = ["mini"
 | `desktop` | Windows、macOS、Linux/BSD——原生表面、wgpu、图表、无障碍、内置文本数据（打印/PDF 为可选特性） |
 | `tablet` | 触屏优先设备——wgpu、原生控件、内置文本数据，不含桌面附加项 |
 | `mobile` | iOS、Android、HarmonyOS——触摸、wgpu、移动平台服务 |
-| `embedded` | 只有软件光栅，不依赖操作系统服务 |
-| `mini` | 最小核心，面向 `no_std` |
+| `embedded` | 面向资源相对宽裕环境的软件光栅配置；保留 `std` surface/runtime |
+| `mini` | 面向资源受限、类似 LVGL 的目标；目前尚非真正 `no_std`，也未通过裸机验证 |
 
 两个编辑器控件与它们共享的词法器都是**独立特性**，默认特性集三项全开：
 
@@ -238,7 +252,8 @@ SVG 才能作为评审材料，而不是一个会悄悄给出不同结果的第�
 | HarmonyOS | 原生 C + ArkTS 桥 | 窗口、震动、权限与通知服务 |
 | Web（wasm32） | WebGL / WebGPU 表面 | 可见性、DPR 与安全区 |
 | Redox | Orbital | 软件表面 |
-| `embedded` / `mini` | 无 | 内存缓冲；仍可输出 SVG |
+| `embedded` | 默认 surface/stub | 内存缓冲；保留 `std` |
+| `mini` | 宿主持有 surface；Linux GTK/Wayland 宿主可选 | 宿主集成不代表已支持裸机 |
 
 后端确实提供不了某项服务时，会通过 `Platform::capabilities` 与对应方法如实报告，而不是返回一个
 看起来合理的假结果。
@@ -293,7 +308,8 @@ done
 bash tools/run_all_gates.sh
 ```
 
-不要用 `--all-features` 代替矩阵：`desktop` 与 `mini` 互斥，而且 `mini` 会把 crate 切到 `no_std`。
+不要用 `--all-features` 代替矩阵：`desktop` 与 `mini` 互斥。`mini` 会设置 `no_std` crate attribute，
+但当前仍显式链接 `std`；宿主上的 profile 检查不代表真正的 `no_std` 或裸机构建，也不能替代矩阵。
 宿主条件不满足的检查会显示为跳过；GTK、Apple 与 Android 的原生测试在对应平台的 CI 任务中运行。
 
 ## 环境要求

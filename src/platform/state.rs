@@ -21,7 +21,7 @@ use crate::core::Orientation;
 use crate::core::Rect;
 use alloc::collections::VecDeque;
 use core::hash::Hash;
-use core::sync::atomic::{AtomicU64, Ordering};
+use crate::compat::atomic::{AtomicU64, Ordering};
 /// Generic widget state record owned by backend state model.
 #[cfg(all(feature = "serde", widgets_unstripped))]
 use serde::{Deserialize, Serialize};

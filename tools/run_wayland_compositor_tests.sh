@@ -258,16 +258,23 @@ echo "      compositor up (pid $WESTON_PID), socket $XDG_RUNTIME_DIR/$WESTON_SOC
 echo "[5/5] Running Wayland tests against the live compositor"
 export WAYLAND_DISPLAY="$WESTON_SOCKET"
 
-# Positive path: the compositor is reachable, so the backend must bind it.
-rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" "bound live compositor: wl_compositor=yes xdg_wm_base=yes" \
+# Exercise the regular Wayland tests, including the isolated negative control.
+rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" \
+  "test platform::wayland::tests::native_session_stays_empty_without_compositor ... ok" \
   cargo test --lib --features "$WESTON_FEATURES" platform::wayland -- --nocapture
 
 echo
-# Negative control: with no compositor the backend must degrade to state-only.
-# Clear the display variable so the fallback branch is genuinely exercised.
+# Positive path: explicitly run the ignored live-compositor probe.
+rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" \
+  $'bound live compositor: wl_compositor=yes xdg_wm_base=yes\ntest result: ok. 1 passed; 0 failed; 0 ignored' \
+  cargo test --lib --features "$WESTON_FEATURES" \
+  platform::wayland::tests::native_session_binds_live_compositor -- --exact --ignored --nocapture
+
+echo
+# Negative control runs in a child with the compositor environment removed.
 echo "[5b/5] Negative control (no compositor → state-only fallback)"
 rw_run_test_probe "${RW_GATE_TIMEOUT:-900}" "test result: ok. 1 passed; 0 failed; 0 ignored" \
-  env -u WAYLAND_DISPLAY cargo test --lib --features "$WESTON_FEATURES" \
+  cargo test --lib --features "$WESTON_FEATURES" \
   platform::wayland::tests::native_session_stays_empty_without_compositor -- --exact --nocapture
 
 echo

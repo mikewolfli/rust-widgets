@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Splitter layout manager — distributes space by pane ratios.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::types::ChildPlacements;
 use super::{ChildInfo, Layout, LayoutContext, Orientation};
 use crate::compat::{Any, Cell, Rc, RefCell, Vec};

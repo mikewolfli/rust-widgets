@@ -69,6 +69,12 @@ use crate::platform::wayland::types::{WaylandHandleKind, WaylandPlatform};
 /// it must not differ between the loop and the pump callback — nor from the other hosts.
 const FRAME_INTERVAL_MS: u32 = crate::platform::types::FRAME_INTERVAL_MS as u32;
 
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+static NEXT_SHM_NAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+const SHM_NAME_ATTEMPTS: usize = 128;
+
 fn native_buffer_layout(width: u32, height: u32) -> Option<(i32, i32)> {
     let width = i32::try_from(width.max(1)).ok()?;
     let height = i32::try_from(height.max(1)).ok()?;
@@ -104,24 +110,52 @@ use wayland_protocols as wl_protocols;
 /// `None` until a `Current` mode has been reported.
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 fn session_output(platform: &WaylandPlatform) -> Option<crate::platform::Display> {
-    let guard = platform.native_session.lock().ok()?;
-    let session = guard.as_ref()?;
-    let state = &session.state;
-    if !state.output_ready || state.output_width == 0 || state.output_height == 0 {
+    output_snapshot(platform)?.display()
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+fn output_snapshot(platform: &WaylandPlatform) -> Option<WaylandOutputState> {
+    let (connection, output) = platform
+        .native_output
+        .lock()
+        .unwrap_or_else(|poisoned| {
+            log::error!("[wayland] native output mutex poisoned");
+            poisoned.into_inner()
+        })
+        .clone()?;
+    if connection.backend().last_error().is_some() {
         return None;
     }
-    let scale =
-        if state.dpi_scale.is_finite() && state.dpi_scale > 0.0 { state.dpi_scale } else { 1.0 };
-    let width = (state.output_width as f32 / scale).round() as u32;
-    let height = (state.output_height as f32 / scale).round() as u32;
-    Some(crate::platform::Display {
-        id: crate::platform::DisplayId::new(1),
-        bounds: crate::core::Rect::new(state.output_x, state.output_y, width, height),
-        // Wayland core has no work-area concept; the output's full mode is the only answer.
-        work_area: crate::core::Rect::new(state.output_x, state.output_y, width, height),
-        scale,
-        is_primary: true,
-    })
+    let snapshot = *output.lock().unwrap_or_else(|poisoned| {
+        log::error!("[wayland] output state mutex poisoned");
+        poisoned.into_inner()
+    });
+    Some(snapshot)
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl WaylandOutputState {
+    fn display(&self) -> Option<crate::platform::Display> {
+        let state = self;
+        if !state.output_ready || state.output_width == 0 || state.output_height == 0 {
+            return None;
+        }
+        let scale = if state.dpi_scale.is_finite() && state.dpi_scale > 0.0 {
+            state.dpi_scale
+        } else {
+            1.0
+        };
+        let width = (state.output_width as f32 / scale).round() as u32;
+        let height = (state.output_height as f32 / scale).round() as u32;
+        Some(crate::platform::Display {
+            id: crate::platform::DisplayId::new(1),
+            bounds: crate::core::Rect::new(state.output_x, state.output_y, width, height),
+            // Wayland core has no work-area concept; the output's full mode is the only answer.
+            work_area: crate::core::Rect::new(state.output_x, state.output_y, width, height),
+            scale,
+            is_primary: true,
+        })
+    }
 }
 
 impl Platform for WaylandPlatform {
@@ -179,7 +213,9 @@ impl Platform for WaylandPlatform {
     ///
     /// [`PlatformCapabilities::ime`] is a promise about [`Platform::ime_bridge`] **answering for
     /// this compositor**: the object exists on every build, but the flag is true only when
-    /// `zwp_text_input_manager_v3` was actually bound (B28.12). `clipboard` follows a live
+    /// `zwp_text_input_manager_v3` was actually bound and events can be delivered. The mini
+    /// profile requires a host-registered handler because it has no widget runtime.
+    /// `clipboard` follows a live
     /// `wl_data_device` the same way (B28.04); without a session the backend still answers the
     /// in-process record, which is not a host clipboard and is not advertised as one.
     ///
@@ -207,8 +243,8 @@ impl Platform for WaylandPlatform {
         PlatformCapabilities {
             dpi_scaling: true,
             // A live `zwp_text_input_v3` exists only when the compositor advertises the
-            // text-input manager (B28.12).
-            ime: self.ime.available(),
+            // text-input manager and this profile can deliver widget events (B28.12).
+            ime: self.ime.capability_available(),
             accessibility: false,
             native_menu: false,
             typed_widget_trigger: true,
@@ -348,10 +384,8 @@ impl Platform for WaylandPlatform {
     fn display_generation(&self) -> u64 {
         #[cfg(all(feature = "wayland-native", unix_desktop))]
         {
-            if let Ok(guard) = self.native_session.lock() {
-                if let Some(session) = guard.as_ref() {
-                    return session.state.output_generation;
-                }
+            if let Some(output) = output_snapshot(self) {
+                return output.output_generation;
             }
         }
         0
@@ -364,16 +398,13 @@ impl Platform for WaylandPlatform {
     ) -> Option<crate::platform::types::DisplayInfo> {
         #[cfg(all(feature = "wayland-native", unix_desktop))]
         {
-            let item = session_output(self)?;
+            let output = output_snapshot(self)?;
+            let item = output.display()?;
             if item.id != display {
                 return None;
             }
-            let refresh = {
-                let guard = self.native_session.lock().ok()?;
-                guard.as_ref()?.state.output_refresh_mhz
-            };
             Some(crate::platform::types::DisplayInfo {
-                refresh_rate_mhz: refresh,
+                refresh_rate_mhz: output.output_refresh_mhz,
                 orientation: Some(if item.bounds.width >= item.bounds.height {
                     crate::core::Orientation::Horizontal
                 } else {
@@ -411,14 +442,12 @@ impl Platform for WaylandPlatform {
         // for wl_output scale factor obtained from the compositor.
         #[cfg(all(feature = "wayland-native", unix_desktop))]
         {
-            if let Ok(guard) = self.native_session.lock() {
-                if let Some(ref session) = *guard {
-                    let scale = session.state.dpi_scale;
-                    if scale.is_finite() && scale > 0.0 {
-                        return scale;
-                    }
-                    log::warn!("[Wayland] Ignoring invalid compositor DPI scale");
+            if let Some(output) = output_snapshot(self) {
+                let scale = output.dpi_scale;
+                if scale.is_finite() && scale > 0.0 {
+                    return scale;
                 }
+                log::warn!("[Wayland] Ignoring invalid compositor DPI scale");
             }
         }
         1.0
@@ -449,10 +478,10 @@ impl Platform for WaylandPlatform {
 
         // The native loop already dispatches protocol events and drives frames on this thread.
         // Starting another pump would dispatch into a different thread-local widget registry.
-        #[cfg(all(feature = "wayland-native", not(alloc_frugal), unix_desktop))]
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
         self.run_native_event_loop();
 
-        #[cfg(not(all(feature = "wayland-native", not(alloc_frugal), unix_desktop)))]
+        #[cfg(not(all(feature = "wayland-native", unix_desktop)))]
         while self.runtime.running.load(std::sync::atomic::Ordering::SeqCst) {
             // The library-painted path's frame loop. This used to be `sleep(16)` and nothing
             // else, so no trigger was drained and no control advanced: resizes were never
@@ -487,35 +516,34 @@ impl Platform for WaylandPlatform {
         if let Ok(mut menus) = self.menus.lock() {
             // Both directions of the attached-bar map, the menu subtree and the queues are
             // cleared by the shared rule (PLAT-08).
+            if !self.state.destroy_widget(widget_id) {
+                return false;
+            }
             menus.purge(widget_id);
         } else {
             log::error!("[wayland] destroy_widget: menu mutex poisoned");
-        }
-
-        if !self.state.destroy_widget(widget_id) {
             return false;
         }
         #[cfg(all(feature = "wayland-native", unix_desktop))]
         {
-            let mut windows = self.native_windows.lock().unwrap_or_else(|poisoned| {
-                log::error!("[wayland] native window lifecycle mutex poisoned");
-                poisoned.into_inner()
-            });
-            if windows.live.remove(&widget_id) {
+            let checked_out = {
+                let mut windows = self.native_windows.lock().unwrap_or_else(|poisoned| {
+                    log::error!("[wayland] native window lifecycle mutex poisoned");
+                    poisoned.into_inner()
+                });
+                if !windows.live.remove(&widget_id) {
+                    return true;
+                }
                 windows.pending_destroy.push(widget_id);
-            }
-            drop(windows);
-            let guard = match self.native_session.try_lock() {
-                Ok(guard) => Some(guard),
-                Err(std::sync::TryLockError::WouldBlock) => None,
-                Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                self.native_session_checked_out.load(std::sync::atomic::Ordering::Acquire)
+            };
+            if !checked_out {
+                let mut guard = self.native_session.lock().unwrap_or_else(|poisoned| {
                     log::error!(
                         "[wayland] native session mutex poisoned during window destruction"
                     );
-                    Some(poisoned.into_inner())
-                }
-            };
-            if let Some(mut guard) = guard {
+                    poisoned.into_inner()
+                });
                 if let Some(session) = guard.as_mut() {
                     self.release_destroyed_windows(session);
                 }
@@ -701,10 +729,10 @@ impl Platform for WaylandPlatform {
     }
 
     fn inject_widget_trigger_event(&self, widget_id: ObjectId, kind: WidgetTriggerKind) -> bool {
-        if !self.state.contains_widget(widget_id) {
-            return false;
-        }
         if let Ok(mut menus) = self.menus.lock() {
+            if !self.state.contains_widget(widget_id) {
+                return false;
+            }
             menus.pending_widget_events.push_back(WidgetTriggerEvent { widget_id, kind });
             true
         } else {
@@ -720,7 +748,14 @@ impl Platform for WaylandPlatform {
     fn window_client_size(&self, window_id: ObjectId) -> Option<(u32, u32)> {
         // Ask the control backend, which owns the window and is therefore the only
         // store that knows the size a resize reported.
-        crate::window_client_size(window_id).or_else(|| self.state.window_size(window_id))
+        #[cfg(not(alloc_frugal))]
+        {
+            crate::window_client_size(window_id).or_else(|| self.state.window_size(window_id))
+        }
+        #[cfg(alloc_frugal)]
+        {
+            self.state.window_size(window_id)
+        }
     }
 
     /// Reports a container's new client size and queues a `Resized` trigger.
@@ -728,7 +763,17 @@ impl Platform for WaylandPlatform {
         // Forward to the control backend, which owns the window and the queue the app
         // polls. Writing to the platform's own state would land in a store the host
         // never reads, because `create_window` goes through the control backend.
-        crate::queue_resize_trigger(window_id, width, height)
+        #[cfg(not(alloc_frugal))]
+        {
+            crate::queue_resize_trigger(window_id, width, height)
+        }
+        #[cfg(alloc_frugal)]
+        {
+            if !self.update_window_size(window_id, width, height) {
+                return false;
+            }
+            self.inject_widget_trigger_event(window_id, WidgetTriggerKind::Resized)
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -846,7 +891,7 @@ impl Platform for WaylandPlatform {
     /// The `text-input-v3` IME bridge (B28.12).
     ///
     /// Present in every build of this module; `capabilities().ime` is true only when the
-    /// compositor actually advertised `zwp_text_input_manager_v3`.
+    /// compositor advertised `zwp_text_input_manager_v3` and a delivery path is available.
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
         Some(&self.ime)
     }
@@ -882,6 +927,61 @@ impl Platform for WaylandPlatform {
 
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 impl WaylandPlatform {
+    #[cfg(alloc_frugal)]
+    fn update_window_size(&self, window: ObjectId, width: u32, height: u32) -> bool {
+        let Some((x, y, _, _)) = self.state.widget_geometry(window) else {
+            return false;
+        };
+        self.state.is_kind(window, WaylandHandleKind::Window)
+            && self.state.set_geometry(window, x, y, width, height)
+    }
+
+    #[cfg(alloc_frugal)]
+    fn queue_window_event(&self, event: super::types::WaylandWindowEvent) {
+        let mut menus = match self.menus.lock() {
+            Ok(menus) => menus,
+            Err(_) => {
+                log::error!("[wayland] window event queue mutex poisoned");
+                return;
+            }
+        };
+        if self.state.is_kind(event.window(), WaylandHandleKind::Window) {
+            menus.pending_window_events.push_back(event);
+            crate::platform::frame_wait::wake();
+        } else {
+            log::warn!("[wayland] event for unknown host window {}", event.window());
+        }
+    }
+
+    // User callbacks must run after the session is returned, and nested drains must not
+    // overtake events already queued by the compositor.
+    fn drain_native_events(&self) {
+        use std::sync::atomic::Ordering;
+
+        if self.native_events_draining.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        struct DrainGuard<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for DrainGuard<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _guard = DrainGuard(&self.native_events_draining);
+        loop {
+            let event = self
+                .native_events
+                .lock()
+                .unwrap_or_else(|poisoned| {
+                    log::error!("[wayland] native event queue mutex poisoned");
+                    poisoned.into_inner()
+                })
+                .pop_front();
+            let Some(event) = event else { break };
+            event.deliver(&self.ime, Some(self));
+        }
+    }
+
     /// Run the real Wayland event loop.
     ///
     /// Blocks on the connection's socket via `prepare_read()` → `poll()` so the
@@ -892,7 +992,7 @@ impl WaylandPlatform {
     ///
     /// Falls back to the timed polling loop when no Wayland session exists
     /// (headless CI), which keeps `run()`/`quit()` semantics identical.
-    #[cfg(all(feature = "wayland-native", not(alloc_frugal), unix_desktop))]
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
     fn run_native_event_loop(&self) {
         use std::os::fd::AsRawFd;
 
@@ -911,10 +1011,6 @@ impl WaylandPlatform {
                 break;
             }
 
-            // Move the session out of the mutex for this iteration so the dispatch below —
-            // which runs compositor callbacks, including a close handler that may open a new
-            // window — can re-enter `native_session` without deadlocking on this non-recursive
-            // mutex. It is returned at the end of the iteration.
             let mut session = match CheckedOutSession::take(self) {
                 Some(session) => session,
                 None => {
@@ -947,11 +1043,6 @@ impl WaylandPlatform {
                 session.wrong_thread_warned = true;
             }
             self.release_destroyed_windows(&mut session);
-            // Publish the checked-out session so a re-entrant `create_window` reuses this
-            // connection rather than opening a second one. Cleared before the session is
-            // returned to the mutex below.
-            let dispatching = DispatchingSessionGuard::new(self, &mut session);
-
             let dispatch_session = &mut *session;
             if let Err(e) =
                 dispatch_session.event_queue.dispatch_pending(&mut dispatch_session.state)
@@ -970,8 +1061,18 @@ impl WaylandPlatform {
                 Some(read_guard) => {
                     let fd = read_guard.connection_fd().as_raw_fd();
                     let mut pollfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-                    // SAFETY: `pollfd` is a valid stack local and the call touches only this thread's fd set.
-                    let rc = unsafe { libc::poll(&mut pollfd, 1, poll_timeout_ms) };
+                    let pending = !self
+                        .native_events
+                        .lock()
+                        .unwrap_or_else(|poisoned| {
+                            log::error!("[wayland] native event queue mutex poisoned");
+                            poisoned.into_inner()
+                        })
+                        .is_empty();
+                    // SAFETY: `pollfd` is valid and the call touches only this thread's fd set.
+                    let rc = unsafe {
+                        libc::poll(&mut pollfd, 1, if pending { 0 } else { poll_timeout_ms })
+                    };
                     if rc > 0 {
                         // Data available: read it, then dispatch to handlers.
                         if let Err(e) = read_guard.read() {
@@ -1000,9 +1101,9 @@ impl WaylandPlatform {
             // Return the session before running the library frame, so a frame that
             // re-enters `native_session` (positions a widget, opens a window) never
             // deadlocks on the mutex the dispatch above has already released.
-            drop(dispatching);
             self.release_destroyed_windows(&mut session);
             drop(session);
+            self.drain_native_events();
 
             // One library frame after the protocol dispatch for this iteration.
             //
@@ -1031,10 +1132,6 @@ impl WaylandPlatform {
     /// without a separate blocking `run()` loop.
     #[cfg(not(alloc_frugal))]
     pub(crate) fn dispatch_native_events(&self) {
-        // Move the session out for the dispatch so a compositor callback that opens a
-        // window can re-enter `native_session` without deadlocking (the same rule the
-        // `run()` loop follows). Returned before the frame, which is the pump-callback
-        // spelling of the same tick, animation step included.
         let Some(mut session) = CheckedOutSession::take(self) else {
             if !self.runtime.running.load(std::sync::atomic::Ordering::SeqCst) {
                 crate::drive_frame(FRAME_INTERVAL_MS);
@@ -1050,12 +1147,11 @@ impl WaylandPlatform {
         }
         session.wrong_thread_warned = false;
         self.release_destroyed_windows(&mut session);
-        let dispatching = DispatchingSessionGuard::new(self, &mut session);
         let dispatch_session = &mut *session;
         let _ = dispatch_session.event_queue.dispatch_pending(&mut dispatch_session.state);
-        drop(dispatching);
         self.release_destroyed_windows(&mut session);
         drop(session);
+        self.drain_native_events();
         crate::drive_frame(FRAME_INTERVAL_MS);
     }
 
@@ -1073,6 +1169,7 @@ impl WaylandPlatform {
         fn connect_wayland(
             clipboard: super::clipboard::WaylandClipboard,
             ime: super::ime::WaylandIme,
+            events: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<NativeEvent>>>,
         ) -> Result<Option<WaylandSession>, ()> {
             let conn = match wl_client::Connection::connect_to_env() {
                 Ok(conn) => conn,
@@ -1091,25 +1188,26 @@ impl WaylandPlatform {
             let _registry = display.get_registry(&qh, ());
 
             clipboard.clear_channel();
-            ime.clear_channel();
             let mut state = WaylandSessionState::new(clipboard, ime);
+            state.native_events = Some(events);
+            state.emit(NativeEvent::ImeClear(RemovedTextInput { input: None, manager: None }));
             if let Err(error) = event_queue.roundtrip(&mut state) {
                 log::error!("[wayland] registry roundtrip failed: {error}");
                 state.clipboard.clear_channel();
-                state.ime.clear_channel();
+                state.emit(NativeEvent::ImeClear(RemovedTextInput { input: None, manager: None }));
                 return Err(());
             }
 
             if state.compositor.is_none() {
                 log::error!("[wayland] wl_compositor global not available");
                 state.clipboard.clear_channel();
-                state.ime.clear_channel();
+                state.emit(NativeEvent::ImeClear(RemovedTextInput { input: None, manager: None }));
                 return Err(());
             }
             if state.xdg_wm_base.is_none() {
                 log::error!("[wayland] xdg_wm_base global not available");
                 state.clipboard.clear_channel();
-                state.ime.clear_channel();
+                state.emit(NativeEvent::ImeClear(RemovedTextInput { input: None, manager: None }));
                 return Err(());
             }
 
@@ -1123,32 +1221,51 @@ impl WaylandPlatform {
             }))
         }
 
-        // If the event loop has the session checked out for a dispatch pass, a re-entrant
-        // `create_window` (e.g. from a close handler) must reuse it: locking `native_session`
-        // here would deadlock, and opening a second session would create a window whose
-        // events no loop ever reads.
-        let reentrant = dispatching_session(self);
-        if let Some(ptr) = reentrant {
-            // SAFETY: `ptr` names the session owned by `run_native_event_loop` /
-            // `dispatch_native_events` on this same thread, live for the whole dispatch
-            // window (the slot is cleared before the session returns to the mutex).
-            let session = unsafe { &mut *ptr };
-            return self.create_toplevel(session, title, x, y, width, height).map(Some);
+        struct SessionWaiter<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for SessionWaiter<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            }
         }
 
-        // Obtain or create the persistent Wayland session.
+        self.native_session_waiters.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let waiter = SessionWaiter(&self.native_session_waiters);
         let mut guard = self.native_session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if guard.is_none() {
-            *guard = connect_wayland(self.clipboard.clone(), self.ime.clone())?;
+        while self.native_session_checked_out.load(std::sync::atomic::Ordering::Acquire) {
+            guard = self
+                .native_session_ready
+                .wait(guard)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
-        let Some(session) = guard.as_mut() else { return Ok(None) };
-        self.create_toplevel(session, title, x, y, width, height).map(Some)
+        drop(waiter);
+        let owner =
+            guard.as_ref().map_or(std::thread::current().id(), |session| session.owner_thread);
+        let result = (|| {
+            if guard.is_none() {
+                *guard = connect_wayland(
+                    self.clipboard.clone(),
+                    self.ime.clone(),
+                    self.native_events.clone(),
+                )?;
+                if let Some(session) = guard.as_ref() {
+                    *self.native_output.lock().unwrap_or_else(|poisoned| {
+                        log::error!("[wayland] native output mutex poisoned");
+                        poisoned.into_inner()
+                    }) = Some((session.conn.clone(), session.state.output.clone()));
+                }
+            }
+            let Some(session) = guard.as_mut() else { return Ok(None) };
+            self.create_toplevel(session, title, x, y, width, height).map(Some)
+        })();
+        drop(guard);
+        if owner == std::thread::current().id() {
+            self.drain_native_events();
+        }
+        result
     }
 
     /// Creates an `xdg_toplevel` on `session` and registers it in the state backend.
     ///
-    /// Split out of [`Self::try_create_native_window`] so both the lock-holding path and
-    /// the re-entrant (session-checked-out) path share one toplevel construction.
     fn create_toplevel(
         &self,
         session: &mut WaylandSession,
@@ -1248,6 +1365,10 @@ impl WaylandPlatform {
             });
             core::mem::take(&mut windows.pending_destroy)
         };
+        Self::release_pending_windows(session, pending);
+    }
+
+    fn release_pending_windows(session: &mut WaylandSession, pending: std::vec::Vec<ObjectId>) {
         let had_pending = !pending.is_empty();
         for id in pending {
             if let Some((toplevel, xdg_surface)) = session.state.native_toplevels.remove(&id) {
@@ -1269,32 +1390,6 @@ impl WaylandPlatform {
     }
 }
 
-// The session checked out by the event loop for a dispatch pass.
-//
-// While `run_native_event_loop` or `dispatch_native_events` is dispatching compositor events, the
-// session is moved out of `native_session` so a re-entrant `create_window` (a close handler that
-// opens a new window) can reach it without deadlocking on the same non-recursive mutex. This
-// thread-local lets that call reuse the checked-out session instead of opening a second connection
-// whose events nobody would dispatch.
-//
-// Written as `//` rather than `///`: a doc comment on a `thread_local!` invocation documents
-// nothing, and rustdoc says so (`unused_doc_comments`) — the note belongs in the source, not in a
-// doc block attached to a macro.
-#[cfg(all(feature = "wayland-native", unix_desktop))]
-thread_local! {
-    static DISPATCHING_SESSION: core::cell::RefCell<
-        Option<(*const WaylandPlatform, *mut WaylandSession)>
-    > =
-        const { core::cell::RefCell::new(None) };
-}
-
-#[cfg(all(feature = "wayland-native", unix_desktop))]
-fn dispatching_session(platform: &WaylandPlatform) -> Option<*mut WaylandSession> {
-    DISPATCHING_SESSION.with(|slot| {
-        slot.borrow().and_then(|(owner, session)| core::ptr::eq(owner, platform).then_some(session))
-    })
-}
-
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 struct CheckedOutSession<'a> {
     platform: &'a WaylandPlatform,
@@ -1304,11 +1399,13 @@ struct CheckedOutSession<'a> {
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 impl<'a> CheckedOutSession<'a> {
     fn take(platform: &'a WaylandPlatform) -> Option<Self> {
-        let session = platform
-            .native_session
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()?;
+        let mut guard =
+            platform.native_session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if platform.native_session_waiters.load(std::sync::atomic::Ordering::Acquire) != 0 {
+            return None;
+        }
+        let session = guard.take()?;
+        platform.native_session_checked_out.store(true, std::sync::atomic::Ordering::Release);
         Some(Self { platform, session: Some(session) })
     }
 }
@@ -1334,33 +1431,20 @@ impl Drop for CheckedOutSession<'_> {
     fn drop(&mut self) {
         let mut guard =
             self.platform.native_session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if std::thread::panicking() && guard.is_some() {
-            log::error!("[wayland] cannot restore checked-out session after panic: slot occupied");
-        } else {
-            *guard = self.session.take();
+        let mut windows = self.platform.native_windows.lock().unwrap_or_else(|poisoned| {
+            log::error!("[wayland] native window lifecycle mutex poisoned");
+            poisoned.into_inner()
+        });
+        if let Some(session) = self.session.as_mut() {
+            let pending = core::mem::take(&mut windows.pending_destroy);
+            WaylandPlatform::release_pending_windows(session, pending);
         }
-    }
-}
-
-#[cfg(all(feature = "wayland-native", unix_desktop))]
-struct DispatchingSessionGuard(Option<(*const WaylandPlatform, *mut WaylandSession)>);
-
-#[cfg(all(feature = "wayland-native", unix_desktop))]
-impl DispatchingSessionGuard {
-    fn new(platform: &WaylandPlatform, session: &mut WaylandSession) -> Self {
-        let previous = DISPATCHING_SESSION.with(|slot| {
-            slot.replace(Some((platform as *const WaylandPlatform, session as *mut WaylandSession)))
-        });
-        Self(previous)
-    }
-}
-
-#[cfg(all(feature = "wayland-native", unix_desktop))]
-impl Drop for DispatchingSessionGuard {
-    fn drop(&mut self) {
-        DISPATCHING_SESSION.with(|slot| {
-            slot.replace(self.0);
-        });
+        debug_assert!(guard.is_none(), "checked-out session slot must remain empty");
+        *guard = self.session.take();
+        self.platform.native_session_checked_out.store(false, std::sync::atomic::Ordering::Release);
+        drop(guard);
+        drop(windows);
+        self.platform.native_session_ready.notify_all();
     }
 }
 
@@ -1388,10 +1472,146 @@ fn configured_window_id(
 // Wayland session state & dispatch implementations
 // ---------------------------------------------------------------------------
 
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) enum NativeEvent {
+    Focus(ObjectId, bool),
+    Resize(ObjectId, u32, u32),
+    Close(ObjectId),
+    ImeAttach(
+        wl_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+        wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::ZwpTextInputV3,
+        wl_client::Connection,
+    ),
+    ImeClear(RemovedTextInput),
+    Ime(wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::Event),
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) struct RemovedTextInput {
+    input: Option<wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::ZwpTextInputV3>,
+    manager: Option<
+        wl_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+    >,
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl Drop for RemovedTextInput {
+    fn drop(&mut self) {
+        if let Some(input) = self.input.take() {
+            input.destroy();
+        }
+        if let Some(manager) = self.manager.take() {
+            manager.destroy();
+        }
+    }
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl NativeEvent {
+    fn deliver(self, ime: &super::ime::WaylandIme, platform: Option<&WaylandPlatform>) {
+        #[cfg(not(alloc_frugal))]
+        let _ = platform;
+        match self {
+            Self::Focus(host, focused) => {
+                #[cfg(not(alloc_frugal))]
+                if let Some(window) = crate::widget::runtime::widget_id_for_host_window(host) {
+                    crate::platform::window_control::notify_window_focus(window, focused);
+                } else {
+                    log::warn!("[wayland] keyboard focus for unmapped host window {host}");
+                }
+                #[cfg(alloc_frugal)]
+                if let Some(platform) = platform {
+                    platform.queue_window_event(super::types::WaylandWindowEvent::Focus {
+                        window: host,
+                        focused,
+                    });
+                } else {
+                    log::warn!("[wayland] cannot deliver focus without a host");
+                }
+            }
+            Self::Resize(host, width, height) => {
+                #[cfg(not(alloc_frugal))]
+                if let Some(window) = crate::widget::runtime::widget_id_for_host_window(host) {
+                    if !crate::queue_resize_trigger(window, width, height) {
+                        log::warn!("[wayland] resize rejected for window widget {window}");
+                    }
+                } else {
+                    log::warn!("[wayland] configure for unmapped host window {host}");
+                }
+                #[cfg(alloc_frugal)]
+                if let Some(platform) = platform {
+                    if platform.update_window_size(host, width, height) {
+                        platform.queue_window_event(super::types::WaylandWindowEvent::Resize {
+                            window: host,
+                            width,
+                            height,
+                        });
+                    } else {
+                        log::warn!("[wayland] resize rejected for host window {host}");
+                    }
+                } else {
+                    log::warn!("[wayland] cannot deliver resize without a host");
+                }
+            }
+            Self::Close(host) => {
+                #[cfg(not(alloc_frugal))]
+                if let Some(window) = crate::widget::runtime::widget_id_for_host_window(host) {
+                    if !crate::platform::window_control::request_window_close(window) {
+                        log::debug!(
+                            "[wayland] close for window widget {window} refused by the host"
+                        );
+                    } else if !crate::close_widget(window) {
+                        log::error!(
+                            "[wayland] close requested for non-live window widget {window}"
+                        );
+                    }
+                } else {
+                    log::warn!("[wayland] close requested for unmapped host window {host}");
+                }
+                #[cfg(alloc_frugal)]
+                if let Some(platform) = platform {
+                    platform.queue_window_event(super::types::WaylandWindowEvent::CloseRequested {
+                        window: host,
+                    });
+                } else {
+                    log::warn!("[wayland] cannot deliver close without a host");
+                }
+            }
+            Self::ImeAttach(manager, input, conn) => ime.attach_channel(manager, input, conn),
+            Self::ImeClear(removed) => {
+                ime.clear_channel();
+                drop(removed);
+            }
+            Self::Ime(event) => {
+                use wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::Event;
+                match event {
+                    Event::Enter { .. } => ime.set_active(true),
+                    Event::Leave { .. } => ime.set_active(false),
+                    Event::PreeditString { text, cursor_begin, cursor_end } => {
+                        ime.queue_preedit(text.unwrap_or_default(), cursor_begin, cursor_end);
+                    }
+                    Event::CommitString { text } => {
+                        ime.queue_commit(text.unwrap_or_default());
+                    }
+                    Event::Done { serial } => {
+                        ime.done(serial);
+                    }
+                    Event::DeleteSurroundingText { before_length, after_length } => {
+                        ime.queue_delete_surrounding(before_length, after_length);
+                    }
+                    _ => log::trace!("[wayland] text-input unhandled event: {:?}", event),
+                }
+            }
+        }
+    }
+}
+
 /// Dispatch state for the Wayland session.
 /// Holds the global proxies obtained from the registry.
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 pub(crate) struct WaylandSessionState {
+    native_events:
+        Option<std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<NativeEvent>>>>,
     pub(crate) compositor: Option<wl_client::protocol::wl_compositor::WlCompositor>,
     pub(crate) xdg_wm_base: Option<wl_protocols::xdg::shell::client::xdg_wm_base::XdgWmBase>,
     /// The seat the data device (and the serials `set_selection` needs) come from.
@@ -1446,9 +1666,15 @@ pub(crate) struct WaylandSessionState {
     pub(crate) frame_done_generation: u64,
     /// wl_output proxy for DPI scale detection.
     pub(crate) wl_output: Option<wl_client::protocol::wl_output::WlOutput>,
-    /// Logical-to-physical scale reported by the compositor. It scales the
-    /// drawing surface and so the input-coordinate mapping, and is set by the
-    /// `wl_output::scale` event; it stays 1.0 until then.
+    output_globals: std::vec::Vec<(u32, u32)>,
+    /// Output facts shared with callers while the event loop owns this session.
+    pub(crate) output: std::sync::Arc<std::sync::Mutex<WaylandOutputState>>,
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+#[derive(Clone, Copy)]
+pub(crate) struct WaylandOutputState {
+    /// Logical-to-physical scale reported by the compositor.
     pub(crate) dpi_scale: f32,
     /// The output's desktop position from `wl_output.geometry`.
     pub(crate) output_x: i32,
@@ -1464,6 +1690,22 @@ pub(crate) struct WaylandSessionState {
     pub(crate) output_ready: bool,
     /// A revision bumped by every geometry/mode/scale change, for `display_generation`.
     pub(crate) output_generation: u64,
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl Default for WaylandOutputState {
+    fn default() -> Self {
+        Self {
+            dpi_scale: 1.0,
+            output_x: 0,
+            output_y: 0,
+            output_width: 0,
+            output_height: 0,
+            output_refresh_mhz: None,
+            output_ready: false,
+            output_generation: 0,
+        }
+    }
 }
 
 /// A mapped placeholder buffer: the shm pool and buffer proxies plus the mapping to release.
@@ -1516,6 +1758,7 @@ impl WaylandSessionState {
         ime: super::ime::WaylandIme,
     ) -> Self {
         Self {
+            native_events: None,
             compositor: None,
             xdg_wm_base: None,
             seat: None,
@@ -1537,14 +1780,22 @@ impl WaylandSessionState {
             shm_surfaces: std::collections::HashMap::new(),
             frame_done_generation: 0,
             wl_output: None,
-            dpi_scale: 1.0,
-            output_x: 0,
-            output_y: 0,
-            output_width: 0,
-            output_height: 0,
-            output_refresh_mhz: None,
-            output_ready: false,
-            output_generation: 0,
+            output_globals: std::vec::Vec::new(),
+            output: std::sync::Arc::new(std::sync::Mutex::new(WaylandOutputState::default())),
+        }
+    }
+
+    fn emit(&self, event: NativeEvent) {
+        if let Some(events) = &self.native_events {
+            events
+                .lock()
+                .unwrap_or_else(|poisoned| {
+                    log::error!("[wayland] native event queue mutex poisoned");
+                    poisoned.into_inner()
+                })
+                .push_back(event);
+        } else {
+            event.deliver(&self.ime, None);
         }
     }
 
@@ -1582,6 +1833,28 @@ impl WaylandSessionState {
     ) {
         use wl_client::Proxy;
 
+        let output_removed = self.output_globals.last().is_some_and(|global| global.0 == name);
+        self.output_globals.retain(|global| global.0 != name);
+        if output_removed {
+            if let Some(output) = self.wl_output.take() {
+                if output.version() >= 3 {
+                    output.release();
+                }
+            }
+            {
+                let mut output = self.output.lock().unwrap_or_else(|poisoned| {
+                    log::error!("[wayland] output state mutex poisoned");
+                    poisoned.into_inner()
+                });
+                let generation = output.output_generation.wrapping_add(1);
+                *output = WaylandOutputState::default();
+                output.output_generation = generation;
+            }
+            if let Some(&(name, version)) = self.output_globals.last() {
+                self.wl_output = Some(registry.bind(name, version.min(4), qh, ()));
+            }
+        }
+
         let seat_removed = self.seat_globals.first().is_some_and(|global| global.0 == name);
         let clipboard_removed =
             self.data_device_manager_globals.first().is_some_and(|global| global.0 == name);
@@ -1592,10 +1865,9 @@ impl WaylandSessionState {
         self.text_input_manager_globals.retain(|global| global.0 != name);
 
         if seat_removed || ime_removed {
-            self.ime.clear_channel();
-            if let Some(text_input) = self.text_input.take() {
-                text_input.destroy();
-            }
+            let input = self.text_input.take();
+            let manager = if ime_removed { self.text_input_manager.take() } else { None };
+            self.emit(NativeEvent::ImeClear(RemovedTextInput { input, manager }));
         }
         if seat_removed || clipboard_removed {
             self.clipboard.clear_channel();
@@ -1620,11 +1892,6 @@ impl WaylandSessionState {
                 if seat.version() >= 5 {
                     seat.release();
                 }
-            }
-        }
-        if ime_removed {
-            if let Some(manager) = self.text_input_manager.take() {
-                manager.destroy();
             }
         }
         if clipboard_removed {
@@ -1665,30 +1932,47 @@ impl WaylandSessionState {
         let height = height.max(1);
         let len = size as usize;
 
-        // POSIX shared memory: create a uniquely named object, unlink it immediately (the fd is
-        // the only handle), size it, then map it for the compositor to read.
-        let name = format!("/rw-wl-{}-{id}", std::process::id());
-        let Ok(name) = std::ffi::CString::new(name) else {
-            return false;
-        };
-        // SAFETY: the name is a valid NUL-terminated string and the flags are a valid `open`
-        // combination for `shm_open`.
-        let fd = unsafe {
-            libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
-        };
-        if fd < 0 {
-            log::warn!("[wayland] shm_open failed for the placeholder buffer");
-            return false;
+        let mut opened = None;
+        for _ in 0..SHM_NAME_ATTEMPTS {
+            let nonce = NEXT_SHM_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let name = format!("/rw-wl-{}-{id}-{nonce}", std::process::id());
+            let Ok(name) = std::ffi::CString::new(name) else {
+                log::error!("[wayland] invalid shared-memory name");
+                return false;
+            };
+            // SAFETY: the name is NUL-terminated and the flags specify exclusive creation.
+            let fd = unsafe {
+                libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
+            };
+            if fd >= 0 {
+                opened = Some((fd, name));
+                break;
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::AlreadyExists {
+                log::error!("[wayland] shm_open failed for the placeholder buffer: {error}");
+                return false;
+            }
         }
+        let Some((fd, name)) = opened else {
+            log::error!("[wayland] could not find an unused shared-memory name");
+            return false;
+        };
         // SAFETY: `fd` is our fresh descriptor; unlinking the name after creation is the usual
         // way to make it private without leaking a filesystem entry.
-        unsafe {
-            libc::shm_unlink(name.as_ptr());
+        if unsafe { libc::shm_unlink(name.as_ptr()) } != 0 {
+            let error = std::io::Error::last_os_error();
+            // SAFETY: `fd` is owned here and has not been wrapped yet.
+            unsafe { libc::close(fd) };
+            log::error!("[wayland] failed to unlink shared-memory buffer name: {error}");
+            return false;
         }
         // SAFETY: `fd` is valid and `len` is the requested size.
         if unsafe { libc::ftruncate(fd, len as libc::off_t) } != 0 {
+            let error = std::io::Error::last_os_error();
             // SAFETY: `fd` is owned here and not wrapped anywhere yet.
             unsafe { libc::close(fd) };
+            log::error!("[wayland] failed to size shared-memory buffer: {error}");
             return false;
         }
         // SAFETY: `fd` is valid, `len` > 0, and the mapping is released in `ShmSurface::drop`.
@@ -1703,8 +1987,10 @@ impl WaylandSessionState {
             )
         };
         if address == libc::MAP_FAILED {
+            let error = std::io::Error::last_os_error();
             // SAFETY: `fd` is owned here and not wrapped anywhere yet.
             unsafe { libc::close(fd) };
+            log::error!("[wayland] failed to map shared-memory buffer: {error}");
             return false;
         }
         // SAFETY: the mapping is `len` bytes and writable; filling it makes the surface opaque.
@@ -1807,7 +2093,8 @@ impl WaylandSessionState {
         else {
             return;
         };
-        let text_input = super::ime::create_text_input(&self.ime, manager, seat, qh, conn);
+        let text_input = manager.get_text_input(seat, qh, ());
+        self.emit(NativeEvent::ImeAttach(manager.clone(), text_input.clone(), conn.clone()));
         self.text_input = Some(text_input);
         log::info!("[wayland] IME: text-input-v3 object created");
     }
@@ -1876,6 +2163,22 @@ impl wl_client::Dispatch<wl_client::protocol::wl_registry::WlRegistry, ()> for W
                     log::info!("[wayland] Bound xdg_wm_base (v{})", version);
                 }
                 "wl_output" => {
+                    use wl_client::Proxy;
+                    if let Some(output) = state.wl_output.take() {
+                        if output.version() >= 3 {
+                            output.release();
+                        }
+                    }
+                    state.output_globals.push((name, version));
+                    {
+                        let mut output = state.output.lock().unwrap_or_else(|poisoned| {
+                            log::error!("[wayland] output state mutex poisoned");
+                            poisoned.into_inner()
+                        });
+                        let generation = output.output_generation.wrapping_add(1);
+                        *output = WaylandOutputState::default();
+                        output.output_generation = generation;
+                    }
                     let output = registry.bind::<wl_client::protocol::wl_output::WlOutput, _, _>(
                         name,
                         version.min(4),
@@ -1946,29 +2249,44 @@ impl wl_client::Dispatch<wl_client::protocol::wl_output::WlOutput, ()> for Wayla
         _qh: &wl_client::QueueHandle<WaylandSessionState>,
     ) {
         use wl_client::protocol::wl_output::Event;
+        use wl_client::Proxy;
+        if state.wl_output.as_ref().map(Proxy::id) != Some(_proxy.id()) {
+            return;
+        }
+        let mut output = state.output.lock().unwrap_or_else(|poisoned| {
+            log::error!("[wayland] output state mutex poisoned");
+            poisoned.into_inner()
+        });
         match event {
             Event::Scale { factor } => {
-                state.dpi_scale = factor as f32;
-                state.output_generation = state.output_generation.wrapping_add(1);
-                log::info!("[wayland] wl_output scale factor: {} (DPI: {})", factor, factor * 96);
+                if factor <= 0 {
+                    log::warn!("[wayland] ignoring invalid wl_output scale factor: {factor}");
+                    return;
+                }
+                output.dpi_scale = factor as f32;
+                output.output_generation = output.output_generation.wrapping_add(1);
+                log::info!(
+                    "[wayland] wl_output scale factor: {} (DPI: {})",
+                    factor,
+                    i64::from(factor) * 96
+                );
             }
             Event::Geometry { x, y, .. } => {
-                state.output_x = x;
-                state.output_y = y;
-                state.output_generation = state.output_generation.wrapping_add(1);
+                output.output_x = x;
+                output.output_y = y;
+                output.output_generation = output.output_generation.wrapping_add(1);
             }
             Event::Mode { flags, width, height, refresh } => {
                 if matches!(
                     flags,
-                    wayland_client::WEnum::Value(
-                        wayland_client::protocol::wl_output::Mode::Current
-                    )
+                    wayland_client::WEnum::Value(flags)
+                        if flags.contains(wayland_client::protocol::wl_output::Mode::Current)
                 ) {
-                    state.output_width = width.max(0) as u32;
-                    state.output_height = height.max(0) as u32;
-                    state.output_refresh_mhz = (refresh > 0).then_some(refresh as u32);
-                    state.output_ready = true;
-                    state.output_generation = state.output_generation.wrapping_add(1);
+                    output.output_width = width.max(0) as u32;
+                    output.output_height = height.max(0) as u32;
+                    output.output_refresh_mhz = (refresh > 0).then_some(refresh as u32);
+                    output.output_ready = true;
+                    output.output_generation = output.output_generation.wrapping_add(1);
                 }
             }
             Event::Done => {
@@ -2095,21 +2413,13 @@ impl wl_client::Dispatch<wl_client::protocol::wl_keyboard::WlKeyboard, ()> for W
                 // active one. The library's `ACTIVE_WINDOW` mirror is fed only by this
                 // notification, so without it `App::active_window()` answered `None` forever.
                 if let Some(host) = window_id_for_surface(state, &surface) {
-                    if let Some(window) = crate::widget::runtime::widget_id_for_host_window(host) {
-                        crate::platform::window_control::notify_window_focus(window, true);
-                    } else {
-                        log::warn!("[wayland] keyboard enter for unmapped host window {host}");
-                    }
+                    state.emit(NativeEvent::Focus(host, true));
                 }
             }
             Event::Leave { serial, surface } => {
                 state.clipboard.note_serial(serial);
                 if let Some(host) = window_id_for_surface(state, &surface) {
-                    if let Some(window) = crate::widget::runtime::widget_id_for_host_window(host) {
-                        crate::platform::window_control::notify_window_focus(window, false);
-                    } else {
-                        log::warn!("[wayland] keyboard leave for unmapped host window {host}");
-                    }
+                    state.emit(NativeEvent::Focus(host, false));
                 }
             }
             _ => log::trace!("[wayland] wl_keyboard event: {:?}", event),
@@ -2314,25 +2624,10 @@ impl
         _qh: &wl_client::QueueHandle<WaylandSessionState>,
     ) {
         use wl_client::Proxy;
-        use wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::Event;
         if state.text_input.as_ref().is_none_or(|input| input.id() != proxy.id()) {
             return;
         }
-        match event {
-            Event::Enter { .. } => state.ime.set_active(true),
-            Event::Leave { .. } => state.ime.set_active(false),
-            Event::PreeditString { text, cursor_begin, cursor_end } => {
-                state.ime.queue_preedit(text.unwrap_or_default(), cursor_begin, cursor_end);
-            }
-            Event::CommitString { text } => {
-                state.ime.queue_commit(text.unwrap_or_default());
-            }
-            Event::Done { serial } => state.ime.done(serial),
-            Event::DeleteSurroundingText { before_length, after_length } => {
-                state.ime.queue_delete_surrounding(before_length, after_length);
-            }
-            _ => log::trace!("[wayland] text-input unhandled event: {:?}", event),
-        }
+        state.emit(NativeEvent::Ime(event));
     }
 }
 
@@ -2437,15 +2732,7 @@ impl wl_client::Dispatch<wl_protocols::xdg::shell::client::xdg_toplevel::XdgTopl
                 // answers `false` here, which is how a host tells this apart from "not moved".
                 if width > 0 && height > 0 {
                     if let Some(host) = configured_window_id(state, proxy) {
-                        if let Some(window) =
-                            crate::widget::runtime::widget_id_for_host_window(host)
-                        {
-                            if !crate::queue_resize_trigger(window, width as u32, height as u32) {
-                                log::warn!("[wayland] resize rejected for window widget {window}");
-                            }
-                        } else {
-                            log::warn!("[wayland] configure for unmapped host window {host}");
-                        }
+                        state.emit(NativeEvent::Resize(host, width as u32, height as u32));
                     }
                 }
             }
@@ -2460,21 +2747,8 @@ impl wl_client::Dispatch<wl_protocols::xdg::shell::client::xdg_toplevel::XdgTopl
                 // as the Win32 `WM_CLOSE` arm does. The id is resolved from *this* toplevel's proxy
                 // rather than from a single remembered window, so a multi-window app closes the
                 // window the compositor named.
-                if let Some(window_id) = configured_window_id(state, proxy)
-                    .and_then(crate::widget::runtime::widget_id_for_host_window)
-                {
-                    // PL2-01: a close is a proposal, exactly as it is on the other backends — the
-                    // host's close handler and a consuming `WindowCloseRequest` may refuse it.
-                    if !crate::platform::window_control::request_window_close(window_id) {
-                        log::debug!(
-                            "[wayland] close for window widget {window_id} refused by the host"
-                        );
-                    } else if !crate::close_widget(window_id) {
-                        log::error!(
-                            "[wayland] close requested for window widget {window_id}, which is not \
-                             a live widget; no close callback was run"
-                        );
-                    }
+                if let Some(host) = configured_window_id(state, proxy) {
+                    state.emit(NativeEvent::Close(host));
                 } else {
                     // An unregistered toplevel: the compositor named a window this backend does not
                     // track. Reported rather than ignored, because a close that runs nothing is the
@@ -2492,6 +2766,1134 @@ impl wl_client::Dispatch<wl_protocols::xdg::shell::client::xdg_toplevel::XdgTopl
                 log::trace!("[wayland] xdg_toplevel unhandled event: {:?}", event);
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "wayland-native", unix_desktop))]
+#[test]
+#[ignore = "requires an isolated Wayland compositor with wl_output and wl_shm"]
+fn live_display_facts_survive_session_checkout() {
+    let platform = WaylandPlatform::new();
+    let window = platform.create_window("display checkout", 0, 0, 100, 80);
+    assert_ne!(window, 0, "native window creation failed");
+    let displays = platform.displays();
+    assert_eq!(displays.len(), 1, "compositor did not report a tracked display");
+    let display = &displays[0];
+    let info = platform.display_info(display.id).expect("display info");
+    let generation = platform.display_generation();
+    assert_ne!(generation, 0);
+    assert_eq!(platform.display_of_window(window), Some(display.id));
+    let session = CheckedOutSession::take(&platform).expect("native session");
+    assert_eq!(platform.displays(), displays);
+    assert_eq!(platform.display_info(display.id), Some(info));
+    assert_eq!(platform.display_generation(), generation);
+    assert_eq!(platform.display_of_window(window), Some(display.id));
+    assert_eq!(platform.dpi_scale_factor(), display.scale);
+    drop(session);
+    assert!(platform.destroy_widget(window));
+}
+
+#[cfg(all(test, feature = "wayland-native", unix_desktop))]
+#[test]
+fn shared_memory_name_collision_does_not_reject_a_window_buffer() {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use wl_client::protocol::{wl_shm::WlShm, wl_surface::WlSurface};
+
+    const CHILD: &str = "RW_TEST_WAYLAND_SHM_COLLISION";
+    if std::env::var_os(CHILD).is_some() {
+        struct SharedName(std::ffi::CString);
+        impl Drop for SharedName {
+            fn drop(&mut self) {
+                // SAFETY: this test created the NUL-terminated shared-memory name exclusively.
+                if unsafe { libc::shm_unlink(self.0.as_ptr()) } != 0 {
+                    eprintln!(
+                        "failed to remove test shared memory: {}",
+                        std::io::Error::last_os_error()
+                    );
+                }
+            }
+        }
+        let name = std::ffi::CString::new(format!("/rw-wl-{}-1", std::process::id()))
+            .expect("test shared-memory name");
+        // SAFETY: the name is NUL-terminated and the flags specify exclusive creation.
+        let fd = unsafe {
+            libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
+        };
+        assert!(fd >= 0, "create occupied name: {}", std::io::Error::last_os_error());
+        let _name = SharedName(name);
+        // SAFETY: `fd` is a fresh descriptor and ownership moves to `OwnedFd` once.
+        let _fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let next_name = std::ffi::CString::new(format!(
+            "/rw-wl-{}-1-{}",
+            std::process::id(),
+            NEXT_SHM_NAME.load(std::sync::atomic::Ordering::Relaxed)
+        ))
+        .expect("next shared-memory name");
+        // SAFETY: the name is NUL-terminated and the flags specify exclusive creation.
+        let next_fd = unsafe {
+            libc::shm_open(next_name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
+        };
+        assert!(next_fd >= 0, "occupy next name: {}", std::io::Error::last_os_error());
+        let _next_name = SharedName(next_name);
+        // SAFETY: `next_fd` is a fresh descriptor and ownership moves to `OwnedFd` once.
+        let _next_fd = unsafe { OwnedFd::from_raw_fd(next_fd) };
+
+        let (client, _server) = UnixStream::pair().expect("private protocol socket");
+        let conn = wl_client::Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let surface = registry.bind::<WlSurface, _, _>(1, 1, &qh, ());
+        let mut state = WaylandSessionState::new(
+            super::clipboard::WaylandClipboard::new(),
+            super::ime::WaylandIme::new(),
+        );
+        state.shm = Some(registry.bind::<WlShm, _, _>(2, 1, &qh, ()));
+        assert!(
+            state.attach_placeholder_buffer(&surface, &qh, 1, 10, 10),
+            "an occupied name from another backend must not reject the buffer"
+        );
+        return;
+    }
+
+    let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+        .args([
+            "--exact",
+            "platform::wayland::platform_impl::shared_memory_name_collision_does_not_reject_a_window_buffer",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .expect("run isolated shared-memory test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed; 0 failed"),
+        "isolated shared-memory test failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(all(test, feature = "wayland-native", unix_desktop))]
+#[test]
+fn display_facts_remain_available_during_session_checkout() {
+    use std::os::unix::net::UnixStream;
+    use wl_client::protocol::wl_output::{Event, Mode, WlOutput};
+    use wl_client::{Dispatch, WEnum};
+
+    let platform = WaylandPlatform::new();
+    let window = platform.insert_widget(WaylandHandleKind::Window, "window", 0, 0, 100, 80);
+    let (client, server) = UnixStream::pair().expect("private protocol socket");
+    let conn = wl_client::Connection::from_socket(client).expect("Wayland connection");
+    let queue = conn.new_event_queue::<WaylandSessionState>();
+    let qh = queue.handle();
+    let registry = conn.display().get_registry(&qh, ());
+    let output = registry.bind::<WlOutput, _, _>(1, 2, &qh, ());
+    let mut state = WaylandSessionState::new(platform.clipboard.clone(), platform.ime.clone());
+    state.wl_output = Some(output.clone());
+    state.output_globals.push((1, 2));
+    <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+        &mut state,
+        &output,
+        Event::Mode {
+            flags: WEnum::Value(Mode::Current | Mode::Preferred),
+            width: 1920,
+            height: 1080,
+            refresh: 60000,
+        },
+        &(),
+        &conn,
+        &qh,
+    );
+    <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+        &mut state,
+        &output,
+        Event::Scale { factor: 2 },
+        &(),
+        &conn,
+        &qh,
+    );
+    *platform.native_output.lock().expect("native output lock") =
+        Some((conn.clone(), state.output.clone()));
+    *platform.native_session.lock().expect("native session lock") = Some(WaylandSession {
+        conn,
+        event_queue: queue,
+        state,
+        owner_thread: std::thread::current().id(),
+        wrong_thread_warned: false,
+    });
+
+    let displays = platform.displays();
+    assert_eq!(displays.len(), 1);
+    let display = &displays[0];
+    assert_eq!(display.scale, 2.0);
+    let generation = platform.display_generation();
+    let info = platform.display_info(display.id).expect("display info");
+    assert_eq!(platform.display_of_window(window), Some(display.id));
+    let mut session = CheckedOutSession::take(&platform).expect("checkout session");
+    assert_eq!(platform.displays(), displays);
+    assert_eq!(platform.display_generation(), generation);
+    assert_eq!(platform.display_info(display.id), Some(info));
+    assert_eq!(platform.display_of_window(window), Some(display.id));
+    assert_eq!(platform.dpi_scale_factor(), 2.0);
+    {
+        let session = &mut *session;
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &output,
+            Event::Scale { factor: 3 },
+            &(),
+            &session.conn,
+            &qh,
+        );
+    }
+    assert_eq!(platform.dpi_scale_factor(), 3.0);
+    assert_ne!(platform.display_generation(), generation);
+    assert_eq!(platform.displays()[0].scale, 3.0);
+    {
+        let session = &mut *session;
+        <WaylandSessionState as Dispatch<wl_client::protocol::wl_registry::WlRegistry, ()>>::event(
+            &mut session.state,
+            &registry,
+            wl_client::protocol::wl_registry::Event::GlobalRemove { name: 1 },
+            &(),
+            &session.conn,
+            &qh,
+        );
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &output,
+            Event::Mode {
+                flags: WEnum::Value(Mode::Current),
+                width: 800,
+                height: 600,
+                refresh: 60000,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+    }
+    assert!(platform.displays().is_empty(), "removed output must stay absent");
+    assert_eq!(platform.display_info(display.id), None);
+    assert_eq!(platform.display_of_window(window), None);
+    {
+        let session = &mut *session;
+        <WaylandSessionState as Dispatch<wl_client::protocol::wl_registry::WlRegistry, ()>>::event(
+            &mut session.state,
+            &registry,
+            wl_client::protocol::wl_registry::Event::Global {
+                name: 2,
+                interface: "wl_output".to_string(),
+                version: 2,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+        let rebound = session.state.wl_output.clone().expect("rebound output");
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &rebound,
+            Event::Mode {
+                flags: WEnum::Value(Mode::Current | Mode::Preferred),
+                width: 1280,
+                height: 720,
+                refresh: 60000,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+    }
+    assert_eq!(platform.displays()[0].bounds.width, 1280);
+    assert_eq!(platform.display_of_window(window), Some(display.id));
+    {
+        let session = &mut *session;
+        let previous = session.state.wl_output.clone().expect("previous output");
+        <WaylandSessionState as Dispatch<wl_client::protocol::wl_registry::WlRegistry, ()>>::event(
+            &mut session.state,
+            &registry,
+            wl_client::protocol::wl_registry::Event::Global {
+                name: 3,
+                interface: "wl_output".to_string(),
+                version: 2,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &previous,
+            Event::Mode {
+                flags: WEnum::Value(Mode::Current),
+                width: 800,
+                height: 600,
+                refresh: 60000,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+    }
+    assert!(platform.displays().is_empty(), "old output events must not fill a new output");
+    {
+        let session = &mut *session;
+        <WaylandSessionState as Dispatch<wl_client::protocol::wl_registry::WlRegistry, ()>>::event(
+            &mut session.state,
+            &registry,
+            wl_client::protocol::wl_registry::Event::GlobalRemove { name: 3 },
+            &(),
+            &session.conn,
+            &qh,
+        );
+        let rebound = session.state.wl_output.clone().expect("remaining output rebound");
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &rebound,
+            Event::Scale { factor: 0 },
+            &(),
+            &session.conn,
+            &qh,
+        );
+        <WaylandSessionState as Dispatch<WlOutput, ()>>::event(
+            &mut session.state,
+            &rebound,
+            Event::Mode {
+                flags: WEnum::Value(Mode::Current),
+                width: 1280,
+                height: 720,
+                refresh: 60000,
+            },
+            &(),
+            &session.conn,
+            &qh,
+        );
+    }
+    assert_eq!(platform.displays()[0].scale, 1.0, "invalid scale must be ignored");
+    server.shutdown(std::net::Shutdown::Both).expect("shut down private protocol socket");
+    drop(server);
+    assert!(session.event_queue.flush().is_err(), "closed connection must report an error");
+    assert!(platform.displays().is_empty(), "disconnected output must not remain available");
+    assert_eq!(platform.display_of_window(window), None);
+    assert_eq!(platform.display_info(display.id), None);
+    drop(session);
+}
+
+#[cfg(test)]
+fn assert_live_concurrent_window_creation() {
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    let platform = Arc::new(WaylandPlatform::new());
+    let first = platform.create_window("first", 0, 0, 100, 80);
+    {
+        let guard = platform.native_session.lock().expect("native session lock");
+        let state = &guard.as_ref().expect("native session").state;
+        assert!(state.native_toplevels.contains_key(&first), "first window must be native");
+    }
+    let session = CheckedOutSession::take(&platform).expect("checkout native session");
+    let started = Arc::new(std::sync::Barrier::new(5));
+    let (sender, receiver) = mpsc::channel();
+    let mut workers = std::vec::Vec::new();
+    for _ in 0..4 {
+        let worker_platform = Arc::clone(&platform);
+        let started = Arc::clone(&started);
+        let sender = sender.clone();
+        workers.push(std::thread::spawn(move || {
+            started.wait();
+            let child = worker_platform.create_window("concurrent", 0, 0, 100, 80);
+            sender.send(child).expect("send child id");
+        }));
+    }
+    drop(sender);
+    started.wait();
+    let early = receiver.recv_timeout(Duration::from_millis(200));
+    drop(session);
+    assert!(
+        matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+        "session used while checked out"
+    );
+    let children: std::vec::Vec<_> = (0..4)
+        .map(|_| {
+            receiver.recv_timeout(Duration::from_secs(5)).expect("window creation after return")
+        })
+        .collect();
+    for worker in workers {
+        worker.join().expect("concurrent creation thread");
+    }
+    {
+        let guard = platform.native_session.lock().expect("native session lock");
+        let state = &guard.as_ref().expect("native session").state;
+        assert!(state.native_toplevels.contains_key(&first), "first native window was lost");
+        for child in &children {
+            assert_ne!(*child, 0, "concurrent creation failed");
+            assert!(
+                state.native_toplevels.contains_key(child),
+                "concurrent native window was lost when the session returned"
+            );
+        }
+    }
+    for child in children {
+        assert!(platform.destroy_widget(child));
+    }
+    assert!(platform.destroy_widget(first));
+}
+
+#[cfg(test)]
+fn assert_live_destroy_during_session_checkout() {
+    use std::sync::Arc;
+
+    let platform = Arc::new(WaylandPlatform::new());
+    let window = platform.create_window("destroy during checkout", 0, 0, 100, 80);
+    assert_ne!(window, 0);
+    let session = CheckedOutSession::take(&platform).expect("checkout native session");
+    let worker_platform = Arc::clone(&platform);
+    let worker = std::thread::spawn(move || worker_platform.destroy_widget(window));
+    assert!(worker.join().expect("destroy worker"));
+    drop(session);
+
+    let guard = platform.native_session.lock().expect("native session lock");
+    let session = guard.as_ref().expect("native session");
+    assert!(!session.state.native_toplevels.contains_key(&window), "native toplevel leaked");
+    assert!(!session.state.surfaces.contains_key(&window), "native surface leaked");
+    assert!(!session.state.shm_surfaces.contains_key(&window), "shared-memory surface leaked");
+}
+
+#[cfg(test)]
+fn assert_live_destroy_during_session_lock() {
+    use std::sync::{mpsc, Arc, Barrier};
+    use std::time::Duration;
+
+    let platform = Arc::new(WaylandPlatform::new());
+    let window = platform.create_window("destroy during session lock", 0, 0, 100, 80);
+    assert_ne!(window, 0);
+    let guard = platform.native_session.lock().expect("native session lock");
+    let started = Arc::new(Barrier::new(2));
+    let worker_platform = Arc::clone(&platform);
+    let worker_started = Arc::clone(&started);
+    let (sender, receiver) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        worker_started.wait();
+        sender.send(worker_platform.destroy_widget(window)).expect("send destroy result");
+    });
+    started.wait();
+    let early = receiver.recv_timeout(Duration::from_millis(200));
+    drop(guard);
+    assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "destroy returned too early");
+    assert!(receiver.recv_timeout(Duration::from_secs(5)).expect("destroy result"));
+    worker.join().expect("destroy worker");
+    let guard = platform.native_session.lock().expect("native session lock");
+    let session = guard.as_ref().expect("native session");
+    assert!(!session.state.native_toplevels.contains_key(&window), "native toplevel leaked");
+    assert!(!session.state.surfaces.contains_key(&window), "native surface leaked");
+    assert!(!session.state.shm_surfaces.contains_key(&window), "shared-memory surface leaked");
+}
+
+#[cfg(all(test, alloc_frugal))]
+mod mini_tests {
+    use super::*;
+    use crate::platform::wayland::WaylandWindowEvent;
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_concurrent_creation_preserves_both_native_windows() {
+        super::assert_live_concurrent_window_creation();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_destroy_during_session_checkout_releases_native_window() {
+        super::assert_live_destroy_during_session_checkout();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_destroy_during_session_lock_releases_native_window() {
+        super::assert_live_destroy_during_session_lock();
+    }
+
+    #[test]
+    fn concurrent_window_events_do_not_survive_destruction() {
+        use std::sync::{mpsc, Arc, Barrier};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        for _ in 0..32 {
+            let window = platform.insert_widget(WaylandHandleKind::Window, "mini", 0, 0, 80, 60);
+            platform.queue_window_event(WaylandWindowEvent::Focus { window, focused: true });
+            let barrier = Arc::new(Barrier::new(2));
+            let producer_platform = Arc::clone(&platform);
+            let producer_barrier = Arc::clone(&barrier);
+            let (sender, receiver) = mpsc::channel();
+            let producer = std::thread::spawn(move || {
+                producer_barrier.wait();
+                for width in 1..=16 {
+                    NativeEvent::Resize(window, width, 20)
+                        .deliver(&producer_platform.ime, Some(&producer_platform));
+                }
+                receiver.recv().expect("window destroyed");
+                NativeEvent::Close(window)
+                    .deliver(&producer_platform.ime, Some(&producer_platform));
+            });
+            barrier.wait();
+            assert!(platform.destroy_widget(window));
+            sender.send(()).expect("signal destruction");
+            producer.join().expect("event producer");
+            assert_eq!(platform.poll_window_event(), None, "destroyed window event remained");
+            assert_eq!(platform.window_client_size(window), None);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_running_host_creates_and_destroys_windows_across_threads() {
+        use std::sync::{mpsc, Arc, Barrier};
+        use std::time::{Duration, Instant};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let root = platform.create_window("running root", 0, 0, 100, 80);
+        assert_ne!(root, 0);
+        let worker_platform = Arc::clone(&platform);
+        let worker = std::thread::spawn(move || {
+            struct QuitOnDrop(Arc<WaylandPlatform>);
+            impl Drop for QuitOnDrop {
+                fn drop(&mut self) {
+                    self.0.quit();
+                }
+            }
+            let _quit = QuitOnDrop(Arc::clone(&worker_platform));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let observed_checkout = loop {
+                if worker_platform.runtime.running.load(std::sync::atomic::Ordering::SeqCst)
+                    && worker_platform
+                        .native_session_checked_out
+                        .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert!(observed_checkout, "running loop never checked out its session");
+            let started = Arc::new(Barrier::new(5));
+            let (sender, receiver) = mpsc::channel();
+            let mut workers = std::vec::Vec::new();
+            for _ in 0..4 {
+                let host = Arc::clone(&worker_platform);
+                let started = Arc::clone(&started);
+                let sender = sender.clone();
+                workers.push(std::thread::spawn(move || {
+                    started.wait();
+                    sender.send(host.create_window("running child", 0, 0, 100, 80)).unwrap();
+                }));
+            }
+            drop(sender);
+            started.wait();
+            let children: std::vec::Vec<_> = (0..4)
+                .map(|_| {
+                    receiver.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|error| {
+                        let slot = match worker_platform.native_session.try_lock() {
+                            Ok(guard) if guard.is_some() => "available",
+                            Ok(_) => "checked out",
+                            Err(_) => "locked",
+                        };
+                        panic!(
+                            "child window: {error}; session slot {slot}, checked_out={}",
+                            worker_platform
+                                .native_session_checked_out
+                                .load(std::sync::atomic::Ordering::Acquire)
+                        );
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("creation worker");
+            }
+            let mut unique = std::collections::HashSet::new();
+            for &window in &children {
+                assert_ne!(window, 0);
+                assert_ne!(window, root);
+                assert!(unique.insert(window), "duplicate native window id");
+                worker_platform.queue_window_event(WaylandWindowEvent::CloseRequested { window });
+            }
+            for &window in &children[..2] {
+                assert!(worker_platform.destroy_widget(window));
+                NativeEvent::Focus(window, true)
+                    .deliver(&worker_platform.ime, Some(&worker_platform));
+            }
+            children
+        });
+        platform.run();
+        let children = worker.join().expect("host worker");
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            let state = &guard.as_ref().expect("native session").state;
+            assert!(state.native_toplevels.contains_key(&root));
+            for &window in &children[..2] {
+                assert!(!state.native_toplevels.contains_key(&window), "destroyed window retained");
+            }
+            for &window in &children[2..] {
+                assert!(state.native_toplevels.contains_key(&window), "live window lost");
+            }
+        }
+        let mut close_requests = std::vec::Vec::new();
+        while let Some(event) = platform.poll_window_event() {
+            assert!(!children[..2].contains(&event.window()), "destroyed window event retained");
+            if let WaylandWindowEvent::CloseRequested { window } = event {
+                close_requests.push(window);
+            }
+        }
+        for &window in &children[2..] {
+            assert!(close_requests.contains(&window), "live window close request lost");
+            assert!(platform.destroy_widget(window));
+        }
+        assert!(platform.destroy_widget(root));
+    }
+
+    fn attach_test_ime(platform: &WaylandPlatform) -> std::os::unix::net::UnixStream {
+        use std::os::unix::net::UnixStream;
+        use wayland_client::protocol::wl_seat::WlSeat;
+        use wayland_client::Connection;
+        use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+
+        let (client, server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<ZwpTextInputManagerV3, _, _>(2, 1, &qh, ());
+        let input = manager.get_text_input(&seat, &qh, ());
+        platform.ime.attach_channel(manager, input, conn);
+        server
+    }
+
+    #[test]
+    fn ime_handler_routes_preedit_and_commit_to_host_owned_widget() {
+        use crate::event::EventHandler;
+        use crate::widget::input_widgets::lineedit::LineEdit;
+        use crate::widget::Widget;
+        use std::os::unix::net::UnixStream;
+        use std::sync::{mpsc, Arc};
+        use wayland_client::protocol::wl_seat::WlSeat;
+        use wayland_client::Connection;
+        use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+
+        let platform = WaylandPlatform::new();
+        let (client, _server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<ZwpTextInputManagerV3, _, _>(2, 1, &qh, ());
+        let input = manager.get_text_input(&seat, &qh, ());
+        platform.ime.attach_channel(manager, input, conn);
+        assert!(!platform.capabilities().ime);
+        let mut field = LineEdit::new(crate::core::Rect::new(0, 0, 100, 24));
+        field.set_focused(true);
+        let widget = field.base().id();
+        let (sender, receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |id, event| {
+            id == widget && sender.send(event.clone()).is_ok()
+        })));
+        assert!(platform.capabilities().ime);
+        let bridge = platform.ime_bridge().expect("IME bridge");
+        bridge.focus_in(widget);
+        platform.ime.set_active(true);
+        assert!(bridge.is_active());
+        platform.ime.queue_preedit("ni".into(), 2, 2);
+        platform.ime.done(1);
+        field.handle_event(&receiver.try_recv().expect("preedit"));
+        assert_eq!(field.composition(), Some("ni"));
+        assert_eq!(field.text(), "");
+        platform.ime.queue_commit("你".into());
+        platform.ime.done(1);
+        field.handle_event(&receiver.try_recv().expect("preedit clear"));
+        field.handle_event(&receiver.try_recv().expect("commit"));
+        assert_eq!(field.composition(), None);
+        assert_eq!(field.text(), "你");
+        platform.ime.queue_preedit("好".into(), 3, 3);
+        platform.ime.done(1);
+        let event = receiver.try_recv().expect("UTF-8 preedit");
+        assert!(
+            matches!(&event, crate::event::Event::ImePreedit { text, cursor: 3 } if text == "好")
+        );
+        field.handle_event(&event);
+        assert_eq!(field.composition(), Some("好"));
+        platform.ime.queue_delete_surrounding(0, 0);
+        platform.ime.queue_delete_surrounding(1, 0);
+        platform.ime.queue_commit("rejected".into());
+        platform.ime.done(1);
+        field.handle_event(&receiver.try_recv().expect("rejected transaction clear"));
+        assert_eq!(field.text(), "你");
+        assert_eq!(field.composition(), None);
+        assert!(receiver.try_recv().is_err());
+        platform.ime.queue_delete_surrounding(1, 1);
+        platform.ime.queue_delete_surrounding(0, 0);
+        platform.ime.queue_commit("好".into());
+        platform.ime.done(1);
+        field.handle_event(&receiver.try_recv().expect("preedit clear"));
+        field.handle_event(&receiver.try_recv().expect("commit after zero deletion"));
+        assert_eq!(field.text(), "你好");
+        field.set_read_only(true);
+        platform.ime.queue_commit("ignored".into());
+        platform.ime.done(1);
+        field.handle_event(&receiver.try_recv().expect("read-only preedit clear"));
+        field.handle_event(&receiver.try_recv().expect("read-only commit"));
+        assert_eq!(field.text(), "你好");
+        field.set_read_only(false);
+        platform.set_ime_event_handler(None);
+        field.handle_event(&receiver.try_recv().expect("detach clear"));
+        assert!(!platform.capabilities().ime);
+        assert!(!bridge.is_active());
+        assert!(receiver.try_recv().is_err());
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = Arc::clone(&attempts);
+        platform.set_ime_event_handler(Some(Arc::new(move |_, _| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            false
+        })));
+        platform.ime.queue_preedit("no host".into(), 7, 7);
+        platform.ime.done(3);
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        platform.set_ime_event_handler(None);
+    }
+
+    #[test]
+    fn ime_handler_can_clear_focus_reentrantly() {
+        use crate::event::Event;
+        use std::sync::{mpsc, Arc};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let _server = attach_test_ime(&platform);
+        let weak = Arc::downgrade(&platform);
+        let (sender, receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |widget, event| {
+            if sender.send(event.clone()).is_err() {
+                return false;
+            }
+            if matches!(event, Event::ImePreedit { text, .. } if text == "ni") {
+                let platform = weak.upgrade().expect("platform");
+                platform.ime_bridge().expect("IME bridge").focus_out(widget);
+            }
+            true
+        })));
+        platform.ime_bridge().expect("IME bridge").focus_in(42);
+        platform.ime.set_active(true);
+        platform.ime.queue_preedit("ni".into(), 2, 2);
+        platform.ime.done(1);
+        assert!(matches!(receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text == "ni"));
+        assert!(
+            matches!(receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text.is_empty())
+        );
+        platform.ime.queue_commit("stale".into());
+        platform.ime.done(1);
+        assert!(
+            matches!(receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text.is_empty())
+        );
+        assert!(matches!(receiver.try_recv(), Ok(Event::ImeCommit { text }) if text == "stale"));
+        assert!(receiver.try_recv().is_err());
+        platform.set_ime_event_handler(None);
+    }
+
+    #[test]
+    fn replacing_ime_handler_routes_each_transaction_by_protocol_serial() {
+        use crate::event::Event;
+        use std::sync::{mpsc, Arc};
+
+        let platform = WaylandPlatform::new();
+        let _server = attach_test_ime(&platform);
+        let (old_sender, old_receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            old_sender.send(event.clone()).is_ok()
+        })));
+        platform.ime_bridge().expect("IME bridge").focus_in(42);
+        platform.ime.set_active(true);
+        platform.ime.queue_preedit("stale".into(), 5, 5);
+        let (new_sender, new_receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            new_sender.send(event.clone()).is_ok()
+        })));
+        assert!(
+            matches!(old_receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text.is_empty())
+        );
+        platform.ime.done(1);
+        assert!(new_receiver.try_recv().is_err());
+        platform.ime.queue_commit("new".into());
+        platform.ime.done(3);
+        assert!(
+            matches!(new_receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text.is_empty())
+        );
+        assert!(matches!(new_receiver.try_recv(), Ok(Event::ImeCommit { text }) if text == "new"));
+        platform.set_ime_event_handler(None);
+        assert!(
+            matches!(new_receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text.is_empty())
+        );
+        assert!(new_receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn replacing_ime_handler_does_not_deliver_already_queued_protocol_events_to_new_host() {
+        use crate::event::Event;
+        use std::sync::{mpsc, Arc};
+        use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::Event as ProtocolEvent;
+
+        let platform = WaylandPlatform::new();
+        let _server = attach_test_ime(&platform);
+        let (old_sender, old_receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            old_sender.send(event.clone()).is_ok()
+        })));
+        platform.ime_bridge().expect("IME bridge").focus_in(42);
+        platform.ime.set_active(true);
+        {
+            let mut queue = platform.native_events.lock().expect("native event queue");
+            queue.push_back(NativeEvent::Ime(ProtocolEvent::PreeditString {
+                text: Some("stale".into()),
+                cursor_begin: 5,
+                cursor_end: 5,
+            }));
+            queue.push_back(NativeEvent::Ime(ProtocolEvent::CommitString {
+                text: Some("stale".into()),
+            }));
+            queue.push_back(NativeEvent::Ime(ProtocolEvent::Done { serial: 1 }));
+        }
+        let (sender, receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            sender.send(event.clone()).is_ok()
+        })));
+        platform.drain_native_events();
+        assert!(old_receiver
+            .try_iter()
+            .any(|event| matches!(event, Event::ImeCommit { text } if text == "stale")));
+        assert!(
+            !receiver.try_iter().any(|event| matches!(
+                event,
+                Event::ImePreedit { text, .. } | Event::ImeCommit { text } if text == "stale"
+            )),
+            "events queued for the old handler must not reach the new host"
+        );
+    }
+
+    #[test]
+    fn replacing_handler_during_commit_keeps_transaction_on_original_handler() {
+        use crate::event::Event;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{mpsc, Arc};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let _server = attach_test_ime(&platform);
+        let weak = Arc::downgrade(&platform);
+        let replaced = Arc::new(AtomicBool::new(false));
+        let (old_sender, old_receiver) = mpsc::channel();
+        let (new_sender, new_receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            if old_sender.send(event.clone()).is_err() {
+                return false;
+            }
+            if matches!(event, Event::ImePreedit { text, .. } if text.is_empty())
+                && !replaced.swap(true, Ordering::SeqCst)
+            {
+                let new_sender = new_sender.clone();
+                weak.upgrade().expect("platform").set_ime_event_handler(Some(Arc::new(
+                    move |_, event| new_sender.send(event.clone()).is_ok(),
+                )));
+            }
+            true
+        })));
+        platform.ime_bridge().expect("IME bridge").focus_in(42);
+        platform.ime.set_active(true);
+        platform.ime.queue_commit("old".into());
+        platform.ime.done(1);
+        assert!(old_receiver
+            .try_iter()
+            .any(|event| matches!(event, Event::ImeCommit { text } if text == "old")));
+        assert!(new_receiver.try_recv().is_err(), "old transaction reached new handler");
+        platform.set_ime_event_handler(None);
+    }
+
+    #[test]
+    fn replacing_handler_does_not_deliver_unread_old_protocol_transaction_to_new_host() {
+        use crate::event::Event;
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        use std::sync::{mpsc, Arc};
+        use wayland_client::protocol::wl_seat::WlSeat;
+        use wayland_client::{Connection, Proxy};
+        use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+
+        let platform = WaylandPlatform::new();
+        let (client, mut server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let mut queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<ZwpTextInputManagerV3, _, _>(2, 1, &qh, ());
+        let input = manager.get_text_input(&seat, &qh, ());
+        let id = input.id().protocol_id();
+        platform.ime.attach_channel(manager, input.clone(), conn.clone());
+        let (old_sender, old_receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            old_sender.send(event.clone()).is_ok()
+        })));
+        platform.ime_bridge().expect("IME bridge").focus_in(42);
+        platform.ime.set_active(true);
+        let mut state = WaylandSessionState::new(platform.clipboard.clone(), platform.ime.clone());
+        state.text_input = Some(input);
+        state.native_events = Some(Arc::clone(&platform.native_events));
+        let mut wire = std::vec::Vec::new();
+        wire.extend_from_slice(&id.to_ne_bytes());
+        wire.extend_from_slice(&((28u32 << 16) | 2).to_ne_bytes());
+        wire.extend_from_slice(&6u32.to_ne_bytes());
+        wire.extend_from_slice(b"stale\0\0\0");
+        wire.extend_from_slice(&5i32.to_ne_bytes());
+        wire.extend_from_slice(&5i32.to_ne_bytes());
+        wire.extend_from_slice(&id.to_ne_bytes());
+        wire.extend_from_slice(&((16u32 << 16) | 3).to_ne_bytes());
+        wire.extend_from_slice(&4u32.to_ne_bytes());
+        wire.extend_from_slice(b"old\0");
+        wire.extend_from_slice(&id.to_ne_bytes());
+        wire.extend_from_slice(&((12u32 << 16) | 5).to_ne_bytes());
+        wire.extend_from_slice(&1u32.to_ne_bytes());
+        server.write_all(&wire).expect("send old transaction");
+        let (sender, receiver) = mpsc::channel();
+        platform.set_ime_event_handler(Some(Arc::new(move |_, event| {
+            sender.send(event.clone()).is_ok()
+        })));
+        queue.prepare_read().expect("prepare read").read().expect("read old transaction");
+        queue.dispatch_pending(&mut state).expect("dispatch old transaction");
+        platform.drain_native_events();
+        assert!(old_receiver
+            .try_iter()
+            .any(|event| matches!(event, Event::ImeCommit { text } if text == "old")));
+        assert!(
+            !receiver.try_iter().any(|event| matches!(
+                event,
+                Event::ImePreedit { text, .. } | Event::ImeCommit { text } if text == "stale"
+            )),
+            "an unread transaction for the old handler reached the new host"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires isolated Sway, Fcitx5, D-Bus, and RW_WTYPE"]
+    fn live_mini_ime_reaches_host_owned_line_edit() {
+        use crate::event::{Event, EventHandler};
+        use crate::widget::input_widgets::lineedit::LineEdit;
+        use crate::widget::Widget;
+        use std::sync::{mpsc, Arc};
+        use std::time::{Duration, Instant};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        platform.init();
+        let window = platform.create_window("LiveMiniIme", 0, 0, 200, 120);
+        assert_ne!(window, 0);
+        assert!(platform.show_widget(window));
+        let host = Arc::clone(&platform);
+        let worker = std::thread::spawn(move || {
+            struct QuitOnDrop(Arc<WaylandPlatform>);
+            impl Drop for QuitOnDrop {
+                fn drop(&mut self) {
+                    self.0.quit();
+                }
+            }
+            let _quit = QuitOnDrop(Arc::clone(&host));
+            let mut field = LineEdit::new(crate::core::Rect::new(0, 0, 100, 24));
+            field.set_focused(true);
+            let widget = field.base().id();
+            let (sender, receiver) = mpsc::channel();
+            host.set_ime_event_handler(Some(Arc::new(move |id, event| {
+                id == widget && sender.send(event.clone()).is_ok()
+            })));
+            let ime = host.ime_bridge().expect("IME bridge");
+            ime.focus_in(widget);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ime.is_active() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(ime.is_active(), "text-input did not enter the surface");
+            assert!(host.capabilities().ime);
+            std::thread::sleep(Duration::from_millis(300));
+            let select = std::process::Command::new("fcitx5-remote")
+                .args(["-s", "pinyin"])
+                .output()
+                .expect("select pinyin");
+            assert!(select.status.success(), "fcitx5-remote failed: {select:?}");
+            let wtype = std::env::var_os("RW_WTYPE").expect("RW_WTYPE");
+            let typed = std::process::Command::new(&wtype)
+                .args(["-d", "30", "ni"])
+                .output()
+                .expect("type pinyin");
+            assert!(typed.status.success(), "wtype failed: {typed:?}");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut preedit = false;
+            while Instant::now() < deadline {
+                if let Ok(event) = receiver.recv_timeout(Duration::from_millis(20)) {
+                    preedit |= matches!(&event, Event::ImePreedit { text, .. } if text == "ni");
+                    field.handle_event(&event);
+                    if preedit {
+                        break;
+                    }
+                }
+            }
+            assert!(preedit, "pinyin preedit did not reach the host-owned field");
+            assert_eq!(field.composition(), Some("ni"));
+            let commit = std::process::Command::new(&wtype)
+                .args(["-k", "space"])
+                .output()
+                .expect("commit pinyin");
+            assert!(commit.status.success(), "wtype commit failed: {commit:?}");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while field.text() != "你" && Instant::now() < deadline {
+                if let Ok(event) = receiver.recv_timeout(Duration::from_millis(20)) {
+                    field.handle_event(&event);
+                }
+            }
+            assert_eq!(field.text(), "你");
+            assert_eq!(field.composition(), None);
+            ime.focus_out(widget);
+            host.set_ime_event_handler(None);
+        });
+        platform.run();
+        worker.join().expect("host worker");
+        assert!(platform.destroy_widget(window));
+    }
+
+    #[test]
+    fn window_events_reach_the_mini_host_and_destroy_purges_them() {
+        let platform = WaylandPlatform::new();
+        let window = platform.insert_widget(WaylandHandleKind::Window, "mini", 7, 9, 80, 60);
+        NativeEvent::Focus(window, true).deliver(&platform.ime, Some(&platform));
+        NativeEvent::Resize(window, 120, 90).deliver(&platform.ime, Some(&platform));
+        NativeEvent::Close(window).deliver(&platform.ime, Some(&platform));
+        assert_eq!(
+            platform.poll_window_event(),
+            Some(WaylandWindowEvent::Focus { window, focused: true })
+        );
+        assert_eq!(
+            platform.poll_window_event(),
+            Some(WaylandWindowEvent::Resize { window, width: 120, height: 90 })
+        );
+        assert_eq!(platform.window_client_size(window), Some((120, 90)));
+        assert_eq!(platform.state.widget_geometry(window), Some((7, 9, 120, 90)));
+        assert_eq!(platform.poll_widget_trigger_event(), None);
+        assert_eq!(
+            platform.poll_window_event(),
+            Some(WaylandWindowEvent::CloseRequested { window })
+        );
+        assert!(!platform.queue_resize_trigger(0, 1, 1));
+        assert!(platform.queue_resize_trigger(window, 130, 100));
+        assert_eq!(
+            platform.poll_widget_trigger_event(),
+            Some(WidgetTriggerEvent { widget_id: window, kind: WidgetTriggerKind::Resized })
+        );
+        assert_eq!(platform.window_client_size(window), Some((130, 100)));
+        NativeEvent::Focus(window, false).deliver(&platform.ime, Some(&platform));
+        assert!(platform.destroy_widget(window));
+        assert_eq!(platform.poll_window_event(), None);
+        assert!(!platform.capabilities().ime);
+    }
+
+    #[test]
+    #[ignore = "requires isolated Sway, SWAYSOCK, and RW_SWAYMSG"]
+    fn live_compositor_events_reach_the_mini_host() {
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let title = format!("rw-mini-close-{}", std::process::id());
+        let window = platform.create_window(&title, 0, 0, 100, 80);
+        assert_ne!(window, 0);
+        {
+            let guard = platform.native_session.lock().expect("session lock");
+            let session = guard.as_ref().expect("native session");
+            session.conn.roundtrip().expect("map window");
+        }
+        let worker_platform = Arc::clone(&platform);
+        let worker = std::thread::spawn(move || {
+            struct QuitOnDrop(Arc<WaylandPlatform>);
+            impl Drop for QuitOnDrop {
+                fn drop(&mut self) {
+                    self.0.quit();
+                }
+            }
+            let _quit = QuitOnDrop(Arc::clone(&worker_platform));
+            let swaymsg = std::env::var("RW_SWAYMSG").expect("RW_SWAYMSG");
+            let resize = std::process::Command::new(&swaymsg)
+                .arg(format!(
+                    "[title=\"{title}\"] floating enable, resize set width 250 px height 180 px"
+                ))
+                .output()
+                .expect("request resize");
+            assert!(resize.status.success(), "swaymsg resize failed: {resize:?}");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut sizes = std::vec::Vec::new();
+            let mut focused = false;
+            while Instant::now() < deadline {
+                match worker_platform.poll_window_event() {
+                    Some(WaylandWindowEvent::Resize { window: id, width, height })
+                        if id == window =>
+                    {
+                        sizes.push((width, height));
+                        if (width, height) == (250, 180) {
+                            break;
+                        }
+                    }
+                    Some(WaylandWindowEvent::Focus { window: id, focused: value })
+                        if id == window =>
+                    {
+                        focused = value;
+                    }
+                    _ => {}
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(sizes.last(), Some(&(250, 180)), "unexpected compositor sizes: {sizes:?}");
+            assert_eq!(worker_platform.window_client_size(window), Some((250, 180)));
+            let keyboard = std::env::var("RW_WTYPE").expect("RW_WTYPE");
+            let output = std::process::Command::new(keyboard)
+                .args(["-k", "Escape"])
+                .output()
+                .expect("send keyboard input");
+            assert!(output.status.success(), "virtual keyboard failed: {output:?}");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !focused && Instant::now() < deadline {
+                if let Some(WaylandWindowEvent::Focus { window: id, focused: value }) =
+                    worker_platform.poll_window_event()
+                {
+                    if id == window {
+                        focused = value;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(focused, "compositor keyboard focus was not delivered");
+            let output = std::process::Command::new(swaymsg)
+                .arg(format!("[title=\"{title}\"] kill"))
+                .output()
+                .expect("request close");
+            assert!(output.status.success(), "swaymsg close failed: {output:?}");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut found = false;
+            while Instant::now() < deadline {
+                if worker_platform.poll_window_event()
+                    == Some(WaylandWindowEvent::CloseRequested { window })
+                {
+                    found = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            found
+        });
+        platform.run();
+        assert!(worker.join().expect("worker"), "compositor close was not delivered");
+        assert!(platform.destroy_widget(window));
     }
 }
 
@@ -2525,6 +3927,7 @@ mod tests {
             .bind::<wl_protocols::xdg::shell::client::xdg_surface::XdgSurface, _, _>(2, 1, &qh, ());
         let toplevel = xdg_surface.get_toplevel(&qh, ());
         let mut state = WaylandSessionState::new(platform.clipboard.clone(), platform.ime.clone());
+        state.native_events = Some(platform.native_events.clone());
         state.surfaces.insert(host, surface.clone());
         record_configured_window(&mut state, &toplevel, host);
         state.native_toplevels.insert(host, (toplevel.clone(), xdg_surface.clone()));
@@ -2853,7 +4256,7 @@ mod tests {
     }
 
     #[test]
-    fn checked_out_session_belongs_only_to_its_platform() {
+    fn callbacks_run_after_the_session_is_returned() {
         use std::io::Write;
         use std::sync::atomic::AtomicBool;
 
@@ -2868,8 +4271,8 @@ mod tests {
         let window =
             crate::widget::Window::new("close".to_string(), crate::core::Rect::new(0, 0, 100, 80));
         window.closed.connect(move || {
-            assert!(dispatching_session(&callback_platform).is_some());
-            assert!(dispatching_session(&callback_other).is_none());
+            assert!(callback_platform.native_session.try_lock().expect("session lock").is_some());
+            assert!(callback_other.native_session.try_lock().expect("other lock").is_none());
             callback_observed.store(true, Ordering::SeqCst);
         });
         let widget = crate::widget::runtime::register(Box::new(window)).expect("window widget");
@@ -2888,8 +4291,215 @@ mod tests {
         }
         platform.dispatch_native_events();
         assert!(observed.load(Ordering::SeqCst), "close callback did not run");
-        assert!(dispatching_session(&platform).is_none());
+        assert!(!platform.native_session_checked_out.load(Ordering::SeqCst));
         assert!(crate::widget::runtime::unregister(widget));
+    }
+
+    #[test]
+    fn queued_ime_events_preserve_order_across_channel_rebinding() {
+        use crate::platform::ime::ImeBridge;
+        use crate::widget::input_widgets::lineedit::LineEdit;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use wl_client::protocol::wl_registry::{Event as RegistryEvent, WlRegistry};
+        use wl_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
+            Event as ImeEvent, ZwpTextInputV3,
+        };
+
+        let platform = WaylandPlatform::new();
+        let widget = crate::widget::runtime::register(Box::new(LineEdit::new(
+            crate::core::Rect::new(0, 0, 10, 10),
+        )))
+        .expect("text widget");
+        let observed = Rc::new(RefCell::new(Vec::new()));
+        let preedits = observed.clone();
+        assert!(crate::widget::runtime::register_ime_preedit_callback(widget, move |text, _| {
+            preedits.borrow_mut().push(text.to_string());
+        }));
+        platform.ime.focus_in(widget);
+        let (client, _server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let surface =
+            registry.bind::<wl_client::protocol::wl_surface::WlSurface, _, _>(10, 1, &qh, ());
+        let mut state = WaylandSessionState::new(platform.clipboard.clone(), platform.ime.clone());
+        state.native_events = Some(platform.native_events.clone());
+        let global = |state: &mut WaylandSessionState, name, interface: &str| {
+            <WaylandSessionState as Dispatch<WlRegistry, ()>>::event(
+                state,
+                &registry,
+                RegistryEvent::Global { name, interface: interface.to_string(), version: 1 },
+                &(),
+                &conn,
+                &qh,
+            );
+        };
+        let ime_event = |state: &mut WaylandSessionState, input: &ZwpTextInputV3, event| {
+            <WaylandSessionState as Dispatch<ZwpTextInputV3, ()>>::event(
+                state,
+                input,
+                event,
+                &(),
+                &conn,
+                &qh,
+            );
+        };
+
+        global(&mut state, 1, "wl_seat");
+        global(&mut state, 2, "zwp_text_input_manager_v3");
+        let old = state.text_input.clone().expect("old input");
+        ime_event(&mut state, &old, ImeEvent::Enter { surface: surface.clone() });
+        ime_event(
+            &mut state,
+            &old,
+            ImeEvent::PreeditString { text: Some("old".into()), cursor_begin: 3, cursor_end: 3 },
+        );
+        ime_event(&mut state, &old, ImeEvent::Done { serial: 1 });
+        <WaylandSessionState as Dispatch<WlRegistry, ()>>::event(
+            &mut state,
+            &registry,
+            RegistryEvent::GlobalRemove { name: 2 },
+            &(),
+            &conn,
+            &qh,
+        );
+        global(&mut state, 3, "zwp_text_input_manager_v3");
+        let new = state.text_input.clone().expect("new input");
+        ime_event(&mut state, &new, ImeEvent::Enter { surface });
+        ime_event(
+            &mut state,
+            &new,
+            ImeEvent::PreeditString { text: Some("new".into()), cursor_begin: 3, cursor_end: 3 },
+        );
+        ime_event(&mut state, &new, ImeEvent::Done { serial: 1 });
+        assert!(old.is_alive(), "old input must survive until its queued events are delivered");
+        assert!(observed.borrow().is_empty());
+
+        platform.drain_native_events();
+        assert_eq!(&*observed.borrow(), &["old", "", "new"]);
+        assert!(!old.is_alive());
+        assert!(new.is_alive());
+        assert!(platform.ime.available());
+        platform.ime.focus_out(widget);
+        assert!(crate::widget::runtime::unregister(widget));
+    }
+
+    #[test]
+    fn reentrant_native_event_drain_preserves_callback_order() {
+        let platform = Arc::new(WaylandPlatform::new());
+        let hosts: Vec<_> = (0..3)
+            .map(|_| platform.insert_widget(WaylandHandleKind::Window, "window", 0, 0, 10, 10))
+            .collect();
+        let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let callback_platform = Arc::clone(&platform);
+        let first_observed = Arc::clone(&observed);
+        let third_host = hosts[2];
+        let first =
+            crate::widget::Window::new("first".into(), crate::core::Rect::new(0, 0, 10, 10));
+        first.closed.connect(move || {
+            first_observed.lock().expect("observed").push(1);
+            callback_platform
+                .native_events
+                .lock()
+                .expect("events")
+                .push_back(NativeEvent::Close(third_host));
+            callback_platform.drain_native_events();
+            first_observed.lock().expect("observed").push(2);
+        });
+        let second =
+            crate::widget::Window::new("second".into(), crate::core::Rect::new(0, 0, 10, 10));
+        let second_observed = Arc::clone(&observed);
+        second.closed.connect(move || second_observed.lock().expect("observed").push(3));
+        let third =
+            crate::widget::Window::new("third".into(), crate::core::Rect::new(0, 0, 10, 10));
+        let third_observed = Arc::clone(&observed);
+        third.closed.connect(move || third_observed.lock().expect("observed").push(4));
+        let widgets: Vec<_> = [first, second, third]
+            .into_iter()
+            .zip(hosts.iter())
+            .map(|(window, host)| {
+                let widget = crate::widget::runtime::register(Box::new(window)).expect("window");
+                assert!(crate::widget::runtime::set_host_window(widget, *host));
+                widget
+            })
+            .collect();
+        {
+            let mut events = platform.native_events.lock().expect("events");
+            events.push_back(NativeEvent::Close(hosts[0]));
+            events.push_back(NativeEvent::Close(hosts[1]));
+        }
+        platform.drain_native_events();
+        assert_eq!(&*observed.lock().expect("observed"), &[1, 2, 3, 4]);
+        for widget in widgets {
+            assert!(crate::widget::runtime::unregister(widget));
+        }
+    }
+
+    #[test]
+    fn pending_native_events_survive_a_callback_panic() {
+        let platform = WaylandPlatform::new();
+        let first_host = platform.insert_widget(WaylandHandleKind::Window, "first", 0, 0, 10, 10);
+        let second_host = platform.insert_widget(WaylandHandleKind::Window, "second", 0, 0, 10, 10);
+        let first =
+            crate::widget::Window::new("first".into(), crate::core::Rect::new(0, 0, 10, 10));
+        first.closed.connect(|| panic!("test callback unwind"));
+        let second =
+            crate::widget::Window::new("second".into(), crate::core::Rect::new(0, 0, 10, 10));
+        let delivered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = Arc::clone(&delivered);
+        second.closed.connect(move || observed.store(true, Ordering::SeqCst));
+        let first_id = crate::widget::runtime::register(Box::new(first)).expect("first window");
+        let second_id = crate::widget::runtime::register(Box::new(second)).expect("second window");
+        assert!(crate::widget::runtime::set_host_window(first_id, first_host));
+        assert!(crate::widget::runtime::set_host_window(second_id, second_host));
+        {
+            let mut events = platform.native_events.lock().expect("events");
+            events.push_back(NativeEvent::Close(first_host));
+            events.push_back(NativeEvent::Close(second_host));
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            platform.drain_native_events();
+        }));
+        assert!(result.is_err());
+        assert!(!delivered.load(Ordering::SeqCst));
+        platform.drain_native_events();
+        assert!(delivered.load(Ordering::SeqCst));
+        assert!(!crate::widget::runtime::unregister(first_id));
+        assert!(crate::widget::runtime::unregister(second_id));
+    }
+
+    #[test]
+    fn checked_out_session_returns_and_wakes_waiters_during_panic() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let (platform, _host, _surface, _xdg_surface, _toplevel, _server) = native_window_fixture();
+        let platform = Arc::new(platform);
+        let session = CheckedOutSession::take(&platform).expect("checkout session");
+        let worker_platform = Arc::clone(&platform);
+        let (started_tx, started_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).expect("worker started");
+            let result = worker_platform.create_window("concurrent", 0, 0, 10, 10);
+            result_tx.send(result).expect("worker result");
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).expect("worker started");
+        assert!(matches!(
+            result_rx.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _session = session;
+            panic!("test session unwind");
+        }));
+        assert!(result.is_err());
+        assert_eq!(result_rx.recv_timeout(Duration::from_secs(2)).expect("worker unblocked"), 0);
+        worker.join().expect("worker thread");
+        assert!(!platform.native_session_checked_out.load(Ordering::SeqCst));
+        assert!(platform.native_session.lock().expect("session lock").is_some());
     }
 
     fn assert_panicking_close_callback_restores_native_session(run_loop: bool) {
@@ -2925,9 +4535,9 @@ mod tests {
             !platform.runtime.running.load(Ordering::SeqCst),
             "native loop remains marked running after callback panic"
         );
-        let cleared = DISPATCHING_SESSION.with(|slot| slot.borrow().is_none());
         let restored = platform.native_session.lock().expect("native session lock").is_some();
-        assert!(cleared, "dispatch session pointer survives the callback panic");
+        assert!(!platform.native_session_checked_out.load(Ordering::SeqCst));
+        assert!(!platform.native_events_draining.load(Ordering::SeqCst));
         assert!(restored, "native session is lost when the callback panics");
         assert!(surface.is_alive(), "native surface is lost when the callback panics");
         let mut guard = platform.native_session.lock().expect("native session lock");
@@ -2993,41 +4603,30 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_window_creation_waits_for_the_checked_out_session() {
+    fn close_callback_can_wait_for_concurrent_window_creation() {
         use std::io::Write;
         use std::sync::atomic::AtomicBool;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let (platform, host, _surface, _xdg_surface, toplevel, mut server) =
             native_window_fixture();
         let platform = Arc::new(platform);
-        let worker = Arc::new(std::sync::Mutex::new(None));
-        let returned_early = Arc::new(AtomicBool::new(false));
+        let completed = Arc::new(AtomicBool::new(false));
         let callback_platform = Arc::clone(&platform);
-        let callback_worker = Arc::clone(&worker);
-        let callback_early = Arc::clone(&returned_early);
+        let callback_completed = Arc::clone(&completed);
         let window =
             crate::widget::Window::new("close".to_string(), crate::core::Rect::new(0, 0, 100, 80));
         window.closed.connect(move || {
-            let started = Arc::new(AtomicBool::new(false));
-            let finished = Arc::new(AtomicBool::new(false));
-            let worker_started = Arc::clone(&started);
-            let worker_finished = Arc::clone(&finished);
+            let (sender, receiver) = std::sync::mpsc::channel();
             let worker_platform = Arc::clone(&callback_platform);
             let handle = std::thread::spawn(move || {
-                worker_started.store(true, Ordering::SeqCst);
                 let id = worker_platform.create_window("concurrent", 0, 0, 100, 80);
-                worker_finished.store(true, Ordering::SeqCst);
-                id
+                sender.send(id).expect("send child id");
             });
-            *callback_worker.lock().expect("worker lock") = Some(handle);
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while !started.load(Ordering::SeqCst) && Instant::now() < deadline {
-                std::thread::yield_now();
-            }
-            assert!(started.load(Ordering::SeqCst), "worker did not start");
-            std::thread::sleep(Duration::from_millis(200));
-            callback_early.store(finished.load(Ordering::SeqCst), Ordering::SeqCst);
+            let child = receiver.recv_timeout(Duration::from_secs(2)).expect("worker completed");
+            assert_eq!(child, 0, "private fixture has no compositor");
+            handle.join().expect("worker thread");
+            callback_completed.store(true, Ordering::SeqCst);
         });
         let widget = crate::widget::runtime::register(Box::new(window)).expect("window widget");
         assert!(crate::widget::runtime::set_host_window(widget, host));
@@ -3044,15 +4643,8 @@ mod tests {
                 .expect("read close event");
         }
         platform.dispatch_native_events();
-        let child = worker
-            .lock()
-            .expect("worker lock")
-            .take()
-            .expect("worker")
-            .join()
-            .expect("concurrent creation");
-        assert!(!returned_early.load(Ordering::SeqCst), "creation used a checked-out session slot");
-        assert!(platform.destroy_widget(child));
+        assert!(completed.load(Ordering::SeqCst));
+        assert!(platform.native_session.lock().expect("session lock").is_some());
         assert!(crate::widget::runtime::unregister(widget));
     }
 
@@ -3144,6 +4736,27 @@ mod tests {
     fn live_window_creation_cleans_up_after_buffer_allocation_failure() {
         use std::os::fd::{FromRawFd, OwnedFd};
 
+        const CHILD: &str = "RW_TEST_WAYLAND_SHM_EXHAUSTION";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--exact",
+                    "platform::wayland::platform_impl::tests::live_window_creation_cleans_up_after_buffer_allocation_failure",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .expect("run isolated allocation failure test");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed; 0 failed"),
+                "isolated allocation failure test failed:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
         struct Collision {
             name: std::ffi::CString,
             _fd: OwnedFd,
@@ -3151,24 +4764,34 @@ mod tests {
         impl Drop for Collision {
             fn drop(&mut self) {
                 // SAFETY: name is a valid C string created by this test.
-                unsafe { libc::shm_unlink(self.name.as_ptr()) };
+                if unsafe { libc::shm_unlink(self.name.as_ptr()) } != 0 {
+                    eprintln!(
+                        "failed to remove test shared memory: {}",
+                        std::io::Error::last_os_error()
+                    );
+                }
             }
         }
 
         let platform = WaylandPlatform::new();
         let first = platform.create_window("first", 0, 0, 100, 80);
         assert_eq!(first, 1, "first native window id");
-        let name = std::ffi::CString::new(format!("/rw-wl-{}-2", std::process::id()))
-            .expect("shared-memory name");
-        // SAFETY: name is a valid C string and O_EXCL prevents replacing an existing object.
-        let fd = unsafe {
-            libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
-        };
-        assert!(fd >= 0, "create shared-memory collision: {}", std::io::Error::last_os_error());
-        // SAFETY: fd is a newly opened descriptor whose ownership moves into OwnedFd.
-        let collision = Collision { name, _fd: unsafe { OwnedFd::from_raw_fd(fd) } };
+        let next = super::NEXT_SHM_NAME.load(std::sync::atomic::Ordering::Relaxed);
+        let mut collisions = Vec::with_capacity(super::SHM_NAME_ATTEMPTS);
+        for offset in 0..super::SHM_NAME_ATTEMPTS {
+            let nonce = next.wrapping_add(offset as u64);
+            let name = std::ffi::CString::new(format!("/rw-wl-{}-2-{nonce}", std::process::id()))
+                .expect("shared-memory name");
+            // SAFETY: name is a valid C string and O_EXCL prevents replacing an existing object.
+            let fd = unsafe {
+                libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
+            };
+            assert!(fd >= 0, "create shared-memory collision: {}", std::io::Error::last_os_error());
+            // SAFETY: fd is a newly opened descriptor whose ownership moves into OwnedFd.
+            collisions.push(Collision { name, _fd: unsafe { OwnedFd::from_raw_fd(fd) } });
+        }
         let rejected = platform.create_window("allocation fails", 0, 0, 100, 80);
-        drop(collision);
+        drop(collisions);
         {
             let mut guard = platform.native_session.lock().expect("native session lock");
             let session = guard.as_mut().expect("native session");
@@ -3185,44 +4808,210 @@ mod tests {
     #[test]
     #[ignore = "requires an isolated Wayland compositor with wl_shm"]
     fn live_concurrent_creation_preserves_both_native_windows() {
+        super::assert_live_concurrent_window_creation();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_destroy_during_session_checkout_releases_native_window() {
+        super::assert_live_destroy_during_session_checkout();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_destroy_during_session_lock_releases_native_window() {
+        super::assert_live_destroy_during_session_lock();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_running_loop_services_concurrent_window_creation() {
+        use std::sync::{mpsc, Barrier};
+        use std::time::{Duration, Instant};
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let root = platform.create_window("running root", 0, 0, 100, 80);
+        assert_ne!(root, 0);
+        let host = Arc::clone(&platform);
+        let coordinator = std::thread::spawn(move || {
+            struct QuitOnDrop(Arc<WaylandPlatform>);
+            impl Drop for QuitOnDrop {
+                fn drop(&mut self) {
+                    self.0.quit();
+                }
+            }
+            let _quit = QuitOnDrop(Arc::clone(&host));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let observed_checkout = loop {
+                if host.runtime.running.load(Ordering::SeqCst)
+                    && host.native_session_checked_out.load(Ordering::Acquire)
+                {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert!(observed_checkout, "running loop never checked out its session");
+            let barrier = Arc::new(Barrier::new(5));
+            let (sender, receiver) = mpsc::channel();
+            let mut workers = Vec::new();
+            for _ in 0..4 {
+                let host = Arc::clone(&host);
+                let barrier = Arc::clone(&barrier);
+                let sender = sender.clone();
+                workers.push(std::thread::spawn(move || {
+                    barrier.wait();
+                    sender.send(host.create_window("running child", 0, 0, 100, 80)).unwrap();
+                }));
+            }
+            drop(sender);
+            barrier.wait();
+            let children: Vec<_> = (0..4)
+                .map(|_| receiver.recv_timeout(Duration::from_secs(10)).expect("child window"))
+                .collect();
+            for worker in workers {
+                worker.join().expect("creation worker");
+            }
+            children
+        });
+        platform.run();
+        let children = coordinator.join().expect("coordinator");
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            let state = &guard.as_ref().expect("native session").state;
+            let mut unique = std::collections::HashSet::new();
+            for &window in &children {
+                assert_ne!(window, 0);
+                assert_ne!(window, root);
+                assert!(unique.insert(window));
+                assert!(state.native_toplevels.contains_key(&window));
+            }
+            assert!(state.native_toplevels.contains_key(&root));
+        }
+        for window in children {
+            assert!(platform.destroy_widget(window));
+        }
+        assert!(platform.destroy_widget(root));
+    }
+
+    #[test]
+    #[ignore = "requires an isolated Wayland compositor with wl_shm"]
+    fn live_close_callback_can_create_windows_on_both_threads() {
         use std::sync::mpsc;
         use std::time::Duration;
 
         let platform = Arc::new(WaylandPlatform::new());
-        let first = platform.create_window("first", 0, 0, 100, 80);
-        {
-            let guard = platform.native_session.lock().expect("native session lock");
-            let state = &guard.as_ref().expect("native session").state;
-            assert!(state.native_toplevels.contains_key(&first), "first window must be native");
-        }
-        let session = CheckedOutSession::take(&platform).expect("checkout native session");
-        let worker_platform = Arc::clone(&platform);
-        let (sender, receiver) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let child = worker_platform.create_window("concurrent", 0, 0, 100, 80);
-            sender.send(child).expect("send child id");
+        let host = platform.create_window("first", 0, 0, 100, 80);
+        assert_ne!(host, 0);
+        let created = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let callback_platform = Arc::clone(&platform);
+        let callback_created = Arc::clone(&created);
+        let window =
+            crate::widget::Window::new("close".to_string(), crate::core::Rect::new(0, 0, 100, 80));
+        window.closed.connect(move || {
+            let local = callback_platform.create_window("reentrant", 0, 0, 100, 80);
+            let worker_platform = Arc::clone(&callback_platform);
+            let (sender, receiver) = mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                let child = worker_platform.create_window("worker", 0, 0, 100, 80);
+                sender.send(child).expect("send child id");
+            });
+            let child = receiver.recv_timeout(Duration::from_secs(5)).expect("worker creation");
+            worker.join().expect("worker thread");
+            callback_created.lock().expect("created lock").extend([local, child]);
         });
-        let early = receiver.recv_timeout(Duration::from_secs(2));
-        drop(session);
-        let child = match early {
-            Ok(child) => child,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                receiver.recv_timeout(Duration::from_secs(5)).expect("window creation after return")
-            }
-            Err(error) => panic!("window creation channel failed: {error}"),
-        };
-        worker.join().expect("concurrent creation thread");
+        let widget = crate::widget::runtime::register(Box::new(window)).expect("window widget");
+        assert!(crate::widget::runtime::set_host_window(widget, host));
         {
-            let guard = platform.native_session.lock().expect("native session lock");
-            let state = &guard.as_ref().expect("native session").state;
-            assert!(state.native_toplevels.contains_key(&first), "first native window was lost");
-            assert!(
-                state.native_toplevels.contains_key(&child),
-                "concurrent native window was lost when the session returned"
+            let mut guard = platform.native_session.lock().expect("native session lock");
+            let session = guard.as_mut().expect("native session");
+            let toplevel = session.state.native_toplevels.get(&host).expect("toplevel").0.clone();
+            let qh = session.event_queue.handle();
+            <WaylandSessionState as Dispatch<XdgToplevel, ()>>::event(
+                &mut session.state,
+                &toplevel,
+                Event::Close,
+                &(),
+                &session.conn,
+                &qh,
             );
         }
+        platform.dispatch_native_events();
+        let created = created.lock().expect("created lock").clone();
+        assert_eq!(created.len(), 2, "close callback must run");
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            let state = &guard.as_ref().expect("native session").state;
+            for id in std::iter::once(&host).chain(created.iter()) {
+                assert_ne!(*id, 0);
+                assert!(state.native_toplevels.contains_key(id), "native window lost: {id}");
+            }
+        }
+        for id in created {
+            assert!(platform.destroy_widget(id));
+        }
+        assert!(platform.destroy_widget(host));
+        assert!(crate::widget::runtime::unregister(widget));
+    }
+
+    #[test]
+    #[ignore = "requires isolated Sway, SWAYSOCK, and RW_SWAYMSG"]
+    fn live_close_during_window_creation_can_wait_for_a_worker() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let platform = Arc::new(WaylandPlatform::new());
+        let title = format!("rw-close-during-create-{}", std::process::id());
+        let host = platform.create_window(&title, 0, 0, 100, 80);
+        assert_ne!(host, 0);
+        let child = Arc::new(std::sync::Mutex::new(None));
+        let callback_child = Arc::clone(&child);
+        let callback_platform = Arc::clone(&platform);
+        let window =
+            crate::widget::Window::new("close".to_string(), crate::core::Rect::new(0, 0, 100, 80));
+        window.closed.connect(move || {
+            let worker_platform = Arc::clone(&callback_platform);
+            let (sender, receiver) = mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                let id = worker_platform.create_window("worker", 0, 0, 100, 80);
+                sender.send(id).expect("send child id");
+            });
+            let id = receiver.recv_timeout(Duration::from_secs(5)).expect("worker creation");
+            worker.join().expect("worker thread");
+            *callback_child.lock().expect("child lock") = Some(id);
+        });
+        let widget = crate::widget::runtime::register(Box::new(window)).expect("window widget");
+        assert!(crate::widget::runtime::set_host_window(widget, host));
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            guard.as_ref().expect("native session").conn.roundtrip().expect("map window");
+        }
+        let swaymsg = std::env::var("RW_SWAYMSG").expect("RW_SWAYMSG");
+        let output = std::process::Command::new(swaymsg)
+            .arg(format!("[title=\"{title}\"] kill"))
+            .output()
+            .expect("request compositor close");
+        assert!(output.status.success(), "swaymsg failed: {:?}", output);
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            guard.as_ref().expect("native session").conn.roundtrip().expect("read close request");
+        }
+        let outer = platform.create_window("outer", 0, 0, 100, 80);
+        let child = child.lock().expect("child lock").expect("close callback ran");
+        {
+            let guard = platform.native_session.lock().expect("native session lock");
+            let state = &guard.as_ref().expect("native session").state;
+            for id in [host, outer, child] {
+                assert_ne!(id, 0);
+                assert!(state.native_toplevels.contains_key(&id), "native window lost: {id}");
+            }
+        }
         assert!(platform.destroy_widget(child));
-        assert!(platform.destroy_widget(first));
+        assert!(platform.destroy_widget(outer));
+        assert!(platform.destroy_widget(host));
+        assert!(crate::widget::runtime::unregister(widget));
     }
 
     #[test]

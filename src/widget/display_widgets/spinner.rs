@@ -7,6 +7,8 @@
 //! an ongoing loading or processing operation. It supports configurable
 //! thickness, speed, size ratio, and style integration.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::{Color, Point, Rect, Size};
 use crate::event::{Event, EventHandler};
 use crate::render::RenderContext;

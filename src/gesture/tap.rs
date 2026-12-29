@@ -3,6 +3,8 @@
 
 //! Tap gesture recognizers: tap, double-tap, and two-finger tap.
 
+#[cfg(feature = "mini")]
+use crate::compat::Vec;
 use crate::core::Point;
 use crate::event::{Event, TouchId};
 

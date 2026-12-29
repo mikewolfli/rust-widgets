@@ -12,6 +12,8 @@
 //! each bar is the strip the content leaves — so "the other bar shortens this one" is a consequence
 //! of the two bands' shared corner rather than a term repeated in two places.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{Arc, RefCell, ToString, Vec};
 use crate::core::{Alignment, Color, ObjectId, Point, Rect, Size};
 use crate::event::{Event, EventHandler, WheelScroll};
@@ -1412,8 +1414,8 @@ impl ScrollArea {
 
     /// Hashes every input [`Self::derive_chrome`] reads.
     fn chrome_fingerprint(&self, rect: Rect) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        use core::hash::{Hash, Hasher};
+        let mut hasher = crate::compat::DefaultHasher::new();
         (rect.x, rect.y, rect.width, rect.height).hash(&mut hasher);
         (self.viewport.x, self.viewport.y, self.viewport.width, self.viewport.height)
             .hash(&mut hasher);

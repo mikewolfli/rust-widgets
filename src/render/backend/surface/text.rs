@@ -1,3 +1,5 @@
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::*;
 
 /// Horizontal breathing space [`RenderContext::draw_text_fitted`] keeps at each end.

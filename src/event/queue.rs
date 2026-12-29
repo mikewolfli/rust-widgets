@@ -21,7 +21,8 @@ use core::time::Duration;
 /// accepted items retain FIFO order. Callers can retry after handling `Full`.
 pub const DEFAULT_QUEUE_CAPACITY: usize = 4096;
 
-static OVERFLOW_COUNT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static OVERFLOW_COUNT: crate::compat::atomic::AtomicU64 =
+    crate::compat::atomic::AtomicU64::new(0);
 
 /// Process-wide cumulative count of capacity rejections in event and blocking queues.
 pub fn overflow_count() -> u64 {

@@ -7,6 +7,8 @@
 //! (principle #9); the seam is "the kernel" versus "the command dispatch". The
 //! two entry points the dispatcher calls are [`blur_rect_on_surface`] (after a
 //! shadow has been filled) and [`box_blur_region`] (over a caller-owned buffer).
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::Rect;
 use crate::render::backend::surface::SoftwareSurface;
 

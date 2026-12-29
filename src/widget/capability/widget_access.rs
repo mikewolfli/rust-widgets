@@ -44,6 +44,8 @@
 //! property registry — so nothing calls them there, legitimately.
 #![cfg_attr(alloc_frugal, allow(dead_code))]
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 #[cfg(widgets_unstripped)]
 use super::access::{read_widget_property_by_id, write_widget_property_by_id};
 use super::types::CapabilityValue;

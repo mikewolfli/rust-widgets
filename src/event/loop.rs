@@ -19,7 +19,7 @@ use crate::gesture::GestureEngine;
 use alloc::sync::Arc;
 #[cfg(all(not(alloc_frugal), declarative_view))]
 use core::sync::atomic::AtomicBool;
-use core::sync::atomic::AtomicU64;
+use crate::compat::atomic::AtomicU64;
 use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::Ordering;
 use core::time::Duration;

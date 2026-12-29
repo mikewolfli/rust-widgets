@@ -13,6 +13,8 @@
 //! exactly the behaviour BLUE15 removed: the library paints every `WidgetKind`, and
 //! those methods now fall through to the `Platform` defaults that return `0`.
 
+#[cfg(alloc_frugal)]
+use crate::compat::{String, ToString, Vec};
 use crate::platform::wayland::WaylandPlatform;
 use crate::platform::Platform;
 
@@ -125,21 +127,16 @@ fn dpi_scale_rejects_non_finite_environment_values() {
 /// `Some` after `create_window` proves the protocol path actually ran rather
 /// than silently falling back.
 ///
-/// The test is opt-in — it skips (with a notice) when no compositor is present,
-/// so a headless CI runner without weston does not fail. To run it against a
-/// real compositor use `tools/run_wayland_compositor_tests.sh`, which fetches
-/// and/or installs weston and drives both this test and its negative control.
+/// Run explicitly against an isolated compositor, for example with
+/// `tools/run_wayland_compositor_tests.sh`.
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 #[test]
+#[ignore = "requires an isolated Wayland compositor with output and shared memory"]
 fn native_session_binds_live_compositor() {
     use crate::core::PlatformFamily;
     use crate::platform::Platform as _;
 
-    // No compositor advertised → nothing to verify here; skip rather than fail.
-    if !compositor_advertised() {
-        eprintln!("skipping: WAYLAND_DISPLAY is not set (no compositor to bind)");
-        return;
-    }
+    assert!(compositor_advertised(), "an isolated WAYLAND_DISPLAY is required");
 
     let backend = WaylandPlatform::new();
     backend.init();
@@ -168,21 +165,27 @@ fn native_session_binds_live_compositor() {
     let has_ime_manager = session.state.text_input_manager.is_some();
     let has_clipboard_manager = session.state.data_device_manager.is_some();
     let caps = backend.capabilities();
+    #[cfg(not(alloc_frugal))]
     assert_eq!(caps.ime, has_seat && has_ime_manager);
+    #[cfg(alloc_frugal)]
+    assert!(!caps.ime, "mini has no host IME handler registered");
     assert_eq!(caps.clipboard, has_seat && has_clipboard_manager);
+    let displays = backend.displays();
+    assert_eq!(displays.len(), 1, "live compositor must report its tracked output");
+    let display = &displays[0];
+    assert!(display.bounds.width > 0 && display.bounds.height > 0);
+    assert_eq!(backend.display_of_window(window), Some(display.id));
+    assert!(backend.display_info(display.id).is_some());
+    assert_ne!(backend.display_generation(), 0);
 
     eprintln!(
         "bound live compositor: wl_compositor=yes xdg_wm_base=yes dpi_scale={} \
          seat={has_seat} ime_manager={has_ime_manager} clipboard_manager={has_clipboard_manager}",
-        session.state.dpi_scale,
+        session.state.output.lock().expect("output lock").dpi_scale,
     );
 }
 
-/// Whether the environment advertises a usable compositor.
-///
-/// An *empty* `WAYLAND_DISPLAY` does not name a socket, so it is treated the
-/// same as an unset one — this lets the negative control run under
-/// `WAYLAND_DISPLAY=` instead of being silently skipped.
+/// Whether the environment names a compositor socket.
 #[cfg(all(feature = "wayland-native", unix_desktop))]
 fn compositor_advertised() -> bool {
     matches!(std::env::var("WAYLAND_DISPLAY"), Ok(v) if !v.is_empty())
@@ -195,8 +198,25 @@ fn compositor_advertised() -> bool {
 fn native_session_stays_empty_without_compositor() {
     use crate::platform::Platform as _;
 
-    if compositor_advertised() {
-        eprintln!("skipping: a compositor is advertised, cannot test the fallback");
+    const CHILD: &str = "RW_TEST_WAYLAND_NO_COMPOSITOR_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "platform::wayland::tests::native_session_stays_empty_without_compositor",
+            ])
+            .env(CHILD, "1")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .expect("run isolated no-compositor test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed; 0 failed"),
+            "isolated no-compositor test failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
 
@@ -370,13 +390,17 @@ fn dead_protocol_connection_revokes_clipboard_and_ime_capabilities() {
 
     for detect_by_read in [false, true] {
         let backend = WaylandPlatform::new();
+        #[cfg(alloc_frugal)]
+        backend.set_ime_event_handler(Some(std::sync::Arc::new(|_, _| true)));
         let (conn, server, queue) = attach(&backend);
         backend.ime_bridge().unwrap().focus_in(42);
         backend.ime.set_active(true);
+        assert!(backend.ime.available());
         assert!(backend.capabilities().ime);
         assert!(backend.capabilities().clipboard);
         assert!(backend.ime_bridge().unwrap().is_active());
 
+        server.shutdown(std::net::Shutdown::Both).expect("shut down private protocol socket");
         if detect_by_read {
             let guard = queue.prepare_read().expect("prepare socket read");
             drop(server);
@@ -397,6 +421,7 @@ fn dead_protocol_connection_revokes_clipboard_and_ime_capabilities() {
         assert_eq!(backend.get_clipboard_text(), "local after disconnect");
 
         let (_new_conn, _new_server, _new_queue) = attach(&backend);
+        assert!(backend.ime.available());
         assert!(backend.capabilities().ime);
         assert!(backend.capabilities().clipboard);
         assert!(!backend.ime_bridge().unwrap().is_active());
@@ -416,6 +441,13 @@ fn removed_protocol_globals_revoke_capabilities_and_can_be_rebound() {
     let qh = queue.handle();
     let registry = conn.display().get_registry(&qh, ());
     let backend = WaylandPlatform::new();
+    #[cfg(alloc_frugal)]
+    backend.set_ime_event_handler(Some(std::sync::Arc::new(|_, _| true)));
+    let ime_ready = || {
+        let available = backend.ime.available();
+        assert_eq!(backend.capabilities().ime, available);
+        available
+    };
     let state = RefCell::new(super::platform_impl::WaylandSessionState::new(
         backend.clipboard.clone(),
         backend.ime.clone(),
@@ -439,14 +471,14 @@ fn removed_protocol_globals_revoke_capabilities_and_can_be_rebound() {
     send(global(1, "wl_seat"));
     send(global(2, "zwp_text_input_manager_v3"));
     send(global(3, "wl_data_device_manager"));
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     backend.ime_bridge().unwrap().focus_in(42);
     send(Event::GlobalRemove { name: 99 });
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     let old_text_input = state.borrow().text_input.clone().expect("text input");
     send(global(7, "zwp_text_input_manager_v3"));
     send(Event::GlobalRemove { name: 2 });
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     let surface =
         registry.bind::<wayland_client::protocol::wl_surface::WlSurface, _, _>(100, 1, &qh, ());
     <super::platform_impl::WaylandSessionState as Dispatch<
@@ -462,17 +494,17 @@ fn removed_protocol_globals_revoke_capabilities_and_can_be_rebound() {
     );
     assert!(!backend.ime_bridge().unwrap().is_active(), "old input must not activate new channel");
     send(Event::GlobalRemove { name: 7 });
-    assert!(!backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(!ime_ready() && backend.capabilities().clipboard);
     send(global(4, "zwp_text_input_manager_v3"));
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     let old_device = state.borrow().data_device.clone().expect("data device");
     send(global(8, "wl_data_device_manager"));
     send(Event::GlobalRemove { name: 3 });
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     send(Event::GlobalRemove { name: 8 });
-    assert!(backend.capabilities().ime && !backend.capabilities().clipboard);
+    assert!(ime_ready() && !backend.capabilities().clipboard);
     send(global(5, "wl_data_device_manager"));
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     assert!(backend.set_clipboard_text("new selection"));
     <super::platform_impl::WaylandSessionState as Dispatch<
         wayland_client::protocol::wl_data_device::WlDataDevice,
@@ -489,11 +521,11 @@ fn removed_protocol_globals_revoke_capabilities_and_can_be_rebound() {
     let old_seat = state.borrow().seat.clone().expect("seat");
     send(global(9, "wl_seat"));
     send(Event::GlobalRemove { name: 1 });
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     send(Event::GlobalRemove { name: 9 });
-    assert!(!backend.capabilities().ime && !backend.capabilities().clipboard);
+    assert!(!ime_ready() && !backend.capabilities().clipboard);
     send(global(6, "wl_seat"));
-    assert!(backend.capabilities().ime && backend.capabilities().clipboard);
+    assert!(ime_ready() && backend.capabilities().clipboard);
     <super::platform_impl::WaylandSessionState as Dispatch<
         wayland_client::protocol::wl_seat::WlSeat,
         (),
@@ -531,7 +563,21 @@ fn quitting_wayland_run_stops_its_event_loop_thread() {
         return;
     }
 
-    let thread_count = || std::fs::read_dir("/proc/self/task").expect("task list").count();
+    fn thread_count() -> usize {
+        std::fs::read_dir("/proc/self/task").expect("task list").count()
+    }
+
+    fn wait_for_threads(expected: usize, timeout: std::time::Duration) -> usize {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let count = thread_count();
+            if count <= expected || std::time::Instant::now() >= deadline {
+                return count;
+            }
+            std::thread::yield_now();
+        }
+    }
+
     let before = thread_count();
     for _ in 0..3 {
         let backend = std::sync::Arc::new(WaylandPlatform::new());
@@ -545,7 +591,17 @@ fn quitting_wayland_run_stops_its_event_loop_thread() {
         assert!(backend.quit());
         thread.join().expect("Wayland run thread");
     }
-    assert_eq!(thread_count(), before, "Wayland run leaked an event loop thread");
+    // A joined thread can briefly remain visible in /proc while the kernel removes its task.
+    let after = wait_for_threads(before, std::time::Duration::from_secs(2));
+    assert_eq!(after, before, "Wayland run leaked an event loop thread");
+
+    let (release, wait) = std::sync::mpsc::channel();
+    let extra = std::thread::spawn(move || wait.recv().expect("release test thread"));
+    let after = wait_for_threads(before, std::time::Duration::from_millis(20));
+    release.send(()).expect("release test thread");
+    extra.join().expect("test thread");
+    assert!(after > before, "a live extra thread must not pass the cleanup check");
+    assert_eq!(wait_for_threads(before, std::time::Duration::from_secs(2)), before);
 }
 
 #[test]
@@ -974,6 +1030,7 @@ fn drag_and_drop() {
     backend.init();
 
     let window = backend.create_window("DragTest", 0, 0, 400, 300);
+    assert_ne!(window, 0, "drag source window creation failed");
 
     // Begin drag from the window; the library paints the drag source's feedback.
     assert!(backend.begin_drag(window, "text/plain", b"drag payload"), "Should begin drag");
@@ -993,6 +1050,8 @@ fn ime_and_accessibility_stores_are_not_capabilities() {
     backend.init();
 
     let window = backend.create_window("IMETest", 0, 0, 400, 300);
+    assert_ne!(window, 0);
+    let capabilities_before = backend.capabilities();
 
     // The IME flag is a per-widget flag the input path consults, so it round-trips
     // on the window even though the host creates no text field for it.
@@ -1025,9 +1084,10 @@ fn ime_and_accessibility_stores_are_not_capabilities() {
     // The two assertions below pin that distinction, because it is the whole reason this test
     // exists in this shape rather than as a capability check.
     let caps = backend.capabilities();
-    assert!(
-        backend.is_widget_ime_enabled(window) == false && !caps.ime,
-        "nothing here may be read as the IME capability — see the note above"
+    assert!(!backend.is_widget_ime_enabled(window));
+    assert_eq!(caps.ime, capabilities_before.ime, "widget state must not change IME capability");
+    assert_eq!(
+        caps.accessibility, capabilities_before.accessibility,
+        "widget metadata must not change accessibility capability"
     );
-    assert!(!caps.accessibility, "nor may the name round-trip be read as an accessibility bridge");
 }

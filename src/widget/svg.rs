@@ -12,6 +12,8 @@
 //! Most users should use [`render_widget_to_svg()`] as it is zero-maintenance
 //! and guaranteed accurate.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{String, Vec};
 use crate::core::{Rect, Size};
 use crate::render::{PaintBackend, RenderContext, SvgPaintBackend};

@@ -13,7 +13,7 @@ use crate::compat::OnceLock;
 use crate::compat::{lock, Box, MiniToString, String, Vec};
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicU64, Ordering};
+use crate::compat::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
 
 /// The target frame rate a freshly-created embedded engine starts at.

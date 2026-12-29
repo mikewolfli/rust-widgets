@@ -3,6 +3,8 @@
 
 //! The text, selection, caret and undo model of `LineEdit`, plus its editing operations.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{Box, Rc, RefCell, String, ToString, Vec};
 use crate::core::{Font, Point, Rect};
 use crate::platform::EchoMode;
@@ -1939,7 +1941,7 @@ impl LineEdit {
             let mut cache = self.mask_cache.borrow_mut();
             if cache.0 != count {
                 cache.1.clear();
-                cache.1.extend(std::iter::repeat_n('*', count));
+                cache.1.extend(core::iter::repeat_n('*', count));
                 cache.0 = count;
             }
         }

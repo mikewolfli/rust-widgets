@@ -3,6 +3,8 @@
 
 //! Pixel-level operations: blend_painted_glyph, glyph_rects, fill_pixels,
 //! blend_pixel, set_pixel, pixel_bytes_len, and anti-aliased coverage/geometry helpers.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::{Color, Point, Rect, Size};
 use crate::render::core::command::BlendMode;
 

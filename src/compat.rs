@@ -6,27 +6,23 @@
 //! All crate files should import common types from here instead of `std`
 //! when those types are not available in `core`/`alloc`. This keeps the
 //! codebase ready for `#![cfg_attr(feature = "mini", no_std)]` without
-//! `#[cfg]` in 200+ files. Note: that attribute is not yet enabled — the
-//! `mini` profile currently compiles on std.
+//! `#[cfg]` in 200+ files. The attribute is enabled for mini, but hosted
+//! builds still explicitly link `std` and bare-metal builds do not yet compile.
 //!
 //! # The rule
 //!
 //! Inside this crate, a name that exists in `core` or `alloc` must be imported
 //! as `crate::compat::Name`, never as `std::Name`. The re-exports below resolve
-//! to the same types today (this build links std regardless), so the rule buys
-//! nothing at present except that it is already true at every one of the ~120
-//! call sites when `no_std` is switched on. A direct `use std::...` is the one
-//! thing that would have to be undone everywhere, which is why the ban is on the
-//! import rather than on the capability.
+//! to the same types in hosted builds. Some code still directly depends on
+//! `std`; this module does not by itself make that code usable on bare metal.
 //!
 //! # What this module is *not*
 //!
 //! Switching `mini` to `no_std` is **not** simply a matter of enabling the
-//! attribute: the `#[cfg(alloc_frugal)]` arms below are written for a single
-//! threaded, allocation-frugal target, but several are still backed by `std`
-//! types (`RwLock`, `Mutex`, `Instant`, `RwLock`-guarded `Condvar` paths, and the
-//! `std::sync::mpsc` re-export). Do not read the presence of a `no_std`-shaped
-//! alias here as evidence that its `alloc_frugal` arm is `no_std`-clean.
+//! attribute. Its hosted clock still uses `std`; its channel is single-threaded
+//! and its condition variable cannot wait. Spin-based locks and atomic fallback
+//! also do not establish interrupt-safe RTOS synchronization. The aliases alone
+//! do not establish bare-metal support.
 //!
 //! # Reachability
 //!
@@ -37,8 +33,17 @@ pub use core::any::Any;
 pub use core::cell::{Cell, RefCell};
 pub use core::fmt;
 pub use core::hash::{Hash, Hasher};
-pub use core::sync::atomic;
+/// Atomics preserve their native width on constrained targets.
+pub mod atomic {
+    pub use core::sync::atomic::*;
+    #[cfg(all(alloc_frugal, not(target_has_atomic = "64")))]
+    pub use portable_atomic::AtomicU64;
+}
 pub use core::time::Duration;
+#[cfg(all(alloc_frugal, bare_metal))]
+pub use siphasher::sip::SipHasher13 as DefaultHasher;
+#[cfg(not(all(alloc_frugal, bare_metal)))]
+pub use std::collections::hash_map::DefaultHasher;
 
 // ── RwLock (thread-safe in both profiles) ──
 /// Reader/writer lock used across the crate.
@@ -494,10 +499,9 @@ pub use std::sync::OnceLock;
 // * a plain host build re-exports `std::time::Instant`;
 // * `alloc_frugal` cannot reach `std` from a call site (`spin`, the profile's lock
 //   crate, carries no clock, and `core::time` only provides `Duration`), so it goes
-//   through the wrapper below, whose readings are `std`'s. The `std` the crate does
-//   link under `mini` (see the `#[macro_use] extern crate std` in `lib.rs`) *does*
-//   have a real monotonic clock; reaching it from here keeps that dependency
-//   confined to the one module whose job is to reconcile the profiles;
+//   through the wrapper below, whose hosted readings are `std`'s. Hosted `mini`
+//   links `std` and uses its monotonic clock. A bare-metal clock provider is not
+//   implemented yet, so that target does not currently compile;
 // * a browser `wasm32` build has no `std` clock at all — `Instant::now()` aborts
 //   with "time not implemented on this platform" — so the same wrapper stores a
 //   `Duration` read from the browser's `performance.now()`. One wrapper, one set of
@@ -728,7 +732,7 @@ impl core::ops::AddAssign<Duration> for Instant {
 /// # Not a real channel
 ///
 /// `std::sync::mpsc` blocks in `Receiver::recv`; this one **cannot**, because
-/// there is no second thread to wake it. `recv` is defined as a non-blocking poll
+/// this channel cannot be sent to a second thread to wake it. `recv` is a non-blocking poll
 /// that reports `Err(())` — the same shape an empty `try_recv` has — so waiters
 /// written for the std API must poll instead. `mini`'s event loop does exactly
 /// that: it drains with `dequeue()` rather than `dequeue_blocking()`. A caller
@@ -743,12 +747,12 @@ impl core::ops::AddAssign<Duration> for Instant {
 #[cfg(alloc_frugal)]
 pub mod mpsc {
     use alloc::collections::VecDeque;
-    use alloc::sync::Arc;
+    use alloc::sync::{Arc, Weak};
     use core::cell::RefCell;
 
     /// Sending half of the channel; cloning shares the same queue.
     pub struct Sender<T> {
-        inner: Arc<RefCell<VecDeque<T>>>,
+        inner: Weak<RefCell<VecDeque<T>>>,
     }
 
     impl<T> Clone for Sender<T> {
@@ -762,16 +766,12 @@ pub mod mpsc {
     impl<T> Sender<T> {
         /// Appends `value` to the queue.
         ///
-        /// Always succeeds, even with no receiver left — the queue is unbounded and
-        /// does not track whether the receiving half is still alive, so a `Sender`
-        /// held after the `Receiver` is dropped just grows a queue nobody reads.
-        ///
-        /// The `Result<(), ()>` return mirrors `std::sync::mpsc`; this arm never
-        /// takes the `Err`.
+        /// Returns `Err(())` when the receiver has been dropped.
         // `Result<(), ()>` mirrors the `std::sync::mpsc` API shape.
         #[allow(clippy::result_unit_err)]
         pub fn send(&self, value: T) -> Result<(), ()> {
-            self.inner.borrow_mut().push_back(value);
+            let inner = self.inner.upgrade().ok_or(())?;
+            inner.borrow_mut().push_back(value);
             Ok(())
         }
     }
@@ -793,8 +793,8 @@ pub mod mpsc {
         /// Removes and returns the oldest queued value, or `Err(())` when empty.
         ///
         /// **Does not block**, unlike `std::sync::mpsc::Receiver::recv` whose name it
-        /// takes. There is no thread to wait for under `mini`, so an empty queue is
-        /// reported immediately; a caller that must wait has to poll.
+        /// takes. This channel cannot receive from another thread, so an empty
+        /// queue is reported immediately; a caller that must wait has to poll.
         ///
         /// This is kept only so that the profile-independent call sites compile
         /// unchanged; it is an alias for [`Self::try_recv`]. Callers that could block
@@ -802,8 +802,6 @@ pub mod mpsc {
         /// see [`crate::event::queue`].
         #[allow(clippy::result_unit_err)]
         pub fn recv(&self) -> Result<T, ()> {
-            // No threads under mini, so there is nothing to wait on —
-            // return the first available value or an error.
             self.inner.borrow_mut().pop_front().ok_or(())
         }
     }
@@ -812,10 +810,11 @@ pub mod mpsc {
     ///
     /// The queue starts empty and grows without bound; its capacity is bounded
     /// only by the values the caller posts. The pair is `!Send`, so it cannot be
-    /// moved to another thread — see the module-level note.
+    /// moved to another thread — see the module-level note. Dropping the receiver
+    /// releases the queue even while senders remain.
     pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
         let inner = Arc::new(RefCell::new(VecDeque::new()));
-        (Sender { inner: inner.clone() }, Receiver { inner })
+        (Sender { inner: Arc::downgrade(&inner) }, Receiver { inner })
     }
 }
 
@@ -862,6 +861,50 @@ crate::impl_default_via_new!(Condvar);
 /// what makes the blocking paths of `crate::event::queue` possible on this
 /// profile.
 pub use std::sync::Condvar;
+
+#[cfg(all(test, alloc_frugal))]
+mod mini_hash_tests {
+    use core::hash::{Hash, Hasher};
+
+    #[test]
+    fn no_std_hasher_matches_host_for_cache_inputs() {
+        for len in 0..128 {
+            let bytes: alloc::vec::Vec<u8> = (0..len).map(|value| value as u8).collect();
+            let mut host = std::collections::hash_map::DefaultHasher::new();
+            let mut bare = siphasher::sip::SipHasher13::new();
+            len.hash(&mut host);
+            len.hash(&mut bare);
+            bytes.hash(&mut host);
+            bytes.hash(&mut bare);
+            (u32::MAX, -123_i32, true).hash(&mut host);
+            (u32::MAX, -123_i32, true).hash(&mut bare);
+            assert_eq!(host.finish(), bare.finish(), "input length {len}");
+        }
+    }
+}
+
+#[cfg(all(test, alloc_frugal))]
+mod mini_channel_tests {
+    use super::{mpsc, Cell, Rc};
+
+    #[test]
+    fn dropping_receiver_releases_queued_values_and_rejects_sends() {
+        struct CountDrop(Rc<Cell<usize>>);
+        impl Drop for CountDrop {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        let count = Rc::new(Cell::new(0));
+        let (sender, receiver) = mpsc::channel();
+        assert!(sender.send(CountDrop(Rc::clone(&count))).is_ok());
+        drop(receiver);
+        assert_eq!(count.get(), 1);
+        assert!(sender.send(CountDrop(Rc::clone(&count))).is_err());
+        assert_eq!(count.get(), 2);
+    }
+}
 
 #[cfg(all(test, alloc_frugal))]
 mod mini_once_lock_tests {

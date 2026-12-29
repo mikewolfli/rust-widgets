@@ -280,7 +280,7 @@ struct TimerShared {
     /// scans for stays in this file's production region; the single relaxed atomic
     /// increment per worker iteration is negligible next to the work the worker does.
     #[allow(dead_code)]
-    wake_count: core::sync::atomic::AtomicU64,
+    wake_count: crate::compat::atomic::AtomicU64,
 }
 
 #[cfg(not(alloc_frugal))]
@@ -428,7 +428,7 @@ impl TimerManager {
                 ..Default::default()
             }),
             signal: Condvar::new(),
-            wake_count: core::sync::atomic::AtomicU64::new(0),
+            wake_count: crate::compat::atomic::AtomicU64::new(0),
         });
         #[cfg(full_widgets)]
         register_timer_purge_arm(&TimerArm { state: Arc::clone(&shared) });

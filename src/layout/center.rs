@@ -6,6 +6,8 @@
 //! The child is positioned at the visual center of the parent rect. Optional
 //! width_factor and height_factor (0.0–1.0) control how much of the available
 //! space the child consumes before centering.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, Vec};
 use crate::core::{ObjectId, Rect};

@@ -135,6 +135,10 @@ fn declare_cfg_aliases() {
     // it reports `target_os = "linux"` but has no X11/Wayland server; wasm is excluded because
     // `target_family = "unix"` is true for WASI but there is no desktop session.
     println!("cargo:rustc-check-cfg=cfg(unix_desktop)");
+    println!("cargo:rustc-check-cfg=cfg(bare_metal)");
+    if target_os == "none" {
+        println!("cargo:rustc-cfg=bare_metal");
+    }
     let unix_desktop = target_family == "unix"
         && !target_arch.starts_with("wasm")
         && target_env != "ohos"

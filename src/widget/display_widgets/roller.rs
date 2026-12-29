@@ -6,6 +6,8 @@
 //! Displays a scroll-wheel list of options where one item is highlighted in the
 //! center. Supports mouse wheel scrolling and click-to-select interaction.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{Rc, RefCell, String, Vec};
 use crate::core::{Color, Font, HorizontalAlignment, Rect, Size};
 use crate::event::{key_codes, Event, EventHandler, WheelScroll};

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Slider widget.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::fmt::Write as _;
 
 use crate::compat::{Arc, String, ToString, Vec};

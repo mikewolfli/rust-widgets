@@ -547,17 +547,8 @@ pub enum MobileLifecycleState {
 /// rules out. `capabilities()` is already the one channel for exactly this kind of fact, so the
 /// two flags belong beside the five that were already here.
 ///
-/// # Why there is no `file_dialog` flag beside them
-///
-/// A file chooser *is* a control, and this crate paints every control itself: the library ships
-/// [`FileDialog`](crate::widget::dialog::file_dialog::FileDialog), and the host drives it (it owns
-/// the list and writes the chosen row back through the writable `selected_file`). "Is the chooser
-/// the host's or ours" is therefore a **mechanism** question, and principle #4 says a caller
-/// expresses only *what it wants* — "a file chooser" — never which mechanism produces it. A flag
-/// spelling out "the backend can present the host's own file chooser" put that mechanism choice on
-/// the public API (principle #52), and it would have been `false` on every backend, so it carried
-/// no fact a caller could act on either. `native_menu` is not a counter-example: a menu bar is a
-/// host integration this crate has no self-drawn equivalent of, whereas the file chooser does.
+/// [`file_dialog`](Self::file_dialog) distinguishes a host path picker from the library-painted
+/// dialog, whose directory contents are supplied by the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatformCapabilities {
     /// High-DPI scale-aware geometry and text support.

@@ -11,6 +11,8 @@
 //! told; [`FlowLayout`] calls them with the sizes its children report.
 //! The two layouts keep their own size sources and configuration surfaces, but not two
 //! algorithms — see LAY-N08.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::types::ChildPlacements;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, RefCell, Vec};

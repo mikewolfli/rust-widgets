@@ -163,7 +163,17 @@ pub fn sync_ime_candidate(_widget_id: ObjectId) -> bool {
 /// A modal dialog blocks input outside its subtree. Focus loss still reaches the previous
 /// owner so opening a modal cannot leave that owner logically focused.
 pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
-    if !matches!(event, Event::FocusLost) && modal_blocks(id) {
+    dispatch_event_inner(id, event, false)
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) fn dispatch_ime_clear(id: ObjectId, event: &Event) -> bool {
+    debug_assert!(matches!(event, Event::ImePreedit { text, .. } if text.is_empty()));
+    dispatch_event_inner(id, event, true)
+}
+
+fn dispatch_event_inner(id: ObjectId, event: &Event, ime_clear: bool) -> bool {
+    if !ime_clear && !matches!(event, Event::FocusLost) && modal_blocks(id) {
         return false;
     }
     // The event accept/ignore split, declaratively: a control that is structurally
@@ -230,6 +240,8 @@ pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
     note_animating(id, animating && !destroyed);
     if destroyed {
         discard_pending_focus_change(id);
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
+        discard_pending_ime_clear(id);
         crate::widget::a11y_submit::discard_pending_changes(id);
         // A handler unregistered this control. The cleanup inside `unregister` ran while the
         // mount was still out of `MOUNTED` (this dispatch detached it), so the own-id reverse
@@ -254,6 +266,8 @@ pub fn dispatch_event(id: ObjectId, event: &Event) -> bool {
         map.entry(id).or_insert(mounted);
     });
     let focus_delivered = flush_pending_focus_change(id);
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    flush_pending_ime_clear(id);
     crate::widget::a11y_submit::flush_pending_changes(id);
     if matches!(event, Event::FocusGained { .. }) && !focus_delivered {
         crate::widget::a11y_submit::submit_focus_changed(id);
@@ -421,6 +435,8 @@ impl Drop for DispatchGuard {
         // consumed by the next dispatch cleanup or the destroy itself.
         if !self.finished {
             discard_pending_focus_change(self.id);
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            discard_pending_ime_clear(self.id);
             crate::widget::a11y_submit::discard_pending_changes(self.id);
             let _ = LENT_OUT.try_with(|map| {
                 map.borrow_mut().remove(&self.id);

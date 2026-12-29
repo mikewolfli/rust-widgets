@@ -55,6 +55,49 @@ pub(crate) enum WaylandHandleKind {
     MenuItem,
 }
 
+/// Window events delivered to a directly owned Wayland backend in the mini profile.
+#[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaylandWindowEvent {
+    /// The compositor changed keyboard focus for this window.
+    Focus {
+        /// Backend window identifier.
+        window: u64,
+        /// Whether the window has keyboard focus.
+        focused: bool,
+    },
+    /// The compositor requested a new client size.
+    Resize {
+        /// Backend window identifier.
+        window: u64,
+        /// Client width in logical pixels.
+        width: u32,
+        /// Client height in logical pixels.
+        height: u32,
+    },
+    /// The compositor requested that the host close this window.
+    CloseRequested {
+        /// Backend window identifier.
+        window: u64,
+    },
+}
+
+/// Receives `ImePreedit` or `ImeCommit` for a host-owned widget and reports delivery.
+#[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+pub type WaylandImeHandler =
+    std::sync::Arc<dyn Fn(u64, &crate::event::Event) -> bool + Send + Sync>;
+
+#[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+impl WaylandWindowEvent {
+    pub(crate) fn window(self) -> u64 {
+        match self {
+            Self::Focus { window, .. }
+            | Self::Resize { window, .. }
+            | Self::CloseRequested { window } => window,
+        }
+    }
+}
+
 /// Runtime state for the in-process menu data model.
 #[derive(Default)]
 pub(crate) struct WaylandMenuState {
@@ -66,6 +109,8 @@ pub(crate) struct WaylandMenuState {
     pub(crate) pending_menu_events: VecDeque<u64>,
     /// FIFO queue for typed widget trigger events.
     pub(crate) pending_widget_events: VecDeque<WidgetTriggerEvent>,
+    #[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+    pub(crate) pending_window_events: VecDeque<WaylandWindowEvent>,
 }
 
 impl WaylandMenuState {
@@ -78,6 +123,8 @@ impl WaylandMenuState {
             widget_id,
         );
         self.pending_widget_events.retain(|event| event.widget_id != widget_id);
+        #[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+        self.pending_window_events.retain(|event| event.window() != widget_id);
     }
 }
 
@@ -120,10 +167,63 @@ pub struct WaylandPlatform {
     pub(crate) native_session:
         Mutex<Option<crate::platform::wayland::platform_impl::WaylandSession>>,
     #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_output: Mutex<
+        Option<(
+            wayland_client::Connection,
+            std::sync::Arc<Mutex<crate::platform::wayland::platform_impl::WaylandOutputState>>,
+        )>,
+    >,
+    /// Distinguishes an absent connection from a session temporarily owned by the event loop.
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_session_checked_out: AtomicBool,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_session_waiters: std::sync::atomic::AtomicUsize,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_session_ready: std::sync::Condvar,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_events: std::sync::Arc<
+        Mutex<std::collections::VecDeque<crate::platform::wayland::platform_impl::NativeEvent>>,
+    >,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    pub(crate) native_events_draining: AtomicBool,
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
     pub(crate) native_windows: Mutex<NativeWindowLifecycle>,
 }
 
 impl WaylandPlatform {
+    /// Installs or removes IME delivery for host-owned mini widgets.
+    ///
+    /// The handler runs on a thread delivering events and must route them to the given widget.
+    /// Calls are serialized; events generated during a callback are delivered after it returns.
+    /// A concurrent or reentrant operation may therefore return before its event is delivered.
+    /// Return `false` when the widget cannot receive an event. Without a handler the bridge
+    /// retains focus but does not enable text input or advertise IME capability.
+    /// A handler panic unwinds its caller; remaining queued events await the next delivery.
+    /// An earlier protocol transaction may still reach its original handler after replacement
+    /// or removal. A handler that calls back into this platform should hold a weak reference
+    /// to avoid an ownership cycle. If the handler forwards events asynchronously, the host
+    /// must preserve their order and synchronize widget access and destruction.
+    #[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+    pub fn set_ime_event_handler(&self, handler: Option<WaylandImeHandler>) {
+        self.ime.set_delivery(handler);
+    }
+
+    /// Returns the next compositor window event for a mini host.
+    ///
+    /// Call [`Platform::run`](crate::platform::Platform::run) on the session owner thread to
+    /// dispatch events. A close request leaves the decision and destruction to the host.
+    /// Compositor resizes are reported here, not through the widget trigger queue.
+    #[cfg(all(feature = "wayland-native", unix_desktop, alloc_frugal))]
+    pub fn poll_window_event(&self) -> Option<WaylandWindowEvent> {
+        match self.menus.lock() {
+            Ok(mut menus) => menus.pending_window_events.pop_front(),
+            Err(_) => {
+                log::error!("[wayland] poll_window_event: mutex poisoned");
+                None
+            }
+        }
+    }
+
     /// Creates a new Wayland platform adapter.
     pub fn new() -> Self {
         Self {
@@ -134,6 +234,18 @@ impl WaylandPlatform {
             ime: crate::platform::wayland::ime::WaylandIme::new(),
             #[cfg(all(feature = "wayland-native", unix_desktop))]
             native_session: Mutex::new(None),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_output: Mutex::new(None),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_session_checked_out: AtomicBool::new(false),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_session_waiters: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_session_ready: std::sync::Condvar::new(),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_events: std::sync::Arc::new(Mutex::new(std::collections::VecDeque::new())),
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            native_events_draining: AtomicBool::new(false),
             #[cfg(all(feature = "wayland-native", unix_desktop))]
             native_windows: Mutex::new(NativeWindowLifecycle::default()),
         }

@@ -31,6 +31,8 @@
 //! layout the caller asked for. Controls that need a larger target belong in the center
 //! region, or inside a nested layout that owns that policy.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::types::ChildPlacements;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, RefCell, Vec};

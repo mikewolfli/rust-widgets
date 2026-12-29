@@ -16,6 +16,11 @@ pub mod platform_impl;
 pub mod tests;
 pub mod types;
 
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+mod native;
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+mod repaint;
+
 /// The Linux/GTK system clipboard, over GDK.
 ///
 /// Gated with the rest of this backend's GTK code: the module binds `gtk::Clipboard`, which only
@@ -31,19 +36,34 @@ pub(crate) mod gdk_clipboard;
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 pub(crate) mod gdk_displays;
 
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
+pub(crate) mod blit;
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+pub(crate) mod key_input;
+
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+mod mini;
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+mod mini_blit;
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+mod mini_ime;
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+pub use mini::LinuxWindowEvent;
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+pub use mini_ime::MiniGtkImeHandler;
+
 /// Absolute child placement for the Linux/GTK backend, on a `gtk::Overlay`.
 ///
 /// Split out because the placement rule (position, size, no size-request propagation) is
 /// shared by window creation, mounting and resizing, and having one implementation is what
 /// keeps those three from disagreeing.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
 pub(crate) mod overlay_place;
 
 /// Native surface for self-drawn widgets (Linux/GTK).
 ///
-/// Compiled out for `mini`/`embedded`: those profiles have no `widget::runtime`,
-/// which this module is built on.
-#[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
+/// Compiled out for `mini`, which has no `widget::runtime`.
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 pub(crate) mod canvas;
 
 // The `webkit_engine` module lived here: 76 lines wrapping `webkit2gtk::WebView` behind

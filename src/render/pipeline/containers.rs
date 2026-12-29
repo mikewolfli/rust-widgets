@@ -19,6 +19,8 @@ use crate::render::{
 };
 use crate::style::Gradient;
 use crate::style::GradientType;
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 /// Changes whenever the text engine's answer for a `(text, font)` pair can change.
 ///
@@ -203,7 +205,7 @@ type GradientLutCache = (VecDeque<u64>, HashMap<u64, Rc<[Color; GRADIENT_LUT_SIZ
 /// Fingerprints the ramp (the stop list), which is the only input a resolved table depends on.
 fn gradient_ramp_fingerprint(gradient: &Gradient) -> u64 {
     use core::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = crate::compat::DefaultHasher::new();
     gradient.stops.len().hash(&mut hasher);
     for stop in &gradient.stops {
         stop.position.to_bits().hash(&mut hasher);
@@ -219,7 +221,7 @@ fn gradient_ramp_fingerprint(gradient: &Gradient) -> u64 {
 /// hashes the equivalent `Gradient`, so both builders address the same cache entry (G-203).
 fn gradient_stops_fingerprint(stops: &[(f32, Color)]) -> u64 {
     use core::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = crate::compat::DefaultHasher::new();
     stops.len().hash(&mut hasher);
     for (position, color) in stops {
         position.to_bits().hash(&mut hasher);
@@ -259,7 +261,7 @@ type GradientDescriptionCache = (VecDeque<u64>, HashMap<u64, crate::compat::Arc<
 /// radial gradient's centre/radius paint differently from the same stops).
 fn gradient_value_fingerprint(gradient: &Gradient) -> u64 {
     use core::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = crate::compat::DefaultHasher::new();
     let type_code: u8 = match gradient.gradient_type {
         GradientType::Linear => 0,
         GradientType::Radial => 1,

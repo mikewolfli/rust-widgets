@@ -17,6 +17,8 @@
 //! assert!(!sheet.rules().is_empty());
 //! ```
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::cell::{Cell, RefCell};
 
 use crate::compat::{format, vec, Box, Cow, HashMap, MiniToString, Rc, String, Vec};

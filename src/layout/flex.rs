@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Flex layout manager — CSS Flexbox-style layout with grow, shrink, and alignment.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{Layout, LayoutContext};
 use crate::compat::{Any, Rc, Vec};
 use crate::core::{ObjectId, Rect, Size};

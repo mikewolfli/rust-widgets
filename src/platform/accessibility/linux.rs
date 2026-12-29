@@ -49,6 +49,8 @@
 
 use super::{A11yRole, A11yState, AccessibilityBridge};
 use crate::compat::{lock, HashMap, Mutex, String, ToString};
+#[cfg(feature = "linux-a11y")]
+use crate::compat::{Box, Vec};
 use crate::core::ObjectId;
 
 /// Error message logged when the `linux-a11y` feature is disabled.
@@ -2096,8 +2098,8 @@ impl Drop for LinuxAccessibilityBridge {
                 log::warn!("[Linux AT-SPI] Failed to remove application root: {error}");
             }
         }
-        let exported: Vec<_> = lock(&self.nodes)
-            .drain()
+        let exported: Vec<_> = core::mem::take(&mut *lock(&self.nodes))
+            .into_iter()
             .filter_map(|(id, node)| node.exported.then_some(id))
             .collect();
         for id in exported {
@@ -4157,19 +4159,23 @@ for command in sys.stdin:
         let server = lock(&bridge.dbus_connection).clone().expect("isolated D-Bus connection");
         let destination = server.unique_name().expect("unique name").to_string();
         bridge.submit_node_state(42, &state(A11yRole::Button, "Live"));
-        assert_eq!(bridge.exported_object_count(), 1);
+        bridge.submit_node_state(43, &state(A11yRole::Label, "Other"));
+        assert_eq!(bridge.exported_object_count(), 2);
         drop(bridge);
         let client = pollster::block_on(zbus::Connection::session()).expect("isolated client");
         pollster::block_on(async {
-            let proxy = zbus::Proxy::new(
-                &client,
-                destination.as_str(),
-                "/org/a11y/atspi/accessible/42",
-                ATSPI_ACCESSIBLE_INTERFACE,
-            )
-            .await
-            .expect("node proxy");
-            assert!(proxy.get_property::<String>("Name").await.is_err());
+            for id in [42, 43] {
+                let path = format!("/org/a11y/atspi/accessible/{id}");
+                let proxy = zbus::Proxy::new(
+                    &client,
+                    destination.as_str(),
+                    path.as_str(),
+                    ATSPI_ACCESSIBLE_INTERFACE,
+                )
+                .await
+                .expect("node proxy");
+                assert!(proxy.get_property::<String>("Name").await.is_err());
+            }
         });
     }
 

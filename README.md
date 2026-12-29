@@ -10,8 +10,33 @@ keeps only what only the OS can provide: a window, the event loop, input transla
 clipboard, file dialogs and DPI. Everything above that is the same code on every target, so the
 same widget tree looks and behaves the same everywhere.
 
-It renders into a live window, a PNG, or SVG, and the `mini` / `embedded` profiles run with no OS
-services at all.
+It renders into a live window, a PNG, or SVG. `mini` and `embedded` select
+software-rendering profiles, but they have different targets and support status.
+
+> **Device-target boundary:** `mini` is intended to become an LVGL-like,
+> resource-constrained profile for MCUs, RTOSes and bare metal, with a genuinely
+> `no_std` core. That is a goal, not a current guarantee: `src/lib.rs` enables
+> `#![no_std]` for `mini`, but hosted builds explicitly link `std` and the
+> bare-metal build still fails. Do not claim RTOS or bare-metal support.
+> The design goal is to surpass LVGL's RAM constraints and support devices
+> with less RAM than LVGL can target; this is not a measured current capability
+> and no minimum RAM is claimed. Comparisons must use the same hardware,
+> interface/features, pixel format and refresh rate; measure static RAM, peak
+> heap/stack and framebuffer memory; and publish the benchmark and hardware
+> conditions.
+> Current `mini` dependencies include `portable-atomic` 1.15.0 (default
+> fallback plus `require-cas`) and `num-traits`/`libm`. On 32-bit targets with
+> CAS, the fallback can use a global lock, so re-entry from a Cortex-M interrupt
+> can deadlock. No critical-section backend is integrated; interrupt safety is
+> not guaranteed. Targets without CAS fail to compile with `require-cas`.
+> The current `mini` code uses `alloc`, including a whole-frame buffer; it is
+> not a heap-free or bounded-total-memory implementation.
+> `embedded` is for relatively more capable environments and retains the
+> existing `std` surface/runtime. GTK and Wayland are optional Linux
+> desktop/host integrations only; they are not part of the `mini` core.
+> Touch events require the separate `touch` feature. The synchronous event
+> pump delivers raw touch events; the host must provide input and perform any
+> gesture recognition or touch-to-mouse translation it needs.
 
 ## Highlights
 
@@ -28,7 +53,7 @@ services at all.
 - **Extensible at runtime** — register your own icons and font faces, or drive the whole library
   from C, C++, Python, Java or Node through the stable C ABI.
 - **Small profiles** — the same widgets compile for a full desktop, a phone, a browser tab, or a
-  no-OS target with a software rasteriser.
+  resource-constrained target profile intended to move toward bare metal with a software rasteriser.
 
 ## Screenshots
 
@@ -101,8 +126,8 @@ rust_widgets = { version = "4.6.1", default-features = false, features = ["mini"
 | `desktop` | Windows, macOS, Linux/BSD — native surface, wgpu, charts, accessibility, bundled text (print/PDF are opt-in) |
 | `tablet` | Touch-first devices — wgpu, native controls, bundled text, no desktop extras |
 | `mobile` | iOS, Android, HarmonyOS — touch, wgpu, mobile platform services |
-| `embedded` | Software rasteriser only, no OS services |
-| `mini` | The smallest core, `no_std`-oriented |
+| `embedded` | Software rasteriser for more capable environments; retains the `std` surface/runtime |
+| `mini` | Resource-constrained, LVGL-like target intent; not yet truly `no_std` or bare-metal validated |
 
 The two editor controls and the lexer they share are **independent features**, and the default
 feature set enables all three:
@@ -270,7 +295,8 @@ second renderer that quietly disagrees.
 | HarmonyOS | Native C + ArkTS bridge | Window, vibrator, permissions and notification services |
 | Web (wasm32) | WebGL / WebGPU surface | Visibility, DPR and safe areas |
 | Redox | Orbital | Software surface |
-| `embedded` / `mini` | None | In-memory buffer; SVG output stays available |
+| `embedded` | Surface/stub by default | In-memory buffer; retains `std` |
+| `mini` | Host-owned surface; optional Linux GTK/Wayland hosts | Hosted integrations do not imply bare-metal support |
 
 A backend that genuinely cannot provide a service reports it through `Platform::capabilities` and
 the matching method, rather than returning a plausible-looking lie.
@@ -325,9 +351,10 @@ done
 bash tools/run_all_gates.sh
 ```
 
-Do not reach for `--all-features`: `desktop` and `mini` are mutually exclusive and `mini` switches
-the crate to `no_std`, so it is not a substitute for the matrix. Host-limited checks report as
-skipped; native GTK, Apple and Android tests run in platform-specific CI jobs.
+Do not reach for `--all-features`: `desktop` and `mini` are mutually exclusive. `mini` applies a
+`no_std` crate attribute but currently explicitly links `std`, so a host profile check is not proof
+of a genuinely `no_std` or bare-metal build; it is not a substitute for the matrix. Host-limited
+checks report as skipped; native GTK, Apple and Android tests run in platform-specific CI jobs.
 
 ## Requirements
 

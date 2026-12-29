@@ -8,6 +8,8 @@
 //! Warning, Error, etc.). Each icon is drawn using basic shapes — lines, circles,
 //! rectangles, and paths — through the render context.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::fmt::{self, Formatter};
 
 use crate::core::{Color, HorizontalAlignment, Point, Rect};

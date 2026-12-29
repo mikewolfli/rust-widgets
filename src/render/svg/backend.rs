@@ -3,6 +3,10 @@
 
 //! SVG paint backend — converts `RenderCommand`s into SVG elements.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
+#[cfg(all(alloc_frugal, bare_metal))]
+use crate::core::math::FloatRemEuclid;
 #[cfg(feature = "3d")]
 use super::convert::quad_points;
 use super::convert::{

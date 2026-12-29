@@ -21,6 +21,8 @@
 //! rectangle in the same space and is allowed to do nothing when the rectangle is already
 //! inside the viewport.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::Rect;
 
 /// A container that can report and move its scroll offset.

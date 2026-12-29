@@ -110,8 +110,8 @@ struct TextEditDeltaCommand {
 }
 
 /// Counter for [`TextEditDeltaCommand`] ids.
-static NEXT_TEXT_EDIT_COMMAND_ID: core::sync::atomic::AtomicU64 =
-    core::sync::atomic::AtomicU64::new(1);
+static NEXT_TEXT_EDIT_COMMAND_ID: crate::compat::atomic::AtomicU64 =
+    crate::compat::atomic::AtomicU64::new(1);
 
 impl TextEditDeltaCommand {
     /// A command for a mutation whose splice is already known.

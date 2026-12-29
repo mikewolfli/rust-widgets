@@ -26,6 +26,8 @@
 //! These controls contain no `unsafe` code and own all of their state. Geometry and numeric
 //! inputs are validated and clamped in safe Rust.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{MiniToString, String};
 use crate::core::{Color, Font, HorizontalAlignment, Point, Rect};
 use crate::render::RenderContext;

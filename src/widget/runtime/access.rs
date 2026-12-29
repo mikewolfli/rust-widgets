@@ -204,9 +204,13 @@ pub fn with_widget_mut<R>(id: ObjectId, f: impl FnOnce(&mut dyn Widget) -> R) ->
             map.entry(id).or_insert(mounted);
         });
         flush_pending_focus_change(id);
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
+        flush_pending_ime_clear(id);
         crate::widget::a11y_submit::flush_pending_changes(id);
     } else {
         discard_pending_focus_change(id);
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
+        discard_pending_ime_clear(id);
         crate::widget::a11y_submit::discard_pending_changes(id);
     }
     Some(result)
@@ -246,6 +250,8 @@ impl Drop for InFlightGuard {
     fn drop(&mut self) {
         if !self.finished {
             discard_pending_focus_change(self.id);
+            #[cfg(all(feature = "wayland-native", unix_desktop))]
+            discard_pending_ime_clear(self.id);
             crate::widget::a11y_submit::discard_pending_changes(self.id);
             let _ = DISPATCHING.try_with(|set| {
                 set.borrow_mut().remove(&self.id);
@@ -304,6 +310,11 @@ pub fn with_widget<R>(id: ObjectId, f: impl FnOnce(&dyn Widget) -> R) -> Option<
             let mut map = map.borrow_mut();
             map.entry(id).or_insert(mounted);
         });
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
+        flush_pending_ime_clear(id);
+    } else {
+        #[cfg(all(feature = "wayland-native", unix_desktop))]
+        discard_pending_ime_clear(id);
     }
     Some(result)
 }

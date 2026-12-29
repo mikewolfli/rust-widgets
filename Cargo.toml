@@ -202,6 +202,7 @@ builtin-languages = []
 ## 2026-09-21) together with the 76-line WebKitGTK wrapper it gated: the wrapper never
 ## displayed a page, so the feature advertised a capability the library did not have.
 desktop = [
+    "font8x8/std",
     "os-auto",
     "cocoa-legacy",
     # BLUE28 B28.15 decision A: the Linux desktop default is the real GTK backend.
@@ -262,6 +263,7 @@ desktop = [
 ## chrono-backed widgets, serde) minus print/pdf/chart/js extras. Accessibility is
 ## always compiled, so there is no `a11y` switch to omit.
 tablet = [
+    "font8x8/std",
     "os-auto",
     "wgpu",
     "touch",
@@ -287,6 +289,7 @@ tablet = [
 
 ## Mobile: touch, GPU, mobile API, native controls.
 mobile = [
+    "font8x8/std",
     "os-auto",
     "wgpu",
     "touch",
@@ -310,15 +313,19 @@ mobile = [
 ]
 
 ## Embedded: software raster, no GPU, no touch, low memory.
-embedded = ["software", "controls-custom", "text-bidi"]
+embedded = ["software", "controls-custom", "text-bidi", "font8x8/std"]
 
-## LVGL-style mini: ~28 core widgets, software raster, no alloc-heavy deps.
+## LVGL-style mini target: software raster and a resource-constrained core.
+## Hosted builds currently link std; bare-metal support is not yet complete.
 mini = [
     "software",
     "controls-custom",
     "text-bidi",
     "dep:heapless",
     "dep:spin",
+    "dep:num-traits",
+    "dep:portable-atomic",
+    "dep:siphasher",
 ]
 
 
@@ -919,13 +926,17 @@ rust-widgets-font = { version = "^4.6.1", path = "crates/rust-widgets-font", opt
 # the third-party geometry is not part of this crate's source. It is always a dependency: the
 # fallback table is what a build without `icons` draws. `icons` turns on its `data` feature.
 rust-widgets-icons = { version = "^4.6.1", path = "crates/rust-widgets-icons", default-features = false }
+num-traits = { version = "0.2.19", default-features = false, features = ["libm"], optional = true }
+portable-atomic = { version = "1.15.0", features = ["require-cas"], optional = true }
+siphasher = { version = "1.0", default-features = false, optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 # BLUE28 B28.40: the standard host/GPU interop handle type. Optional because it is a
 # read-only adapter, not part of the widget contract.
 raw-window-handle = { version = "0.6", optional = true }
 crossbeam-channel = { version = "0.5", optional = true }
-font8x8 = "0.3.1"
+# Keep Unicode bitmaps available in `mini` without pulling in `std`; the other profiles restore it.
+font8x8 = { version = "0.3.1", default-features = false, features = ["unicode"] }
 # Grid-column width of a character (East Asian Wide/Fullwidth = 2, combining = 0).
 # The code editor lays text on a fixed-pitch grid; without this table a CJK glyph
 # advanced two cells while the layout assumed one, so every following token was

@@ -39,6 +39,8 @@
 //! The path data stays a verbatim copy of upstream's `d` under this mapping (see `NOTICE`): the
 //! translation is a property of the axes, not a rewrite of the outline.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::Point;
 use core::fmt::{self, Formatter};
 

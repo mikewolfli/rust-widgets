@@ -5,7 +5,7 @@
 use crate::compat::atomic::AtomicBool;
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 use crate::compat::HashMap;
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
 use crate::compat::Mutex;
 use crate::platform::state::BackendState;
 /// Logical handle kinds that survive the self-drawn widget strategy.
@@ -42,13 +42,22 @@ impl LinuxRuntimeState {
 }
 /// Linux desktop platform adapter.
 pub struct LinuxPlatform {
+    #[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
     pub(crate) state: BackendState<LinuxHandleKind>,
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    pub(crate) state: std::sync::Arc<BackendState<LinuxHandleKind>>,
     pub(crate) runtime: LinuxRuntimeState,
     #[cfg(all(unix_desktop, feature = "gtk-native"))]
-    pub(crate) native: Mutex<LinuxNativeState>,
+    pub(crate) native: super::native::NativeSlot,
     /// Platform IME bridge for text input method integration (Linux only).
-    #[cfg(unix_desktop)]
+    #[cfg(all(unix_desktop, not(all(feature = "gtk-native", alloc_frugal))))]
     pub(crate) ime_bridge: crate::platform::ime_linux::LinuxImeBridge,
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    pub(crate) mini_ime: std::sync::Arc<super::mini_ime::MiniGtkIme>,
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    pub(crate) mini_events: std::sync::Arc<Mutex<super::mini::MiniEventQueue>>,
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    pub(crate) mini_loop: Mutex<Option<gtk::glib::MainLoop>>,
 }
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 #[derive(Default)]
@@ -62,9 +71,12 @@ pub(crate) struct LinuxNativeState {
     /// Measured: unref'ing the context from inside signal-handler destruction (fcitx5's module)
     /// produced `GObject-CRITICAL: g_signal_handler_disconnect: invalid (NULL) pointer instance`
     /// on every window destroy.
-    #[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
+    #[cfg(not(alloc_frugal))]
     pub(crate) ime_contexts:
         HashMap<u64, std::rc::Rc<core::cell::RefCell<Option<super::canvas::ImeContext>>>>,
+    #[cfg(alloc_frugal)]
+    pub(crate) ime_contexts:
+        HashMap<u64, std::rc::Rc<core::cell::RefCell<Option<super::mini_ime::MiniGtkImeContext>>>>,
     /// Root vertical containers hosting menu bar and content area.
     pub(crate) root_boxes: HashMap<u64, gtk::Box>,
     /// Absolute-position container for child controls.
@@ -95,14 +107,17 @@ pub(crate) struct LinuxNativeState {
     /// [`Self::content_overlay`] in the stacking order, so a mounted surface draws over the
     /// tree. Held here to keep the widget alive and reachable for invalidation.
     pub(crate) window_painters: HashMap<u64, gtk::DrawingArea>,
+    #[cfg(alloc_frugal)]
+    pub(crate) mini_frames:
+        HashMap<u64, std::rc::Rc<core::cell::RefCell<crate::platform::portable::FrameBuffer>>>,
+    #[cfg(alloc_frugal)]
+    pub(crate) mini_display_watch: Option<super::mini::MiniDisplayWatch>,
     /// Generic widget registry for visibility/text/enabled operations.
     pub(crate) widgets: HashMap<u64, gtk::Widget>,
     /// Native `DrawingArea`s hosting self-drawn widgets, indexed by the widget
     /// registry id they paint (see `linux/canvas.rs`).
     ///
-    /// Gated exactly like `canvas.rs`, which is its only reader and writer: a
-    /// stripped build (`mini`/`embedded`) has no `widget::runtime` to paint from,
-    /// so there is nothing to host here.
+    /// Only unstripped profiles expose mounted surfaces.
     #[cfg(widgets_unstripped)]
     pub(crate) canvases: HashMap<u64, gtk::DrawingArea>,
     /// Input contexts for mounted surfaces, keyed separately from platform window IDs.
@@ -111,36 +126,25 @@ pub(crate) struct LinuxNativeState {
         HashMap<u64, std::rc::Rc<core::cell::RefCell<Option<super::canvas::ImeContext>>>>,
 }
 
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
-// SAFETY: `LinuxNativeState` is only driven from the GTK main thread; the GTK widgets it owns are `!Send`, so moving the wrapper between threads does not permit concurrent GTK access.
-unsafe impl Send for LinuxNativeState {}
-
-// SAFETY: `LinuxPlatform` is only ever driven from the UI thread. The GTK
-// widgets in `native` (`Mutex<LinuxNativeState>`) are `!Send + !Sync`, and GTK
-// itself requires all calls to happen on the thread that called `gtk::init`.
-//
-// `Send` is required because the platform handle is stored in the crate's
-// process-global registry; it does NOT permit concurrent GTK access, because
-// every native entry point re-checks `gtk::is_initialized_main_thread()` before
-// touching GTK (see `platform_impl.rs`).
-//
-// `Sync` is deliberately NOT implemented: nothing requires it, and the `gtk`
-// types are `!Sync`, so a hand-written `unsafe impl Sync` would be an
-// unnecessary promise that `&LinuxPlatform` is safe to share across threads.
-
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
-unsafe impl Send for LinuxPlatform {}
-
 impl LinuxPlatform {
     /// Creates a new Linux platform adapter.
     pub fn new() -> Self {
         Self {
+            #[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
             state: BackendState::new(),
+            #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+            state: std::sync::Arc::new(BackendState::new()),
             runtime: LinuxRuntimeState::new(),
             #[cfg(all(unix_desktop, feature = "gtk-native"))]
-            native: Mutex::new(LinuxNativeState::default()),
-            #[cfg(unix_desktop)]
+            native: super::native::NativeSlot::new(),
+            #[cfg(all(unix_desktop, not(all(feature = "gtk-native", alloc_frugal))))]
             ime_bridge: crate::platform::ime_linux::LinuxImeBridge::new(),
+            #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+            mini_ime: std::sync::Arc::new(super::mini_ime::MiniGtkIme::new()),
+            #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+            mini_events: std::sync::Arc::new(Mutex::new(super::mini::MiniEventQueue::default())),
+            #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+            mini_loop: Mutex::new(None),
         }
     }
 }

@@ -3,6 +3,8 @@
 
 //! Keyboard-aware layout manager — shifts content upward when the mobile keyboard appears,
 //! preventing the focused input from being obscured.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{fmt, Any, Box, Vec};
 use crate::core::{ObjectId, Rect};

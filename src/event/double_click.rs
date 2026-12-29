@@ -21,6 +21,8 @@
 //! The JSON side (`src/json/event_route.rs`) is outside this module's write scope; it still
 //! rejects `on_double_click` and needs to route that key to the published `double_clicked` name.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 #[cfg(full_widgets)]
 use crate::compat::{lock, Mutex, Vec};
 use crate::core::ObjectId;

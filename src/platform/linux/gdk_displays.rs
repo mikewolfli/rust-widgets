@@ -29,6 +29,7 @@
 //! [`Platform::display_generation`](crate::platform::Platform::display_generation) is for: a host
 //! re-reads `displays()` when the generation changes, rather than persisting an id across a change.
 
+use crate::compat::Vec;
 use crate::core::Rect;
 use crate::platform::types::{Display, DisplayId};
 // The `DisplayExt`/`MonitorExt` extension traits (`n_monitors`, `monitor`, `monitor_at_point`,

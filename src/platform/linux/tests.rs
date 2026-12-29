@@ -24,6 +24,8 @@
 //! falls back to asserting the honest state-backend contract instead of
 //! pretending the native GTK path ran.
 
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+use crate::compat::ToString;
 use crate::platform::linux::LinuxPlatform;
 use crate::platform::Platform;
 
@@ -339,13 +341,54 @@ fn gtk_clipboard_without_seat_reports_unavailable() {
 #[test]
 #[ignore = "requires an isolated initialized GTK display"]
 fn gtk_native_window_damage() {
+    use gtk::prelude::*;
+
     assert!(ensure_gtk(), "GTK test requires an initialized display");
     let backend = LinuxPlatform::new();
     backend.init();
     let window = backend.create_window("damage", 50, 50, 400, 300);
     assert_ne!(window, 0);
+    let draws = std::rc::Rc::new(std::cell::Cell::new(0));
+    let observed = draws.clone();
+    backend.native.with(|native| {
+        native.window_painters.get(&window).expect("window painter").connect_draw(move |_, _| {
+            observed.set(observed.get() + 1);
+            gtk::glib::Propagation::Proceed
+        });
+    });
     assert_window_damage(&backend, window);
+    let wait_for_draw = |previous| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while draws.get() <= previous {
+            assert!(std::time::Instant::now() < deadline, "accepted invalidation did not draw");
+            gtk::glib::MainContext::default().iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
+    wait_for_draw(0);
+    let previous = draws.get();
+    assert!(backend.invalidate_surface(window));
+    wait_for_draw(previous);
+    let previous = draws.get();
+    assert!(backend.invalidate_surface_rect(window, crate::core::Rect::new(0, 0, 10, 10)));
+    wait_for_draw(previous);
+    std::thread::scope(|scope| {
+        let backend = &backend;
+        scope
+            .spawn(move || {
+                assert!(!backend.invalidate_surface(window));
+                assert!(
+                    !backend.invalidate_surface_rect(window, crate::core::Rect::new(0, 0, 10, 10))
+                );
+            })
+            .join()
+            .expect("worker invalidation must refuse without touching GTK");
+    });
+    #[cfg(not(widgets_unstripped))]
+    assert!(!backend.supports_surfaces(), "window repaint must not advertise surface mounting");
     assert!(backend.destroy_widget(window));
+    assert!(!backend.invalidate_surface(window));
+    assert!(!backend.invalidate_surface_rect(window, crate::core::Rect::new(0, 0, 10, 10)));
 }
 
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
@@ -387,10 +430,10 @@ fn exercise_gtk_native_backend() {
     // and the title bar kept the string passed to `create_window` for the window's whole life.
     assert!(backend.set_widget_text(window, "Renamed"), "an existing window accepts a text write");
     {
-        use crate::core::MutexExt;
         use gtk::prelude::*;
-        let native = backend.native.lock_guard();
-        let title = native.windows.get(&window).and_then(|window| window.title());
+        let title = backend
+            .native
+            .with(|native| native.windows.get(&window).and_then(|window| window.title()));
         assert_eq!(
             title.as_deref(),
             Some("Renamed"),
@@ -458,7 +501,6 @@ fn exercise_gtk_native_backend() {
 
     #[cfg(widgets_unstripped)]
     {
-        use crate::core::MutexExt;
         use gtk::prelude::*;
         let surface = crate::widget::runtime::register(Box::new(crate::widget::Window::new(
             crate::compat::String::from("surface-probe"),
@@ -467,7 +509,7 @@ fn exercise_gtk_native_backend() {
         .expect("the widget registry must accept a surface on this thread");
         assert!(backend.mount_surface(window, surface, crate::core::Rect::new(100, 70, 80, 40)));
         assert!(crate::widget::runtime::set_surface_window(surface, window));
-        let area = backend.native.lock_guard().canvases.get(&surface).unwrap().clone();
+        let area = backend.native.with(|native| native.canvases.get(&surface).unwrap().clone());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while (area.allocated_width() < 80 || area.allocated_height() < 40)
             && std::time::Instant::now() < deadline
@@ -557,11 +599,10 @@ fn exercise_gtk_native_backend() {
     assert!(!backend.destroy_widget(window), "a destroyed window must not exist twice");
     #[cfg(widgets_unstripped)]
     {
-        use crate::core::MutexExt;
-        let native = backend.native.lock_guard();
-        assert!(!native.canvases.contains_key(&remaining_surface));
-        assert!(!native.canvas_ime_contexts.contains_key(&remaining_surface));
-        drop(native);
+        backend.native.with(|native| {
+            assert!(!native.canvases.contains_key(&remaining_surface));
+            assert!(!native.canvas_ime_contexts.contains_key(&remaining_surface));
+        });
         crate::widget::runtime::unregister(remaining_surface);
     }
 }

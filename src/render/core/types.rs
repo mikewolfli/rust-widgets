@@ -3,6 +3,8 @@
 
 //! Core rendering data types for text and geometry.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{Arc, Vec};
 
 /// Measured dimensions of a laid-out text run, in logical pixels.

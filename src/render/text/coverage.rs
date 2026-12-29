@@ -38,6 +38,8 @@
 //! which the runtime-font registration path bumps, so a face that changes resolution makes every
 //! older entry unreachable rather than silently stale.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{vec, Arc, Vec};
 use crate::core::{Font, HorizontalAlignment, Point};
 #[cfg(not(feature = "text-shaping"))]

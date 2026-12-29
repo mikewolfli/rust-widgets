@@ -34,7 +34,8 @@ impl FrameBuffer {
     ///
     /// Returns `true` when the geometry is usable. A stride narrower than one
     /// tightly packed row cannot describe a frame, so it is refused and the
-    /// previous geometry is kept.
+    /// previous geometry is kept. An allocation failure is logged and also leaves
+    /// the previous frame and geometry unchanged.
     pub fn resize(&mut self, geometry: SurfaceGeometry) -> bool {
         // The row length is computed with checked arithmetic: a width that makes `width * 4` overflow
         // `usize` (possible on a 32-bit target) must be refused, not wrapped into a small value that
@@ -50,6 +51,10 @@ impl FrameBuffer {
             return false;
         };
         if self.pixels.len() < needed {
+            if let Err(error) = self.pixels.try_reserve(needed - self.pixels.len()) {
+                log::error!("[portable] framebuffer allocation of {needed} bytes failed: {error}");
+                return false;
+            }
             self.pixels.resize(needed, 0);
         }
         self.geometry = geometry;
@@ -61,10 +66,10 @@ impl FrameBuffer {
         self.geometry
     }
 
-    /// Bytes this buffer has allocated. Diagnostics and tests read this to prove
-    /// that repeated frames of the same size do not allocate.
+    /// Pixel capacity in bytes, excluding allocator metadata and rounding.
+    /// Diagnostics can compare this across frames to detect buffer growth.
     pub fn allocated_bytes(&self) -> usize {
-        self.pixels.len()
+        self.pixels.capacity()
     }
 
     /// The current frame, tightly described by [`Self::geometry`].
@@ -144,6 +149,15 @@ mod tests {
         assert_eq!(buffer.allocated_bytes(), after_first);
     }
 
+    #[test]
+    fn allocated_bytes_includes_reserved_spare_capacity() {
+        let mut buffer = FrameBuffer::new();
+        assert!(buffer.resize(SurfaceGeometry::tight(1, 1)));
+        buffer.pixels.reserve_exact(32);
+        assert!(buffer.pixels.capacity() > buffer.frame().len());
+        assert_eq!(buffer.allocated_bytes(), buffer.pixels.capacity());
+    }
+
     /// A padded stride must not need the padding after its last row.
     #[test]
     fn padded_stride_does_not_allocate_trailing_padding() {
@@ -168,5 +182,21 @@ mod tests {
         assert!(buffer.resize(SurfaceGeometry::tight(4, 4)));
         assert!(!buffer.resize(SurfaceGeometry { width: 4, height: 4, stride: 8 }));
         assert_eq!(buffer.geometry(), SurfaceGeometry::tight(4, 4));
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn impossible_allocation_is_refused_without_losing_the_frame() {
+        let mut buffer = FrameBuffer::new();
+        assert!(buffer.resize(SurfaceGeometry::tight(1, 1)));
+        buffer.frame_mut().fill(42);
+
+        assert!(!buffer.resize(SurfaceGeometry {
+            width: 1 << 31,
+            height: 1 << 30,
+            stride: 1 << 33,
+        }));
+        assert_eq!(buffer.geometry(), SurfaceGeometry::tight(1, 1));
+        assert_eq!(buffer.frame(), &[42; 4]);
     }
 }

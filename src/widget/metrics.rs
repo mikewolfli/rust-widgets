@@ -44,6 +44,8 @@
 //! clamped up to a one-pixel floor so a squeezed dialog stays visible instead of
 //! collapsing to a zero-extent, invisible rect.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::{Color, Font, Rect, Size};
 use crate::render::text::{estimate_cluster_advance, for_each_cluster};
 use crate::style::{EdgeOffsets, WidgetStyle};

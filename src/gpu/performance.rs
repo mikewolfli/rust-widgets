@@ -25,6 +25,8 @@
 //! Neither monitors `crate::wgpu_backend` GPU timestamps today: `measure_gpu_time`
 //! reports `None` unless the `RUST_WIDGETS_GPU_TIME_MS` override is set, because
 //! this module has no device handle to issue a timestamp query on.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::adapter::GpuDeviceType;
 use crate::compat::{format, lock, Instant, MiniToString, Mutex, OnceLock, String};
 use alloc::collections::VecDeque;

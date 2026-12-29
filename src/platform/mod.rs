@@ -120,9 +120,8 @@ pub mod diagnostics;
 ///
 /// One mechanism rather than a per-backend copy: the TTL and the way a host notification
 /// invalidates a reading are properties of the cache, not of the OS being asked. Gated with the
-/// profile that has a platform singleton: `mini` answers every environment fact with its honest
-/// absence and has no cached reading to invalidate, so the wrapper would be dead code there.
-#[cfg(not(alloc_frugal))]
+/// profile that has a platform singleton, or a directly owned mini GTK backend that queries GTK.
+#[cfg(any(not(alloc_frugal), all(unix_desktop, feature = "gtk-native")))]
 pub(crate) mod environment_cache;
 /// The OS change-notification revision shared by every backend (G-23).
 pub(crate) mod environment_notify;
@@ -146,9 +145,12 @@ pub mod lifecycle;
 /// Shared window lifecycle policy: close veto, focus and move announcements.
 ///
 /// The policy is platform-independent, but it needs the widget runtime to resolve a window
-/// and dispatch the close-request event, so it is compiled with the unstripped widget set.
-/// Every desktop backend calls into it rather than re-implementing the ordering.
-#[cfg(widgets_unstripped)]
+/// and dispatch the close-request event. Directly constructed Wayland and GTK backends in a
+/// non-frugal stripped profile also need it because that profile retains the widget runtime.
+#[cfg(any(
+    widgets_unstripped,
+    all(unix_desktop, not(alloc_frugal), any(feature = "wayland-native", feature = "gtk-native"))
+))]
 pub(crate) mod window_control;
 
 /// Locale interning and the POSIX environment fallback shared by the desktop backends.

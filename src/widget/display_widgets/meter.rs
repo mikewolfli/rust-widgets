@@ -22,6 +22,10 @@
 //! controls both answering to the name `gauge`, which is the duplication rule #78
 //! exists to prevent. Missing capability belongs here.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
+#[cfg(all(alloc_frugal, bare_metal))]
+use crate::core::math::FloatRemEuclid;
 use crate::compat::{format, String, ToString, Vec};
 use crate::core::{deg_to_rad, Color, Font, HorizontalAlignment, Point, Rect, Size};
 use crate::event::{Event, EventHandler, WheelScroll};
@@ -64,7 +68,7 @@ const TICK_MARK_LENGTH: u32 = 6;
 /// the centre both derive from — deriving the radius from the *height* alone put the arc off
 /// the top edge, and anchoring the centre at the control's left edge left the gauge hanging
 /// off its left side while its rightmost vertex ran past the far edge.
-const SWEEP_HALF_EXTENT: f32 = std::f32::consts::FRAC_1_SQRT_2;
+const SWEEP_HALF_EXTENT: f32 = core::f32::consts::FRAC_1_SQRT_2;
 
 /// Meter (gauge) widget — displays a value on an arc with a needle indicator.
 pub struct Meter {
@@ -559,7 +563,7 @@ impl Meter {
     /// Shared by every arc on the ring because the *vertices* are what make two
     /// overlapping strokes coincide; six degrees is fine enough that the chords are
     /// indistinguishable from a true arc at the radii this control draws at.
-    const SEGMENT: f32 = std::f32::consts::PI / 30.0;
+    const SEGMENT: f32 = core::f32::consts::PI / 30.0;
 
     /// The height reserved at the bottom of the control for the reading.
     ///

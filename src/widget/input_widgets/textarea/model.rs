@@ -22,7 +22,7 @@ use crate::widget::input_widgets::input_companions::{ScrollOrientation, Scrollba
 use crate::widget::input_widgets::text_target::{self, TextTargetEdit, TextTargetQueue};
 use crate::widget::text_utils::{byte_index_of_char, floor_char_boundary};
 use crate::widget::{BaseWidget, WidgetKind};
-use std::cell::Cell;
+use core::cell::Cell;
 
 use super::paint::{BandWidthCache, DisplayRowCache, LineAdvanceCache, PendingEdit};
 

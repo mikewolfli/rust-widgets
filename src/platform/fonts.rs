@@ -21,7 +21,8 @@
 use crate::compat::{OnceLock, RwLock, String, ToString, Vec};
 use crate::platform::SystemFont;
 use alloc::boxed::Box;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use crate::compat::atomic::AtomicU64;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// The current snapshot. `None` means "not queried yet".
 ///
@@ -102,13 +103,12 @@ pub fn system_fonts() -> &'static [SystemFont] {
         return fonts;
     }
     // Query outside the lock: the platform call can be slow (`fc-list`) and holding the slot
-    // across it would block every reader. Two racing first calls both query; only one snapshot is
-    // installed, so the other is a bounded, one-time allocation.
-    let fresh: &'static [SystemFont] =
-        Box::leak(crate::platform::platform_facts().system_fonts().into_boxed_slice());
+    // across it would block every reader. Only the snapshot that wins the race is leaked.
+    let fresh = crate::platform::platform_facts().system_fonts();
     with_snapshot_mut(|slot| match *slot {
         Some(existing) => existing,
         None => {
+            let fresh: &'static [SystemFont] = Box::leak(fresh.into_boxed_slice());
             *slot = Some(fresh);
             fresh
         }
@@ -163,7 +163,7 @@ pub fn system_font_count_nonblocking() -> usize {
     }
 }
 
-/// Drops the snapshot so the next [`system_fonts`] call queries the OS again.
+/// Refreshes the installed snapshot from the platform and returns it.
 ///
 /// # Why the leak is bounded
 ///

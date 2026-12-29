@@ -26,6 +26,8 @@
 //! steps for controls that select by row), never in pixels: the caller owns the
 //! line-to-pixel conversion.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::Point;
 use crate::shortcut::Modifiers;
 

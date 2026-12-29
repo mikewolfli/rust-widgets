@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Grid layout manager — arranges items in a fixed row/column grid.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::ChildInfo;
 use super::Layout;
 use super::LayoutContext;

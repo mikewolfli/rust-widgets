@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Box layout manager — arranges items in a single row or column.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{ChildInfo, Layout, LayoutConstraints, LayoutContext, Orientation, SizePolicy};
 use crate::compat::{Any, Box, RefCell, Vec};
 use crate::core::Alignment;

@@ -131,6 +131,12 @@ BLUE35 的重点是区分命令实际证明的内容、静态/交叉编译与真
 每格先核对 `build.rs` 的 cfg 别名和 `src/platform/runtime.rs` 的构造条件，再核对
 该格的断言与预期；运行级别不足时不得以其他格代替。
 
+`mini` 的目标是面向 MCU、裸机与 RTOS 的低内存核心，GTK/Wayland 仅是可选宿主；
+`embedded` 则保留 `std` 和现有 runtime，不能将两者互相替代。当前 hosted mini 仍
+链接 `std`，真实裸机编译尚未通过；host profile 的通过结果不证明裸机或 RTOS 支持。
+声称 RAM 优于 LVGL 前，须在相同硬件、界面功能、像素格式和刷新率下，实测静态
+RAM、峰值堆和栈以及帧缓冲；不得以局部临时缓冲大小代替完整应用内存。
+
 下表中 OS backend 行均指非 `mini`、非 `embedded` 的配置；还须满足相应构造函数
 对 `harmony` feature 和目标环境的选择条件。
 
@@ -178,6 +184,11 @@ device profile；feature 列是传给 Cargo 的入口，实际闭包由 `Cargo.t
 | harmony@ohos | `aarch64-unknown-linux-ohos` | — | `harmony` |
 | wasm@wasm | `wasm32-unknown-unknown` | — | `wasm` |
 | harmony-preview@wasm | `wasm32-unknown-unknown` | — | `wasm,harmony` |
+
+mini 裸机另须覆盖具备 32 位 CAS 的 `thumbv7em-none-eabihf` 和缺少 CAS 的
+`thumbv6m-none-eabi`；后者还须接入并验证适用于具体板卡或 RTOS 的临界区
+实现。裸机编译通过不等于链接、任务切换、中断安全或硬件输入输出通过。
+上述两格目前不在该脚本的基本输入中，须独立执行并如实记录。
 
 两个生成矩阵的列不能直接当作一一对应的运行证据：
 
@@ -228,16 +239,32 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | `bash tools/check_apple_native.sh` | 静态 FFI 检查与 iOS `simulator` | 需要 macOS、Xcode 和可用 iOS Simulator；显式跳过 iOS 不证明模拟器运行，也不证明两个 macOS backend 的 native 测试 |
 | `bash tools/run_ios_clipboard_probe.sh` | iOS `simulator` 系统剪贴板 | 创建并删除本次专用模拟器；默认测 `mobile`，设置 `IOS_CLIPBOARD_PROFILE=mini` 测 mini。同应用验证 HTML、纯文本回退、自定义类型及拒绝路径，不替代跨应用粘贴、隐私授权或真机测试 |
 | `bash tools/run_harmony_testapp.sh` | Harmony `device`/模拟目标的 embedded 程序 | 需要 SDK、`cargo-ohos`、`hdc` 和已连接目标；该 ELF 是 embedded profile，不证明 ArkUI/XComponent 呈现 |
-| `bash tools/run_wayland_compositor_tests.sh` | Wayland 专属 compositor | 需要可执行的 Weston 及其依赖；脚本的获取模式可能安装或下载软件，执行前先核对环境与模式；仅已确认执行的 live 分支可计为 compositor 证据 |
+| `bash tools/run_wayland_compositor_tests.sh` | Wayland 专属 compositor | 需要可执行的 Weston 及其依赖；脚本的获取模式可能安装或下载软件，执行前先核对环境与模式；常规测试后显式运行 ignored 的 live 绑定测试，缺少 live 日志或单项通过结果均为失败；无 compositor 负向测试在隔离子进程中执行 |
 | `bash tools/run_wayland_clipboard_paste.sh` | Wayland compositor 与外部 clipboard | 需要 `cage`、`wl-copy` 和具有键盘的 seat；默认 X11 后端需可用显示，可用 `xvfb-run -a bash tools/run_wayland_clipboard_paste.sh` 隔离运行；纯 headless 无键盘时不满足前置条件。验证外部来源的首次粘贴，不替代全部 IME 或输入测试 |
 | Wayland 外部剪贴板定点测试 | Wayland compositor 与跨进程 clipboard | 在隔离 compositor 设置 `RW_WL_COPY`、`RW_WL_PASTE`，使用 `cargo test --lib --no-default-features --features wayland-native platform::wayland::tests:: -- --ignored --test-threads=1`；默认测试将其标为 ignored，不计作通过 |
+| Wayland 真实 IME 定点测试 | 隔离 compositor、输入法和虚拟键盘 | 在提供 text-input-v3 的隔离 Sway、私有 D-Bus 和私有 Fcitx5 拼音配置下设置 `RW_WTYPE`，运行 `cargo test --offline --no-default-features --features desktop,wayland-native --lib platform::wayland::ime::tests::live_ -- --ignored --test-threads=1 --nocapture`；验证已聚焦控件的输入法进入与拼音预编辑/提交，不替代其他输入法、控件或周边删除测试 |
+| Wayland mini 窗口事件定点测试 | 隔离 Sway、虚拟键盘和 Sway IPC | 设置 `RW_SWAYMSG`、`RW_WTYPE` 和隔离会话的 `SWAYSOCK`，运行 `cargo test --offline --no-default-features --features mini,wayland-native --lib platform::wayland::platform_impl::mini_tests::live_compositor_events_reach_the_mini_host -- --exact --ignored --nocapture`；检查实际焦点、指定尺寸和关闭请求。mini 由宿主直接持有后端，在会话所属线程运行事件泵并通过 `poll_window_event` 消费窗口事件，关闭请求由宿主决定 |
+| Wayland mini 并发窗口定点测试 | 隔离 compositor 和 `wl_shm` | 运行 `cargo test --offline --no-default-features --features mini,wayland-native --lib platform::wayland::platform_impl::mini_tests::live_ -- --ignored --test-threads=1` 中的并发建窗、运行中建窗与销毁、会话借出或加锁期间销毁测试；同一过滤器还包含上述真实窗口事件和 IME 用例，须满足其各自前置条件 |
+| Wayland mini 真实 IME 定点测试 | 隔离 Sway、Fcitx5、D-Bus 和虚拟键盘 | 设置 `RW_WTYPE`，运行 `cargo test --offline --no-default-features --features mini,wayland-native --lib platform::wayland::platform_impl::mini_tests::live_mini_ime_reaches_host_owned_line_edit -- --exact --ignored --nocapture`；宿主注册处理器并将事件交付其直接持有的控件。验证拼音预编辑和提交，不替代周边删除、隐藏光标或其他控件的测试 |
 | GTK 显示/无显示定点测试 | GTK native 或 state | 分别在具备 seat 的隔离显示和无显示环境运行 `platform::linux::tests::gtk_native_backend_lifecycle` 或 `gtk_state_backend_without_display`，均需 `-- --exact --ignored`；无 seat 的隔离显示另运行 `gtk_clipboard_without_seat_reports_unavailable`；默认测试将其标为 ignored |
+| `bash tools/run_private_gtk_sway_tests.sh COMMAND ...` | GTK 隔离 Sway / D-Bus 宿主 | 设置 `RW_SWAY_ROOT` 指向含 Sway、swaymsg、wtype 的目录及所需动态库路径；`RW_TEST_KEYBOARD=1` 保持虚拟键盘连接。测试须显式选择 profile 和 ignored 用例；此环境的 GTK 信号测试不代替真实输入法 |
+| GTK mini 真实 Fcitx5 定点测试 | 隔离 Sway、Fcitx5、D-Bus、GTK 模块和虚拟键盘 | 在上述驱动中设置 `RW_TEST_KEYBOARD=1 RW_TEST_FCITX5=1`，运行 `cargo test --offline --locked --no-default-features --features mini,gtk-native --lib platform::linux::mini::tests::live_fcitx_ime_reaches_a_mini_owned_line_edit -- --exact --ignored --test-threads=1`；键盘须在窗口创建和聚焦前注册，同一私有会话内连续运行两次，验证窗口重建、handler 注册前后能力状态及移除时撤销，并验证宿主直接持有的 LineEdit 收到拼音预编辑和提交；不替代输入期间键盘热插拔或其他输入法、控件、设备验证 |
+| GTK mini 无显示 IME 定点测试 | 独立进程，无 X11、Wayland 和 session D-Bus | `env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS cargo test --offline --locked --no-default-features --features mini,gtk-native --lib platform::linux::mini::tests::mini_ime_handler_alone_does_not_claim_a_display -- --exact --ignored --test-threads=1`；确认仅有 handler 不会声称输入法能力 |
+| GTK mini 无 seat IME 定点测试 | 私有 headless Weston，无 X11 和 session D-Bus | 设置 `XDG_RUNTIME_DIR` 为私有短路径、启动 `weston --backend=headless-backend.so --shell=kiosk-shell.so --socket=wayland-private --idle-time=0 --no-config`，在该 socket 上以 `GDK_BACKEND=wayland` 运行 `cargo test --offline --locked --no-default-features --features mini,gtk-native --lib platform::linux::mini::tests::mini_ime_handler_alone_does_not_claim_a_seat -- --exact --ignored --test-threads=1`；测试须先断言实际没有 seat |
+| GTK mini IME 状态撤销定点测试 | 私有 GTK 显示和一个 seat | 分别运行 `platform::linux::mini::tests::mini_ime_capability_is_revoked_when_display_closes`、`platform::linux::mini::tests::mini_ime_capability_tracks_seat_signals`、`platform::linux::mini::tests::mini_ime_rejects_retained_bridge_after_seat_removal` 和 `platform::linux::mini::tests::mini_ime_seat_removal_defers_if_key_dispatch_is_busy`，各使用 `cargo test --offline --locked --no-default-features --features mini,gtk-native --lib` 及 `-- --exact --ignored --test-threads=1`，每项独立进程；忙碌用例还需在借用期间嵌套派发主循环并确认释放后清理。后面三项使用合成的 seat 信号，不替代真实 seat 热插拔 |
+| GTK mini IME 失焦定点测试 | 私有 GTK 显示和键盘 | 使用上一行的 cargo 参数，独立运行 `platform::linux::mini::tests::mini_ime_focus_out_immediately_clears_gtk_context` 和 `platform::linux::mini::tests::mini_ime_focus_out_defers_if_key_dispatch_is_busy`；分别核对窗口失焦时立即关闭旧 GTK 输入上下文，以及上下文正被借用时延后安全清理 |
+| GTK mini 帧更新重入定点测试 | 私有 GTK 显示 | 分别运行 `cargo test --offline --locked --no-default-features --features mini,gtk-native --lib platform::linux::mini::tests::mini_frame_update_rejects_reentrancy_and_window_destruction -- --exact --ignored --test-threads=1` 和同参数的 `platform::linux::mini::tests::mini_frame_update_allows_reentrant_gtk_draw`；验证销毁后不报成功、重入 draw 不跨 FFI panic，且后续 draw 能输出像素 |
 | GTK DPI 定点测试 | GTK native 显示比例 | 在有认证的隔离显示中，分别设置 `GDK_SCALE=1 GDK_DPI_SCALE=1` 与 `GDK_SCALE=2 GDK_DPI_SCALE=1.5`，运行 `cargo test --lib --no-default-features --features desktop,gtk-native platform::linux::tests::gtk_dpi_scale_tracks_live_monitor -- --exact --ignored --nocapture`；要求监视器实际比例匹配整数设置，并核对测量值，不替代真实多显示器测试 |
 | GTK 窗口重绘定点测试 | GTK native drawing | 在隔离显示环境运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::tests::gtk_native_window_damage -- --exact --ignored`，单独验证窗口坐标，不要求剪贴板可用 |
 | GTK 文件选择器定点测试 | GTK native chooser | 在隔离显示环境运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::tests::gtk_native_path_picker_cancels -- --exact --ignored`；自动取消三种用途，不替代真实用户选择路径的测试 |
 | GTK 文件选择器选中路径测试 | GTK native chooser | 在有认证的隔离显示中设置 `RW_TEST_GTK_PICKER_DIR` 为本次专用空目录，运行 `cargo test --lib --no-default-features --features desktop,gtk-native platform::linux::tests::gtk_native_path_picker_returns_selected_paths -- --exact --ignored`；程序化选择打开文件、保存路径与目录并核对返回值，不替代人工交互 |
 | GTK IME 回调定点测试 | GTK native commit 接线 | 在有 seat 的隔离显示运行 `cargo test --lib --no-default-features --features gtk-native platform::linux::canvas::tests::gtk_ime_commit_reaches_a_focused_text_widget -- --exact --ignored`；程序化发出 `commit` 信号，不替代真实输入法和组合文本测试 |
-| IBus 连接与输入能力定点测试 | 隔离 D-Bus 契约 | 使用 `dbus-run-session` 运行 `cargo test --lib --no-default-features --features embedded,linux-a11y platform::linux::platform_impl::tests::ibus_connection_alone_does_not_claim_host_input -- --exact --ignored`；模拟服务仅证明连接探测及宿主主动提交，不替代真实 IBus 引擎和组合输入 |
+| GTK IME 窗口归属定点测试 | 隔离 GTK 显示和 seat | 运行 `cargo test --offline --lib --no-default-features --features desktop,wayland-native platform::linux::canvas::tests::gtk_ime_stale_window_commit_does_not_reach_new_focus -- --exact --ignored`，核对旧窗口的提交及预编辑信号不会进入新窗口；另运行 `gtk_ime_resolves_a_field_inside_a_mounted_surface` 验证 surface 归属解析。这些程序化信号不证明同一窗口内输入法信号的焦点世代隔离 |
+| GTK Fcitx5 组合输入定点测试 | 隔离 Sway、Fcitx5、D-Bus、GTK 模块和虚拟键盘 | 在私有会话中设置 `GTK_IM_MODULE=fcitx5`、`GDK_BACKEND=wayland` 和 `RW_WTYPE`，以 `desktop,wayland-native`、`embedded,gtk-native` 或 `embedded,gtk-native,wayland-native` 运行 `cargo test --offline --lib --no-default-features --features <features> platform::linux::canvas::tests::gtk_live_fcitx_pinyin_preedit_and_commit_reach_line_edit -- --exact --ignored --nocapture`；等待输入上下文就绪后由同一虚拟键盘输入拼音和空格，核对预编辑及唯一一次提交。embedded 测试直接实例化 LinuxPlatform，不改变默认 stub 选择；不替代其他输入法、显示后端或 IBus 桥真实引擎接线 |
+| IBus 连接与输入能力定点测试 | 无 GTK 显示的隔离 D-Bus 契约 | 使用 `env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET dbus-run-session --config-file=tests/fixtures/private-dbus.conf -- cargo test --lib --no-default-features --features embedded,linux-a11y platform::linux::platform_impl::tests::ibus_connection_alone_does_not_claim_host_input -- --exact --ignored`；模拟服务验证宿主主动提交、离线时保留已暴露的桥及失焦后的恢复，不替代真实 IBus 引擎和组合输入 |
+| IBus 生命周期与焦点定点测试 | 私有 D-Bus 模拟服务 | 使用 `dbus-run-session --config-file=tests/fixtures/private-dbus.conf -- cargo test --offline --no-default-features --features embedded,linux-a11y --lib platform::ime_linux::tests::ibus_focus_notifications_follow_the_latest_focus -- --exact --ignored`；覆盖服务退出、名称释放、重启、延迟启动、客户端连接关闭与焦点及候选框状态恢复，不替代真实引擎输入测试。状态由工作线程定期探测，不保证 owner 变化后立即更新 |
+| IBus 总线延迟启动及重启定点测试 | `dbus-daemon` 与私有 Unix socket | 运行 `cargo test --offline --no-default-features --features embedded,linux-a11y --lib platform::ime_linux::tests::ibus_recovers_after_session_bus_starts -- --exact --ignored`；测试自行创建并停止私有总线，验证配置的总线地址在桥创建时不可用、随后启动及重启的恢复，不访问用户会话 |
+| IBus 排队按键超时定点测试 | 私有 D-Bus 模拟服务 | 运行 `dbus-run-session --config-file=tests/fixtures/private-dbus.conf -- cargo test --offline --no-default-features --features embedded,linux-a11y --lib platform::ime_linux::tests::ibus_expired_queued_key_is_not_delivered -- --exact --ignored`；验证已在队列中过期的按键不会随后发给输入法；不覆盖已发出但回复超时的按键 |
 | Linux 无障碍对象导出定点测试 | 隔离 D-Bus 对象 | 使用 `dbus-run-session` 运行 `cargo test --lib --no-default-features --features embedded,linux-a11y platform::accessibility::linux::tests::exported_node_ -- --ignored --test-threads=1`；验证对象查询、更新、路径冲突、注销，以及所测属性、状态和信号的 wire 签名，不替代屏幕阅读器实测 |
 | Linux 无障碍总线地址定点测试 | 隔离 D-Bus 地址 | 在私有 `dbus-run-session` 中分别设置 `AT_SPI_BUS_ADDRESS` 或既有 `AT_SPI_BUS`，并将会话总线地址设为不可用后运行相应的 `*_atspi_bus_address_exports_nodes_without_a_session_bus -- --exact --ignored`；再以无效地址运行 `invalid_explicit_atspi_bus_address_does_not_claim_export -- --exact --ignored`，不替代 registry 注册和屏幕阅读器实测 |
 | Linux 无障碍总线发现定点测试 | 两条隔离 D-Bus 总线 | 以私有会话总线上的 `org.a11y.Bus` 测试服务返回另一条私有总线地址，运行 `session_bus_discovers_and_uses_the_accessibility_bus -- --exact --ignored`；以不可达地址另运行 `invalid_discovered_bus_does_not_claim_a_registry -- --exact --ignored`；测试服务不代替真实桌面服务 |
@@ -443,7 +470,8 @@ flowchart TD
 `clipboard=false` 指没有宿主剪贴板服务，不否定进程内剪贴板；测试应验证宿主能力未被
 冒报，同时保留并验证现有进程内读写语义，不把进程内往返记作宿主服务成功。
 
-Wayland 的 `ime=false` 表示没有可用的 text-input 协议，不要求移除保留焦点状态的
+Wayland 的 `ime=false` 表示没有可用的 text-input 协议，或 mini 宿主尚未注册
+事件投递处理器；不要求移除保留焦点状态的
 IME 桥；应验证无协议时桥不报告活动连接，且焦点记录与清理仍可用。桥对象存在不等于
 宿主 IME 可用，也不作为正向运行证据。
 验证 Wayland clipboard/IME 在检测到底层连接错误时撤销 capability；使用私有 socket
@@ -660,7 +688,9 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 
 1. 定位失败属于源代码、测试错误、环境不可用或矩阵配置错误；用实际输出证明分类。
 2. 修根因并扫描同类 backend/相同 trait method/相似 feature gate，不能只修第一处。
-3. 同一轮先完成该能力族全部相关改动，再运行定点测试；当前环境适用的完整验证只在阶段/计划最终出口执行。
+3. 严格遵循计划顺序，将同一能力族或同一问题链的多个相关条目合并为一批执行；先完成该批
+   分析、修复和接线，再集中运行相关定点测试，不按单个小条目逐一停下复测。当前环境适用的
+   完整验证只在阶段/计划最终出口执行。
 4. 每条修复新增可观察断言；必要时反向注入证明测试能抓住缺陷。
 5. 修复涉及平台矩阵或本地运行说明时同步更新；原有 public API 变更遵循兼容/迁移要求。
 

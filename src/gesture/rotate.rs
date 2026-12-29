@@ -3,8 +3,14 @@
 
 //! Rotate gesture recognizer.
 
+#[cfg(feature = "mini")]
+use crate::compat::Vec;
+#[cfg(all(alloc_frugal, bare_metal))]
+use crate::core::math::FloatRemEuclid;
 use crate::core::Point;
 use crate::event::Event;
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 use super::{GestureKind, GestureRecognizer};
 

@@ -161,7 +161,8 @@ impl UndoCommand for RichFormatCommand {
     }
 }
 
-static NEXT_RICH_COMMAND_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+static NEXT_RICH_COMMAND_ID: crate::compat::atomic::AtomicU64 =
+    crate::compat::atomic::AtomicU64::new(1);
 
 impl RichTextDeltaCommand {
     fn new(target: Rc<RefCell<String>>, delta: Rc<RefCell<RichDelta>>) -> Self {

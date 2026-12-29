@@ -69,9 +69,8 @@
 // The lint is accurate on the host targets (where it stays enabled); scoping the allow to the
 // OHOS environment keeps that coverage without silencing the check everywhere.
 #![cfg_attr(target_env = "ohos", allow(clippy::missing_const_for_thread_local))]
-// `mini` is the no-std-oriented profile: it compiles against `core` + `alloc` only.
-// Every shared type is imported through `compat`, so this attribute is the switch
-// that turns the abstraction into an enforced contract.
+// `mini` targets core + alloc. Hosted builds still link std during the transition;
+// this attribute alone does not establish bare-metal support.
 #![cfg_attr(feature = "mini", no_std)]
 // BLUE11: Clippy lints enabled for quality enforcement.
 // Individual allows are placed next to their specific violations.
@@ -86,30 +85,13 @@
 // Required unconditionally — `alloc` is available in both std (re-exported)
 // and no_std contexts. `core` is always available via `extern crate std` under
 // std, but we need direct `alloc::` paths in `compat` for no_std builds.
+#[cfg_attr(bare_metal, macro_use)]
 extern crate alloc;
 
-// `#![no_std]` removes the *standard* prelude, and with it the `thread_local!`
-// macro. `thread_local!` is not part of the `core` prelude: it is declared in
-// `std` and reaches an ordinary crate only through the `#[prelude_import]`
-// `std::prelude::rust_20xx` glob that the compiler injects when `std` is
-// implicitly linked. Under `mini` the compiler stops injecting that glob (the
-// crate is `no_std`), so every `thread_local!` call site in the crate fails to
-// resolve — a *macro*-only regression, which is why it breaks modules such as
-// `layout` that never touch `std` directly.
-//
-// The attribute below makes the compiler re-inject the std prelude even though
-// `#![no_std]` is in effect, which is exactly what this crate wants: it is
-// no-std-*oriented* and still links `std` on every target it builds for, and the
-// glob is purely lexical (no `std` item is brought into scope — `Option`,
-// `String`, shadows and the rest stay `core`/`compat`-sourced as before).
-//
-// Two alternatives were measured and rejected:
-// * spelling each call site `std::thread_local!` — the macro is not reachable as
-//   a path under `no_std` (verified: `cannot find `thread_local` in `std``), so
-//   this does not compile at all;
-// * `use std::thread_local;` — a macro-only import of a macro that is *not*
-//   exported from the `std` crate root under `no_std`, same failure.
-#[cfg(alloc_frugal)]
+// Hosted mini builds still use standard-library facilities, including thread-local
+// storage. Bare-metal builds must not link std; their remaining dependencies are
+// tracked separately rather than presenting a hosted build as MCU support.
+#[cfg(all(alloc_frugal, not(bare_metal)))]
 #[macro_use]
 extern crate std;
 

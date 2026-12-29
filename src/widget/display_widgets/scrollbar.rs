@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Scroll bar widget.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::ToString;
 use crate::core::{Color, Orientation, Point, Rect};
 use crate::event::key_codes;

@@ -15,8 +15,8 @@ impl RegionId {
     /// can be safely stored across frames; ordering between ids carries no
     /// meaning.
     pub fn new() -> Self {
-        static COUNTER: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-        Self(COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed))
+        static COUNTER: crate::compat::atomic::AtomicU64 = crate::compat::atomic::AtomicU64::new(0);
+        Self(COUNTER.fetch_add(1, crate::compat::atomic::Ordering::Relaxed))
     }
 }
 crate::impl_default_via_new!(RegionId);
@@ -215,8 +215,8 @@ impl DirtyRegionTracker {
     pub fn over_capacity(&self) -> bool {
         self.regions.len() > self.max_regions
     }
-    /// Borrows all tracked regions, in insertion order until a merge reorders
-    /// them.
+    /// Borrows tracked regions in insertion order unless [`Self::optimize`] reorders them;
+    /// a union occupies the position of its earliest constituent.
     pub fn regions(&self) -> &[DirtyRegion] {
         &self.regions
     }
@@ -224,9 +224,9 @@ impl DirtyRegionTracker {
     ///
     /// Regions whose rectangles intersect are replaced by their union (see
     /// `merge_intersecting_rects`); disjoint rectangles are left alone, so areas
-    /// that merely touch are not merged. The operation is idempotent while no
-    /// region is added, and it is skipped entirely when fewer than two regions
-    /// are tracked.
+    /// that merely touch are not merged. A union keeps the position of its earliest
+    /// constituent. The operation is idempotent while no region is added, and it is
+    /// skipped entirely when fewer than two regions are tracked.
     ///
     /// # Side effects
     ///
@@ -241,53 +241,73 @@ impl DirtyRegionTracker {
     /// # Cost (D09-RENDER-01, G-05)
     ///
     /// Unioning bounding boxes is transitive: a union can grow to reach a region the scan already
-    /// passed. The first version restarted the scan from the beginning after each union, which made
-    /// the work grow with the square of the region count. This version sweeps by left edge and
-    /// keeps only the regions whose right edge can still reach the current one (`active`); a
-    /// finished region can never be intersected again, because every later rectangle starts to its
-    /// right. Each union re-checks the active set, but that set is the band of x-overlapping
-    /// damage rather than the whole bag.
-    ///
-    /// The ordering never changes the result because a union is commutative in geometry and the
-    /// metadata merge is a `max`. The caller still bounds the count *before* calling this, through
-    /// [`DirtyRegionTracker::over_capacity`].
+    /// passed. The sweep keeps x-overlapping regions in an active set. When a union expands left
+    /// of the current input rectangle, it also rechecks retired regions, which that union can
+    /// reach even though the input alone could not. The caller can bound the count before merging
+    /// through [`DirtyRegionTracker::over_capacity`].
     pub fn merge(&mut self) {
         if self.merged || self.regions.len() <= 1 {
             return;
         }
-        self.regions.sort_by_key(|region| region.rect.x);
-        let mut merged: Vec<DirtyRegion> = Vec::with_capacity(self.regions.len());
-        let mut active: Vec<DirtyRegion> = Vec::new();
-        for mut current in self.regions.drain(..) {
-            let left = i64::from(current.rect.x);
-            // Retire regions that end strictly left of `left`: with the input sorted by x, no
-            // future rectangle can intersect one of them either.
+        let mut ordered: Vec<usize> = (0..self.regions.len()).collect();
+        ordered.sort_unstable_by_key(|&index| (self.regions[index].rect.x, index));
+        let mut retired: Vec<usize> = Vec::new();
+        let mut active: Vec<usize> = Vec::new();
+        let mut consumed = vec![false; self.regions.len()];
+        for mut current in ordered {
+            let left = i64::from(self.regions[current].rect.x);
+            // An input starting at or beyond `left` cannot intersect a region ending before it.
+            // A later union may nevertheless grow left and reach it again.
             let mut index = 0;
             while index < active.len() {
-                let right = i64::from(active[index].rect.x) + i64::from(active[index].rect.width);
+                let rect = &self.regions[active[index]].rect;
+                let right = i64::from(rect.x) + i64::from(rect.width);
                 if right < left {
-                    merged.push(active.swap_remove(index));
+                    retired.push(active.swap_remove(index));
                 } else {
                     index += 1;
                 }
             }
-            // Fold in every active region the growing union reaches. Re-scanning the active set
-            // (rather than the whole result) is what removes the quadratic restart.
+            // Revisit retired regions only after the union extends left of the current input.
             loop {
-                let hit = active.iter().position(|other| current.rect.intersects(&other.rect));
-                let Some(hit) = hit else { break };
-                let other = active.swap_remove(hit);
-                current.rect = current.rect.union(&other.rect);
+                let rect = self.regions[current].rect;
+                let other = if let Some(hit) =
+                    active.iter().position(|&index| rect.intersects(&self.regions[index].rect))
+                {
+                    active.swap_remove(hit)
+                } else if i64::from(rect.x) < left {
+                    let Some(hit) = retired
+                        .iter()
+                        .position(|&index| rect.intersects(&self.regions[index].rect))
+                    else {
+                        break;
+                    };
+                    retired.swap_remove(hit)
+                } else {
+                    break;
+                };
+                let earlier = current.min(other);
+                let later = current.max(other);
+                let (before, after) = self.regions.split_at_mut(later);
+                let target = &mut before[earlier];
+                let source = &after[0];
+                target.rect = target.rect.union(&source.rect);
                 // A union sits on the highest layer and keeps the highest retention priority of
                 // the regions it absorbed, so `optimize` can still order it.
-                current.layer = current.layer.max(other.layer);
-                current.priority = current.priority.max(other.priority);
+                target.layer = target.layer.max(source.layer);
+                target.priority = target.priority.max(source.priority);
+                consumed[later] = true;
+                current = earlier;
             }
-            current.id = RegionId::new();
+            self.regions[current].id = RegionId::new();
             active.push(current);
         }
-        merged.extend(active);
-        self.regions = merged;
+        let mut index = 0;
+        self.regions.retain(|_| {
+            let keep = !consumed[index];
+            index += 1;
+            keep
+        });
         self.merged = true;
     }
     /// Returns the smallest rectangle enclosing every tracked region, or `None`
@@ -404,6 +424,32 @@ mod tests {
         assert_eq!(kept, vec![(50, 0)], "the higher-priority same-layer region is kept");
     }
 
+    #[test]
+    fn optimize_keeps_earlier_insertions_on_ties() {
+        let mut tracker = DirtyRegionTracker::with_max_regions(2);
+        tracker.add(Rect::new(100, 0, 4, 4));
+        tracker.add(Rect::new(0, 0, 4, 4));
+        tracker.add(Rect::new(50, 0, 4, 4));
+
+        tracker.optimize();
+
+        assert_eq!(region_rects(&tracker), vec![(100, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn optimize_orders_a_union_by_its_earliest_constituent() {
+        let mut tracker = DirtyRegionTracker::with_max_regions(2);
+        tracker.add(Rect::new(100, 0, 4, 4));
+        tracker.add(Rect::new(0, 0, 4, 4));
+        tracker.add(Rect::new(102, 0, 4, 4));
+        tracker.add(Rect::new(50, 0, 4, 4));
+
+        tracker.optimize();
+
+        assert_eq!(region_rects(&tracker), vec![(100, 0), (0, 0)]);
+        assert_eq!(tracker.regions[0].rect, Rect::new(100, 0, 6, 4));
+    }
+
     /// `optimize` must retain priority across `merge`, and in both insertion orders, so a
     /// high-priority region is never dropped because `merge` reset it to zero.
     #[test]
@@ -495,6 +541,53 @@ mod tests {
         }
         scattered.merge();
         assert_eq!(scattered.len(), 64, "disjoint damage is never widened");
+    }
+
+    #[test]
+    fn merge_revisits_retired_regions_when_a_union_grows_left() {
+        let mut tracker = DirtyRegionTracker::new();
+        tracker.add_with_priority(Rect::new(0, 0, 5, 2), 9);
+        tracker.add_with_layer(Rect::new(4, 4, 6, 2), 3);
+        tracker.add(Rect::new(8, 1, 4, 4));
+
+        tracker.merge();
+
+        assert_eq!(tracker.len(), 1);
+        assert_eq!(tracker.regions[0].rect, Rect::new(0, 0, 12, 6));
+        assert_eq!(tracker.regions[0].priority, 9);
+        assert_eq!(tracker.regions[0].layer, 3);
+    }
+
+    #[test]
+    fn merge_keeps_all_damage_and_leaves_no_intersections() {
+        let mut seed = 0x9e37_79b9_u32;
+        for _ in 0..256 {
+            let mut tracker = DirtyRegionTracker::new();
+            let mut original = Vec::new();
+            for _ in 0..8 {
+                let mut next = || {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    seed
+                };
+                let rect = Rect::new(
+                    (next() % 30) as i32 - 15,
+                    (next() % 30) as i32 - 15,
+                    next() % 10 + 1,
+                    next() % 10 + 1,
+                );
+                original.push(rect);
+                tracker.add(rect);
+            }
+            tracker.merge();
+            for rect in original {
+                assert!(tracker.regions.iter().any(|region| region.rect.contains_rect(&rect)));
+            }
+            for (index, region) in tracker.regions.iter().enumerate() {
+                assert!(tracker.regions[index + 1..]
+                    .iter()
+                    .all(|other| !region.rect.intersects(&other.rect)));
+            }
+        }
     }
 
     #[test]

@@ -59,6 +59,7 @@ use crate::platform::types::MobilePlatformExtension;
 #[cfg(not(alloc_frugal))]
 use crate::platform::types::PlatformCapabilities;
 #[cfg(all(
+    not(alloc_frugal),
     unix_desktop,
     not(target_env = "ohos"),
     not(embedded_surface),
@@ -88,6 +89,7 @@ use crate::platform::Platform;
 ///  2. `$XDG_SESSION_TYPE` equals `"wayland"` → Wayland
 ///  3. Otherwise → assume X11/"plain" Linux
 #[cfg(all(
+    not(alloc_frugal),
     unix_desktop,
     not(target_env = "ohos"),
     not(embedded_surface),

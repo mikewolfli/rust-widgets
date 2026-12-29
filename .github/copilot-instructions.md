@@ -13,6 +13,31 @@
 - `.dsh/skills/rust-widgets-maintainer/SKILL.md` — repository-specific maintenance guide (authoritative file-layout list).
 - Tests are mostly inline (`#[cfg(test)] mod tests`); integration tests are in `tests/`.
 
+## Device-profile boundary: `mini` vs. `embedded`
+
+`mini` is the resource-constrained profile intended to move toward an LVGL-like
+target: MCU, RTOS, or bare metal, with a genuinely `no_std` core. That is the
+goal, not the current support claim. Today `src/lib.rs` enables `#![no_std]`
+for `mini`; hosted builds explicitly link `std` and the bare-metal build
+still fails. Do not claim RTOS or bare-metal support.
+The design target is to surpass LVGL's RAM constraints and support devices
+with less RAM than LVGL can target; this is an aspiration, not a measured
+current capability or a minimum-RAM claim. Any comparison must use the same
+hardware, UI/features, pixel format, and refresh rate, measure static RAM,
+peak heap and stack, and framebuffer memory, and publish the benchmark plus
+hardware conditions.
+The current `mini` dependency setup uses `portable-atomic` 1.15.0 with its
+default fallback and `require-cas`, plus `num-traits`/`libm`. On 32-bit targets
+with CAS, the fallback can use a global lock; re-entry from a Cortex-M
+interrupt can deadlock. No critical-section backend is integrated, so do not
+claim interrupt safety. Targets without CAS fail to compile with `require-cas`.
+
+`embedded` is a separate profile for more capable environments. It retains the
+current `std` surface/runtime while selecting software rendering; it is not the
+`mini` core and is not a bare-metal/no-`std` guarantee. GTK and Wayland belong
+to optional Linux desktop/host integration only; neither is part of the `mini`
+core. Keep this distinction explicit in code, tests, and documentation.
+
 **ATTENTION: This project uses PUA (Performance Improvement Plan) enforcement. AI assists cannot give up, make excuses, or claim completion without proof.**
 
 ---

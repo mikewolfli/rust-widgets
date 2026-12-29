@@ -243,7 +243,7 @@ mod observable_model {
         /// table; there is no way to observe an `ObservableList` through a shared reference, and
         /// pretending otherwise (a one-shot snapshot) would be a silent lie about liveness.
         pub fn bind(list: &mut ObservableList<T>) -> Arc<Self> {
-            use core::sync::atomic::{AtomicU64, Ordering};
+            use crate::compat::atomic::{AtomicU64, Ordering};
             // Two models over the same list must not overwrite each other's listener, so the key
             // carries a process-unique counter rather than an item count.
             static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);

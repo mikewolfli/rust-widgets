@@ -8,6 +8,70 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+thread_local! {
+    static PENDING_IME_CLEAR: RefCell<HashMap<ObjectId, ()>> = RefCell::new(HashMap::new());
+    static IME_DELIVERY_DEPTH: RefCell<HashMap<ObjectId, usize>> = RefCell::new(HashMap::new());
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) fn defer_ime_clear(id: ObjectId) -> bool {
+    let delivering = IME_DELIVERY_DEPTH.with(|depth| depth.borrow().contains_key(&id));
+    if !lent_present(id) && !delivering {
+        return false;
+    }
+    PENDING_IME_CLEAR.with(|pending| pending.borrow_mut().insert(id, ()));
+    true
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) fn discard_pending_ime_clear(id: ObjectId) {
+    let _ = PENDING_IME_CLEAR.try_with(|pending| pending.borrow_mut().remove(&id));
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) fn flush_pending_ime_clear(id: ObjectId) {
+    if lent_present(id) || IME_DELIVERY_DEPTH.with(|depth| depth.borrow().contains_key(&id)) {
+        return;
+    }
+    let pending = PENDING_IME_CLEAR.with(|pending| pending.borrow_mut().remove(&id).is_some());
+    if pending {
+        if !crate::platform::ime::clear_wayland_composition(id) {
+            log::warn!("[wayland] failed to clear deferred preedit for widget {id}");
+        }
+    }
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+pub(crate) struct ImeDeliveryGuard(ObjectId);
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl ImeDeliveryGuard {
+    pub(crate) fn new(id: ObjectId) -> Self {
+        IME_DELIVERY_DEPTH.with(|depth| *depth.borrow_mut().entry(id).or_default() += 1);
+        Self(id)
+    }
+}
+
+#[cfg(all(feature = "wayland-native", unix_desktop))]
+impl Drop for ImeDeliveryGuard {
+    fn drop(&mut self) {
+        let id = self.0;
+        let _ = IME_DELIVERY_DEPTH.try_with(|depth| {
+            let mut depth = depth.borrow_mut();
+            if let Some(count) = depth.get_mut(&id) {
+                *count -= 1;
+                if *count == 0 {
+                    depth.remove(&id);
+                }
+            }
+        });
+        if !std::thread::panicking() {
+            flush_pending_ime_clear(id);
+        }
+    }
+}
+
 fn deliver_focus_lost(id: ObjectId) {
     notify_ime_focus_out(id);
     if !dispatch_event(id, &Event::FocusLost) && lent_exclusive(id) {

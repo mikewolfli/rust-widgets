@@ -3,6 +3,8 @@
 
 //! Arc and circle drawing helpers.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::core::Point;
 use crate::render::RenderContext;
 

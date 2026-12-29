@@ -22,6 +22,8 @@
 //! while a paint path does. A control that reimplements either form locally is the
 //! duplication these entry points exist to absorb.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::ops::Range;
 
 use crate::compat::{Cow, String, Vec};

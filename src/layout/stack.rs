@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Stack layout manager — shows one child page at a time.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, Vec};
 use crate::core::{ObjectId, Rect};

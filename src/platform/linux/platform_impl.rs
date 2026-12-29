@@ -24,9 +24,9 @@ use crate::compat::String;
 use crate::compat::Vec;
 // Only the GTK paths below share the double-click tracker and the owner-drawn app handle;
 // importing them unconditionally leaves an unused-import warning on every non-GTK build.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 use crate::compat::{Rc, RefCell};
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
 use crate::core::MutexExt;
 use crate::core::PlatformFamily;
 #[cfg(all(unix_desktop, feature = "linux-a11y"))]
@@ -58,10 +58,14 @@ pub(crate) fn linux_accessibility_bridge() -> &'static LinuxAccessibilityBridge 
 fn native_ime_available(_platform: &LinuxPlatform) -> bool {
     #[cfg(unix_desktop)]
     {
-        #[cfg(all(feature = "gtk-native", widgets_unstripped))]
+        #[cfg(all(feature = "gtk-native", not(alloc_frugal)))]
         if gtk::is_initialized_main_thread()
             && gtk::gdk::Display::default().and_then(|display| display.default_seat()).is_some()
         {
+            return true;
+        }
+        #[cfg(all(feature = "gtk-native", alloc_frugal))]
+        if _platform.mini_ime.ready_for_delivery() {
             return true;
         }
         // The IBus probe alone does not route platform key events or engine signals.
@@ -84,6 +88,7 @@ fn native_ime_available(_platform: &LinuxPlatform) -> bool {
 /// This is the **delta** handed to `drive_frame` on every tick, including an idle tick: the two
 /// cadences below decide only how often the loop is woken, never how far time advances
 /// (PL3-1).
+#[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
 const FRAME_INTERVAL_MS: u64 = crate::platform::types::FRAME_INTERVAL_MS;
 
 /// Cadence the GTK heartbeat drops to while no frame is owed.
@@ -91,18 +96,18 @@ const FRAME_INTERVAL_MS: u64 = crate::platform::types::FRAME_INTERVAL_MS;
 /// A still window does not need sixty wakeups a second (the same trade `IDLE_FRAME_INTERVAL_MS`
 /// records for the macOS backend). The drain still runs at this cadence, so an event that starts
 /// an animation is picked up on the next idle tick (PL-03).
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 const IDLE_FRAME_INTERVAL_MS: u64 = crate::platform::types::IDLE_FRAME_INTERVAL_MS;
 
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 /// The shared source slot of a live frame heartbeat.
 type HeartbeatSlot = std::rc::Rc<core::cell::Cell<Option<glib::SourceId>>>;
 
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 /// A live heartbeat: its source slot and the cadence it was armed at.
 type HeartbeatSource = (HeartbeatSlot, u64);
 
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 thread_local! {
     /// The live heartbeat's source slot and the cadence it was armed at.
     ///
@@ -123,10 +128,10 @@ thread_local! {
 /// installed: a later worker-thread wake then posted to a `glib::MainContext` that nothing was
 /// running, which is a wake that costs work and reaches no loop. The guard makes "the hook
 /// outlives no loop" true under both exits, and the explicit clear stays for readability.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 struct WakeHookGuard;
 
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 impl Drop for WakeHookGuard {
     fn drop(&mut self) {
         crate::platform::frame_wait::set_wake_hook(None);
@@ -150,7 +155,7 @@ impl Drop for WakeHookGuard {
 /// its own interval as the delta jumped a transition that started between two ticks forward by
 /// 100 ms on its first frame — a 120 ms hover fade painted at 83% complete (PL3-1). The delta is
 /// the nominal frame step on every tick; only the wake cadence changes.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 fn arm_frame_heartbeat(
     slot: std::rc::Rc<core::cell::Cell<Option<glib::SourceId>>>,
     interval_ms: u64,
@@ -182,7 +187,7 @@ fn arm_frame_heartbeat(
 /// window is still. Re-arming the idle source at the frame cadence here makes the frame that
 /// applies the new size run one frame step later instead. A heartbeat that is already fast is
 /// left alone, so a drag pays nothing.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 fn expedite_frame_heartbeat() {
     let live = HEARTBEAT.with(|live| live.borrow().clone());
     let Some((slot, interval_ms)) = live else {
@@ -204,7 +209,7 @@ fn expedite_frame_heartbeat() {
 /// toolkit's thread-safe "run this on the loop thread" entry: it posts a source and wakes the
 /// context, so a `stop::request()` or `schedule_in` from a worker lands at once instead of
 /// waiting for the idle backstop.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 fn wake_gtk_main_loop() {
     glib::MainContext::default().invoke(|| {});
 }
@@ -222,6 +227,9 @@ fn native_window_for(
     if !gtk::is_initialized_main_thread() {
         return None;
     }
+    if let Some(window) = platform.native.with(|native| native.windows.get(&window_id).cloned()) {
+        return Some(window);
+    }
     let host = {
         #[cfg(not(alloc_frugal))]
         {
@@ -232,8 +240,7 @@ fn native_window_for(
             window_id
         }
     };
-    let native = platform.native.lock_guard();
-    native.windows.get(&host).cloned()
+    platform.native.with(|native| native.windows.get(&host).cloned())
 }
 
 /// GDK's integer scale override (`GDK_SCALE`), or `1.0` when unset or unparsable.
@@ -560,15 +567,7 @@ impl Platform for LinuxPlatform {
             // GTK is main-thread-only; asking from anywhere else would abort the process.
             return None;
         }
-        let (x, y) = {
-            let native = self.native.lock_guard();
-            let host = if native.windows.contains_key(&window_id) {
-                Some(window_id)
-            } else {
-                crate::widget::runtime::host_window_for(window_id)
-            };
-            host.and_then(|host| native.windows.get(&host))?.position()
-        };
+        let (x, y) = native_window_for(self, window_id)?.position();
         super::gdk_displays::display_index_at(x, y).map(DisplayId::new)
     }
 
@@ -842,10 +841,9 @@ impl Platform for LinuxPlatform {
     /// container; its `draw` signal blits a frame from `widget::runtime`.
     /// See `linux/canvas.rs`.
     ///
-    /// Gated on exactly the same conditions as `canvas.rs` itself: `mini`/
-    /// `embedded` have no widget registry, and a build without `gtk-native` has
-    /// no GTK toplevel to put a `DrawingArea` in. In both cases the trait
-    /// defaults apply and `supports_surfaces()` honestly reports `false`.
+    /// Stripped profiles do not expose this surface contract, and a build without
+    /// `gtk-native` has no GTK toplevel to put a `DrawingArea` in. In both cases
+    /// the trait defaults apply and `supports_surfaces()` reports `false`.
     #[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
     fn mount_surface(
         &self,
@@ -900,13 +898,7 @@ impl Platform for LinuxPlatform {
         if !gtk::is_initialized_main_thread() {
             return false;
         }
-        let native = self.native.lock_guard();
-        let host = if native.windows.contains_key(&widget_id) {
-            Some(widget_id)
-        } else {
-            crate::widget::runtime::host_window_for(widget_id)
-        };
-        let Some(window) = host.and_then(|host| native.windows.get(&host)) else {
+        let Some(window) = native_window_for(self, widget_id) else {
             return false;
         };
         if visible {
@@ -917,7 +909,47 @@ impl Platform for LinuxPlatform {
         } else {
             window.hide();
         }
+        #[cfg(alloc_frugal)]
+        if !self.state.set_visible(widget_id, visible) {
+            log::error!("[linux] cannot update visibility for window {widget_id}");
+            return false;
+        }
         true
+    }
+
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    fn show_widget(&self, widget_id: u64) -> bool {
+        self.set_widget_visible(widget_id, true)
+    }
+
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    fn hide_widget(&self, widget_id: u64) -> bool {
+        self.set_widget_visible(widget_id, false)
+    }
+
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    fn is_widget_visible(&self, widget_id: u64) -> bool {
+        self.state.visible(widget_id)
+    }
+
+    #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+    fn set_widget_geometry(&self, widget_id: u64, x: i32, y: i32, width: u32, height: u32) -> bool {
+        let (Ok(width_native), Ok(height_native)) = (i32::try_from(width), i32::try_from(height))
+        else {
+            log::error!("[linux] invalid GTK window geometry for {widget_id}");
+            return false;
+        };
+        if width_native <= 0 || height_native <= 0 {
+            log::error!("[linux] empty GTK window geometry for {widget_id}");
+            return false;
+        }
+        let Some(window) = native_window_for(self, widget_id) else {
+            log::error!("[linux] cannot resize GTK window {widget_id} on this thread");
+            return false;
+        };
+        window.move_(x, y);
+        window.resize(width_native, height_native);
+        self.state.set_geometry(widget_id, x, y, width, height)
     }
 
     /// Renames a toplevel in the state record and on the live GTK window.
@@ -946,7 +978,7 @@ impl Platform for LinuxPlatform {
         {
             // GTK widgets are main-thread-only; driving them from anywhere else would abort.
             if gtk::is_initialized_main_thread() {
-                let window = self.native.lock_guard().windows.get(&widget_id).cloned();
+                let window = self.native.with(|native| native.windows.get(&widget_id).cloned());
                 if let Some(window) = window {
                     window.set_title(text);
                 }
@@ -960,19 +992,18 @@ impl Platform for LinuxPlatform {
     /// `id` may name a mounted surface or a window. A window's ordinary children have
     /// no GTK widget of their own — the window's tree painter draws them — so resolving
     /// only `canvases` answered `false` for the one id whose repaint the app layer asks
-    /// for most often. See `canvas::paint_area_for` for the registry-id → host-id hop.
-    #[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
+    /// for most often. Embedded and mini also own window painters; this does not require
+    /// the separate mounted-surface capability. See `repaint::paint_area_for` for ID resolution.
+    #[cfg(all(unix_desktop, feature = "gtk-native"))]
     fn invalidate_surface(&self, id: crate::core::ObjectId) -> bool {
-        super::canvas::repaint_canvas(self, id)
+        super::repaint::repaint(self, id)
     }
     /// Queue a redraw of one rectangle of the surface that paints this id.
     ///
-    /// Gated exactly like [`Self::invalidate_surface`]: without `gtk-native` there are
-    /// no canvases to invalidate, so the trait default (`false`) is the honest answer
-    /// and the caller falls back to a whole-surface repaint.
-    #[cfg(all(unix_desktop, feature = "gtk-native", widgets_unstripped))]
+    /// Gated exactly like [`Self::invalidate_surface`]: no GTK means no painter to invalidate.
+    #[cfg(all(unix_desktop, feature = "gtk-native"))]
     fn invalidate_surface_rect(&self, id: crate::core::ObjectId, rect: crate::core::Rect) -> bool {
-        super::canvas::repaint_canvas_rect(self, id, rect)
+        super::repaint::repaint_rect(self, id, rect)
     }
     fn init(&self) {
         self.runtime.initialized.store(true, Ordering::SeqCst);
@@ -1004,6 +1035,12 @@ impl Platform for LinuxPlatform {
             } else if let Err(e) = gtk::init() {
                 log::error!("[linux] gtk::init() failed: {:?}", e);
             }
+            // Readiness callbacks may reenter platform initialization.
+            drop(_guard);
+            #[cfg(alloc_frugal)]
+            if gtk::is_initialized_main_thread() {
+                self.watch_mini_display();
+            }
             // The toolkit is up on this thread, so its settings signals can be watched. `init()`
             // is the one place every entry path passes through before a window exists (P-201).
             watch_environment_settings();
@@ -1012,7 +1049,27 @@ impl Platform for LinuxPlatform {
         {}
     }
     fn run(&self) {
-        #[cfg(all(unix_desktop, feature = "gtk-native"))]
+        #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+        {
+            if !gtk::is_initialized_main_thread() {
+                log::error!("[linux] run: GTK is not initialized on this thread");
+                return;
+            }
+            let main_loop = glib::MainLoop::new(None, false);
+            {
+                let mut slot = self.mini_loop.lock_guard();
+                if slot.is_some() {
+                    log::error!("[linux] run: mini GTK loop is already running");
+                    return;
+                }
+                *slot = Some(main_loop.clone());
+                self.runtime.running.store(true, Ordering::SeqCst);
+            }
+            main_loop.run();
+            self.runtime.running.store(false, Ordering::SeqCst);
+            *self.mini_loop.lock_guard() = None;
+        }
+        #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
             // One frame, on every tick of the GTK loop.
             //
@@ -1086,10 +1143,25 @@ impl Platform for LinuxPlatform {
     fn quit(&self) -> bool {
         // The exit condition of this backend's own frame loop is `runtime.running`, an atomic
         // any thread may store, so a request from anywhere ends the *state* loop.
+        #[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
         self.runtime.running.store(false, Ordering::SeqCst);
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();
-        #[cfg(all(unix_desktop, feature = "gtk-native"))]
+        #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+        {
+            let loop_to_stop = {
+                let slot = self.mini_loop.lock_guard();
+                if self.runtime.running.swap(false, Ordering::SeqCst) {
+                    slot.clone()
+                } else {
+                    None
+                }
+            };
+            if let Some(main_loop) = loop_to_stop {
+                glib::idle_add_once(move || main_loop.quit());
+            }
+        }
+        #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
             // GTK's stop is main-thread-only: `gtk_main_quit` walks the global main-loop stack
             // that `gtk::main()` installs, and GTK permits only the thread that owns the toolkit
@@ -1163,11 +1235,19 @@ impl Platform for LinuxPlatform {
             // allows the call — the toolkit is main-thread-only, and `create_window` is the only
             // path that can have built a native toplevel at all.
             let on_gtk_thread = gtk::is_initialized_main_thread();
+            if !on_gtk_thread {
+                if self.native.contains_window(widget_id) {
+                    log::error!(
+                        "[linux] destroy_widget: GTK window must be destroyed on its owner thread"
+                    );
+                    return false;
+                }
+                return self.state.destroy_widget(widget_id);
+            }
             #[cfg(widgets_unstripped)]
             if on_gtk_thread {
-                let surfaces: Vec<_> = {
-                    let native = self.native.lock_guard();
-                    match native.windows.get(&widget_id) {
+                let surfaces: Vec<_> =
+                    self.native.with(|native| match native.windows.get(&widget_id) {
                         Some(window) => native
                             .canvases
                             .iter()
@@ -1178,8 +1258,7 @@ impl Platform for LinuxPlatform {
                             })
                             .collect(),
                         None => Vec::new(),
-                    }
-                };
+                    });
                 for id in surfaces {
                     if !super::canvas::unmount_canvas(self, id) {
                         log::error!("[linux] destroy_widget: failed to unmount surface id={id}");
@@ -1187,37 +1266,47 @@ impl Platform for LinuxPlatform {
                     }
                 }
             }
-            let mut native = self.native.lock_guard();
-            let window = native.windows.remove(&widget_id);
-            // Resolve and drop the input-method context *before* the toolkit tears the widget
-            // down. See the `ime_contexts` field note: dropping it from inside signal-handler
-            // destruction runs IM-module code against an already-invalid object.
-            let ime = native.ime_contexts.remove(&widget_id);
-            native.root_boxes.remove(&widget_id);
-            native.content_overlay.remove(&widget_id);
-            native.window_painters.remove(&widget_id);
-            native.widgets.remove(&widget_id);
-            drop(native);
+            let Some((window, ime)) = self.native.with(|native| {
+                if native
+                    .ime_contexts
+                    .get(&widget_id)
+                    .is_some_and(|ime| ime.try_borrow_mut().is_err())
+                {
+                    log::error!(
+                        "[linux] destroy_widget: window {widget_id} input context is in use"
+                    );
+                    return None;
+                }
+                let window = native.windows.remove(&widget_id);
+                let ime = native.ime_contexts.remove(&widget_id);
+                native.root_boxes.remove(&widget_id);
+                native.content_overlay.remove(&widget_id);
+                native.window_painters.remove(&widget_id);
+                #[cfg(alloc_frugal)]
+                native.mini_frames.remove(&widget_id);
+                native.widgets.remove(&widget_id);
+                Some((window, ime))
+            }) else {
+                return false;
+            };
+            self.native.remove_window(widget_id);
+            #[cfg(alloc_frugal)]
+            self.mini_events.lock_guard().remove_window(widget_id);
             if let Some(ime) = ime {
-                // `try_borrow_mut` rather than `borrow_mut`: a (re-entrant) call that destroys
-                // the window from inside `filter_keypress` would still be holding the read
-                // borrow. Refusing here leaks the context into the closure's `Weak` (which then
-                // fails to upgrade) instead of panicking inside a GTK callback.
-                if let Ok(mut slot) = ime.try_borrow_mut() {
-                    if let Some(context) = slot.take() {
-                        // End the IME session while the widget/context are both valid; then drop
-                        // the context before `gtk_widget_destroy` runs.
-                        context.release();
-                        drop(context);
-                    }
+                let context = ime.borrow_mut().take();
+                if let Some(context) = context {
+                    // Release the IME session before GTK destroys its client window.
+                    context.release();
+                    #[cfg(not(alloc_frugal))]
+                    drop(context);
                 }
             }
             if on_gtk_thread {
                 if let Some(window) = window {
                     // SAFETY: `window` is a toplevel this backend created through
                     // `gtk::Window::new` on this thread, and the call runs only when
-                    // `gtk::is_initialized_main_thread()` says this is that thread. Nothing else
-                    // holds a Rust reference to it: it was just removed from `native.windows`.
+                    // `gtk::is_initialized_main_thread()` says this is that thread. Its registry
+                    // entries are gone, and the backend performs no subsequent widget-state queries.
                     unsafe {
                         window.destroy();
                     }
@@ -1277,7 +1366,7 @@ impl Platform for LinuxPlatform {
         let id = self.insert_widget(LinuxHandleKind::Window, title, x, y, width, height);
         // A fresh GTK toplevel is restored, windowed, resizable and decorated.
         self.state.init_window_state(id, crate::platform::state::WindowStateRecord::new_window());
-        #[cfg(all(unix_desktop, feature = "gtk-native"))]
+        #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
             // Only the thread that owns GTK may build widgets on it.
             if !gtk::is_initialized_main_thread() {
@@ -1331,7 +1420,7 @@ impl Platform for LinuxPlatform {
             // strong capture would unref the `IMMulticontext` from inside GTK's own
             // signal-handler teardown, which warns (and runs IM-module code at a point where
             // the object is already invalid).
-            let ime = super::canvas::ImeContext::new(&paint_area);
+            let ime = super::canvas::ImeContext::new(&paint_area, id);
             let ime_for_keys = std::rc::Rc::downgrade(&ime);
 
             // Key input is owned by the **toplevel**, not by the area.
@@ -1845,21 +1934,34 @@ impl Platform for LinuxPlatform {
                 }
             });
 
-            let mut native = self.native.lock_guard();
-            native.windows.insert(id, window.clone());
-            native.ime_contexts.insert(id, ime);
-            native.root_boxes.insert(id, root);
-            native.content_overlay.insert(id, overlay.clone());
-            native.window_painters.insert(id, paint_area);
-            native.widgets.insert(id, window.clone().upcast::<gtk::Widget>());
+            self.native.with(|native| {
+                native.windows.insert(id, window.clone());
+                native.ime_contexts.insert(id, ime);
+                native.root_boxes.insert(id, root);
+                native.content_overlay.insert(id, overlay.clone());
+                native.window_painters.insert(id, paint_area);
+                native.widgets.insert(id, window.clone().upcast::<gtk::Widget>());
+            });
+            self.native.insert_window(id);
+        }
+        #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+        if !super::mini::create_window(self, id, title, x, y, width, height) {
+            self.state.destroy_widget(id);
+            return 0;
         }
         id
     }
 
     #[cfg(unix_desktop)]
     fn ime_bridge(&self) -> Option<&dyn crate::platform::ime::ImeBridge> {
+        #[cfg(all(feature = "gtk-native", alloc_frugal))]
+        {
+            native_ime_available(self)
+                .then_some(self.mini_ime.as_ref() as &dyn crate::platform::ime::ImeBridge)
+        }
         // Preserve the IBus bridge for hosts that explicitly deliver composition events.
-        if native_ime_available(self) || self.ime_bridge.is_ibus_available() {
+        #[cfg(not(all(feature = "gtk-native", alloc_frugal)))]
+        if native_ime_available(self) || self.ime_bridge.has_ibus_bridge() {
             Some(&self.ime_bridge)
         } else {
             None
@@ -2254,18 +2356,25 @@ impl Platform for LinuxPlatform {
         {
             // GTK widgets are main-thread-only; asking from anywhere else would abort.
             if gtk::is_initialized_main_thread() {
-                let native = self.native.lock_guard();
-                if let Some(window) = native.windows.get(&window_id) {
+                if let Some(size) = self.native.with(|native| {
+                    let window = native.windows.get(&window_id)?;
                     let (width, height) = window.size();
-                    if width > 0 && height > 0 {
-                        return Some((width as u32, height as u32));
-                    }
+                    (width > 0 && height > 0).then_some((width as u32, height as u32))
+                }) {
+                    return Some(size);
                 }
             }
         }
         // Ask the control backend, which owns the window and is therefore the only
         // store that knows the size a resize reported.
-        crate::window_client_size(window_id).or_else(|| self.state.window_size(window_id))
+        #[cfg(not(alloc_frugal))]
+        {
+            crate::window_client_size(window_id).or_else(|| self.state.window_size(window_id))
+        }
+        #[cfg(alloc_frugal)]
+        {
+            self.state.window_size(window_id)
+        }
     }
 
     /// Reports a container's new client size and queues a `Resized` trigger.
@@ -2278,7 +2387,22 @@ impl Platform for LinuxPlatform {
         // Forward to the control backend, which owns the window and the queue the app
         // polls. Writing to the platform's own state would land in a store the host
         // never reads, because `create_window` goes through the control backend.
-        crate::queue_resize_trigger(window_id, width, height)
+        #[cfg(not(alloc_frugal))]
+        {
+            crate::queue_resize_trigger(window_id, width, height)
+        }
+        #[cfg(alloc_frugal)]
+        {
+            let Some((x, y, _, _)) = self.state.widget_geometry(window_id) else {
+                return false;
+            };
+            if !self.state.is_kind(window_id, LinuxHandleKind::Window)
+                || !self.state.set_geometry(window_id, x, y, width, height)
+            {
+                return false;
+            }
+            self.inject_widget_trigger_event(window_id, WidgetTriggerKind::Resized)
+        }
     }
 
     /// Publishes `text` on the display clipboard, or stores it in the backend's record when this
@@ -2404,11 +2528,16 @@ impl Platform for LinuxPlatform {
 #[cfg(all(test, unix_desktop, feature = "linux-a11y"))]
 mod tests {
     use super::*;
+    #[cfg(all(alloc_frugal, not(feature = "gtk-native")))]
+    use crate::compat::Box;
 
-    #[cfg(not(feature = "gtk-native"))]
+    #[cfg(not(all(alloc_frugal, feature = "gtk-native")))]
     #[test]
-    #[ignore = "requires an isolated D-Bus session"]
+    #[ignore = "requires an isolated D-Bus session without a GTK display"]
     fn ibus_connection_alone_does_not_claim_host_input() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
         struct IbusProbe;
 
         #[zbus::interface(name = "org.freedesktop.IBus")]
@@ -2418,7 +2547,21 @@ mod tests {
                     .expect("valid input context path")
             }
         }
+        struct InputContext(mpsc::Sender<&'static str>);
+        #[zbus::interface(name = "org.freedesktop.IBus.InputContext")]
+        impl InputContext {
+            fn set_capabilities(&self, flags: u32) {
+                assert_eq!(flags, 1 << 3);
+            }
+            fn focus_in(&self) {
+                self.0.send("in").expect("observe focus");
+            }
+            fn focus_out(&self) {
+                self.0.send("out").expect("observe focus");
+            }
+        }
 
+        let (events, observed) = mpsc::channel();
         let _service = pollster::block_on(async {
             zbus::connection::Builder::session()
                 .expect("isolated D-Bus session")
@@ -2426,11 +2569,14 @@ mod tests {
                 .expect("valid IBus name")
                 .serve_at("/org/freedesktop/IBus", IbusProbe)
                 .expect("valid IBus object")
+                .serve_at("/org/freedesktop/IBus/InputContext_1", InputContext(events.clone()))
+                .expect("valid IBus input context")
                 .build()
                 .await
                 .expect("start isolated IBus probe")
         });
         let platform = LinuxPlatform::new();
+        assert!(!native_ime_available(&platform), "test requires no native GTK input context");
         assert!(platform.ime_bridge.is_ibus_available(), "probe must create an IBus context");
         assert!(
             !platform.capabilities().ime,
@@ -2477,6 +2623,43 @@ mod tests {
             bridge.focus_out(id);
             crate::widget::runtime::unregister(id);
         }
+
+        #[cfg(not(alloc_frugal))]
+        {
+            assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+            assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("out"));
+        }
+        let bridge = platform.ime_bridge().expect("host-driven bridge");
+        bridge.focus_in(1234);
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)), Ok("in"));
+        pollster::block_on(_service.close()).expect("stop IBus service");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while platform.ime_bridge.is_ibus_available() {
+            assert!(Instant::now() < deadline, "stopped IBus still appears available");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!bridge.is_active());
+        platform.ime_bridge().expect("preserve bridge while IBus is unavailable").focus_out(1234);
+        let _replacement = pollster::block_on(async {
+            zbus::connection::Builder::session()
+                .expect("isolated D-Bus session")
+                .name("org.freedesktop.IBus")
+                .expect("valid IBus name")
+                .serve_at("/org/freedesktop/IBus", IbusProbe)
+                .expect("valid IBus object")
+                .serve_at("/org/freedesktop/IBus/InputContext_1", InputContext(events))
+                .expect("valid IBus input context")
+                .build()
+                .await
+                .expect("start replacement IBus service")
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !platform.ime_bridge.is_ibus_available() {
+            assert!(Instant::now() < deadline, "IBus did not recover");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!bridge.is_active(), "offline focus loss must survive recovery");
+        assert!(observed.try_iter().all(|event| event != "in"), "stale focus was restored");
     }
 
     #[test]
@@ -2490,10 +2673,13 @@ mod tests {
             assert!(!caps.ime);
         }
         assert_eq!(caps.accessibility, linux_accessibility_bridge().atspi_registry_available());
+        #[cfg(not(all(alloc_frugal, feature = "gtk-native")))]
         assert_eq!(
-            caps.ime || platform.ime_bridge.is_ibus_available(),
+            caps.ime || platform.ime_bridge.has_ibus_bridge(),
             platform.ime_bridge().is_some()
         );
+        #[cfg(all(alloc_frugal, feature = "gtk-native"))]
+        assert_eq!(caps.ime, platform.ime_bridge().is_some());
         assert_eq!(caps.accessibility, platform.accessibility_bridge().is_some());
         eprintln!(
             "native capability availability: ime={}, accessibility={}",

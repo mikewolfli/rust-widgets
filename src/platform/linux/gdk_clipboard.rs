@@ -28,13 +28,15 @@
 //! # The main-thread rule
 //!
 //! Every entry point checks `gtk::is_initialized_main_thread()` first, the same rule the rest of
-//! this backend follows (see the `Send` note in `linux/types.rs`): GTK objects may only be touched
+//! this backend follows (see the ownership rules in `linux/native.rs`): GTK objects may only be touched
 //! from the thread that called `gtk::init`. A call from anywhere else answers `None`/`false`
 //! rather than touching GTK, which is what lets the caller fall back to its own record.
 //!
 //! [`RichClipboardBackend`]: crate::platform::clipboard::RichClipboardBackend
 
-use crate::compat::String;
+#[cfg(alloc_frugal)]
+use crate::compat::ToString;
+use crate::compat::{String, Vec};
 use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::cell::RefCell;

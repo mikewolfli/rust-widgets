@@ -3,6 +3,8 @@
 
 #![allow(clippy::chunks_exact_to_as_chunks)]
 //! Paint backend trait and software implementation.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::paint_blur::{blur_rect_on_surface, box_blur_region};
 #[cfg(test)]
 use crate::compat::vec;

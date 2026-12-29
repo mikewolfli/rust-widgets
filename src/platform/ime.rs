@@ -112,10 +112,9 @@ pub trait ImeBridge: Send + Sync {
 ///
 /// The runtime registry — the thing that maps an id to a mounted control — does not exist in
 /// `mini`, where controls are created and owned directly and there is no per-widget event
-/// dispatch. There is also no IME there: `mini` is the profile with no platform singleton. So
-/// the honest signature for that build is the same one, answering `false` because there is
-/// nothing to deliver to — not a second signature and not a compile error at the call site
-/// (rules #41/#53: an absent capability is a runtime answer, not an API fork).
+/// dispatch. `mini` has no platform singleton, so these registry-based helpers answer `false`.
+/// A directly owned backend may provide its own host delivery path; Wayland does so through its
+/// registered IME event handler.
 #[cfg(not(alloc_frugal))]
 pub fn deliver_composition(widget_id: ObjectId, composition: &ImeComposition) -> bool {
     deliver_composition_owned(widget_id, composition.clone())
@@ -132,11 +131,37 @@ pub fn deliver_composition(widget_id: ObjectId, composition: &ImeComposition) ->
 /// the borrow really is required.
 #[cfg(not(alloc_frugal))]
 pub fn deliver_composition_owned(widget_id: ObjectId, composition: ImeComposition) -> bool {
+    deliver_composition_inner(widget_id, composition, false)
+}
+
+#[cfg(all(not(alloc_frugal), feature = "wayland-native", unix_desktop))]
+pub(crate) fn clear_wayland_composition(widget_id: ObjectId) -> bool {
+    deliver_composition_inner(widget_id, ImeComposition::default(), true)
+}
+
+#[cfg(not(alloc_frugal))]
+fn deliver_composition_inner(
+    widget_id: ObjectId,
+    composition: ImeComposition,
+    ime_clear: bool,
+) -> bool {
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    let _delivery = crate::widget::runtime::ImeDeliveryGuard::new(widget_id);
     let event = crate::event::Event::ImePreedit {
         text: composition.text,
         cursor: composition.cursor_position,
     };
-    let delivered = crate::widget::runtime::dispatch_event(widget_id, &event);
+    #[cfg(all(feature = "wayland-native", unix_desktop))]
+    let delivered = if ime_clear {
+        crate::widget::runtime::dispatch_ime_clear(widget_id, &event)
+    } else {
+        crate::widget::runtime::dispatch_event(widget_id, &event)
+    };
+    #[cfg(not(all(feature = "wayland-native", unix_desktop)))]
+    let delivered = {
+        let _ = ime_clear;
+        crate::widget::runtime::dispatch_event(widget_id, &event)
+    };
     if delivered {
         // The control's own handler has stored the composition by now, so an observer sees the
         // same state the control does. This is the host-facing half: without it a host could
@@ -150,7 +175,7 @@ pub fn deliver_composition_owned(widget_id: ObjectId, composition: ImeCompositio
 }
 
 /// [`deliver_composition`] for an allocation-frugal build: there is no widget registry and no
-/// IME, so nothing is delivered. See that function for why this is a body and not a signature.
+/// registry-based delivery, so nothing is delivered. See that function for the host-owned path.
 #[cfg(alloc_frugal)]
 pub fn deliver_composition(_widget_id: ObjectId, _composition: &ImeComposition) -> bool {
     false

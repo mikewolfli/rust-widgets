@@ -6,6 +6,8 @@
 //! The child is sized to fit within the parent while maintaining the given
 //! aspect ratio (width / height). When `respect_parent` is true, the child's
 //! size is bounded by the parent dimensions so it never exceeds them.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use super::{ChildInfo, Layout, LayoutContext};
 use crate::compat::{Any, Vec};
 use crate::core::{ObjectId, Rect};

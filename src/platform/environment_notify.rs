@@ -23,7 +23,7 @@
 //!
 //! [`Platform::environment_generation`]: crate::platform::Platform::environment_generation
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use crate::compat::atomic::{AtomicU64, Ordering};
 
 /// Notifications observed since process start. Zero means none, which is also the value that says
 /// "this backend cannot report changes" on [`Platform::environment_generation`], so the two

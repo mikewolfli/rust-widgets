@@ -103,16 +103,20 @@ class CrossGatePreflightTests(unittest.TestCase):
     def test_wayland_compositor_requires_live_and_negative_test_evidence(self):
         success = "test result: ok. 1 passed; 0 failed; 0 ignored"
         live = "bound live compositor: wl_compositor=yes xdg_wm_base=yes"
+        suite = "test platform::wayland::tests::native_session_stays_empty_without_compositor ... ok"
+        positive = f"{live}\n{success}"
         cases = (
-            (live, success, 0, 0, 0, "Wayland live compositor binding"),
-            ("running 0 tests", success, 0, 0, 1, "required marker"),
-            (live, "running 0 tests", 0, 0, 1, "required marker"),
-            (live, "test result: ok. 0 passed; 0 failed; 1 ignored", 0, 0, 1, "required marker"),
-            (live, success, 42, 0, 42, live),
-            (live, success, 0, 124, 124, success),
+            (suite, positive, success, 0, 0, 0, "Wayland live compositor binding"),
+            ("running 0 tests", positive, success, 0, 0, 1, "required marker"),
+            (suite, "running 0 tests", success, 0, 0, 1, "required marker"),
+            (suite, live, success, 0, 0, 1, "required marker"),
+            (suite, positive, "running 0 tests", 0, 0, 1, "required marker"),
+            (suite, positive, "test result: ok. 0 passed; 0 failed; 1 ignored", 0, 0, 1, "required marker"),
+            (suite, positive, success, 42, 0, 42, live),
+            (suite, positive, success, 0, 124, 124, success),
         )
-        for positive, negative, positive_status, negative_status, expected, message in cases:
-            with self.subTest(positive=positive, negative=negative, expected=expected):
+        for suite_output, live_output, negative, positive_status, negative_status, expected, message in cases:
+            with self.subTest(suite=suite_output, positive=live_output, negative=negative, expected=expected):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     tools = root / "tools"
@@ -139,10 +143,12 @@ class CrossGatePreflightTests(unittest.TestCase):
                     weston.chmod(0o755)
                     cargo = root / "cargo"
                     cargo.write_text(
-                        '#!/bin/sh\ncase "$*" in\n'
+                        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$MOCK_CALLS"\ncase "$*" in\n'
                         '  *native_session_stays_empty_without_compositor*) '
                         'printf "%s\\n" "$MOCK_NEGATIVE"; exit "$MOCK_NEGATIVE_STATUS" ;;\n'
-                        '  *) printf "%s\\n" "$MOCK_POSITIVE"; exit "$MOCK_POSITIVE_STATUS" ;;\n'
+                        '  *native_session_binds_live_compositor*) '
+                        'printf "%s\\n" "$MOCK_POSITIVE"; exit "$MOCK_POSITIVE_STATUS" ;;\n'
+                        '  *) printf "%s\\n" "$MOCK_SUITE" ;;\n'
                         'esac\n',
                         encoding="utf-8",
                     )
@@ -155,7 +161,9 @@ class CrossGatePreflightTests(unittest.TestCase):
                         WESTON_MODE="system",
                         WESTON_BIN=str(weston),
                         WESTON_RUNTIME_DIR=str(root),
-                        MOCK_POSITIVE=positive,
+                        MOCK_CALLS=str(root / "calls"),
+                        MOCK_SUITE=suite_output,
+                        MOCK_POSITIVE=live_output,
                         MOCK_NEGATIVE=negative,
                         MOCK_POSITIVE_STATUS=str(positive_status),
                         MOCK_NEGATIVE_STATUS=str(negative_status),
@@ -174,6 +182,9 @@ class CrossGatePreflightTests(unittest.TestCase):
                     self.assertIn(message, result.stdout)
                     if expected == 0:
                         self.assertIn("partial-skip: external clipboard probe", result.stdout)
+                        calls = (root / "calls").read_text(encoding="utf-8").splitlines()
+                        self.assertEqual(len(calls), 3)
+                        self.assertIn("--exact --ignored", calls[1])
                     self.assertEqual(list(root.glob("xdg-weston-*")), [])
 
     def test_wayland_clipboard_requires_a_passed_test(self):

@@ -49,6 +49,8 @@
 //! is that a [`Subpath`] carries only the curves the rasteriser's flattener already handles, and
 //! there is **one** arc conversion in the crate (principle #101) instead of one per consumer.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::Vec;
 use core::fmt::{self, Formatter};
 

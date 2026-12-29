@@ -19,8 +19,11 @@
 //!
 //! A refused value returns `0` and leaves the previous state untouched.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use crate::compat::OnceLock;
 use crate::platform::lifecycle;
 use crate::platform::types::{MobileLifecycleState, ScreenOrientation};
+#[cfg(not(all(alloc_frugal, bare_metal)))]
 use std::sync::OnceLock;
 
 static IME_BRIDGE: OnceLock<crate::platform::ime_macos::MacOsImeBridge> = OnceLock::new();

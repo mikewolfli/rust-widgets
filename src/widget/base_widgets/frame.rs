@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Frame widget.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{format, ToString};
 use crate::core::{Color, ObjectId, Point, Rect, Size};
 use crate::event::{Event, EventHandler};

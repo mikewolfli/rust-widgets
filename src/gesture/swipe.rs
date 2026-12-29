@@ -3,8 +3,12 @@
 
 //! Swipe and fling gesture recognizers.
 
+#[cfg(feature = "mini")]
+use crate::compat::Vec;
 use crate::core::Point;
 use crate::event::{Event, TouchId};
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 use super::{distance, point_delta, tuning, GestureKind, GestureRecognizer};
 

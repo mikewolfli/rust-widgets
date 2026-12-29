@@ -7,8 +7,10 @@
 //! a [`Signal1<(u32, u32)>`] with the key code and modifiers on press.
 //! Special keys (Enter, Backspace, Space) also emit dedicated signals.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::atomic::{AtomicBool, Ordering};
-use crate::compat::{format, vec, Arc, RefCell, String, ToString, Vec};
+use crate::compat::{format, vec, Arc, Cow, RefCell, String, ToString, Vec};
 use crate::core::{Color, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
 use crate::event::{Event, EventHandler};
@@ -23,7 +25,6 @@ use crate::widget::input_widgets::text_target::{self, TextTargetEdit};
 use crate::widget::metrics::effective_font;
 use crate::widget::{BaseWidget, Draw, Widget, WidgetKind};
 use crate::{impl_widget_property_hooks, property_names_of};
-use std::borrow::Cow;
 
 /// The key code this board's own layout table gives its Shift key.
 ///
@@ -1162,7 +1163,7 @@ impl EventHandler for Keyboard {
             // the pointer rather than being latched until the next press.
             Event::MouseRelease { .. } => {
                 if self.swipe_text.chars().count() > 1 {
-                    let text = std::mem::take(&mut self.swipe_text);
+                    let text = core::mem::take(&mut self.swipe_text);
                     self.text_committed.emit(text);
                 }
                 self.swipe_text.clear();

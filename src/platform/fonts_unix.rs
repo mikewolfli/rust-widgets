@@ -32,7 +32,7 @@ use crate::platform::types::SystemFont;
 use std::process::Command;
 
 /// The cached enumeration: the [`enumeration_epoch`](crate::platform::fonts::enumeration_epoch())
-/// it was produced at, and the process-lifetime list.
+/// it was produced at, and the owned list.
 ///
 /// # Why the trait method stopped spawning per call (P-05)
 ///
@@ -45,7 +45,7 @@ use std::process::Command;
 /// host installs a font, which no backend can observe, so
 /// [`refresh_system_fonts`](crate::platform::fonts::refresh_system_fonts) — documented as the only
 /// explicit invalidation path — is what advances the epoch and makes the next call enumerate again.
-static CACHE: OnceLock<Mutex<Option<(u64, &'static [SystemFont])>>> = OnceLock::new();
+static CACHE: OnceLock<Mutex<Option<(u64, Vec<SystemFont>)>>> = OnceLock::new();
 
 /// The installed families, each with its first style and readable font file.
 ///
@@ -60,20 +60,21 @@ pub(crate) fn system_fonts() -> Vec<SystemFont> {
     let slot = CACHE.get_or_init(|| Mutex::new(None));
     {
         let guard = crate::compat::lock(slot);
-        if let Some((cached_epoch, fonts)) = *guard {
-            if cached_epoch == epoch {
+        if let Some((cached_epoch, fonts)) = guard.as_ref() {
+            if *cached_epoch == epoch {
                 return fonts.to_vec();
             }
         }
     }
     // Enumerate outside the lock: `fc-list` can take hundreds of milliseconds, and holding the slot
-    // across it would block every reader. Two racing first calls both enumerate and only one list
-    // is installed; the loser is a bounded, one-time leak of the same kind `platform::fonts`
-    // documents.
-    let enumerated: &'static [SystemFont] =
-        crate::compat::Box::leak(enumerate().into_boxed_slice());
-    *crate::compat::lock(slot) = Some((epoch, enumerated));
-    enumerated.to_vec()
+    // across it would block every reader. Concurrent calls may enumerate independently.
+    let enumerated = enumerate();
+    let result = enumerated.clone();
+    let mut guard = crate::compat::lock(slot);
+    if crate::platform::fonts::enumeration_epoch() == epoch {
+        *guard = Some((epoch, enumerated));
+    }
+    result
 }
 
 /// Runs `fc-list` once and parses one `SystemFont` per family.
@@ -124,6 +125,91 @@ fn enumerate() -> Vec<SystemFont> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(
+        target_os = "linux",
+        not(target_env = "ohos"),
+        not(embedded_surface),
+        not(feature = "harmony")
+    ))]
+    #[test]
+    fn older_enumeration_does_not_evict_refreshed_cache() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "RW_TEST_FONT_CACHE_DIRECTORY";
+        if let Some(directory) = std::env::var_os(CHILD) {
+            let directory = std::path::PathBuf::from(directory);
+            struct Release(std::path::PathBuf);
+            impl Drop for Release {
+                fn drop(&mut self) {
+                    if let Err(error) = std::fs::write(&self.0, "") {
+                        eprintln!("failed to release font enumerator: {error}");
+                    }
+                }
+            }
+            let release = Release(directory.join("release"));
+            let old = std::thread::spawn(system_fonts);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !directory.join("started").exists() {
+                assert!(Instant::now() < deadline, "first enumeration did not start");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let refreshed = crate::platform::fonts::refresh_system_fonts();
+            assert_eq!(refreshed[0].family, "New");
+            drop(release);
+            assert_eq!(old.join().expect("old enumeration")[0].family, "Old");
+            assert_eq!(system_fonts()[0].family, "New");
+            assert!(!directory.join("third").exists(), "refreshed cache was evicted");
+            return;
+        }
+
+        let directory = std::env::temp_dir().join(format!("rw-font-cache-{}", std::process::id()));
+        std::fs::create_dir(&directory).expect("create isolated font test directory");
+        let executable = directory.join("fc-list");
+        std::fs::write(
+            &executable,
+            r#"#!/bin/sh
+if /bin/mkdir "$RW_TEST_FONT_CACHE_DIRECTORY/first" 2>/dev/null; then
+    /usr/bin/touch "$RW_TEST_FONT_CACHE_DIRECTORY/started"
+    count=0
+    while [ ! -e "$RW_TEST_FONT_CACHE_DIRECTORY/release" ] && [ "$count" -lt 1000 ]; do
+        /bin/sleep 0.01
+        count=$((count + 1))
+    done
+    [ -e "$RW_TEST_FONT_CACHE_DIRECTORY/release" ] || exit 1
+    printf 'Old\tRegular\t/old.ttf\n'
+else
+    /bin/mkdir "$RW_TEST_FONT_CACHE_DIRECTORY/second" 2>/dev/null || /bin/mkdir "$RW_TEST_FONT_CACHE_DIRECTORY/third"
+    printf 'New\tRegular\t/new.ttf\n'
+fi
+"#,
+        )
+        .expect("write isolated font enumerator");
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))
+            .expect("make isolated font enumerator executable");
+        let output = Command::new(std::env::current_exe().expect("current test executable"))
+            .args([
+                "--exact",
+                "platform::fonts_unix::tests::older_enumeration_does_not_evict_refreshed_cache",
+                "--nocapture",
+            ])
+            .env(CHILD, &directory)
+            .env("PATH", &directory)
+            .output()
+            .expect("run isolated font test");
+        std::fs::remove_dir_all(&directory).expect("remove isolated font test directory");
+        assert!(
+            output.status.success(),
+            "isolated font test failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+            "isolated font test did not run"
+        );
+    }
 
     #[test]
     fn the_enumeration_is_well_formed() {

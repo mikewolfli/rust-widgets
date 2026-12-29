@@ -19,6 +19,8 @@
 //! `SpinBox::down_button`) keep their names and their meaning: they report the derivation's
 //! answer rather than a second copy of it, so the paint path, the hit test and the tests all read
 //! one geometry.
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use crate::compat::{format, Box, Rc, String, ToString, Vec};
 use crate::core::{Color, Font, HorizontalAlignment, Point, Rect, Size};
 use crate::event::key_codes;
@@ -30,7 +32,7 @@ use crate::widget::decorations::{
     DecorationLayout, DecorationMetrics, DecorationSlots, DECORATION_GAP,
 };
 use crate::widget::metrics::{dimensions, effective_font, estimate_text_width, ControlMetrics};
-use std::cell::{Ref, RefCell};
+use core::cell::{Ref, RefCell};
 
 use crate::widget::capability::coercion::{
     confirm_stored_number, expect_bool, expect_f64, expect_horizontal_alignment, expect_string,

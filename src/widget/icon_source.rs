@@ -21,6 +21,8 @@
 //! it when its scale factor calls for it. That keeps the *name* the identity and the
 //! density an attribute of the stored source.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 use core::fmt::{self, Formatter};
 
 use crate::compat::String;

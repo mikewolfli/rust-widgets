@@ -19,6 +19,8 @@
 //! stated as "the value takes what the indicator does not", which makes "the value yields to the
 //! indicator" true by construction rather than by two subtractions that happen to agree.
 
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 #[cfg(full_widgets)]
 use crate::compat::{lock, Arc, Mutex};
 use crate::compat::{HashMap, Instant, Rc, RefCell, String, ToString, Vec};

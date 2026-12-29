@@ -74,13 +74,36 @@ is `desktop` plus the three editor features.
 | `tablet` | `wgpu`, touch, i18n, serde, native+custom controls, image, bidi, fonts, icons | no |
 | `mobile` | `tablet`'s set plus `mobile-api` | no |
 | `embedded` | `software`, `controls-custom`, `text-bidi` | yes |
-| `mini` | `embedded`'s set plus `heapless`/`hashbrown`/`spin` | yes |
+| `mini` | `software`, `controls-custom`, `text-bidi`, `heapless`, `spin`, no-std math and atomics | yes |
 
 `serde_json` and the JSON loader exist only under `full_widgets` (the
 desktop/tablet/mobile profiles); `embedded` and `mini` have neither, and
 `crate::app` is not compiled there. `default-features = false` is required
 whenever a single profile is selected, because the library's default set would
 add `desktop` on top of it.
+
+### Target intent and current support status
+
+`mini` is intended to become the resource-constrained, LVGL-like target for
+MCUs, RTOSes, and bare metal, with a genuinely `no_std` core. This is not yet
+the implementation status: `src/lib.rs` applies `#![no_std]` under `mini`, but
+hosted builds explicitly link `std` and the bare-metal build still fails. Do not
+describe `mini` as fully `no_std` or claim RTOS/bare-metal support.
+The design goal is to surpass LVGL on RAM constraints and support devices with
+less RAM than LVGL can target; do not present this as achieved or state an
+unmeasured minimum. RAM comparisons must hold hardware, UI/features, pixel
+format, and refresh rate constant, measure static RAM, peak heap and stack,
+and framebuffer memory, and publish the benchmark and hardware conditions.
+The current dependency setup uses `portable-atomic` 1.15.0 with its default
+fallback and `require-cas`, plus `num-traits`/`libm`. On 32-bit targets with
+CAS, the fallback can use a global lock, which can deadlock if re-entered from
+a Cortex-M interrupt. No critical-section backend is integrated; do not claim
+interrupt safety. A target without CAS fails to compile with `require-cas`.
+
+`embedded` targets relatively more capable environments and keeps the existing
+`std` surface/runtime while selecting software rendering. It is not a synonym
+for `mini`, nor a bare-metal guarantee. GTK and Wayland are optional Linux
+desktop/host integrations, not dependencies of the `mini` core.
 
 ## Companion crates
 
