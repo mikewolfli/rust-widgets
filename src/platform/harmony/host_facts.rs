@@ -244,6 +244,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lifecycle_callbacks_follow_host_transition_order() {
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+
+        assert_eq!(rw_harmony_set_lifecycle(0), 1);
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Active)
+        );
+        assert_eq!(rw_harmony_set_lifecycle(1), 1);
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Inactive)
+        );
+        assert_eq!(rw_harmony_set_lifecycle(2), 1);
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Background)
+        );
+        let before_generation = generation();
+        assert_eq!(rw_harmony_set_lifecycle(9), 0);
+        assert_eq!(
+            generation(),
+            before_generation,
+            "an unknown callback must not notify a transition"
+        );
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Background)
+        );
+        assert_eq!(rw_harmony_set_lifecycle(0), 1);
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Active)
+        );
+    }
+
     #[cfg(not(alloc_frugal))]
     #[test]
     fn host_ime_callbacks_reach_the_focused_line_edit() {

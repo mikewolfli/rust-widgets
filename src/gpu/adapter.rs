@@ -770,6 +770,28 @@ mod tests {
         let err = AdapterSelectionError::NoAdapterFound;
         assert_eq!(err.to_string(), "No GPU adapter found");
     }
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn no_adapter_uses_software_only_when_unpinned_and_allowed() {
+        use crate::gpu::backend_ladder::GpuBackendTier;
+
+        let software = AdapterSelector::new()
+            .no_adapter(None)
+            .expect("an unpinned missing adapter uses the allowed CPU fallback");
+        assert!(software.device_type.is_cpu());
+        assert_eq!(software.backend_tier(), GpuBackendTier::Software);
+
+        assert!(matches!(
+            AdapterSelector::new().allow_fallback(false).no_adapter(None),
+            Err(AdapterSelectionError::NoAdapterFound)
+        ));
+
+        assert!(matches!(
+            AdapterSelector::new().no_adapter(Some(wgpu::Backends::GL)),
+            Err(AdapterSelectionError::RequestFailed(message))
+                if message.contains("WGPU_BACKEND pinned")
+        ));
+    }
     #[test]
     fn test_gpu_type_from_device_type() {
         assert!(matches!(GpuType::from(GpuDeviceType::DiscreteGpu), GpuType::Discrete));

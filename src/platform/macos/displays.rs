@@ -206,6 +206,27 @@ pub(crate) unsafe fn window_display(window: id) -> Option<DisplayId> {
     found
 }
 
+/// The scale factor of the screen a window is currently on.
+///
+/// # Safety
+///
+/// `window` must be a live `NSWindow` on the AppKit main thread.
+pub(crate) unsafe fn window_scale(window: id) -> Option<f32> {
+    if window == nil {
+        return None;
+    }
+    let screen: id = msg_send![window, screen];
+    if screen == nil {
+        return None;
+    }
+    let scale: f64 = msg_send![screen, backingScaleFactor];
+    if scale > 0.0 {
+        Some(scale as f32)
+    } else {
+        None
+    }
+}
+
 /// A revision that changes when the display set (or a display's geometry/scale) changes.
 ///
 /// Derived from the current configuration with FNV-1a, so a host compares consecutive readings

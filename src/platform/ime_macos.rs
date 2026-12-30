@@ -163,6 +163,8 @@ pub struct MacOsImeBridge {
     selected_range: Mutex<(usize, usize)>,
     /// Last insertion-point rectangle in screen coordinates.
     cursor_rect: Mutex<(i32, i32, u32, u32)>,
+    /// Focused control's candidate anchor in window-logical coordinates.
+    candidate_position: Mutex<ImeCandidatePosition>,
 
     // ── Native platform token ──
     /// Opaque handle to the `NSTextInputContext` (only used on macOS with the
@@ -183,6 +185,7 @@ impl MacOsImeBridge {
             marked_range: Mutex::new((0, 0)),
             selected_range: Mutex::new((0, 0)),
             cursor_rect: Mutex::new((0, 0, 0, 0)),
+            candidate_position: Mutex::new(ImeCandidatePosition::default()),
             native_token: Mutex::new(None),
         }
     }
@@ -369,6 +372,10 @@ impl MacOsImeBridge {
     /// preview to the same control a commit would reach.
     pub fn focused_widget_id(&self) -> Option<ObjectId> {
         *lock(&self.focused_widget)
+    }
+
+    pub(crate) fn candidate_window_position(&self) -> ImeCandidatePosition {
+        *lock(&self.candidate_position)
     }
 
     /// The current composition as the widget-layer type, or `None` when nothing is marked.
@@ -581,9 +588,7 @@ impl ImeBridge for MacOsImeBridge {
 
     fn set_candidate_window_position(&self, position: ImeCandidatePosition) {
         log::debug!("[macOS IME] set_candidate_window_position: ({}, {})", position.x, position.y,);
-        // AppKit owns the candidate window: it re-queries the caret when the character
-        // coordinates are invalidated below. Storing the supplied position as well would be a
-        // write-only mirror — the defect PL2-02 removed from the other three backends.
+        *lock(&self.candidate_position) = position;
 
         #[cfg(all(target_os = "macos", feature = "macos"))]
         {
@@ -1008,8 +1013,9 @@ mod tests {
     #[test]
     fn setting_the_candidate_position_does_not_panic() {
         let bridge = MacOsImeBridge::new();
-        // AppKit owns the window; the call must be a safe no-op for the stored state.
-        bridge.set_candidate_window_position(ImeCandidatePosition { x: 42, y: 84 });
+        let position = ImeCandidatePosition { x: 42, y: 84 };
+        bridge.set_candidate_window_position(position);
+        assert_eq!(bridge.candidate_window_position(), position);
     }
 
     #[test]

@@ -334,11 +334,83 @@ fn run_spooler_with_timeout(
     // Its own group, so the host's session cleanup cannot reach a job it did not start — and so
     // the timeout below can end everything the spooler forked, not just the spooler itself.
     super::child_process::in_own_group(&mut command);
-    let mut child = command.spawn().map_err(|error| {
+    let child = command.spawn().map_err(|error| {
         SpoolerFailure::Unavailable(format!(
             "spooler command '{program}' could not be spawned: {error} (check that it is \
              installed and on PATH)"
         ))
+    })?;
+
+    wait_for_spooler(child, program, timeout)
+}
+
+fn spooler_timeout(program: &str, timeout: std::time::Duration) -> SpoolerFailure {
+    SpoolerFailure::Rejected(format!(
+        "{program}: timed out after {timeout:?} without completing; the spooler must finish \
+         before the job can be confirmed as submitted"
+    ))
+}
+
+#[cfg(unix)]
+fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
+    mut pipe: R,
+    name: &'static str,
+    capture_output: bool,
+) -> std::io::Result<std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new().name(name.into()).spawn(move || {
+        let mut output = Vec::new();
+        let result = if capture_output {
+            std::io::Read::read_to_end(&mut pipe, &mut output).map(|_| output)
+        } else {
+            std::io::copy(&mut pipe, &mut std::io::sink()).map(|_| output)
+        };
+        let _ = sender.send(result);
+    })?;
+    Ok(receiver)
+}
+
+#[cfg(unix)]
+enum PipeReadFailure {
+    TimedOut,
+    Read(std::io::Error),
+    ReaderStopped,
+}
+
+#[cfg(unix)]
+fn receive_pipe(
+    receiver: &std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
+    deadline: std::time::Instant,
+) -> Result<Vec<u8>, PipeReadFailure> {
+    match receiver.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(error)) => Err(PipeReadFailure::Read(error)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(PipeReadFailure::TimedOut),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(PipeReadFailure::ReaderStopped),
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_spooler(
+    mut child: std::process::Child,
+    program: &str,
+    timeout: std::time::Duration,
+) -> Result<(), SpoolerFailure> {
+    let stdout = child.stdout.take().ok_or_else(|| {
+        super::child_process::kill_whole_group(&mut child);
+        SpoolerFailure::Rejected(format!("{program}: stdout pipe was not created"))
+    })?;
+    let stdout = spawn_pipe_reader(stdout, "rw-spool-stdout", false).map_err(|error| {
+        super::child_process::kill_whole_group(&mut child);
+        SpoolerFailure::Rejected(format!("{program}: could not start stdout reader: {error}"))
+    })?;
+    let stderr = child.stderr.take().ok_or_else(|| {
+        super::child_process::kill_whole_group(&mut child);
+        SpoolerFailure::Rejected(format!("{program}: stderr pipe was not created"))
+    })?;
+    let stderr = spawn_pipe_reader(stderr, "rw-spool-stderr", true).map_err(|error| {
+        super::child_process::kill_whole_group(&mut child);
+        SpoolerFailure::Rejected(format!("{program}: could not start stderr reader: {error}"))
     })?;
 
     let deadline = std::time::Instant::now() + timeout;
@@ -347,23 +419,33 @@ fn run_spooler_with_timeout(
             Ok(Some(status)) => break status,
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
-                    // The child never exited. End its whole group so the job file the caller is
-                    // about to delete is not still open, and report the timeout honestly rather
-                    // than as a submission. `kill_whole_group` reaps the direct child too.
                     super::child_process::kill_whole_group(&mut child);
-                    return Err(SpoolerFailure::Rejected(format!("{program}: timed out after {}s without exiting; the spooler must exit before the job can be confirmed as submitted", timeout.as_secs())));
+                    return Err(spooler_timeout(program, timeout));
                 }
-                std::thread::sleep(SPOOLER_POLL_INTERVAL);
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                std::thread::sleep(SPOOLER_POLL_INTERVAL.min(remaining));
             }
             Err(error) => {
+                super::child_process::kill_whole_group(&mut child);
                 return Err(SpoolerFailure::Rejected(format!("{program}: could not wait for the spooler: {error}; check that the process is still running")));
             }
         }
     };
 
-    let output = child.wait_with_output().map_err(|error| {
-        SpoolerFailure::Rejected(format!("{program}: could not read spooler output: {error}; check the spooler stdout/stderr pipes"))
-    })?;
+    match receive_pipe(&stdout, deadline) {
+        Ok(_) => {}
+        Err(failure) => {
+            super::child_process::kill_process_group(child.id());
+            return Err(pipe_failure(program, "stdout", failure, timeout));
+        }
+    };
+    let stderr = match receive_pipe(&stderr, deadline) {
+        Ok(output) => output,
+        Err(failure) => {
+            super::child_process::kill_process_group(child.id());
+            return Err(pipe_failure(program, "stderr", failure, timeout));
+        }
+    };
 
     if status.success() {
         return Ok(());
@@ -371,6 +453,64 @@ fn run_spooler_with_timeout(
 
     // Surface the spooler's own diagnosis. An empty stderr still has to name the
     // program and its exit status, otherwise the caller learns nothing.
+    let stderr = String::from_utf8_lossy(&stderr);
+    let stderr = stderr.trim();
+    let message = if stderr.is_empty() {
+        format!("{program}: exited with {status}")
+    } else {
+        format!("{program}: failed: {stderr}")
+    };
+    Err(SpoolerFailure::Rejected(message))
+}
+
+#[cfg(unix)]
+fn pipe_failure(
+    program: &str,
+    stream: &str,
+    failure: PipeReadFailure,
+    timeout: std::time::Duration,
+) -> SpoolerFailure {
+    match failure {
+        PipeReadFailure::TimedOut => spooler_timeout(program, timeout),
+        PipeReadFailure::Read(error) => {
+            SpoolerFailure::Rejected(format!("{program}: could not read spooler {stream}: {error}"))
+        }
+        PipeReadFailure::ReaderStopped => {
+            SpoolerFailure::Rejected(format!("{program}: {stream} reader stopped unexpectedly"))
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn wait_for_spooler(
+    mut child: std::process::Child,
+    program: &str,
+    timeout: std::time::Duration,
+) -> Result<(), SpoolerFailure> {
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    super::child_process::kill_whole_group(&mut child);
+                    return Err(spooler_timeout(program, timeout));
+                }
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                std::thread::sleep(SPOOLER_POLL_INTERVAL.min(remaining));
+            }
+            Err(error) => {
+                super::child_process::kill_whole_group(&mut child);
+                return Err(SpoolerFailure::Rejected(format!("{program}: could not wait for the spooler: {error}; check that the process is still running")));
+            }
+        }
+    };
+    let output = child.wait_with_output().map_err(|error| {
+        SpoolerFailure::Rejected(format!("{program}: could not read spooler output: {error}; check the spooler stdout/stderr pipes"))
+    })?;
+    if status.success() {
+        return Ok(());
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stderr = stderr.trim();
     let message = if stderr.is_empty() {
@@ -513,35 +653,26 @@ mod tests {
         use std::io::Write as _;
 
         let dir = std::env::temp_dir().join(format!("rw_spool_probe_{}", std::process::id()));
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
+        std::fs::create_dir_all(&dir).expect("create stand-in spooler directory");
         let record = dir.join("read_back.txt");
         let _ = std::fs::remove_file(&record);
 
         let job = dir.join("job.txt");
-        if std::fs::write(&job, "page:1\n").is_err() {
-            return;
-        }
+        std::fs::write(&job, "page:1\n").expect("write stand-in job");
 
         // A stand-in spooler that only succeeds if the file is still there after a
         // pause long enough for a non-waiting caller to have deleted it.
         let (program, script_name, script) = stand_in_spooler(&job, &record);
         let fake = dir.join(script_name);
-        if std::fs::File::create(&fake)
+        std::fs::File::create(&fake)
             .and_then(|mut file| file.write_all(script.as_bytes()))
-            .is_err()
-        {
-            return;
-        }
+            .expect("write stand-in spooler");
 
         let result = run_spooler(program, &fake);
         // The caller's next action, verbatim from `print_to_printer`.
         let removed = std::fs::remove_file(&job);
 
-        let read_back = std::fs::read_to_string(&record).unwrap_or_default();
-        let _ = std::fs::remove_file(&fake);
-
+        let read_back = std::fs::read_to_string(&record).expect("read spooler record");
         assert!(result.is_ok(), "the stand-in spooler must report success, got {result:?}");
         assert!(
             removed.is_ok(),
@@ -555,6 +686,9 @@ mod tests {
              `run_spooler` returned before the spooler had finished reading, so the \
              caller deleted the file underneath it and nothing was printed"
         );
+        std::fs::remove_file(&fake).expect("remove stand-in spooler");
+        std::fs::remove_file(&record).expect("remove spooler record");
+        std::fs::remove_dir(&dir).expect("remove stand-in spooler directory");
     }
 
     /// A program that never exits must be reported as a failure, not waited on forever.
@@ -578,23 +712,43 @@ mod tests {
         let (program, name) = ("cscript", "fast_spool.vbs");
 
         let dir = std::env::temp_dir().join(format!("rw_spool_fast_{}", std::process::id()));
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
+        std::fs::create_dir_all(&dir).expect("create stand-in spooler directory");
         let fake = dir.join(name);
-        if std::fs::File::create(&fake)
+        std::fs::File::create(&fake)
             .and_then(|mut file| file.write_all(script.as_bytes()))
-            .is_err()
-        {
-            return;
-        }
+            .expect("write stand-in spooler");
         let job = dir.join("job.txt");
-        let _ = std::fs::write(&job, "page:1\n");
+        std::fs::write(&job, "page:1\n").expect("write stand-in job");
 
         let result = run_spooler(program, &fake);
-        let _ = std::fs::remove_file(&fake);
-        let _ = std::fs::remove_file(&job);
+        std::fs::remove_file(&fake).expect("remove stand-in spooler");
+        std::fs::remove_file(&job).expect("remove stand-in job");
+        std::fs::remove_dir(&dir).expect("remove stand-in spooler directory");
         assert!(result.is_ok(), "a spooler that exits 0 must report success, got {result:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_nonzero_spooler_exit_preserves_its_diagnostic() {
+        use std::io::Write as _;
+
+        let dir = std::env::temp_dir().join(format!("rw_spool_nonzero_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create stand-in spooler directory");
+        let fake = dir.join("rejecting_spool.sh");
+        std::fs::File::create(&fake)
+            .and_then(|mut file| file.write_all(b"echo printer rejected job >&2\nexit 7\n"))
+            .expect("write rejecting spooler");
+
+        let result = run_spooler("sh", &fake);
+        let _ = std::fs::remove_file(&fake);
+        std::fs::remove_dir(&dir).expect("remove stand-in spooler directory");
+
+        match result {
+            Err(SpoolerFailure::Rejected(message)) => {
+                assert!(message.contains("printer rejected job"), "{message}");
+            }
+            other => panic!("a nonzero spooler exit must be rejected, got {other:?}"),
+        }
     }
 
     /// A spooler that forked helpers must not leave them behind when it is timed out.
@@ -626,9 +780,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         let dir = std::env::temp_dir().join(format!("rw_spool_group_{}", std::process::id()));
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
+        std::fs::create_dir_all(&dir).expect("create stand-in spooler directory");
         let marker = dir.join("descendant_alive.txt");
         let pid_file = dir.join("descendant.pid");
         let _ = std::fs::remove_file(&marker);
@@ -642,13 +794,11 @@ mod tests {
             pid_file.display()
         );
         let fake = dir.join("forking_spool.sh");
-        let written =
-            std::fs::File::create(&fake).and_then(|mut file| file.write_all(script.as_bytes()));
-        if written.is_err() {
-            return;
-        }
+        std::fs::File::create(&fake)
+            .and_then(|mut file| file.write_all(script.as_bytes()))
+            .expect("write stand-in spooler");
         let job = dir.join("job.txt");
-        let _ = std::fs::write(&job, "page:1\n");
+        std::fs::write(&job, "page:1\n").expect("write stand-in job");
 
         let started = Instant::now();
         let result = run_spooler_with_timeout("sh", &fake, Duration::from_millis(300));
@@ -671,6 +821,7 @@ mod tests {
         let _ = std::fs::remove_file(&job);
         let _ = std::fs::remove_file(&marker);
         let _ = std::fs::remove_file(&pid_file);
+        std::fs::remove_dir(&dir).expect("remove stand-in spooler directory");
 
         assert!(
             matches!(result, Err(SpoolerFailure::Rejected(_))),
@@ -688,6 +839,50 @@ mod tests {
              printing",
             marker.display()
         );
+    }
+
+    /// A successful direct child must not let descendants hold the output pipes past the bound.
+    ///
+    /// `wait_with_output` reads until EOF, and a forked helper inherits the child's stdout and
+    /// stderr. If the direct child exits first, polling only that child and then calling
+    /// `wait_with_output` can otherwise wait past the spooler's deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_spooler_descendant_cannot_hold_output_pipes_past_the_timeout() {
+        use std::io::Write as _;
+        use std::time::{Duration, Instant};
+
+        let dir =
+            std::env::temp_dir().join(format!("rw_spool_pipe_timeout_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create stand-in spooler directory");
+        let marker = dir.join("descendant_alive.txt");
+        let _ = std::fs::remove_file(&marker);
+        let fake = dir.join("forking_spool.sh");
+        let script = format!("( sleep 0.6; echo alive > \"{}\" ) &\nexit 0\n", marker.display());
+        std::fs::File::create(&fake)
+            .and_then(|mut file| file.write_all(script.as_bytes()))
+            .expect("write stand-in spooler");
+
+        let started = Instant::now();
+        let result = run_spooler_with_timeout("sh", &fake, Duration::from_millis(200));
+        let elapsed = started.elapsed();
+        let _ = std::fs::remove_file(&fake);
+        while started.elapsed() < Duration::from_millis(900) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let descendant_survived = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        std::fs::remove_dir(&dir).expect("remove stand-in spooler directory");
+
+        assert!(
+            matches!(result, Err(SpoolerFailure::Rejected(_))),
+            "a spooler whose descendant keeps the output pipes open must time out, got {result:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "spooler output remained open for {elapsed:?}, past the configured timeout"
+        );
+        assert!(!descendant_survived, "timed-out descendant wrote its marker");
     }
 
     /// A program that is not installed must be reported as missing, not as a rejected

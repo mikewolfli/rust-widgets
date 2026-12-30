@@ -443,13 +443,17 @@ impl A11yTree {
     /// Remove a node and all its descendants from the tree.
     pub fn unregister_node(&mut self, id: ObjectId) -> bool {
         if self.nodes.contains_key(&id) {
-            // Collect descendant IDs.
-            let descendants = self.collect_descendants(id);
-            for did in &descendants {
-                self.nodes.remove(did);
+            let mut removed = HashMap::new();
+            removed.insert(id, ());
+            for descendant in self.collect_descendants(id) {
+                removed.insert(descendant, ());
             }
-            self.nodes.remove(&id);
-            if self.root_id == Some(id) {
+
+            for node in self.nodes.values_mut() {
+                node.state.children.retain(|child| !removed.contains_key(child));
+            }
+            self.nodes.retain(|node_id, _| !removed.contains_key(node_id));
+            if self.root_id.is_some_and(|root_id| removed.contains_key(&root_id)) {
                 self.root_id = self.nodes.keys().next().copied();
             }
             self.rebuild_focus_order();
@@ -541,13 +545,24 @@ impl A11yTree {
 
     // ── Internal helpers ──
 
-    /// Collect all descendant IDs for a given parent (recursive).
+    /// Collect all registered descendants for a node without revisiting cyclic or duplicate edges.
     fn collect_descendants(&self, parent_id: ObjectId) -> Vec<ObjectId> {
         let mut result = Vec::new();
-        if let Some(parent) = self.nodes.get(&parent_id) {
-            for child_id in &parent.state.children {
-                result.push(*child_id);
-                result.extend(self.collect_descendants(*child_id));
+        let mut visited = HashMap::new();
+        visited.insert(parent_id, ());
+        let mut pending = self
+            .nodes
+            .get(&parent_id)
+            .map(|parent| parent.state.children.clone())
+            .unwrap_or_default();
+
+        while let Some(id) = pending.pop() {
+            if visited.insert(id, ()).is_some() {
+                continue;
+            }
+            if let Some(node) = self.nodes.get(&id) {
+                result.push(id);
+                pending.extend(node.state.children.iter().copied());
             }
         }
         result
@@ -555,27 +570,28 @@ impl A11yTree {
 
     /// Rebuild the flat focus-traversal order from the tree hierarchy (DFS).
     fn rebuild_focus_order(&mut self) {
-        self.focus_order.clear();
+        let mut order = Vec::new();
         if let Some(root_id) = self.root_id {
-            let mut order = Vec::new();
-            self.dfs_collect(root_id, &mut order);
-            self.focus_order = order;
+            let mut visited = HashMap::new();
+            let mut pending = Vec::new();
+            pending.push(root_id);
+            while let Some(id) = pending.pop() {
+                if visited.insert(id, ()).is_some() {
+                    continue;
+                }
+                let Some(node) = self.nodes.get(&id) else {
+                    continue;
+                };
+                order.push(id);
+                pending.extend(node.state.children.iter().rev().copied());
+            }
         }
+        self.focus_order = order;
         // Clamp the focus index.
         if !self.focus_order.is_empty() {
             self.focus_index = self.focus_index.min(self.focus_order.len() - 1);
         } else {
             self.focus_index = 0;
-        }
-    }
-
-    /// Depth-first traversal collecting node IDs.
-    fn dfs_collect(&self, id: ObjectId, out: &mut Vec<ObjectId>) {
-        out.push(id);
-        if let Some(node) = self.nodes.get(&id) {
-            for child_id in &node.state.children {
-                self.dfs_collect(*child_id, out);
-            }
         }
     }
 
@@ -1439,6 +1455,52 @@ mod tests {
         tree.focus_next();
         assert!(tree.get(2).unwrap().state.focused);
         assert!(!tree.get(1).unwrap().state.focused);
+    }
+
+    #[test]
+    fn focus_traversal_skips_missing_duplicate_and_cyclic_child_ids() {
+        let mut tree = A11yTree::new();
+        tree.register_node(A11yNode::new(
+            1,
+            A11yState { role: A11yRole::Group, children: vec![2, 2, 99], ..Default::default() },
+        ));
+        tree.register_node(A11yNode::new(
+            2,
+            A11yState { role: A11yRole::Button, children: vec![1], ..Default::default() },
+        ));
+
+        assert_eq!(tree.focus_order, vec![1, 2]);
+        assert_eq!(tree.focus_next(), Some(2));
+        assert_eq!(tree.focus_next(), Some(1));
+        assert!(tree.unregister_node(2));
+        assert!(tree.is_empty());
+        assert_eq!(tree.root_id(), None);
+    }
+
+    #[test]
+    fn unregister_removes_descendants_and_detaches_them_from_surviving_nodes() {
+        let mut tree = A11yTree::new();
+        tree.register_node(A11yNode::new(
+            1,
+            A11yState { role: A11yRole::Group, children: vec![2, 4], ..Default::default() },
+        ));
+        tree.register_node(A11yNode::new(
+            2,
+            A11yState { role: A11yRole::Group, children: vec![3], ..Default::default() },
+        ));
+        tree.register_node(A11yNode::new(3, A11yState::default()));
+        tree.register_node(A11yNode::new(4, A11yState::default()));
+
+        assert!(tree.unregister_node(2));
+        assert!(tree.get(2).is_none());
+        assert!(tree.get(3).is_none());
+        assert_eq!(tree.get(1).unwrap().state.children, vec![4]);
+        assert_eq!(tree.focus_order, vec![1, 4]);
+        assert_eq!(tree.root_id(), Some(1));
+
+        assert!(tree.unregister_node(1));
+        assert!(tree.is_empty());
+        assert_eq!(tree.root_id(), None);
     }
 
     #[test]

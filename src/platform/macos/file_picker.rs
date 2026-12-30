@@ -22,6 +22,36 @@ use objc::{class, msg_send, sel, sel_impl};
 /// reader has to know to read the result handling below.
 const NS_MODAL_RESPONSE_OK: i64 = 1;
 
+/// Converts filters into the single allowed-extension set AppKit supports.
+///
+/// `None` means unrestricted; `Some(empty)` means that no files are accepted.
+fn allowed_extensions<'a>(
+    purpose: &PathPurpose,
+    filters: &'a [PathFilter],
+) -> Option<Vec<&'a str>> {
+    if !matches!(purpose, &PathPurpose::OpenFile | &PathPurpose::SaveFile) || filters.is_empty() {
+        return None;
+    }
+
+    let mut unrestricted = false;
+    let mut extensions = Vec::new();
+    for filter in filters {
+        for extension in &filter.extensions {
+            let extension = extension.trim().trim_start_matches('.');
+            if extension == "*" {
+                unrestricted = true;
+            } else if !extension.is_empty() {
+                extensions.push(extension);
+            }
+        }
+    }
+    if unrestricted {
+        None
+    } else {
+        Some(extensions)
+    }
+}
+
 /// Applies the caller's filters to `panel`, as far as AppKit can express them (P-203).
 ///
 /// `allowedFileTypes` is **one** allowed set, not a list of named filters: the panel has no filter
@@ -38,30 +68,13 @@ const NS_MODAL_RESPONSE_OK: i64 = 1;
 /// Called from [`choose_path_with_filters`] inside its AppKit main-thread block, with a live panel
 /// and an autorelease pool in place (the two strings below are autoreleased into it).
 unsafe fn apply_filters(panel: id, purpose: &PathPurpose, filters: &[PathFilter]) {
-    if !matches!(purpose, PathPurpose::OpenFile | PathPurpose::SaveFile) || filters.is_empty() {
+    let Some(extensions) = allowed_extensions(purpose, filters) else {
         return;
-    }
-    let mut unrestricted = false;
-    let mut extensions: Vec<id> = Vec::new();
-    for filter in filters {
-        for extension in &filter.extensions {
-            let extension = extension.trim().trim_start_matches('.');
-            if extension == "*" {
-                unrestricted = true;
-            } else if !extension.is_empty() {
-                // `init_str` returns +1; the enclosing pool takes it over.
-                extensions.push(NSString::alloc(nil).init_str(extension).autorelease());
-            }
-        }
-    }
-    // An empty union means every filter named no file at all, which would ask AppKit to allow
-    // nothing — the same answer as leaving the panel alone, without the risk of a panel that can
-    // never accept a selection.
-    if unrestricted || extensions.is_empty() {
-        return;
-    }
+    };
     let allowed: id = msg_send![class!(NSMutableArray), array];
     for extension in extensions {
+        // `init_str` returns +1; the enclosing pool takes it over.
+        let extension = NSString::alloc(nil).init_str(extension).autorelease();
         let _: () = msg_send![allowed, addObject: extension];
     }
     let _: () = msg_send![panel, setAllowedFileTypes: allowed];
@@ -163,5 +176,48 @@ pub(crate) fn choose_path_with_filters(
         // so nothing outlives the panel.
         let text = std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned();
         Ok(Some(std::path::PathBuf::from(text)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_file_filter_means_no_appkit_restriction() {
+        assert_eq!(allowed_extensions(&PathPurpose::OpenFile, &[]), None);
+        assert_eq!(allowed_extensions(&PathPurpose::SelectDirectory, &[]), None);
+    }
+
+    #[test]
+    fn empty_extensions_remain_an_empty_allowed_set() {
+        let filters = [PathFilter { description: "none".into(), extensions: Vec::new() }];
+        assert_eq!(allowed_extensions(&PathPurpose::OpenFile, &filters), Some(Vec::new()));
+    }
+
+    #[test]
+    fn filters_union_extensions_and_wildcard_removes_the_restriction() {
+        let filters = [
+            PathFilter {
+                description: "images".into(),
+                extensions: vec![".png".into(), " jpg ".into()],
+            },
+            PathFilter { description: "text".into(), extensions: vec!["txt".into()] },
+        ];
+        assert_eq!(
+            allowed_extensions(&PathPurpose::OpenFile, &filters),
+            Some(vec!["png", "jpg", "txt"])
+        );
+
+        let wildcard = [PathFilter { description: "all".into(), extensions: vec!["*".into()] }];
+        assert_eq!(allowed_extensions(&PathPurpose::OpenFile, &wildcard), None);
+    }
+
+    #[test]
+    fn an_off_main_picker_request_is_unavailable_without_opening_a_panel() {
+        let result = std::thread::spawn(|| choose_path(PathPurpose::OpenFile, "Choose"))
+            .join()
+            .expect("worker thread");
+        assert_eq!(result, Err(PathPickerError::Unavailable));
     }
 }

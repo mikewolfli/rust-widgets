@@ -58,6 +58,8 @@ pub use presenter::{FramePresenter, PresentStats};
 #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 mod sink;
 #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
+pub(crate) use sink::invalidate_target;
+#[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
 pub use sink::{
     forget_window, frame_is_shown, has_target, last_outcome, last_refusal, note_frame_shown,
     present_recorded_commands, present_window_frame, presented_command_frames, presented_frames,

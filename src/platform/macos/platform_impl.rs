@@ -308,6 +308,23 @@ impl Platform for MacOSPlatform {
         super::displays::main_scale().unwrap_or(1.0)
     }
 
+    /// Reads the backing scale of the screen currently containing this window.
+    ///
+    /// The trait default is appropriate only for a host-wide scale. AppKit can identify each
+    /// window's current screen, so this must follow a window moved between displays.
+    fn dpi_scale_factor_for_window(&self, window_id: ObjectId) -> f32 {
+        if super::types::is_main_thread() {
+            if let Some(window) = resolve_window_ptr(self, window_id) {
+                // SAFETY: `resolve_window_ptr` returns a live NSWindow owned by this backend, and
+                // the main-thread check above establishes AppKit's thread requirement.
+                if let Some(scale) = unsafe { super::displays::window_scale(window) } {
+                    return scale;
+                }
+            }
+        }
+        self.dpi_scale_factor()
+    }
+
     /// The screen the window is on, asked of AppKit's `-[NSWindow screen]`.
     ///
     /// # Both id spaces
@@ -448,7 +465,7 @@ impl Platform for MacOSPlatform {
     /// macOS posts notifications for each of these; this backend is polled, so the revision is a
     /// hash of the values a caller would read. `0` when AppKit cannot be asked (off-main).
     ///
-    /// `crate::platform::locale::environment_revision` is the shared accessor: hashing the four
+    /// `crate::platform::locale::environment_revision` is the shared accessor: hashing the six
     /// facts by hand here is what kept an accent or reduced-transparency change invisible to the
     /// style snapshot (P-03), and what made adding a fact an eight-file edit (P-06).
     fn environment_generation(&self) -> u64 {
@@ -1183,6 +1200,24 @@ impl Platform for MacOSPlatform {
         });
         // Fall back to state on ObjC failure
         result.unwrap_or(None).unwrap_or_else(|| self.state.clipboard_text())
+    }
+    fn clipboard_text(&self) -> Option<String> {
+        if super::types::is_main_thread() {
+            let native_text =
+                crate::platform::clipboard_native::macos::clipboard_text_from_contents(
+                    self.clipboard.get_contents(),
+                );
+            if native_text.is_some() {
+                return native_text;
+            }
+        }
+
+        let text = self.state.clipboard_text();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
     fn ime_bridge(&self) -> Option<&dyn ImeBridge> {
         // The bridge is process-wide because the canvas view's `NSTextInputClient` callbacks are

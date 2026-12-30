@@ -360,6 +360,8 @@ impl ThemeManager {
     /// observer calls this method. Backends without a notification source call it from wherever
     /// they learn the fact — for example after reading their own settings screen. No polling of
     /// the accent for the purpose of re-deriving the palette was added to the frame loop.
+    /// Publishing an environment revision first invalidates backend fact caches and bypasses the
+    /// frame snapshot's bounded poll window.
     ///
     /// # Which themes are re-derived
     ///
@@ -373,8 +375,9 @@ impl ThemeManager {
     /// accent, and a theme that did not derive from it all return `false` without arming a
     /// paint, which is what makes repeated refreshes idempotent.
     pub fn refresh_system_accent(&mut self) -> bool {
-        // Re-read the provider rather than the frame's cached snapshot: a notification can
-        // arrive between frames, and the snapshot would still describe the previous frame.
+        crate::platform::profile::notify_environment_changed();
+        // A notification can arrive between frames, so force the platform snapshot and its
+        // bounded fact caches to refresh before reading the accent.
         crate::style::environment::refresh_environment();
         let Some(reported) = crate::style::environment::environment().system_accent else {
             // No observation is not the same fact as the default blue; leave the palette alone.
@@ -3244,6 +3247,7 @@ mod system_accent_refresh_tests {
     /// A changed host accent re-derives the active preset once, and a second refresh is a no-op.
     #[test]
     fn a_changed_system_accent_rederives_the_active_palette_once() {
+        let _environment_guard = crate::platform::environment_notify::environment_test_guard();
         // Build the preset while the host reports no accent, so it records `Blue` — the value
         // `Theme::macos_light` uses when the device cannot be asked.
         let neutral = install_environment(Box::new(DefaultEnvironment));
@@ -3261,9 +3265,15 @@ mod system_accent_refresh_tests {
         assert!(manager.set_theme("macos-light"));
         assert_eq!(manager.effective_colors().primary, SystemAccent::Blue.color(false));
 
+        let revision = crate::platform::environment_notify::generation();
         assert!(
             manager.refresh_system_accent(),
             "a changed accent must re-derive the palette of a theme derived from it"
+        );
+        assert_ne!(
+            crate::platform::environment_notify::generation(),
+            revision,
+            "an explicit accent refresh invalidates the platform snapshot and fact caches"
         );
         assert_eq!(
             manager.current_theme().expect("the active theme is registered").system_accent,

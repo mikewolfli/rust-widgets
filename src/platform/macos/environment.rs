@@ -12,17 +12,18 @@
 //! The style layer polls `Platform::environment_generation` every 250 ms (`src/style/environment.rs`),
 //! and that derivation reads each of these facts. Reading them fresh on every poll cost 4+ AppKit
 //! `msg_send` round trips four times a second for settings a user changes on the order of days, so
-//! the three facts named in [`cached_environment_fact`] — `high_contrast`, `reduce_motion` and
-//! `system_locale` (which caches both the `NSLocale` read and the environment-variable fallback) —
+//! the four facts named in [`cached_environment_fact`] — `high_contrast`, `reduce_motion`,
+//! `reduce_transparency` and `system_locale` (which caches both the `NSLocale` read and the
+//! environment-variable fallback) —
 //! are held in a one-second TTL slot. **The wrapper is the shared one**
 //! ([`crate::platform::environment_cache`]), so a notification that reaches
 //! `Platform::notify_environment_changed` drops these readings immediately and the TTL remains only
-//! the backstop for a change no notification announced (P-302). The system colour notification
-//! below refreshes the accent palette but does not itself touch these slots or the environment
-//! revision (the missing push source for this backend is tracked as issue P-201), so a changed
-//! accessibility switch becomes visible within one second and no later. `system_theme` and
-//! `accent_color` are not cached here: the appearance read lives in `platform_impl`, and the accent
-//! is delivered by the notification instead of by polling.
+//! the backstop for a change no notification announced (P-302). The system-colour notification
+//! routes through `ThemeManager::refresh_system_accent`, which publishes an environment revision
+//! and invalidates these slots. Accessibility changes without a matching host notification remain
+//! visible through the one-second TTL (P-201). `system_theme` and `accent_color` are not cached
+//! here: the appearance read lives in `platform_impl`, and the accent is delivered by the
+//! notification instead of by polling.
 //!
 //! The accent has a second half: [`install_system_color_observer`] subscribes to AppKit's
 //! system-colour notification and calls the theme manager's explicit refresh. The frame's
@@ -81,6 +82,7 @@ type EnvironmentFactCache<T> =
 
 static HIGH_CONTRAST_CACHE: EnvironmentFactCache<Option<bool>> = std::sync::OnceLock::new();
 static REDUCE_MOTION_CACHE: EnvironmentFactCache<Option<bool>> = std::sync::OnceLock::new();
+static REDUCE_TRANSPARENCY_CACHE: EnvironmentFactCache<Option<bool>> = std::sync::OnceLock::new();
 static SYSTEM_LOCALE_CACHE: EnvironmentFactCache<Option<&'static str>> = std::sync::OnceLock::new();
 
 /// Whether `+[NSWorkspace sharedWorkspace]` implements `selector`.
@@ -141,17 +143,21 @@ pub(crate) fn reduce_motion() -> Option<bool> {
 ///
 /// `NSWorkspace.accessibilityDisplayShouldReduceTransparency` is the same source the contrast and
 /// motion reads above use. `None` off the main thread or when the selector is unavailable, which
-/// is distinct from `Some(false)`: the latter was observed.
+/// is distinct from `Some(false)`: the latter was observed. Cached for the same one-second TTL as
+/// contrast and motion.
 pub(crate) fn reduce_transparency() -> Option<bool> {
     if !super::types::is_main_thread() {
         return None;
     }
-    // SAFETY: as above; the workspace and the selector are immutable AppKit facts.
-    unsafe {
-        let workspace = workspace_implements(sel!(accessibilityDisplayShouldReduceTransparency))?;
-        let answer: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceTransparency];
-        Some(answer != NO)
-    }
+    cached_environment_fact(&REDUCE_TRANSPARENCY_CACHE, || {
+        // SAFETY: as above; the workspace and the selector are immutable AppKit facts.
+        unsafe {
+            let workspace =
+                workspace_implements(sel!(accessibilityDisplayShouldReduceTransparency))?;
+            let answer: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceTransparency];
+            Some(answer != NO)
+        }
+    })
 }
 
 /// The host's current accent colour.

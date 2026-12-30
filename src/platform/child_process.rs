@@ -52,6 +52,29 @@ pub(crate) fn in_own_group(command: &mut std::process::Command) -> &mut std::pro
     command
 }
 
+/// Sends SIGKILL to the process group led by `process_id`.
+#[cfg(unix)]
+pub(crate) fn kill_process_group(process_id: u32) {
+    /// `SIGKILL`. Spelled out because the `libc` crate is not a dependency of every unix target
+    /// this crate builds for (it is optional on linux, behind `wayland-native`), and the number
+    /// is fixed by POSIX on both Apple and Linux platforms this crate supports.
+    const SIGKILL: i32 = 9;
+
+    extern "C" {
+        /// POSIX `kill(2)`: signal `pid`, or the process group when `pid` is negative.
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+
+    // The group id equals the child's pid because it was spawned with `in_own_group`. A negative
+    // pid is how `kill(2)` is told "this whole group"; the group may already have exited.
+    //
+    // SAFETY: `kill` is called with a pid this process just created and a signal constant; it
+    // has no memory arguments and no invariants for the caller to uphold.
+    unsafe {
+        let _ = kill(-(process_id as i32), SIGKILL);
+    }
+}
+
 /// Ends `child` and, on unix, every process in the group it leads.
 ///
 /// # Why the group and not the child
@@ -66,26 +89,7 @@ pub(crate) fn in_own_group(command: &mut std::process::Command) -> &mut std::pro
 /// gone" is observable in the child's own status.
 #[cfg(unix)]
 pub(crate) fn kill_whole_group(child: &mut std::process::Child) {
-    /// `SIGKILL`. Spelled out because the `libc` crate is not a dependency of every unix target
-    /// this crate builds for (it is optional on linux, behind `wayland-native`), and the number
-    /// is fixed by POSIX on both Apple and Linux platforms this crate supports.
-    const SIGKILL: i32 = 9;
-
-    extern "C" {
-        /// POSIX `kill(2)`: signal `pid`, or the process group when `pid` is negative.
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-
-    // The group id equals the child's pid because it was spawned with `in_own_group`. A negative
-    // pid is how `kill(2)` is told "this whole group"; a failure is ignored on purpose — the
-    // direct child may already have exited (ESRCH), and `wait` below is what makes its absence
-    // certain.
-    //
-    // SAFETY: `kill` is called with a pid this process just created and a signal constant; it
-    // has no memory arguments and no invariants for the caller to uphold.
-    unsafe {
-        let _ = kill(-(child.id() as i32), SIGKILL);
-    }
+    kill_process_group(child.id());
     let _ = child.kill();
     let _ = child.wait();
 }

@@ -112,6 +112,28 @@ impl Platform for MacOSObjc2Platform {
         }
     }
 
+    /// Reads the backing scale of this window's current screen instead of reusing the main
+    /// screen's scale, which may differ after the window moves between displays.
+    fn dpi_scale_factor_for_window(&self, window_id: u64) -> f32 {
+        #[cfg(all(target_os = "macos", feature = "macos"))]
+        {
+            if let Some(scale) = super::native::window_scale_factor(window_id) {
+                return scale;
+            }
+            #[cfg(not(alloc_frugal))]
+            if let Some(host) = crate::widget::runtime::host_window_for(window_id) {
+                if let Some(scale) = super::native::window_scale_factor(host) {
+                    return scale;
+                }
+            }
+        }
+        #[cfg(not(all(target_os = "macos", feature = "macos")))]
+        {
+            let _ = window_id;
+        }
+        self.dpi_scale_factor()
+    }
+
     /// The IME bridge the canvas view's `NSTextInputClient` callbacks drive (B28.12).
     ///
     /// One bridge exists per process because one `NSTextInputContext` exists per application;

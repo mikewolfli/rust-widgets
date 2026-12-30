@@ -70,6 +70,22 @@ fn macos_backends_queue_resizes_for_owned_windows() {
     assert_eq!(accepted, [true, true], "Cocoa and objc2 must accept their live window IDs");
 }
 
+#[test]
+fn unknown_window_display_facts_do_not_fabricate_values() {
+    let cocoa = MacOSPlatform::new();
+    let objc2 = crate::platform::macos_objc2::MacOSObjc2Platform::new();
+
+    for backend in [&cocoa as &dyn Platform, &objc2 as &dyn Platform] {
+        assert_eq!(backend.display_of_window(0), None);
+        assert_eq!(backend.safe_area_insets(0), None);
+        assert_eq!(
+            backend.dpi_scale_factor_for_window(0),
+            backend.dpi_scale_factor(),
+            "an unknown window falls back to the backend's global scale"
+        );
+    }
+}
+
 /// The backend must not claim native controls it no longer creates.
 ///
 /// This pins the honest-reporting contract: with every control `create_*`

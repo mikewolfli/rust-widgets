@@ -22,7 +22,8 @@ use crate::widget::{Widget, WidgetKind};
 #[test]
 fn escape_is_declined_so_the_parent_chain_can_handle_it() {
     let field = LineEdit::new(Rect::new(0, 0, 240, 24));
-    assert!(!field.accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
+    assert!(!field
+        .accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
     assert!(field.accepts_event(&Event::KeyPress { key: 65, modifiers: 0 }));
 }
 
@@ -1915,6 +1916,30 @@ mod composition_tests {
         field.set_focused(true);
         field.handle_event(&Event::TextInput { text: "X".to_string() });
         assert_eq!(field.text(), "", "a disabled field must not accept committed text");
+    }
+
+    /// An IME event that arrives after the field becomes inert must not leave a preview or commit text.
+    #[test]
+    fn read_only_and_disabled_fields_reject_late_ime_events() {
+        let mut read_only = LineEdit::new(Rect::new(0, 0, 200, 24));
+        read_only.set_text("locked".to_string());
+        read_only.set_focused(true);
+        read_only.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: 2 });
+        read_only.set_read_only(true);
+        read_only.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: 3 });
+        read_only.handle_event(&Event::ImeCommit { text: "後".to_string() });
+        assert_eq!(read_only.text(), "locked");
+        assert_eq!(read_only.composition(), None);
+
+        let mut disabled = LineEdit::new(Rect::new(0, 0, 200, 24));
+        disabled.set_text("locked".to_string());
+        disabled.set_focused(true);
+        disabled.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: 2 });
+        disabled.set_enabled(false);
+        disabled.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: 3 });
+        disabled.handle_event(&Event::ImeCommit { text: "後".to_string() });
+        assert_eq!(disabled.text(), "locked");
+        assert_eq!(disabled.composition(), None);
     }
 
     /// Committed text emits `text_changed` once with the new value, and the edit is undoable.

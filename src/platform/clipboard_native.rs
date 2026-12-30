@@ -644,6 +644,16 @@ pub mod macos {
     use cocoa::foundation::{NSAutoreleasePool, NSString};
     use objc::{class, msg_send, sel, sel_impl};
 
+    pub(crate) fn clipboard_text_from_contents(
+        contents: Option<ClipboardContent>,
+    ) -> Option<String> {
+        match contents {
+            Some(ClipboardContent::Text(text)) => Some(text),
+            Some(ClipboardContent::Html { plain, .. }) => Some(plain),
+            _ => None,
+        }
+    }
+
     /// An autoreleased `NSString` for a Rust `&str`.
     ///
     /// `NSString::init_str` returns a +1-retained object, so every pasteboard type string and every
@@ -913,6 +923,26 @@ pub mod macos {
 mod macos_thread_tests {
     use super::super::clipboard::{ClipboardContent, RichClipboardBackend};
     use crate::platform::Platform;
+
+    #[cfg(feature = "cocoa-legacy")]
+    #[test]
+    fn cocoa_clipboard_text_distinguishes_empty_from_unavailable() {
+        use super::macos::clipboard_text_from_contents;
+
+        assert_eq!(
+            clipboard_text_from_contents(Some(ClipboardContent::Text(String::new()))),
+            Some(String::new())
+        );
+        assert_eq!(clipboard_text_from_contents(None), None);
+        assert_eq!(
+            clipboard_text_from_contents(Some(ClipboardContent::Html {
+                html: "<b>text</b>".into(),
+                plain: "text".into(),
+            })),
+            Some("text".into())
+        );
+        assert_eq!(clipboard_text_from_contents(Some(ClipboardContent::Rtf(Vec::new()))), None);
+    }
 
     fn assert_off_main_refused(clipboard: &dyn RichClipboardBackend) {
         assert!(!clipboard.set_contents(ClipboardContent::Text("thread-probe".into())));

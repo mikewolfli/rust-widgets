@@ -15,8 +15,10 @@
 //!
 //! `ANativeWindow_fromSurface` returns a **new reference** the caller owns, and
 //! `ANativeWindow_release` is the matching drop. Registration therefore takes ownership of exactly
-//! one reference and `clear` releases it — without that, a host that recreates its surface on
-//! every rotation leaks one native window per rotation.
+//! one reference; replacing a different pointer invalidates its cached presenter and releases the
+//! previous reference, and `clear` invalidates then releases the current one. Without that, a host
+//! that recreates its surface on every rotation leaks one native window per rotation and can keep
+//! presenting into a stale surface.
 
 use crate::compat::{HashMap, RefCell};
 
@@ -31,26 +33,34 @@ thread_local! {
 /// Records the `ANativeWindow*` address for `window`.
 ///
 /// Refuses a null pointer or a zero window id: neither can name a target, and recording one would
-/// make `peek` report a surface that cannot be presented into.
+/// make `peek` report a surface that cannot be presented into. A different pointer replaces the
+/// old registration only after its cached presenter is invalidated.
 #[cfg(feature = "android-jni")]
 pub(crate) fn register(window: u64, pointer: usize) -> bool {
     if window == 0 || pointer == 0 {
         return false;
     }
-    NATIVE_WINDOWS.with(|map| {
-        map.borrow_mut().insert(window, pointer);
-    });
+    let replaced = NATIVE_WINDOWS.with(|map| map.borrow_mut().insert(window, pointer));
+    if let Some(replaced) = replaced {
+        if replaced != pointer {
+            #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
+            crate::render::present::invalidate_target(window);
+        }
+        super::release_native_window(replaced);
+    }
     true
 }
 
 /// Forgets and releases the pointer recorded for `window`.
 ///
-/// Returns whether one was recorded.
+/// Invalidates the cached presenter before releasing the pointer. Returns whether one was recorded.
 #[cfg(feature = "android-jni")]
 pub(crate) fn clear(window: u64) -> bool {
     let removed = NATIVE_WINDOWS.with(|map| map.borrow_mut().remove(&window));
     match removed {
         Some(pointer) => {
+            #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
+            crate::render::present::invalidate_target(window);
             super::release_native_window(pointer);
             true
         }
@@ -96,6 +106,37 @@ mod tests {
         assert!(!register(9_002, 0));
         #[cfg(feature = "raw-window-handle")]
         assert_eq!(peek(9_002), None);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_recreated_surface_replaces_the_old_registration() {
+        let window = 9_003;
+        #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
+        crate::render::present::request(window, crate::render::present::FramePresentation::Exact);
+
+        assert!(register(window, 0x1000));
+        assert!(!register(window, 0), "an invalid replacement leaves the live surface intact");
+        #[cfg(feature = "raw-window-handle")]
+        assert_eq!(peek(window), Some(0x1000));
+
+        assert!(register(window, 0x2000));
+        #[cfg(feature = "raw-window-handle")]
+        assert_eq!(peek(window), Some(0x2000));
+        assert!(clear(window));
+        assert!(!clear(window), "the replacement is released exactly once");
+        #[cfg(all(feature = "gpu", feature = "raw-window-handle"))]
+        {
+            assert_eq!(
+                crate::render::present::requested(window),
+                crate::render::present::FramePresentation::Exact,
+                "surface recreation must not clear a window-level presentation intent"
+            );
+            crate::render::present::request(
+                window,
+                crate::render::present::FramePresentation::Default,
+            );
+        }
     }
 }
 

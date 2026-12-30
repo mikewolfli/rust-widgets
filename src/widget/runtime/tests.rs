@@ -2685,10 +2685,10 @@ fn the_drag_coordinator_drops_a_text_selection_on_a_drop_zone() {
     let _area_guard = MountGuard(area_id);
 
     let zone = DropZone::new(Rect::new(200, 0, 120, 80), "text/plain");
-    let dropped = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let dropped = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = std::sync::Arc::clone(&dropped);
     zone.payload_dropped.connect_ref(move |payload: &DragPayload| {
-        *sink.lock().unwrap() = Some(payload.item_id.clone());
+        sink.lock().unwrap().push(payload.item_id.clone());
     });
     let zone_id = register(Box::new(zone)).expect("registry");
     let _zone_guard = MountGuard(zone_id);
@@ -2724,7 +2724,7 @@ fn the_drag_coordinator_drops_a_text_selection_on_a_drop_zone() {
         ),
         Some(DropEffect::Copy)
     );
-    assert_eq!(dropped.lock().unwrap().as_deref(), Some("hello"));
+    assert_eq!(*dropped.lock().unwrap(), vec!["hello".to_string()]);
     assert!(coordinator.session().is_none(), "the release ends the session");
 }
 
@@ -2854,10 +2854,11 @@ fn the_source_learns_the_effect_of_the_drop() {
 #[test]
 fn cancelling_a_drag_clears_state_and_finishes_the_source() {
     use crate::event::dnd::{DragPayload, DragSource};
+    use crate::widget::misc_widgets::drop_zone::{DropZone, DropZoneState};
 
     struct ProbeSource {
         base: crate::widget::BaseWidget,
-        finished: std::sync::Arc<std::sync::Mutex<Option<DropEffect>>>,
+        finished: std::sync::Arc<std::sync::Mutex<Vec<DropEffect>>>,
     }
     impl crate::widget::Widget for ProbeSource {
         fn base(&self) -> &crate::widget::BaseWidget {
@@ -2875,14 +2876,14 @@ fn cancelling_a_drag_clears_state_and_finishes_the_source() {
             Some(DragPayload::new("probe", "p1"))
         }
         fn on_drag_finished(&mut self, effect: DropEffect) {
-            *self.finished.lock().unwrap() = Some(effect);
+            self.finished.lock().unwrap().push(effect);
         }
     }
     impl crate::event::EventHandler for ProbeSource {
         fn handle_event(&mut self, _event: &Event) {}
     }
 
-    let finished = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let finished = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let source = ProbeSource {
         base: crate::widget::BaseWidget::new(
             crate::widget::WidgetKind::Label,
@@ -2893,13 +2894,24 @@ fn cancelling_a_drag_clears_state_and_finishes_the_source() {
     };
     let source_id = register(Box::new(source)).expect("registry");
     let _source_guard = MountGuard(source_id);
+    let target_id = register(Box::new(DropZone::new(Rect::new(200, 0, 120, 80), "probe")))
+        .expect("drop target registry");
+    let _target_guard = MountGuard(target_id);
 
     let viewport = Rect::new(0, 0, 400, 200);
     let mut coordinator = DragCoordinator::new();
     let _ = coordinator
         .on_event(&Event::mouse_press(10, 10, crate::event::mouse_button::PRIMARY), viewport);
-    let _ = coordinator.on_event(&Event::mouse_move(60, 20), viewport);
+    let _ = coordinator.on_event(&Event::mouse_move(220, 40), viewport);
     assert!(coordinator.session().is_some(), "the drag started");
+    assert_eq!(
+        with_widget_mut(target_id, |widget| {
+            (widget as &mut dyn core::any::Any).downcast_mut::<DropZone>().map(|zone| zone.state())
+        })
+        .flatten(),
+        Some(DropZoneState::Accepted),
+        "the target is being hovered before cancellation"
+    );
 
     let cancelled = coordinator.on_event(
         &Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 },
@@ -2908,8 +2920,17 @@ fn cancelling_a_drag_clears_state_and_finishes_the_source() {
     assert_eq!(cancelled, Some(DropEffect::None), "Escape aborts the drag");
     assert!(coordinator.session().is_none(), "no session survives cancellation");
     assert_eq!(coordinator.hovered(), None, "no target stays hovered");
-    assert_eq!(*finished.lock().unwrap(), Some(DropEffect::None));
+    assert_eq!(*finished.lock().unwrap(), vec![DropEffect::None]);
+    assert_eq!(
+        with_widget_mut(target_id, |widget| {
+            (widget as &mut dyn core::any::Any).downcast_mut::<DropZone>().map(|zone| zone.state())
+        })
+        .flatten(),
+        Some(DropZoneState::Idle),
+        "cancellation clears the hovered target feedback"
+    );
     assert_eq!(coordinator.cancel(), None, "cancelling an idle coordinator is a no-op");
+    assert_eq!(*finished.lock().unwrap(), vec![DropEffect::None]);
 }
 
 // -----------------------------------------------------------------------
@@ -4499,6 +4520,25 @@ fn unmounting_a_control_tears_down_its_node() {
         after,
         "an unmount of a never-mounted id must not post a teardown"
     );
+}
+
+#[test]
+fn unmounting_clears_the_widget_accessibility_role_override() {
+    use crate::platform::accessibility::{set_widget_a11y_role, widget_a11y_role, A11yRole};
+    use crate::widget::Widget;
+
+    let widget = crate::widget::Button::new(
+        "Role lifecycle".to_string(),
+        crate::core::Rect::new(0, 0, 80, 32),
+    );
+    let own_id = widget.id();
+    let id = register(Box::new(widget)).expect("mount");
+    let _guard = MountGuard(id);
+
+    assert_eq!(set_widget_a11y_role(own_id, A11yRole::Switch), None);
+    assert_eq!(widget_a11y_role(own_id), Some(A11yRole::Switch));
+    assert!(unregister(id));
+    assert_eq!(widget_a11y_role(own_id), None);
 }
 
 /// A check box's three states all travel the submit path.

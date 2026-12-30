@@ -595,6 +595,24 @@ fn with_presenter<R>(
     })
 }
 
+/// Drops the cached target and frame identity for a native surface that is being replaced.
+///
+/// The window-level intent and counters survive: a surface recreation is not a window teardown.
+pub(crate) fn invalidate_target(window: ObjectId) {
+    TARGETS.with(|targets| {
+        targets.borrow_mut().remove(&window);
+    });
+    SHOWN.with(|shown| {
+        shown.borrow_mut().remove(&window);
+    });
+    REFUSALS.with(|reasons| {
+        reasons.borrow_mut().remove(&window);
+    });
+    OUTCOMES.with(|outcomes| {
+        outcomes.borrow_mut().remove(&window);
+    });
+}
+
 /// Drops `window`'s target and its counters.
 ///
 /// The window's owner calls this when the window is destroyed, **after** it can no longer paint
@@ -605,12 +623,7 @@ pub fn forget_window(window: ObjectId) {
     // pruned by an explicit `Default` request, so a window that chose `Exact`/`Smooth` and was
     // then destroyed would leave its entry behind for the life of the process.
     super::intent::forget(window);
-    TARGETS.with(|targets| {
-        targets.borrow_mut().remove(&window);
-    });
-    SHOWN.with(|shown| {
-        shown.borrow_mut().remove(&window);
-    });
+    invalidate_target(window);
     SMOOTH_FALLBACKS.with(|reasons| {
         reasons.borrow_mut().remove(&window);
     });
@@ -622,12 +635,6 @@ pub fn forget_window(window: ObjectId) {
     });
     PRESENTED.with(|counts| {
         counts.borrow_mut().remove(&window);
-    });
-    REFUSALS.with(|reasons| {
-        reasons.borrow_mut().remove(&window);
-    });
-    OUTCOMES.with(|outcomes| {
-        outcomes.borrow_mut().remove(&window);
     });
 }
 
@@ -679,8 +686,8 @@ pub fn window_intent(window: ObjectId) -> FramePresentation {
 #[cfg(test)]
 mod tests {
     use super::{
-        forget_window, frame_is_shown, has_target, note_frame_shown, presented_frames,
-        window_intent, WindowPresentOutcome,
+        forget_window, frame_is_shown, has_target, invalidate_target, note_frame_shown,
+        presented_frames, window_intent, Entry, WindowPresentOutcome, PRESENTED, TARGETS,
     };
     use crate::compat::Rc;
     use crate::render::present::FramePresentation;
@@ -789,5 +796,28 @@ mod tests {
         // Destroying the window forgets which frame it showed.
         forget_window(window);
         assert!(!frame_is_shown(window, &shown, RenderQuality::ByteExact));
+    }
+
+    #[test]
+    fn invalidating_a_surface_drops_its_target_but_preserves_window_intent() {
+        let window = 8_004;
+        forget_window(window);
+        let frame = Rc::new(vec![3u8; 16]);
+        crate::render::present::request(window, FramePresentation::Exact);
+        note_frame_shown(window, &frame, RenderQuality::ByteExact);
+        TARGETS.with(|targets| {
+            targets.borrow_mut().insert(window, Entry::Unavailable);
+        });
+        PRESENTED.with(|counts| {
+            counts.borrow_mut().insert(window, 2);
+        });
+
+        invalidate_target(window);
+
+        assert!(TARGETS.with(|targets| !targets.borrow().contains_key(&window)));
+        assert!(!frame_is_shown(window, &frame, RenderQuality::ByteExact));
+        assert_eq!(window_intent(window), FramePresentation::Exact);
+        assert_eq!(presented_frames(window), 2);
+        forget_window(window);
     }
 }

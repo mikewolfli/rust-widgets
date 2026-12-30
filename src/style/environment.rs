@@ -598,9 +598,10 @@ fn generation_proves_unchanged(cached: u64, current: u64) -> bool {
 
 /// The platform's environment revision, with the text scale folded in.
 ///
-/// `Platform::environment_generation` covers appearance, contrast, motion and locale; the text
-/// scale is not part of that hash on every backend, yet it changes the same resolved styles. Folding
-/// it in here makes a scale change visible without adding a platform method.
+/// `Platform::environment_generation` covers appearance, contrast, motion, locale, accent and
+/// transparency; the text scale is not part of that hash on every backend, yet it changes the same
+/// resolved styles. Folding it in here makes a scale change visible without adding a platform
+/// method.
 fn platform_environment_generation() -> u64 {
     let base = crate::platform::profile::environment_generation();
     if base == 0 {

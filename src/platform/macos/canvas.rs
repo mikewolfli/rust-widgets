@@ -1098,8 +1098,8 @@ extern "C" fn do_command_by_selector(this: &Object, _cmd: Sel, _selector: Sel) {
     clear_composition(this);
 }
 
-/// `-firstRectForCharacterRange:actualRange:`: the candidate window is anchored at the surface
-/// origin, in screen coordinates.
+/// `-firstRectForCharacterRange:actualRange:`: return the focused control's caret anchor in screen
+/// coordinates.
 extern "C" fn first_rect_for_character_range(
     this: &Object,
     _cmd: Sel,
@@ -1113,12 +1113,20 @@ extern "C" fn first_rect_for_character_range(
     // SAFETY: `this` is the live canvas view AppKit is asking about.
     unsafe {
         let view = this as *const Object as id;
-        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
+        let position = super::types::ime_bridge().candidate_window_position();
+        let rect =
+            NSRect::new(NSPoint::new(position.x as f64, position.y as f64), NSSize::new(1.0, 1.0));
         let window: id = msg_send![view, window];
         if window == nil {
             rect
         } else {
-            NSWindow::convertRectToScreen_(window, rect)
+            let bounds: NSRect = msg_send![view, bounds];
+            let view_rect = NSRect::new(
+                NSPoint::new(rect.origin.x, bounds.size.height - rect.origin.y - rect.size.height),
+                rect.size,
+            );
+            let window_rect: NSRect = msg_send![view, convertRect: view_rect toView: nil];
+            NSWindow::convertRectToScreen_(window, window_rect)
         }
     }
 }

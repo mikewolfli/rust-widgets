@@ -18,10 +18,10 @@
 //! One policy question lives here too, because it needs the snapshot: which installed family a host
 //! should register for full CJK coverage — see `register_system_cjk_font`.
 
+use crate::compat::atomic::AtomicU64;
 use crate::compat::{OnceLock, RwLock, String, ToString, Vec};
 use crate::platform::SystemFont;
 use alloc::boxed::Box;
-use crate::compat::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 /// The current snapshot. `None` means "not queried yet".
@@ -226,7 +226,10 @@ pub fn bundled_families() -> Vec<String> {
 /// otherwise — an empty chooser on a backend with no system font store would hide the faces the
 /// build can still draw.
 pub fn chooser_families() -> Vec<String> {
-    let system = families();
+    chooser_families_from(families())
+}
+
+fn chooser_families_from(system: Vec<String>) -> Vec<String> {
     if !system.is_empty() {
         return system;
     }
@@ -383,6 +386,20 @@ mod tests {
         let mut unique = families.clone();
         unique.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
         assert_eq!(unique.len(), families.len());
+    }
+
+    #[test]
+    fn chooser_prefers_available_system_families() {
+        let system = vec!["System Sans".to_string()];
+        assert_eq!(chooser_families_from(system.clone()), system);
+    }
+
+    #[cfg(feature = "text-shaping")]
+    #[test]
+    fn chooser_falls_back_to_bundled_families_when_system_list_is_empty() {
+        let bundled = bundled_families();
+        assert!(!bundled.is_empty(), "text-shaping builds must include bundled faces");
+        assert_eq!(chooser_families_from(Vec::new()), bundled);
     }
 
     #[cfg(all(feature = "runtime-fonts", not(alloc_frugal)))]

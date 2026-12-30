@@ -208,6 +208,7 @@ type EnvironmentFactCache<T> = std::sync::OnceLock<Mutex<Option<(std::time::Inst
 
 static HIGH_CONTRAST_CACHE: EnvironmentFactCache<bool> = std::sync::OnceLock::new();
 static REDUCE_MOTION_CACHE: EnvironmentFactCache<bool> = std::sync::OnceLock::new();
+static REDUCE_TRANSPARENCY_CACHE: EnvironmentFactCache<bool> = std::sync::OnceLock::new();
 static SYSTEM_LOCALE_CACHE: EnvironmentFactCache<Option<&'static str>> = std::sync::OnceLock::new();
 
 /// Whether the user asked for increased contrast.
@@ -236,9 +237,12 @@ pub(crate) fn reduce_motion() -> bool {
 ///
 /// `NSWorkspace.accessibilityDisplayShouldReduceTransparency`, the macOS "Reduce transparency"
 /// setting. The workspace is thread-safe, so unlike the appearance read above this answers from
-/// any thread.
+/// any thread. Cached for [`crate::platform::environment_cache::ENVIRONMENT_TTL`]; see
+/// [`cached_environment_fact`] for the invalidation trigger.
 pub(crate) fn reduce_transparency() -> bool {
-    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+    cached_environment_fact(&REDUCE_TRANSPARENCY_CACHE, || {
+        NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+    })
 }
 
 /// The host's current accent colour.
@@ -443,6 +447,18 @@ pub(crate) fn screen_id_of_window(window_id: u64) -> Option<u64> {
         core::ptr::eq(objc2::rc::Retained::as_ptr(&candidate), objc2::rc::Retained::as_ptr(&screen))
     })?;
     Some(display_id_at(index, &screen))
+}
+
+/// The backing scale of the screen currently containing a live window.
+pub(crate) fn window_scale_factor(window_id: u64) -> Option<f32> {
+    let window = window_ref(window_id)?;
+    let screen = window.screen()?;
+    let scale = screen.backingScaleFactor();
+    if scale > 0.0 {
+        Some(scale as f32)
+    } else {
+        None
+    }
 }
 
 /// The live `NSWindow` a window id names, when it is one.
@@ -1192,13 +1208,26 @@ define_class!(
                 // SAFETY: see `attributed_substring`; the caller owns the out-parameter.
                 unsafe { *actual_range = range };
             }
-            // The candidate window is placed at the surface origin. AppKit wants screen
-            // coordinates, so the view rect is converted through the window.
+            // `sync_ime_candidate` supplies the focused control's window-logical caret anchor.
+            // This canvas uses AppKit's bottom-up coordinates, so flip the y origin before
+            // converting the view rect through the window to screen coordinates.
+            let position = ime_bridge().candidate_window_position();
             let rect = NSRect::new(
-                objc2_foundation::NSPoint::new(0.0, 0.0),
+                objc2_foundation::NSPoint::new(position.x as _, position.y as _),
                 NSSize::new(1.0, 1.0),
             );
-            self.window().map(|window| window.convertRectToScreen(rect)).unwrap_or(rect)
+            let bounds = self.bounds();
+            let view_rect = NSRect::new(
+                objc2_foundation::NSPoint::new(
+                    rect.origin.x,
+                    bounds.size.height - rect.origin.y - rect.size.height,
+                ),
+                rect.size,
+            );
+            let window_rect = self.convertRect_toView(view_rect, None);
+            self.window()
+                .map(|window| window.convertRectToScreen(window_rect))
+                .unwrap_or(rect)
         }
 
         #[unsafe(method(characterIndexForPoint:))]

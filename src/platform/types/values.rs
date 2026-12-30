@@ -164,13 +164,13 @@ pub(crate) fn unix_print_clients_available() -> bool {
     // thread and publishes the answer here; a UI thread that asks never waits for a spooler.
     static AVAILABLE: OnceLock<PrintProbe> = OnceLock::new();
     let probe = AVAILABLE.get_or_init(PrintProbe::default);
-    probe.start(|| {
-        ["lp", "lpr"].iter().any(|cmd| {
-            // Any `ExitStatus` at all proves the executable exists and ran.
-            std::process::Command::new(cmd).arg("--help").output().is_ok()
-        })
-    });
+    probe.start(|| ["lp", "lpr"].iter().any(|cmd| command_spawnable(cmd, &["--help"])));
     probe.available()
+}
+
+/// Whether the operating system could start a program, independent of its exit code.
+fn command_spawnable(program: &str, args: &[&str]) -> bool {
+    std::process::Command::new(program).args(args).output().is_ok()
 }
 
 /// A capability probe whose answer arrives after the question.
@@ -247,13 +247,23 @@ pub(crate) fn windows_shell_spawnable() -> bool {
     // and each check starts `powershell`, which must not be on the UI thread (G-603).
     static AVAILABLE: OnceLock<PrintProbe> = OnceLock::new();
     let probe = AVAILABLE.get_or_init(PrintProbe::default);
-    probe.start(|| {
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", "exit 0"])
-            .output()
-            .is_ok()
-    });
+    probe.start(|| command_spawnable("powershell", &["-NoProfile", "-Command", "exit 0"]));
     probe.available()
+}
+
+#[cfg(all(test, unix))]
+mod print_probe_tests {
+    use super::command_spawnable;
+
+    #[test]
+    fn a_spawned_program_is_available_even_if_it_exits_nonzero() {
+        assert!(command_spawnable("sh", &["-c", "exit 17"]));
+    }
+
+    #[test]
+    fn a_missing_program_is_not_available() {
+        assert!(!command_spawnable("/nonexistent/rw-print-client-for-test", &[]));
+    }
 }
 
 // ── Kernel-adaptive probes ──

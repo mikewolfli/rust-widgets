@@ -282,13 +282,14 @@ where
 
     /// Forgets the surface for `id`. Returns whether one was recorded.
     pub fn unmount_surface_record(&self, id: ObjectId) -> bool {
-        let removed = lock(&self.surfaces).remove(&id).is_some();
-        if removed {
-            // A repaint request for a widget that is gone would make the host ask for
-            // a frame that can never be produced.
-            lock(&self.pending_repaints).retain(|&pending| pending != id);
+        let mut surfaces = lock(&self.surfaces);
+        if surfaces.remove(&id).is_none() {
+            return false;
         }
-        removed
+        // Keep the surface lock until its repaint has been removed. Invalidation takes
+        // these locks in the same order, so it cannot enqueue after unmount's cleanup.
+        lock(&self.pending_repaints).retain(|&pending| pending != id);
+        true
     }
 
     /// Updates the rect of a mounted surface. Returns whether `id` was mounted.
@@ -326,6 +327,17 @@ where
     /// pixels on screen. Coalesced: a widget already awaiting a repaint is not queued
     /// again, so a burst of invalidations in one frame produces one repaint.
     pub fn invalidate_surface_record(&self, id: ObjectId) -> bool {
+        self.invalidate_surface_record_after_check(id, None::<fn()>)
+    }
+
+    fn invalidate_surface_record_after_check<F>(
+        &self,
+        id: ObjectId,
+        after_surface_check: Option<F>,
+    ) -> bool
+    where
+        F: FnOnce(),
+    {
         // Hold `widgets` across the surface check and the repaint enqueue so a
         // concurrent destroy cannot clear `pending_repaints` between them and leave a
         // repaint queued for a widget that is gone (D08-P-03).
@@ -333,14 +345,19 @@ where
         if !widgets.contains_key(&id) {
             return false;
         }
-        if !lock(&self.surfaces).contains_key(&id) {
+        let surfaces = lock(&self.surfaces);
+        if !surfaces.contains_key(&id) {
             return false;
+        }
+        if let Some(after_surface_check) = after_surface_check {
+            after_surface_check();
         }
         let mut pending = lock(&self.pending_repaints);
         if !pending.contains(&id) {
             pending.push_back(id);
         }
         drop(pending);
+        drop(surfaces);
         drop(widgets);
         true
     }
@@ -1392,5 +1409,117 @@ mod tests {
                 "a destroyed widget must not leave a queued event (injected={injected})"
             );
         }
+    }
+
+    #[test]
+    fn unmount_racing_surface_invalidation_cannot_leave_a_stale_repaint() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum TestKind {
+            Widget,
+        }
+
+        let state = std::sync::Arc::new(BackendState::<TestKind>::new());
+        let id = state.create_widget(TestKind::Widget, "surface", 0, 0, 10, 10);
+        assert!(state.mount_surface_record(id, Rect::new(0, 0, 10, 10)));
+
+        let (attempting_tx, attempting_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let after_surface_check = || {
+            let unmount_state = std::sync::Arc::clone(&state);
+            std::thread::spawn(move || {
+                #[cfg(not(alloc_frugal))]
+                let surface_lock_is_held = unmount_state.surfaces.try_lock().is_err();
+                #[cfg(alloc_frugal)]
+                let surface_lock_is_held = unmount_state.surfaces.try_lock().is_none();
+                attempting_tx.send(surface_lock_is_held).expect("invalidation test is waiting");
+                let result = unmount_state.unmount_surface_record(id);
+                finished_tx.send(result).expect("invalidation test is waiting");
+            });
+            assert!(
+                attempting_rx
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("unmount thread must reach the operation"),
+                "invalidation must keep the surface locked until its repaint is queued"
+            );
+        };
+        assert!(state.invalidate_surface_record_after_check(id, Some(after_surface_check)));
+        assert!(finished_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("unmount must finish after invalidation releases the surface lock"));
+        assert_eq!(
+            state.take_pending_repaint(),
+            None,
+            "unmount must remove the repaint registered before it completed"
+        );
+    }
+
+    #[test]
+    fn destroy_racing_surface_invalidation_cannot_leave_a_stale_repaint() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum TestKind {
+            Widget,
+        }
+
+        let state = std::sync::Arc::new(BackendState::<TestKind>::new());
+        let id = state.create_widget(TestKind::Widget, "surface", 0, 0, 10, 10);
+        assert!(state.mount_surface_record(id, Rect::new(0, 0, 10, 10)));
+
+        let (attempting_tx, attempting_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let after_surface_check = || {
+            let destroy_state = std::sync::Arc::clone(&state);
+            std::thread::spawn(move || {
+                #[cfg(not(alloc_frugal))]
+                let widget_lock_is_held = destroy_state.widgets.try_lock().is_err();
+                #[cfg(alloc_frugal)]
+                let widget_lock_is_held = destroy_state.widgets.try_lock().is_none();
+                attempting_tx.send(widget_lock_is_held).expect("invalidation test is waiting");
+                let result = destroy_state.destroy_widget(id);
+                finished_tx.send(result).expect("invalidation test is waiting");
+            });
+            assert!(
+                attempting_rx
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("destroy thread must reach the operation"),
+                "invalidation must keep the widget locked until its repaint is queued"
+            );
+        };
+        assert!(state.invalidate_surface_record_after_check(id, Some(after_surface_check)));
+        assert!(finished_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("destroy must finish after invalidation releases the widget lock"));
+        assert!(!state.contains_widget(id));
+        assert_eq!(state.surface_rect(id), None);
+        assert_eq!(
+            state.take_pending_repaint(),
+            None,
+            "destroy must remove the repaint registered before it completed"
+        );
+    }
+
+    #[test]
+    fn surface_records_accept_zero_and_repeated_resize() {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum TestKind {
+            Widget,
+        }
+
+        let state = BackendState::<TestKind>::new();
+        let id = state.create_widget(TestKind::Widget, "surface", 0, 0, 10, 10);
+        let initial = Rect::new(1, 2, 30, 40);
+        let zero = Rect::new(5, 6, 0, 0);
+
+        assert!(state.mount_surface_record(id, initial));
+        assert!(state.resize_surface_record(id, zero));
+        assert_eq!(state.surface_rect(id), Some(zero));
+        assert!(state.resize_surface_record(id, zero), "repeating a resize remains valid");
+        assert_eq!(state.surface_rect(id), Some(zero));
+        assert!(!state.resize_surface_record(id + 1, initial), "unknown surfaces stay absent");
     }
 }

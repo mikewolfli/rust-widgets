@@ -248,7 +248,7 @@ pub fn android_integration_ready() -> IntegrationStatus {
 /// Kept as a named constant next to the functions it counts, and asserted by a
 /// test, so adding an entry point without updating it fails the build rather than
 /// silently misreporting the integration's surface.
-pub const NATIVE_METHOD_COUNT: u32 = 17;
+pub const NATIVE_METHOD_COUNT: u32 = 19;
 
 /// The `startActivityForResult` request code the document picker uses.
 ///
@@ -1979,13 +1979,17 @@ pub extern "system" fn Java_rust_1widgets_RustWidgets_nativeOnLifecycleChanged(
     _class: jni::objects::JClass,
     state: jni::sys::jint,
 ) -> jni::sys::jint {
+    i32::from(accept_host_lifecycle(state))
+}
+
+fn accept_host_lifecycle(state: jni::sys::jint) -> bool {
     let phase = match state {
         0 => crate::platform::MobileLifecycleState::Active,
         1 => crate::platform::MobileLifecycleState::Inactive,
         2 => crate::platform::MobileLifecycleState::Background,
-        _ => return 0,
+        _ => return false,
     };
-    i32::from(crate::platform::lifecycle::set_state(phase))
+    crate::platform::lifecycle::set_state(phase)
 }
 
 /// Runs the on-device platform-services probe and returns the mask of passed facts.
@@ -2411,6 +2415,38 @@ mod tests {
         assert!(!status.context_attached);
         assert!(!status.ready);
         assert_eq!(status.native_methods_count, NATIVE_METHOD_COUNT);
+    }
+
+    #[test]
+    fn lifecycle_callbacks_follow_activity_transition_order() {
+        let _guard = crate::compat::lock(&crate::platform::lifecycle::TEST_LOCK);
+
+        assert!(accept_host_lifecycle(0));
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Active)
+        );
+        assert!(accept_host_lifecycle(1));
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Inactive)
+        );
+        assert!(accept_host_lifecycle(2));
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Background)
+        );
+        assert!(!accept_host_lifecycle(9));
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Background),
+            "an unknown callback must not change the last accepted phase"
+        );
+        assert!(accept_host_lifecycle(0));
+        assert_eq!(
+            crate::platform::lifecycle::lifecycle_state(),
+            Some(crate::platform::MobileLifecycleState::Active)
+        );
     }
 
     /// The reported entry-point count must equal the number actually exported.

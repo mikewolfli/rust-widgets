@@ -277,6 +277,12 @@ pub fn unregister(id: ObjectId) -> bool {
     // lent out for mutation; both together keep the list from growing without bound. Both id spaces
     // are removed because a parent's list may hold either the registry id or the widget's own id.
     let own_id = read_widget(id, |widget| widget.base().id());
+    let clear_a11y_role_overrides = || {
+        let _ = crate::platform::accessibility::clear_widget_a11y_role(id);
+        if let Some(own_id) = own_id {
+            let _ = crate::platform::accessibility::clear_widget_a11y_role(own_id);
+        }
+    };
     let parent = read_widget(id, |widget| widget.parent()).flatten();
     if let Some(parent) = parent {
         let _ = with_widget_mut(parent, |parent| {
@@ -426,11 +432,13 @@ pub fn unregister(id: ObjectId) -> bool {
         let _ = DESTROYED_DURING_DISPATCH.try_with(|set| {
             set.borrow_mut().insert(id);
         });
+        clear_a11y_role_overrides();
         crate::widget::a11y_submit::submit_unmounted(id);
         return true;
     }
     let removed = MOUNTED.try_with(|map| map.borrow_mut().remove(&id).is_some()).unwrap_or(false);
     if removed {
+        clear_a11y_role_overrides();
         crate::widget::a11y_submit::submit_unmounted(id);
     }
     removed

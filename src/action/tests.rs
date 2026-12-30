@@ -372,6 +372,35 @@ fn action_router_connects_undo_redo_callbacks() {
     assert!(shortcut_manager.handle_key_event(redo_key, redo_mods));
 }
 
+/// A shortcut displayed by a named menu row registers and activates its action.
+#[cfg(full_widgets)]
+#[test]
+fn menu_shortcut_display_registers_and_routes_to_its_action() {
+    use crate::shortcut::{Modifiers, ShortcutManager};
+    use crate::widget::menu_toolbar::menu::{Menu, MenuEntry};
+
+    let mut shortcuts = ShortcutManager::new();
+    let mut actions = ActionManager::new();
+    assert!(actions.register_action("file.save", "Save"));
+
+    let fired = Arc::new(AtomicUsize::new(0));
+    let sink = Arc::clone(&fired);
+    actions.action("file.save").expect("registered action").connect_triggered(move || {
+        sink.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let mut menu = Menu::new("File", crate::core::Rect::new(0, 0, 200, 120));
+    let mut entry = MenuEntry::new("Save").with_shortcut("Ctrl+S");
+    entry.set_action_id("file.save");
+    menu.add_item(entry);
+    assert_eq!(menu.items()[0].shortcut(), "Ctrl+S", "the row presents the accelerator");
+    assert_eq!(menu.register_shortcuts_with(&mut shortcuts), 1);
+
+    let mut router = ActionRouter::new(&mut shortcuts, &mut actions);
+    assert_eq!(router.dispatch_key(Key::S, Modifiers::PRIMARY).as_deref(), Some("file.save"));
+    assert_eq!(fired.load(Ordering::SeqCst), 1, "one matching press activates the action once");
+}
+
 /// The read-only variant observes the same state changes as the `Arc` form, without the
 /// caller having to unwrap a shared payload.
 #[test]

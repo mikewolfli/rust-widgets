@@ -8,14 +8,17 @@
 //! The designer feedback (`docs/issues/feedback-20261015.md` §十二) reported that a host could not
 //! enumerate displays, could not ask which display a window was on, and had no way to learn that the
 //! display set changed — so "keep the window visible after a monitor is unplugged" could not be
-//! checked against a real screen. This probe pins the three readings a host reconciles windows
+//! checked against a real screen. This probe pins the readings a host reconciles windows
 //! against, on the session it runs in:
 //!
 //! * **A** — `displays()` returns at least one display on a real desktop session, each with a scale
 //!   of at least `1.0` and a work area contained in its bounds;
 //! * **B** — `display_of_window` places a window the library created on a display that is in the
 //!   list, and answers `None` for an id that names no window;
-//! * **C** — `display_generation()` is non-zero, so a host has a value to compare across frames.
+//! * **C** — a window moved to each display reports that display's scale;
+//! * **D** — `display_generation()` stays stable while only the window moves. A display attach,
+//!   remove, or DPI change must be staged separately to prove generation changes;
+//! * **E** — an unknown window has no safe-area reading, distinct from a measured zero inset.
 //!
 //! # Which backends stage it
 //!
@@ -100,6 +103,7 @@ fn run_probe() {
     const SIZE: (u32, u32) = (320, 240);
 
     let mut failures = 0usize;
+    let mut skipped = 0usize;
     let mut check = |held: bool, what: &str| {
         if held {
             println!("  OK   {what}");
@@ -165,13 +169,74 @@ fn run_probe() {
         "an id that names no window answers None rather than a display",
     );
 
-    println!("\nC. display_generation()");
+    println!("\nC. per-window DPI across displays");
+    let platform = rust_widgets::platform::get_platform();
+    let generation_before_moves = platform.display_generation();
+    let mut observed_scales = Vec::new();
+    for display in &displays {
+        let x = i64::from(display.bounds.x)
+            + i64::from(display.bounds.width.saturating_sub(SIZE.0)) / 2;
+        let y = i64::from(display.bounds.y)
+            + i64::from(display.bounds.height.saturating_sub(SIZE.1)) / 2;
+        let (Ok(x), Ok(y)) = (i32::try_from(x), i32::try_from(y)) else {
+            skipped += 1;
+            println!("  SKIP(host-limited): display coordinates do not fit the window API");
+            continue;
+        };
+        if !platform.set_window_position(window, x, y) {
+            check(false, "the probe window can be moved to a display");
+            continue;
+        }
+        let moved_to = platform.display_of_window(window);
+        check(
+            moved_to == Some(display.id),
+            "the moved window is associated with its target display",
+        );
+        if moved_to == Some(display.id) {
+            let scale = platform.dpi_scale_factor_for_window(window);
+            check(
+                scale.is_finite() && (scale - display.scale).abs() <= 0.01,
+                "per-window DPI matches the window's current display",
+            );
+            observed_scales.push(scale);
+        }
+    }
+    let distinct_display_scales = displays.first().is_some_and(|first| {
+        displays.iter().skip(1).any(|display| (display.scale - first.scale).abs() > 0.01)
+    });
+    if distinct_display_scales {
+        check(
+            observed_scales.len() > 1
+                && observed_scales.iter().any(|scale| (scale - observed_scales[0]).abs() > 0.01),
+            "per-window DPI changes across differently scaled displays",
+        );
+    } else {
+        skipped += 1;
+        println!("  SKIP(host-limited): no differently scaled displays are attached");
+    }
+    skipped += 1;
+    println!("  SKIP(host-limited): display topology was not changed during this probe");
+
+    println!("\nD. display_generation()");
     let generation = rust_widgets::platform::display_generation();
     println!("   generation: {generation}");
     check(generation != 0, "the change revision is a real value, not the `0` sentinel");
+    check(
+        generation == generation_before_moves,
+        "the display revision stays stable while the window moves",
+    );
+
+    println!("\nE. safe_area_insets()");
+    check(platform.safe_area_insets(0).is_none(), "an unknown window has no safe-area reading");
+    if platform.safe_area_insets(window).is_some() {
+        println!("  OK   a known window has measured insets (zero remains Some)");
+    } else {
+        skipped += 1;
+        println!("  SKIP(host-limited): AppKit did not expose safe-area insets for this window");
+    }
 
     rust_widgets::hide_widget(window);
 
-    println!("\n=== {} check(s) failed ===", failures);
+    println!("\n=== {} check(s) failed; {} host-limited skip(s) ===", failures, skipped);
     std::process::exit(if failures == 0 { 0 } else { 1 });
 }
