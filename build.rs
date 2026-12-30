@@ -12,8 +12,23 @@
 //   video-codecs  → libavcodec-dev, ... (Linux), brew ffmpeg (macOS), vcpkg (Windows)
 
 fn main() {
+    validate_profile_features();
     declare_cfg_aliases();
     check_system_dependencies();
+}
+
+fn validate_profile_features() {
+    const DEVICE_PROFILES: &[&str] = &["desktop", "tablet", "mobile", "embedded", "mini"];
+    let enabled: Vec<&str> =
+        DEVICE_PROFILES.iter().copied().filter(|feature| feature_enabled(feature)).collect();
+
+    if enabled.len() > 1 {
+        panic!(
+            "device profile features are mutually exclusive; enabled together: {}. \
+             Pass --no-default-features and select exactly one profile.",
+            enabled.join(", ")
+        );
+    }
 }
 
 /// Declares derived cfgs so gating conditions cannot drift apart.

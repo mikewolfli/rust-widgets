@@ -185,7 +185,7 @@ markdown-editor = []
 ## The built-in language lexer, shared by both controls.
 builtin-languages = []
 
-# ── Axis 1: DEVICE PROFILES (mutually exclusive) ──
+# ── Axis 1: DEVICE PROFILES (mutually exclusive; enforced by build.rs) ──
 
 ## Full desktop: native platform, GPU, touch, i18n, chart. `print`/`pdf` are
 ## separate opt-in features (see the NOTE on the `desktop` list below).

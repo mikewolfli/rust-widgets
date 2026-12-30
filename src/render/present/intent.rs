@@ -69,8 +69,12 @@ impl FramePresentation {
 
 thread_local! {
     /// Window id -> the intent the host asked for and the backend accepted.
+    #[cfg(not(alloc_frugal))]
     static INTENTS: RefCell<HashMap<ObjectId, FramePresentation>> =
         RefCell::new(HashMap::new());
+    #[cfg(alloc_frugal)]
+    static INTENTS: RefCell<HashMap<ObjectId, FramePresentation>> =
+        const { RefCell::new(HashMap::new()) };
 }
 
 /// Records `intent` for `window`.

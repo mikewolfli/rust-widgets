@@ -278,7 +278,7 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 | Linux 无障碍总线重启定点测试 | 测试自行启动的私有 D-Bus 和 registry | 创建仅本次使用的空临时目录，将 `RW_TEST_PRIVATE_ATSPI_BUS_PATH` 设为其中尚不存在的 `bus` 路径，将 `AT_SPI_BUS`、`AT_SPI_BUS_ADDRESS`、`DBUS_SESSION_BUS_ADDRESS` 均设为该路径对应的 `unix:path=` 地址；分别以 `--exact --ignored` 运行 `bus_start_and_restart_reexport_existing_nodes` 和 `bus_restart_restores_mounted_platform_widgets`。测试只停止自行启动的进程，验证节点与事件恢复，不替代真实屏幕阅读器交互 |
 | Linux 无障碍延迟发现定点测试 | 禁止服务自动启动的两条私有 D-Bus | 两层 `dbus-run-session` 均使用 `tests/fixtures/private-dbus.conf`；外层地址传入 `RW_TEST_A11Y_BUS_ADDRESS`，内层设置 `RW_TEST_PRIVATE_ATSPI=1` 并清除 `AT_SPI_BUS` 与 `AT_SPI_BUS_ADDRESS`，运行 `late_bus_discovery_migrates_existing_nodes -- --exact --ignored`。验证无效发现地址不丢失旧节点、有效地址出现后迁移节点并清理旧对象，不替代真实桌面服务 |
 | Linux / Wayland 外部打开定点测试 | 隔离处理器交接 | 在相应 feature 下运行 `platform::contract_tests::external_handler_handoff_and_missing_program_are_isolated`；子进程只使用临时 `PATH` 中的测试处理器或空目录，不调用用户桌面应用 |
-| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期、真实窗口上的程序注入触发器队列、通过 AppKit 程序设置内容尺寸触发的 resize 回调、挂载画布无障碍属性探针与无窗口 bitmap 运算分别计证据；程序设置尺寸不代替手动拖拽，属性查询不代替 VoiceOver 测试 |
+| `bash tools/check_macos_canvas_lifecycle.sh` | macOS 专属 `native` 与 bitmap 单测 | 需要 macOS 和 AppKit 会话；Cocoa/objc2 生命周期、真实窗口上的程序注入触发器队列、通过 AppKit 程序设置内容尺寸触发的 resize 回调、跨线程 host-ID resize 路由与销毁清理、挂载画布无障碍属性探针与无窗口 bitmap 运算分别计证据；程序设置尺寸不代替手动拖拽，属性查询不代替 VoiceOver 测试 |
 | `bash tools/check_present_matrix.sh` | macOS 专属 `native` 呈现；其余按输出 | macOS 须有可呈现的 AppKit 会话；Android/Harmony 设备枚举仅是可用性探测，不是呈现测试；零 probe 运行不能记为通过 |
 | WASM target 的 `cargo check`、`tests/wasm_logic_suites_test.rs` 与浏览器测试 | 分别为 `cross`、Node 纯逻辑与浏览器 runtime | Node 入口为 `wasm-pack test --node --no-default-features --features wasm`，只测所列纯逻辑；交叉编译和 Node 均不能证明浏览器权限、事件或 Canvas；缺少实际运行入口/证据的格保持 `NOT-RUN` |
 
@@ -464,8 +464,8 @@ flowchart TD
 | B35-P1-02 | 逐方法核对 capability/default/override | 使用生成的 facts matrix 作为清单；每个 method 按“默认/共享宏/手写 override”分类，缺失分类为零 |
 | B35-P1-03 | 建立 capability ↔ 行为双向契约 | capability=true 必须有可执行正向行为；false 必须在调用时如实拒绝/absence；至少一个反向注入测试 |
 | B35-P1-04 | 事件/菜单/窗口触发队列一致性 | enqueue → poll/pop → exactly-once、顺序、未知 window、销毁期间事件及兼容 API 不重复投递 |
-| B35-P1-05 | 对 trait 新增/删除方法建立反向注入守门 | 故意添加未分类方法/错标 capability 时门禁失败；门禁形状遵守原则 #106 |
-| B35-P1-06 | 独立检查 Stub/Portable truthful fallback | 无 display/native handles/IME/a11y/GPU 等数据返回诚实缺失；不输出固定假数据，不误报支持 |
+| B35-P1-05 | 对 trait 新增/删除方法建立反向注入守门 | 临时向 `Platform` trait 注入尚未写入生成矩阵的方法时，facts-matrix `--check` 必须失败；注入无对应方法的 `true` capability 时 capability 门禁必须失败；按原则 #106 验证断言锚定生产代码形状而非测试/注释 token |
+| B35-P1-06 | 独立检查 Stub/Portable truthful fallback | 检查 display/native handles（含可选 raw-window-handle）/IME/a11y/vsync 与硬件测量的缺失语义；无 GPU 检测时明确走 CPU 软件渲染，不误报 Integrated，未测 VRAM 保持 `None`；Portable 的内存 surface 记录不冒充原生呈现，不输出固定假数据或虚报支持 |
 
 **推进规则**：B35-P1-03 的全平台闭合不是继续后续条目的必要条件。本机适用的相关验证
 执行完毕并如实记录结果后，可按顺序继续 B35-P1-04 及后续条目；其他机器、设备或环境
@@ -501,7 +501,7 @@ trigger 方法的两种继承路径，并限制声明和方法均来自同一后
 
 | ID | 范围 | 验收 |
 |---|---|---|
-| B35-P2-01 | target → backend 选择矩阵 | 覆盖 Windows、macOS 两 backend 选择、Linux GTK/X11、Wayland、Android、iOS/UIKit、Harmony、WASM、Redox 与明确 stub fallback；每格核实 runtime 构造实型，不只 grep backend 名称 |
+| B35-P2-01 | target → backend 选择矩阵 | 覆盖 Windows、macOS 两 backend 选择、Linux GTK/X11、Wayland、Android、iOS/UIKit、Harmony、WASM、Redox 与明确 stub fallback；由 `runtime::create_native_platform` 的类型断言核实当前 target/feature 实际构造类型，逐格验证适用组合，不以 grep backend 名称替代运行证据 |
 | B35-P2-02 | host profile 编译/测试矩阵 | desktop/tablet/mobile/embedded/mini 采用 `--no-default-features --features <profile>`；另测无 device profile 的合法配置，互斥 profile 不组合 |
 | B35-P2-03 | 目标 × profile 的高风险组合 | Windows、Android ABI、Apple device/simulator、OHOS、WASM、Wayland/Linux-gnu、Redox 按本地条件执行适用 cross check；测试运行输出区分 RUN/PASS/FAIL/SKIP/NOT-RUN |
 | B35-P2-04 | optional backend 和 service feature | gtk-native、wayland-native、android-jni、ios-uikit-ffi、macOS backend、WASM、GPU、print、PDF、video/audio 等按依赖闭包及本地条件验证；共享 feature 不按 OS 重跑，禁止只靠 `--all-features` |
@@ -529,6 +529,15 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 | B35-P3-10 | Printing / process / host facts | spawn 不等于成功、退出码语义、超时/中止、资源事实缺失与错误传播 |
 | B35-P3-11 | GPU / frame presentation | pin backend、降级阶梯、adapter 不可用、per-window support、intent 被消费/未消费、present/repaint 计数 |
 | B35-P3-12 | Mobile lifecycle | Activity/View 失效、配置变化、surface 重建、暂停/恢复、权限/上下文缺失与 callback 顺序 |
+
+**P3-01 退出与队列契约**：共享调度队列以会话代数区分任务。后端确认接受退出后，
+在同一队列锁内切换代数并取走尚未开始的旧任务；已开始的回调允许完成，回调和
+被取消任务均在锁外执行或销毁。退出后排入的任务属于下一会话，旧循环不得执行；
+重复退出不得取消新任务，拒绝退出不得取消任务。各内置后端在接受退出后接入共享
+入口；异步 WASM 不能以 `run()` 返回作为退出判据。公开 `Platform` 签名保持不变；
+自定义后端直接调用自身 `quit` 需主动接入共享退出入口，不能假称框架能拦截。
+测试使用确定性交错覆盖直接退出、跨线程排队、重复退出、退出后重新排队、
+回调重入和 WASM 异步循环，按实际宿主分别记录运行与交叉编译证据。
 
 **出口**：测试报告能够指出实际覆盖的 backend 与未覆盖的 OS 层；统一契约断言覆盖完整，不支持路径没有假阳性。
 

@@ -444,6 +444,12 @@ impl Platform for IosMobilePlatform {
             self.init();
         }
         // iOS state backend uses polling loop for deterministic behavior.
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+            log::error!("[ios] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(true, Ordering::SeqCst);
         // The loop is also the drain tick: the app receives resize reports through
         // `queue_resize_trigger`, and nothing else reads that queue. See
@@ -453,6 +459,10 @@ impl Platform for IosMobilePlatform {
         // alone re-ran layout but left every animation on this platform unreachable, since
         // nothing else runs the per-frame step (BLUE24 §0A.1 measurement 1).
         while self.runtime.running.load(Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if !_session.is_current() {
+                break;
+            }
             let outcome = crate::drive_frame(FRAME_INTERVAL_MS as u32);
             // Block when no frame is owed instead of waking every 16 ms. A posted event, a stop
             // request, or scheduled cross-thread work wakes the loop immediately.
@@ -464,6 +474,9 @@ impl Platform for IosMobilePlatform {
         // The loop this backend runs reads `self.runtime.running` every tick, so a stop
         // request from any thread lands and is honoured; `true` reports that fact rather
         // than merely that the call was made.
+        #[cfg(not(alloc_frugal))]
+        crate::platform::main_thread::end_session(&self.runtime.running);
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(false, Ordering::SeqCst);
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();

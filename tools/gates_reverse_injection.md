@@ -533,6 +533,7 @@ anchored before the successful injection).
 | gate | injected | reported |
 |---|---|---|
 | `check_profile_builds.sh` | appended a profile-gated compile error to `src/lib.rs`: `#[cfg(feature = "mini")] compile_error!("reverse-injection probe: the mini profile must not compile");` — the reduced profile is the last arm the gate reaches, so this also proves the desktop/tablet/mobile/embedded arms ran first | `── mini: check` / `error: reverse-injection probe: the mini profile must not compile` / `3672 \| compile_error!("reverse-injection probe: the mini profile must not compile");` / `❌ mini: check failed: cargo check --lib --no-default-features --features mini` |
+| `check_profile_compatibility.sh` | temporarily removed `validate_profile_features()` from `build.rs` | exit 1 at the first pair: `FAIL: unsupported profile combination was accepted: desktop,tablet` (restored guard: all 11 invalid profile combinations rejected with the explicit diagnostic) |
 
 ## Round 12 (2026-10-28) — macOS canvas lifecycle (PF-X03 / PF-X06)
 

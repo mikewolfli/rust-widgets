@@ -518,17 +518,16 @@ pub fn init() {
 /// Runs the platform main loop.
 #[cfg(not(alloc_frugal))]
 pub fn run() {
+    let generation = crate::platform::main_thread::current_generation();
     get_platform().run();
     // A request made while this loop ran is spent once the loop is over: it asked *this* session
     // to stop, and this session has stopped. Clearing it here is what keeps one session's request
     // from ending the next one in the same process — a later `run` whose first frame reads a
     // leftover would stop immediately, which is the opposite of what its host asked for.
     //
-    // The clearing is needed because a loop can leave without driving another frame (the state
-    // backends' loops test their own exit condition, which a request also clears), so the tick
-    // that normally consumes the request never runs again. `take` is a no-op in the case where the
-    // tick did consume it, which is why this is unconditional rather than checked.
-    let _ = crate::platform::stop::take();
+    // A cooperative session clears its own requests at its end. Never consume a request from a
+    // newer generation, or one belonging to an externally driven session such as browser RAF.
+    crate::platform::main_thread::clear_stop_if_idle_generation(&generation);
 }
 
 /// Requests platform main loop shutdown, from any thread.
@@ -564,18 +563,26 @@ pub fn run() {
 /// needs ("will this session end?").
 #[cfg(not(alloc_frugal))]
 pub fn quit() -> bool {
+    // Before the first loop starts there is no backend session to stop. Preserve the request for
+    // its first frame rather than treating an idle backend's idempotent quit as a delivered stop.
+    if !crate::platform::stop::loop_has_ticked()
+        && !crate::platform::main_thread::has_started_session()
+    {
+        return crate::platform::stop::request();
+    }
     // Record at most **one** request. The backend may perform the stop itself (the state
     // backends, or a toolkit on its own thread), and the GTK backend records the request itself
     // when it is off the main thread; recording unconditionally here would arm a second request
     // that the current loop never consumes. Measured: `crate::quit()` from a non-GTK-main thread
     // left one request pending, which then stopped the *next* loop in the same process at its
     // first frame — the opposite of the documented "a request stops one loop".
+    let generation = crate::platform::main_thread::stop_generation();
     if get_platform().quit() {
         return true;
     }
     // The backend refused: no loop has necessarily ticked, so the answer is the honest fact a
     // caller needs before arranging its own ending.
-    crate::platform::stop::request()
+    crate::platform::main_thread::request_stop(generation.as_ref())
 }
 
 /// Returns runtime capabilities for the active backend.
@@ -798,5 +805,119 @@ pub fn mobile_attach_to_native_view(native_handle: usize) -> bool {
     {
         let _ = native_handle;
         false
+    }
+}
+
+#[cfg(all(test, not(alloc_frugal)))]
+mod selection_tests {
+    use super::*;
+
+    fn assert_backend<T: 'static>(platform: &dyn Platform) {
+        assert!(
+            platform.as_any().is::<T>(),
+            "runtime constructed {}, not the backend expected for this target and feature set",
+            platform.backend_name()
+        );
+    }
+
+    #[test]
+    fn constructor_instantiates_the_backend_selected_for_this_build() {
+        let platform = create_native_platform();
+
+        #[cfg(embedded_surface)]
+        {
+            assert_backend::<crate::platform::stub::StubPlatform>(platform.as_ref());
+            assert_eq!(platform.backend_name(), "embedded-runtime-stub");
+        }
+
+        #[cfg(all(not(embedded_surface), target_os = "windows", not(feature = "harmony")))]
+        assert_backend::<crate::platform::windows::WindowsPlatform>(platform.as_ref());
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_os = "macos",
+            any(feature = "macos", feature = "cocoa-legacy"),
+            not(feature = "harmony")
+        ))]
+        assert_backend::<crate::platform::macos::macos_bridge::SelectedMacOSPlatform>(
+            platform.as_ref(),
+        );
+
+        #[cfg(all(
+            not(embedded_surface),
+            target_os = "macos",
+            not(any(feature = "macos", feature = "cocoa-legacy")),
+            not(feature = "harmony")
+        ))]
+        {
+            assert_backend::<crate::platform::stub::StubPlatform>(platform.as_ref());
+            assert_eq!(platform.backend_name(), "macos-fallback-stub");
+        }
+
+        #[cfg(all(
+            not(embedded_surface),
+            unix_desktop,
+            not(target_env = "ohos"),
+            feature = "wayland-native",
+            not(feature = "harmony")
+        ))]
+        {
+            if is_wayland_session() {
+                assert_backend::<crate::platform::wayland::WaylandPlatform>(platform.as_ref());
+            } else {
+                assert_backend::<crate::platform::linux::LinuxPlatform>(platform.as_ref());
+            }
+        }
+
+        #[cfg(all(
+            not(embedded_surface),
+            unix_desktop,
+            not(target_env = "ohos"),
+            not(feature = "wayland-native"),
+            not(feature = "harmony")
+        ))]
+        assert_backend::<crate::platform::linux::LinuxPlatform>(platform.as_ref());
+
+        #[cfg(all(not(embedded_surface), target_os = "android"))]
+        assert_backend::<crate::platform::android::AndroidPlatform>(platform.as_ref());
+
+        #[cfg(all(
+            not(embedded_surface),
+            any(target_env = "ohos", feature = "harmony"),
+            not(target_os = "android")
+        ))]
+        assert_backend::<crate::platform::harmony::HarmonyPlatform>(platform.as_ref());
+
+        #[cfg(all(not(embedded_surface), apple_uikit, not(feature = "harmony")))]
+        assert_backend::<crate::platform::ios::IosMobilePlatform>(platform.as_ref());
+
+        #[cfg(all(not(embedded_surface), target_os = "redox", not(feature = "harmony")))]
+        assert_backend::<crate::platform::redox::OrbitalPlatform>(platform.as_ref());
+
+        #[cfg(all(
+            not(embedded_surface),
+            feature = "wasm",
+            target_arch = "wasm32",
+            not(feature = "harmony")
+        ))]
+        assert_backend::<crate::platform::wasm::WasmPlatform>(platform.as_ref());
+
+        #[cfg(all(
+            not(embedded_surface),
+            not(all(feature = "wasm", target_arch = "wasm32")),
+            not(target_os = "android"),
+            not(any(target_env = "ohos", feature = "harmony")),
+            not(any(
+                target_os = "windows",
+                target_os = "macos",
+                unix_desktop,
+                apple_uikit,
+                target_os = "redox"
+            ))
+        ))]
+        {
+            assert_backend::<crate::platform::stub::StubPlatform>(platform.as_ref());
+            assert_eq!(platform.backend_name(), "unknown-runtime-stub");
+        }
     }
 }

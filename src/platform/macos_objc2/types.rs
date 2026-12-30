@@ -37,10 +37,17 @@ pub(crate) struct MacObjc2RuntimeState {
     pub(crate) initialized: AtomicBool,
     /// `true` while the preview loop is running.
     pub(crate) running: AtomicBool,
+    #[cfg(not(alloc_frugal))]
+    pub(crate) started: AtomicBool,
 }
 impl MacObjc2RuntimeState {
     pub(crate) fn new() -> Self {
-        Self { initialized: AtomicBool::new(false), running: AtomicBool::new(false) }
+        Self {
+            initialized: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            #[cfg(not(alloc_frugal))]
+            started: AtomicBool::new(false),
+        }
     }
 }
 /// Preview objc2-backed macOS platform adapter.

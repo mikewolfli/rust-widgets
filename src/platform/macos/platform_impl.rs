@@ -596,6 +596,13 @@ impl Platform for MacOSPlatform {
             log::debug!("[macos] run skipped: not on the AppKit main thread (state-only loop)");
             return;
         }
+        #[cfg(not(alloc_frugal))]
+        self.session_started.store(true, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.session_running) else {
+            log::error!("[macos] run: loop is already running");
+            return;
+        };
         // The frame heartbeat is installed here, once, **before** entering the run loop, so a session
         // ticks whether or not any window is created. It used to be a per-window `NSTimer` installed
         // by `create_window`, which meant a session with no window never ticked: a stop request or
@@ -634,8 +641,18 @@ impl Platform for MacOSPlatform {
         // stops a loop parked on the idle interval from waiting out its timeout.
         crate::platform::frame_wait::wake();
         if !super::types::is_main_thread() {
+            #[cfg(not(alloc_frugal))]
+            if self.session_started.load(std::sync::atomic::Ordering::SeqCst)
+                && !self.session_running.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return true;
+            }
             log::debug!("[macos] quit refused: NSApplication stop is main-thread-only");
             return false;
+        }
+        #[cfg(not(alloc_frugal))]
+        if !crate::platform::main_thread::end_session(&self.session_running) {
+            return true;
         }
         // SAFETY: NSApp().stop_(nil) is safe to call on the main thread after the
         // application has been initialized. The nil argument tells the app to stop
@@ -908,11 +925,9 @@ impl Platform for MacOSPlatform {
         #[cfg(not(alloc_frugal))]
         {
             #[cfg(all(full_widgets, not(embedded_surface)))]
-            if let Some(result) =
-                crate::control_backend::custom::custom_paint::queue_host_resize(
-                    window_id, width, height,
-                )
-            {
+            if let Some(result) = crate::control_backend::custom::custom_paint::queue_host_resize(
+                window_id, width, height,
+            ) {
                 return result;
             }
             if crate::widget::runtime::is_mounted(window_id) {

@@ -1071,6 +1071,12 @@ impl Platform for LinuxPlatform {
         }
         #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
+            self.runtime.started.store(true, Ordering::SeqCst);
+            let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running)
+            else {
+                log::error!("[linux] run: GTK loop is already running");
+                return;
+            };
             // One frame, on every tick of the GTK loop.
             //
             // `gtk::main()` runs the toolkit's loop, and the toolkit's callbacks are what
@@ -1118,6 +1124,12 @@ impl Platform for LinuxPlatform {
             if !self.runtime.initialized.load(Ordering::SeqCst) {
                 self.init();
             }
+            #[cfg(not(alloc_frugal))]
+            let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+                log::error!("[linux] run: loop is already running");
+                return;
+            };
+            #[cfg(alloc_frugal)]
             self.runtime.running.store(true, Ordering::SeqCst);
             // The library-painted path's frame loop.
             //
@@ -1133,6 +1145,10 @@ impl Platform for LinuxPlatform {
             // The delta handed to `drive_frame` stays the nominal frame step on every tick — the
             // cadence decides how often the loop is woken, never how far time advances (PL3-1).
             while self.runtime.running.load(Ordering::SeqCst) {
+                #[cfg(not(alloc_frugal))]
+                if !_session.is_current() {
+                    break;
+                }
                 let outcome = crate::drive_frame(FRAME_INTERVAL_MS as u32);
                 // A still loop blocks for the next wake instead of polling every frame. A posted
                 // event, a stop request, or scheduled cross-thread work wakes it immediately.
@@ -1143,7 +1159,9 @@ impl Platform for LinuxPlatform {
     fn quit(&self) -> bool {
         // The exit condition of this backend's own frame loop is `runtime.running`, an atomic
         // any thread may store, so a request from anywhere ends the *state* loop.
-        #[cfg(not(all(unix_desktop, feature = "gtk-native", alloc_frugal)))]
+        #[cfg(all(not(all(unix_desktop, feature = "gtk-native")), not(alloc_frugal)))]
+        crate::platform::main_thread::end_session(&self.runtime.running);
+        #[cfg(all(not(all(unix_desktop, feature = "gtk-native")), alloc_frugal))]
         self.runtime.running.store(false, Ordering::SeqCst);
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();
@@ -1163,6 +1181,7 @@ impl Platform for LinuxPlatform {
         }
         #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
+            let generation = crate::platform::main_thread::stop_generation();
             // GTK's stop is main-thread-only: `gtk_main_quit` walks the global main-loop stack
             // that `gtk::main()` installs, and GTK permits only the thread that owns the toolkit
             // to touch it -- the same rule `create_window` above obeys. So a caller on any other
@@ -1176,9 +1195,13 @@ impl Platform for LinuxPlatform {
             // a data race whose symptom (a loop that stops, or one that does not) would depend on
             // timing. The tick path is the same stop, performed where it is legal.
             if gtk::is_initialized_main_thread() {
-                gtk::main_quit();
-            } else {
-                crate::platform::stop::request();
+                if crate::platform::main_thread::end_session(&self.runtime.running) {
+                    gtk::main_quit();
+                }
+            } else if !self.runtime.started.load(Ordering::SeqCst)
+                || self.runtime.running.load(Ordering::SeqCst)
+            {
+                crate::platform::main_thread::request_stop(generation.as_ref());
             }
         }
         true

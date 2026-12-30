@@ -293,6 +293,12 @@ impl Platform for HarmonyPlatform {
         if !self.runtime.initialized.load(Ordering::SeqCst) {
             self.init();
         }
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+            log::error!("[harmony] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(true, Ordering::SeqCst);
         // No native message pump: the host owns the window and reports changes through
         // `queue_resize_trigger`, so this loop is what drains them. Without the drain a
@@ -304,6 +310,10 @@ impl Platform for HarmonyPlatform {
         // and toggle transition unreachable (BLUE24 §0A.1 measurement 1). One call per tick
         // gives both, in the order they must happen.
         while self.runtime.running.load(Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if !_session.is_current() {
+                break;
+            }
             let outcome = crate::drive_frame(FRAME_INTERVAL_MS as u32);
             // Block when no frame is owed instead of waking every 16 ms. A posted event, a stop
             // request, or scheduled cross-thread work wakes the loop immediately.
@@ -314,6 +324,13 @@ impl Platform for HarmonyPlatform {
         // The loop this backend runs reads `self.runtime.running` every tick, so a stop
         // request from any thread lands and is honoured; `true` reports that fact rather
         // than merely that the call was made.
+        #[cfg(not(alloc_frugal))]
+        if !crate::platform::main_thread::loop_is_current() {
+            return true;
+        }
+        #[cfg(not(alloc_frugal))]
+        crate::platform::main_thread::end_session(&self.runtime.running);
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(false, Ordering::SeqCst);
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();

@@ -81,7 +81,7 @@ impl CustomPaintControlBackend {
     ///
     /// Returns `0` when the name is unknown, when the parent is not a live
     /// container, or when the factory produced no widget.
-    #[cfg(not(alloc_frugal))]
+    #[cfg(all(not(alloc_frugal), not(embedded_surface)))]
     pub(crate) fn mount_named_widget(
         &self,
         name: &str,
@@ -299,7 +299,11 @@ impl CustomPaintControlBackend {
         let host = crate::platform::get_platform().create_window(&title, x, y, width, height);
         if host != 0 {
             let associated = crate::widget::runtime::set_host_window(id, host);
-            #[cfg(all(target_os = "macos", not(embedded_surface)))]
+            #[cfg(all(
+                target_os = "macos",
+                not(embedded_surface),
+                any(feature = "macos", feature = "cocoa-legacy")
+            ))]
             if associated {
                 super::custom_paint::register_host_resize(host, id, &self.state);
             }

@@ -122,6 +122,8 @@ impl FocusInfo {
     }
 }
 
+type FocusChangeCallback = Box<dyn Fn(Option<ObjectId>, Option<ObjectId>)>;
+
 /// Manages keyboard focus across widgets.
 pub struct FocusManager {
     /// Currently focused widget, if any.
@@ -140,7 +142,7 @@ pub struct FocusManager {
     /// restores the order the widgets were registered in (see [`Self::reorder_by_strategy`]).
     registration_order: Vec<ObjectId>,
     /// Callback invoked when focus changes (used by AccessibilityBridge).
-    on_focus_changed: Option<Box<dyn Fn(Option<ObjectId>, Option<ObjectId>)>>,
+    on_focus_changed: Option<FocusChangeCallback>,
     /// Focus traversal strategy (BLUE11 R7.2).
     traversal_strategy: FocusTraversalStrategy,
     /// Widget positions for RowMajor/ColumnMajor traversal.
@@ -515,10 +517,7 @@ impl FocusManager {
     }
 
     #[cfg(not(alloc_frugal))]
-    pub(crate) fn set_a11y_focus_transition_callback(
-        &mut self,
-        cb: Box<dyn Fn(Option<ObjectId>, Option<ObjectId>)>,
-    ) {
+    pub(crate) fn set_a11y_focus_transition_callback(&mut self, cb: FocusChangeCallback) {
         self.on_focus_changed = Some(cb);
     }
 }

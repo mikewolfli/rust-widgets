@@ -113,7 +113,7 @@ pub(crate) fn required_end(stride: usize, height: usize, row_bytes: usize) -> Op
 /// The value is a `StubPlatform` because that type already supplies the whole
 /// contract for a host with no OS: an in-memory `BackendState` that answers text,
 /// geometry, enabled/visible and the numeric control properties for any id the
-/// library mounts, plus an IME bridge and drag-and-drop queues for tests. Sharing
+/// library mounts, plus widget-trigger and drag-and-drop queues for tests. Sharing
 /// it keeps one implementation of "a host with no OS" instead of two that must
 /// agree.
 pub fn instance() -> &'static StubPlatform {

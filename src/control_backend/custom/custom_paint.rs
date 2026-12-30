@@ -31,9 +31,26 @@ impl CustomPaintControlBackend {
     }
 }
 
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
+impl Drop for CustomPaintControlBackend {
+    fn drop(&mut self) {
+        host_resize::remove_state(&self.state);
+    }
+}
+
 crate::impl_default_via_new!(CustomPaintControlBackend);
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 mod host_resize {
     use super::*;
     use crate::core::ObjectId;
@@ -68,9 +85,10 @@ mod host_resize {
 
     fn remove_matching(host: ObjectId, widget: ObjectId, state: &Weak<State>) {
         let mut routes = lock(routes());
-        if routes.get(&host).is_some_and(|(owner, current)| {
-            *owner == widget && Weak::ptr_eq(current, state)
-        }) {
+        if routes
+            .get(&host)
+            .is_some_and(|(owner, current)| *owner == widget && Weak::ptr_eq(current, state))
+        {
             routes.remove(&host);
             if let Some(state) = state.upgrade() {
                 let mut state = lock(&state);
@@ -97,6 +115,23 @@ mod host_resize {
                 state.widget_trigger_queue.retain(|event| event.widget_id != widget);
                 state.window_client_sizes.remove(&widget);
             }
+        }
+    }
+
+    pub(crate) fn remove_state(state: &Arc<State>) {
+        let state_ref = Arc::downgrade(state);
+        let mut routes = lock(routes());
+        let removed = routes
+            .iter()
+            .filter_map(|(host, (widget, current))| {
+                Weak::ptr_eq(current, &state_ref).then_some((*host, *widget))
+            })
+            .collect::<Vec<_>>();
+        for (host, widget) in removed {
+            routes.remove(&host);
+            let mut state = lock(state);
+            state.widget_trigger_queue.retain(|event| event.widget_id != widget);
+            state.window_client_sizes.remove(&widget);
         }
     }
 
@@ -135,12 +170,13 @@ mod host_resize {
             return;
         };
         let mut routes = lock(routes());
-        if routes.get(&previous).is_some_and(|(owner, current)| {
-            *owner == widget && Weak::ptr_eq(current, &state)
-        }) {
+        if routes
+            .get(&previous)
+            .is_some_and(|(owner, current)| *owner == widget && Weak::ptr_eq(current, &state))
+        {
             routes.remove(&previous);
         }
-        if state.strong_count() != 0 {
+        if state.upgrade().is_some() {
             routes.insert(host, (owner, state.clone()));
             let _ = OWNED.try_with(|owned| {
                 owned.borrow_mut().0.insert(host, (owner, state));
@@ -149,16 +185,18 @@ mod host_resize {
     }
 
     pub(crate) fn queue(host: ObjectId, width: u32, height: u32) -> Option<bool> {
-        let routes = lock(routes());
+        let mut routes = lock(routes());
         let (widget, state) = routes.get(&host)?;
         let Some(state) = state.upgrade() else {
+            routes.remove(&host);
             return Some(false);
         };
         let mut state = lock(&state);
         state.window_client_sizes.insert(*widget, (width, height));
-        let already_pending = state.widget_trigger_queue.iter().any(|event| {
-            event.widget_id == *widget && event.kind == WidgetTriggerKind::Resized
-        });
+        let already_pending = state
+            .widget_trigger_queue
+            .iter()
+            .any(|event| event.widget_id == *widget && event.kind == WidgetTriggerKind::Resized);
         if !already_pending {
             state.widget_trigger_queue.push_back(crate::platform::WidgetTriggerEvent {
                 widget_id: *widget,
@@ -174,7 +212,12 @@ mod host_resize {
     }
 }
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 pub(crate) use host_resize::{
     queue as queue_host_resize, reassociate as reassociate_host_resize,
     register as register_host_resize, remove as remove_host_resize,

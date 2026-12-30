@@ -22,7 +22,10 @@ use crate::compat::{HashMap, RefCell};
 
 thread_local! {
     /// Window id -> the `ANativeWindow*` address the host registered for it.
+    #[cfg(not(alloc_frugal))]
     static NATIVE_WINDOWS: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::new());
+    #[cfg(alloc_frugal)]
+    static NATIVE_WINDOWS: RefCell<HashMap<u64, usize>> = const { RefCell::new(HashMap::new()) };
 }
 
 /// Records the `ANativeWindow*` address for `window`.

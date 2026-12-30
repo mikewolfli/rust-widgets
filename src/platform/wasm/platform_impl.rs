@@ -24,19 +24,64 @@ use crate::platform::{Platform, PlatformCapabilities};
 /// browser's `requestAnimationFrame` callback.
 const FRAME_INTERVAL_MS: u64 = crate::platform::types::FRAME_INTERVAL_MS;
 
-// The live `requestAnimationFrame` chain, kept alive for the page's lifetime.
-//
-// A browser callback must be `'static`, and the runtime owns exactly one loop per page, so one
-// stored closure is the whole requirement (PL-06).
-//
-// These are plain comments, not doc comments: there is no item for a doc comment to attach to
-// here (the item is the `thread_local!` expansion), and Rust reports that as an unused doc
-// comment on wasm.
+#[cfg(wasm_browser)]
+type RafCallback =
+    std::rc::Rc<core::cell::RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut()>>>>;
+
+#[cfg(wasm_browser)]
+struct RafLoop {
+    running: std::sync::Arc<core::sync::atomic::AtomicBool>,
+    window: web_sys::Window,
+    callback: RafCallback,
+    pending: std::rc::Rc<core::cell::Cell<Option<i32>>>,
+    executing: std::rc::Rc<core::cell::Cell<bool>>,
+}
+
 #[cfg(wasm_browser)]
 thread_local! {
-    static RAF_LOOP: core::cell::RefCell<
-        Option<std::rc::Rc<core::cell::RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut()>>>>>,
-    > = const { core::cell::RefCell::new(None) };
+    static RAF_LOOPS: core::cell::RefCell<Vec<RafLoop>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(wasm_browser)]
+fn retire_raf_loop(callback: &RafCallback) {
+    use wasm_bindgen::JsCast;
+
+    let entry = RAF_LOOPS.with(|loops| {
+        let mut loops = loops.borrow_mut();
+        loops
+            .iter()
+            .position(|entry| std::rc::Rc::ptr_eq(&entry.callback, callback))
+            .map(|index| loops.swap_remove(index))
+    });
+    let Some(entry) = entry else {
+        return;
+    };
+    if let Some(id) = entry.pending.take() {
+        if let Err(error) = entry.window.cancel_animation_frame(id) {
+            log::error!("[wasm] cancelAnimationFrame failed: {error:?}");
+            // A callback the browser still owns must stay alive until it has had a chance to run.
+            RAF_LOOPS.with(|loops| loops.borrow_mut().push(entry));
+            return;
+        }
+    }
+    if entry.executing.get() {
+        let window = entry.window.clone();
+        let cleanup = wasm_bindgen::closure::Closure::once_into_js(move || drop(entry));
+        window.queue_microtask(cleanup.unchecked_ref());
+    }
+}
+
+#[cfg(wasm_browser)]
+fn raf_callback_for(
+    running: &std::sync::Arc<core::sync::atomic::AtomicBool>,
+) -> Option<RafCallback> {
+    RAF_LOOPS.with(|loops| {
+        loops
+            .borrow()
+            .iter()
+            .find(|entry| std::sync::Arc::ptr_eq(&entry.running, running))
+            .map(|entry| std::rc::Rc::clone(&entry.callback))
+    })
 }
 
 /// Installs the browser frame loop: one `requestAnimationFrame` per frame.
@@ -46,38 +91,88 @@ thread_local! {
 /// never advanced, so a wasm application froze after `run()` (PL-06). The callback drives one
 /// frame and re-requests itself while `running` stays true.
 #[cfg(wasm_browser)]
-fn start_raf_loop(running: std::sync::Arc<core::sync::atomic::AtomicBool>) {
+fn start_raf_loop(
+    running: std::sync::Arc<core::sync::atomic::AtomicBool>,
+    #[cfg(not(alloc_frugal))] session: crate::platform::main_thread::SessionToken,
+) -> bool {
     use wasm_bindgen::JsCast;
 
     let Some(window) = web_sys::window() else {
         log::error!("[wasm] requestAnimationFrame: the page has no window object");
-        return;
+        return false;
     };
-    let holder: std::rc::Rc<
-        core::cell::RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut()>>>,
-    > = std::rc::Rc::new(core::cell::RefCell::new(None));
-    let holder_for_callback = std::rc::Rc::clone(&holder);
+    let holder: RafCallback = std::rc::Rc::new(core::cell::RefCell::new(None));
+    let holder_for_callback = std::rc::Rc::downgrade(&holder);
+    let pending = std::rc::Rc::new(core::cell::Cell::new(None));
+    let pending_for_callback = std::rc::Rc::clone(&pending);
+    let executing = std::rc::Rc::new(core::cell::Cell::new(false));
+    let executing_for_callback = std::rc::Rc::clone(&executing);
     let window_for_callback = window.clone();
     let running_for_callback = std::sync::Arc::clone(&running);
     *holder.borrow_mut() = Some(wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        let Some(holder) = holder_for_callback.upgrade() else {
+            return;
+        };
+        pending_for_callback.set(None);
+        executing_for_callback.set(true);
         if !running_for_callback.load(core::sync::atomic::Ordering::SeqCst) {
+            retire_raf_loop(&holder);
+            executing_for_callback.set(false);
             return;
         }
-        crate::drive_frame(FRAME_INTERVAL_MS as u32);
-        if let Some(callback) = holder_for_callback.borrow().as_ref() {
-            let callback: &js_sys::Function = callback.as_ref().unchecked_ref();
-            let _ = window_for_callback.request_animation_frame(callback);
+        #[cfg(not(alloc_frugal))]
+        if !session.is_current() {
+            session.end(&running_for_callback);
+            retire_raf_loop(&holder);
+            executing_for_callback.set(false);
+            return;
         }
+        #[cfg(not(alloc_frugal))]
+        session.with_frame(|| crate::drive_frame(FRAME_INTERVAL_MS as u32));
+        #[cfg(alloc_frugal)]
+        crate::drive_frame(FRAME_INTERVAL_MS as u32);
+        if !running_for_callback.load(core::sync::atomic::Ordering::SeqCst) {
+            retire_raf_loop(&holder);
+            executing_for_callback.set(false);
+            return;
+        }
+        #[cfg(not(alloc_frugal))]
+        if !session.is_current() {
+            session.end(&running_for_callback);
+            retire_raf_loop(&holder);
+            executing_for_callback.set(false);
+            return;
+        }
+        if let Some(callback) = holder.borrow().as_ref() {
+            let callback: &js_sys::Function = callback.as_ref().unchecked_ref();
+            match window_for_callback.request_animation_frame(callback) {
+                Ok(id) => pending_for_callback.set(Some(id)),
+                Err(error) => {
+                    log::error!("[wasm] requestAnimationFrame rejected the next frame: {error:?}");
+                    #[cfg(not(alloc_frugal))]
+                    session.end(&running_for_callback);
+                    #[cfg(alloc_frugal)]
+                    running_for_callback.store(false, core::sync::atomic::Ordering::SeqCst);
+                    retire_raf_loop(&holder);
+                }
+            }
+        }
+        executing_for_callback.set(false);
     }));
     if let Some(callback) = holder.borrow().as_ref() {
         let callback: &js_sys::Function = callback.as_ref().unchecked_ref();
-        if let Err(error) = window.request_animation_frame(callback) {
-            log::error!("[wasm] requestAnimationFrame rejected the frame loop: {error:?}");
+        match window.request_animation_frame(callback) {
+            Ok(id) => pending.set(Some(id)),
+            Err(error) => {
+                log::error!("[wasm] requestAnimationFrame rejected the frame loop: {error:?}");
+                return false;
+            }
         }
     }
-    RAF_LOOP.with(|slot| {
-        *slot.borrow_mut() = Some(holder);
+    RAF_LOOPS.with(|loops| {
+        loops.borrow_mut().push(RafLoop { running, window, callback: holder, pending, executing });
     });
+    true
 }
 
 /// Evaluates a CSS media query in the browser, or `None` on a host build.
@@ -561,13 +656,25 @@ impl Platform for WasmPlatform {
     /// no-op; on a non-wasm host (unit tests) it pumps a bounded sleep loop so
     /// `run`/`quit` pairing can be exercised without a browser.
     fn run(&self) {
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+            log::error!("[wasm] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(true, Ordering::SeqCst);
         #[cfg(target_arch = "wasm32")]
         {
             // The browser owns the event loop: install a `requestAnimationFrame` chain instead
             // of blocking. `run` returns immediately; the page keeps calling the callback.
-            #[cfg(wasm_browser)]
-            start_raf_loop(std::sync::Arc::clone(&self.runtime.running));
+            #[cfg(all(wasm_browser, not(alloc_frugal)))]
+            if start_raf_loop(std::sync::Arc::clone(&self.runtime.running), _session.token()) {
+                _session.detach();
+            }
+            #[cfg(all(wasm_browser, alloc_frugal))]
+            if !start_raf_loop(std::sync::Arc::clone(&self.runtime.running)) {
+                self.runtime.running.store(false, Ordering::SeqCst);
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -577,6 +684,10 @@ impl Platform for WasmPlatform {
             // window layout but every animation unreachable, because nothing ran the
             // per-frame step (BLUE24 §0A.1 measurement 1). See `crate::drive_frame`.
             while self.runtime.running.load(Ordering::SeqCst) {
+                #[cfg(not(alloc_frugal))]
+                if !_session.is_current() {
+                    break;
+                }
                 let outcome = crate::drive_frame(FRAME_INTERVAL_MS as u32);
                 crate::platform::frame_wait::pause_between_frames(outcome.wants_fast_cadence());
             }
@@ -587,7 +698,24 @@ impl Platform for WasmPlatform {
         // The loop this backend runs reads `self.runtime.running` every tick, so a stop
         // request from any thread lands and is honoured; `true` reports that fact rather
         // than merely that the call was made.
+        #[cfg(wasm_browser)]
+        let callback = raf_callback_for(&self.runtime.running);
+        #[cfg(not(alloc_frugal))]
+        let stopped = crate::platform::main_thread::end_session(&self.runtime.running);
+        #[cfg(all(not(alloc_frugal), not(wasm_browser)))]
+        let _ = stopped;
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(false, Ordering::SeqCst);
+        #[cfg(all(wasm_browser, not(alloc_frugal)))]
+        if stopped {
+            if let Some(callback) = callback {
+                retire_raf_loop(&callback);
+            }
+        }
+        #[cfg(all(wasm_browser, alloc_frugal))]
+        if let Some(callback) = callback {
+            retire_raf_loop(&callback);
+        }
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();
         true

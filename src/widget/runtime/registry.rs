@@ -293,7 +293,12 @@ pub fn unregister(id: ObjectId) -> bool {
     // recycled or reused id cannot inherit a stale host window.
     let removed_host = HOST_WINDOWS.try_with(|map| map.borrow_mut().remove(&id)).ok().flatten();
     if let Some(host) = removed_host {
-        #[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+        #[cfg(all(
+            target_os = "macos",
+            full_widgets,
+            not(embedded_surface),
+            any(feature = "macos", feature = "cocoa-legacy")
+        ))]
         crate::control_backend::custom::custom_paint::unregister_host_resize(host, id);
         // Only drop the reverse entry while it still names this widget: a host that has since
         // been re-associated with another widget belongs to that one now.
@@ -447,7 +452,12 @@ pub fn set_host_window(id: ObjectId, host: ObjectId) -> bool {
             // longer owns.
             if let Some(previous) = map.insert(id, host) {
                 if previous != host {
-                    #[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+                    #[cfg(all(
+                        target_os = "macos",
+                        full_widgets,
+                        not(embedded_surface),
+                        any(feature = "macos", feature = "cocoa-legacy")
+                    ))]
                     crate::control_backend::custom::custom_paint::reassociate_host_resize(
                         previous, host, id,
                     );

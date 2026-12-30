@@ -531,7 +531,13 @@ fn menu_signal_does_not_keep_its_backend_alive() {
     assert!(owner.destroy_widget(window));
 }
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    not(feature = "harmony"),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 #[test]
 fn host_resize_routes_to_its_owning_backend_across_threads() {
     let backend = CustomPaintControlBackend::new();
@@ -551,7 +557,13 @@ fn host_resize_routes_to_its_owning_backend_across_threads() {
     assert!(!platform.queue_resize_trigger(host, 140, 130));
 }
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    not(feature = "harmony"),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 #[test]
 fn host_resize_route_follows_reassociation_and_unregister() {
     let backend = CustomPaintControlBackend::new();
@@ -575,7 +587,13 @@ fn host_resize_route_follows_reassociation_and_unregister() {
     assert!(platform.destroy_widget(old_host));
 }
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    not(feature = "harmony"),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 #[test]
 fn host_resize_route_is_cleared_on_owner_thread_exit() {
     let (backend, host) = std::thread::spawn(|| {
@@ -592,7 +610,38 @@ fn host_resize_route_is_cleared_on_owner_thread_exit() {
     assert!(crate::platform::get_platform().destroy_widget(host));
 }
 
-#[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    not(feature = "harmony"),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
+#[test]
+fn dropping_backend_removes_its_host_resize_routes() {
+    let (window, host) = {
+        let backend = CustomPaintControlBackend::new();
+        let window = backend.create_window("window", 0, 0, 100, 100);
+        let host = crate::widget::runtime::host_window_for(window).expect("host window");
+        assert!(crate::platform::get_platform().queue_resize_trigger(host, 120, 110));
+        (window, host)
+    };
+    assert_eq!(
+        super::custom_paint::queue_host_resize(host, 140, 130),
+        None,
+        "dropping the backend must unregister host routing"
+    );
+    assert!(crate::platform::get_platform().destroy_widget(host));
+    assert!(crate::widget::runtime::unregister(window));
+}
+
+#[cfg(all(
+    target_os = "macos",
+    full_widgets,
+    not(embedded_surface),
+    not(feature = "harmony"),
+    any(feature = "macos", feature = "cocoa-legacy")
+))]
 #[test]
 fn host_resize_racing_destroy_leaves_no_pending_event() {
     let backend = CustomPaintControlBackend::new();

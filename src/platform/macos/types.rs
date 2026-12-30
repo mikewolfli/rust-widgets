@@ -44,6 +44,10 @@ pub(crate) struct CocoaHandle {
 
 /// macOS desktop platform adapter.
 pub struct MacOSPlatform {
+    #[cfg(not(alloc_frugal))]
+    pub(crate) session_running: std::sync::atomic::AtomicBool,
+    #[cfg(not(alloc_frugal))]
+    pub(crate) session_started: std::sync::atomic::AtomicBool,
     /// Shared logical widget state split from native handles.
     pub(crate) state: BackendState<HandleKind>,
     /// Logical id -> native handle mapping.
@@ -148,6 +152,10 @@ impl MacOSPlatform {
     /// Creates a new macOS platform adapter.
     pub fn new() -> Self {
         Self {
+            #[cfg(not(alloc_frugal))]
+            session_running: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(not(alloc_frugal))]
+            session_started: std::sync::atomic::AtomicBool::new(false),
             state: BackendState::new(),
             handles: Mutex::new(HashMap::new()),
             clipboard: crate::platform::clipboard_native::macos::MacOsClipboard,

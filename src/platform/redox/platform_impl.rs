@@ -257,11 +257,15 @@ impl Platform for OrbitalPlatform {
     }
 
     fn run(&self) {
-        if !self.running.load(Ordering::SeqCst) {
-            self.init();
-            self.running.store(true, Ordering::SeqCst);
-        }
+        self.init();
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.running) else {
+            log::error!("[redox] run: loop is already running");
+            return;
+        };
         while self.running.load(Ordering::SeqCst) {
+            if !_session.is_current() {
+                break;
+            }
             self.pump();
             let outcome = crate::drive_frame(FRAME_INTERVAL_MS);
             crate::platform::frame_wait::pause_between_frames(outcome.wants_fast_cadence());
@@ -269,7 +273,7 @@ impl Platform for OrbitalPlatform {
     }
 
     fn quit(&self) -> bool {
-        self.running.store(false, Ordering::SeqCst);
+        crate::platform::main_thread::end_session(&self.running);
         crate::platform::frame_wait::wake();
         true
     }

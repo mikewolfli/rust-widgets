@@ -91,7 +91,7 @@ impl MenuConfig {
         config
     }
     fn detect_hardware_capabilities() -> HardwareCapabilities {
-        let gpu_type = GpuAdapter::detect_primary_gpu_type().unwrap_or(GpuType::Integrated);
+        let gpu_type = GpuType::from_detection_or_cpu(GpuAdapter::detect_primary_gpu_type());
         // `None` means no source could report VRAM, which is the honest answer here:
         // wgpu exposes no memory size and the platform backends report system RAM
         // only. `assumed_gpu_memory` supplies the figure the scoring model needs

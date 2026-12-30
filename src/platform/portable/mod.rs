@@ -58,6 +58,38 @@ mod tests {
         assert_eq!(host.family(), FAMILY);
     }
 
+    #[test]
+    fn portable_host_reports_unavailable_native_services_as_absent() {
+        let host = instance();
+        let window = host.create_window("portable facts", 0, 0, 32, 24);
+        assert_ne!(window, 0);
+
+        let capabilities = host.capabilities();
+        assert!(!capabilities.dpi_scaling);
+        assert!(!capabilities.ime);
+        assert!(!capabilities.accessibility);
+        assert!(!capabilities.native_menu);
+        assert!(!capabilities.clipboard);
+        assert!(host.displays().is_empty());
+        assert_eq!(host.display_of_window(window), None);
+        assert_eq!(host.display_generation(), 0);
+        assert_eq!(host.total_memory_mb(), None);
+        assert_eq!(host.process_memory_utilization(), None);
+        assert_eq!(host.process_cpu_utilization(), None);
+        assert!(host.ime_bridge().is_none());
+        assert!(host.accessibility_bridge().is_none());
+        assert_eq!(host.get_native_handle(window), None);
+        assert!(!host.supports_vsync_frame());
+        assert_eq!(host.next_vsync_deadline(), None);
+        #[cfg(feature = "raw-window-handle")]
+        {
+            assert!(host.raw_window_handle(window).is_none());
+            assert!(host.raw_display_handle().is_none());
+        }
+
+        assert!(host.destroy_widget(window));
+    }
+
     /// Checks the in-memory surface lifecycle and repaint queue, not pixel presentation.
     #[test]
     fn the_portable_host_can_display_a_printed_widget() {

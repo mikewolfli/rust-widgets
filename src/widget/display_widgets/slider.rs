@@ -102,28 +102,14 @@ pub(crate) struct NumericLink {
 
 impl NumericLink {
     fn new(
-        mode: LinkMode,
-        decimals: u32,
-        spin_value: f64,
-        spin_minimum: f64,
-        spin_maximum: f64,
-        slider_value: i32,
+        state: NumericLinkState,
         spin_changed: Signal1<i32>,
         slider_changed: Signal1<i32>,
         #[cfg(not(alloc_frugal))] slider_id: crate::core::ObjectId,
         #[cfg(not(alloc_frugal))] spin_id: crate::core::ObjectId,
     ) -> Self {
         Self {
-            state: crate::compat::Mutex::new(NumericLinkState {
-                mode,
-                decimals,
-                spin_value,
-                spin_minimum,
-                spin_maximum,
-                slider_value,
-                syncing: false,
-                attached: true,
-            }),
+            state: crate::compat::Mutex::new(state),
             #[cfg(not(alloc_frugal))]
             slider_id,
             #[cfg(not(alloc_frugal))]
@@ -601,13 +587,18 @@ impl Slider {
         let current = spin.value_f64();
         let slider_value = self.value();
         let mode = self.link.as_ref().map_or(LinkMode::OneWay, |link| link.mode());
-        let link = Arc::new(NumericLink::new(
+        let state = NumericLinkState {
             mode,
             decimals,
-            current,
-            spin.minimum_f64(),
-            spin.maximum_f64(),
+            spin_value: current,
+            spin_minimum: spin.minimum_f64(),
+            spin_maximum: spin.maximum_f64(),
             slider_value,
+            syncing: false,
+            attached: true,
+        };
+        let link = Arc::new(NumericLink::new(
+            state,
             spin.value_changed.clone(),
             self.value_changed.clone(),
             #[cfg(not(alloc_frugal))]

@@ -37,10 +37,13 @@ impl ScratchI32 {
                 .map(|(index, _)| index);
             index.map(|index| pool.swap_remove(index)).unwrap_or_default()
         });
+        #[cfg(not(alloc_frugal))]
+        {
+            words.resize(len, 0);
+            words.fill(0);
+        }
         #[cfg(alloc_frugal)]
-        let mut words = Vec::new();
-        words.resize(len, 0);
-        words.fill(0);
+        let words = alloc::vec![0; len];
         Self(words)
     }
 }
@@ -70,10 +73,20 @@ impl Drop for ScratchI32 {
     }
 }
 
-#[cfg(all(test, not(alloc_frugal)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn new_buffer_has_requested_length_and_is_zeroed() {
+        for len in [0, 1, 1024] {
+            let buffer = ScratchI32::new(len);
+            assert_eq!(buffer.len(), len);
+            assert!(buffer.iter().all(|&word| word == 0));
+        }
+    }
+
+    #[cfg(not(alloc_frugal))]
     #[test]
     fn reuses_capacity_and_clears_previous_contents() {
         I32_POOL.with(|pool| pool.borrow_mut().clear());

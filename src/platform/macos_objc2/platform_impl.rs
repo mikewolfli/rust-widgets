@@ -671,11 +671,9 @@ impl Platform for MacOSObjc2Platform {
         #[cfg(not(alloc_frugal))]
         {
             #[cfg(all(target_os = "macos", full_widgets, not(embedded_surface)))]
-            if let Some(result) =
-                crate::control_backend::custom::custom_paint::queue_host_resize(
-                    window_id, width, height,
-                )
-            {
+            if let Some(result) = crate::control_backend::custom::custom_paint::queue_host_resize(
+                window_id, width, height,
+            ) {
                 return result;
             }
             if crate::widget::runtime::is_mounted(window_id) {
@@ -1070,6 +1068,14 @@ impl Platform for MacOSObjc2Platform {
             self.init();
         }
         // Preview backend uses a deterministic polling loop to preserve trait-level parity.
+        #[cfg(not(alloc_frugal))]
+        self.runtime.started.store(true, Ordering::SeqCst);
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+            log::error!("[macos-objc2] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(true, Ordering::SeqCst);
         // The frame heartbeat, scoped to the modes this loop cannot see.
         //
@@ -1111,6 +1117,10 @@ impl Platform for MacOSObjc2Platform {
         #[cfg(all(target_os = "macos", feature = "macos"))]
         let mut next_delta = FRAME_INTERVAL_MS as u32;
         while self.runtime.running.load(Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if !_session.is_current() {
+                break;
+            }
             // The run-loop wait is this backend's blocking primitive: pumping here is what
             // makes the native window draw and receive input, and waiting *inside* the run loop
             // keeps that input immediate while an idle window is not polled. The pump still runs
@@ -1161,8 +1171,17 @@ impl Platform for MacOSObjc2Platform {
         // unconditional `true` told such a host its session would end while nothing was reading
         // the answer.
         if !self.runtime.running.load(Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if self.runtime.started.load(Ordering::SeqCst) {
+                return true;
+            }
             return crate::platform::stop::request();
         }
+        #[cfg(not(alloc_frugal))]
+        if !crate::platform::main_thread::end_session(&self.runtime.running) {
+            return true;
+        }
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(false, Ordering::SeqCst);
         // The loop may be parked in `pause_between_frames`; wake it so the stop is immediate.
         crate::platform::frame_wait::wake();

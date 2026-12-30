@@ -36,6 +36,12 @@ pub enum GpuType {
     Cpu,
 }
 impl GpuType {
+    /// Uses the known software-rendering path when GPU type detection is unavailable.
+    #[cfg(any(feature = "advanced-widgets", all(test, not(feature = "gpu"))))]
+    pub(crate) fn from_detection_or_cpu(detected: Option<Self>) -> Self {
+        detected.unwrap_or(Self::Cpu)
+    }
+
     /// Detects the primary GPU type from system
     ///
     /// # One selection path (G-230)
@@ -775,6 +781,13 @@ mod tests {
         assert_eq!(GpuType::Discrete.description(), "Discrete GPU");
         assert_eq!(GpuType::Integrated.description(), "Integrated GPU");
         assert_eq!(GpuType::Cpu.description(), "CPU Software Rendering");
+    }
+    #[cfg(not(feature = "gpu"))]
+    #[test]
+    fn no_gpu_detection_selects_software_fallback() {
+        let detected = GpuAdapter::detect_primary_gpu_type();
+        assert_eq!(detected, None);
+        assert_eq!(GpuType::from_detection_or_cpu(detected), GpuType::Cpu);
     }
 
     /// G-230: detection must route through the shared selection path, not

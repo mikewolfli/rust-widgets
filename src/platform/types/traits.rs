@@ -503,6 +503,11 @@ pub trait Platform: Send + Sync {
     /// This blocks; it is the top of the stack for a host that lets the platform
     /// own the main loop. Backends whose loop is externally driven may treat it
     /// as returning immediately.
+    ///
+    /// Custom backends that drive [`crate::drive_frame`] should register their loop with
+    /// [`crate::platform::main_thread::begin_session`] and use the returned guard for its
+    /// lifetime. An externally driven loop must detach the guard and enter each callback with
+    /// its token. These helpers are available when the main-thread queue is compiled.
     fn run(&self);
     /// Requests that the event loop started by [`Platform::run`] terminate.
     ///
@@ -529,6 +534,10 @@ pub trait Platform: Send + Sync {
     /// next frame tick, where every toolkit permits the stop, so the session can end without a
     /// cross-thread toolkit call and without `std::process::exit`. See
     /// [`crate::platform::stop`] for that seam.
+    ///
+    /// A custom backend that registered a session must call
+    /// [`crate::platform::main_thread::end_session`] only when it accepts the stop. This
+    /// cancels unstarted work once and keeps work scheduled for the next session.
     fn quit(&self) -> bool;
 
     /// Destroy a widget and release the resources associated with it.

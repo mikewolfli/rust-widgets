@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression tests for the Platform facts matrix source extraction."""
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -67,6 +69,46 @@ impl Fixture {
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("is stale", result.stdout)
+
+    def test_new_platform_method_makes_checked_in_matrix_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            types = root / "src/platform/types/traits.rs"
+            state_impl = root / "src/platform/state_impl.rs"
+            types.parent.mkdir(parents=True)
+            types.write_text(
+                "pub trait Platform {\n    fn existing(&self);\n}\n",
+                encoding="utf-8",
+            )
+            state_impl.parent.mkdir(parents=True, exist_ok=True)
+            state_impl.write_text("", encoding="utf-8")
+            for _, relative_path in matrix.BACKENDS:
+                implementation = root / relative_path
+                implementation.parent.mkdir(parents=True, exist_ok=True)
+                implementation.write_text("impl Platform for Fixture {\n}\n", encoding="utf-8")
+
+            output = root / "docs/plans/platform_facts_matrix.md"
+            output.parent.mkdir(parents=True)
+            with mock.patch.object(matrix, "ROOT", root), \
+                    mock.patch.object(matrix, "TYPES", types), \
+                    mock.patch.object(matrix, "STATE_IMPL", state_impl), \
+                    mock.patch.object(
+                        sys, "argv", ["generate_platform_facts_matrix.py", "--check"]
+                    ), \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout:
+                output.write_text(matrix.render(), encoding="utf-8")
+                self.assertEqual(matrix.main(), 0)
+
+                types.write_text(
+                    "pub trait Platform {\n"
+                    "    fn existing(&self);\n"
+                    "    fn unclassified_probe(&self);\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                self.assertIn("| `unclassified_probe` |", matrix.render())
+                self.assertEqual(matrix.main(), 1)
+                self.assertIn("is stale", stdout.getvalue())
 
 
 if __name__ == "__main__":

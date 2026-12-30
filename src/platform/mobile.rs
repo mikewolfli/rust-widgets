@@ -204,15 +204,28 @@ impl Platform for AndroidMobilePlatform {
         if !self.initialized.load(Ordering::SeqCst) {
             self.init();
         }
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.running) else {
+            log::error!("[mobile] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.running.store(true, Ordering::SeqCst);
         log::info!("[mobile] AndroidMobilePlatform run (state-only preview backend)");
         while self.running.load(Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if !_session.is_current() {
+                break;
+            }
             let outcome = crate::drive_frame(FRAME_INTERVAL_MS as u32);
             crate::platform::frame_wait::pause_between_frames(outcome.wants_fast_cadence());
         }
     }
 
     fn quit(&self) -> bool {
+        #[cfg(not(alloc_frugal))]
+        crate::platform::main_thread::end_session(&self.running);
+        #[cfg(alloc_frugal)]
         self.running.store(false, Ordering::SeqCst);
         crate::platform::frame_wait::wake();
         log::info!("[mobile] AndroidMobilePlatform quit");

@@ -18,6 +18,7 @@
 #     unregister their native handle when the surface is detached.
 #   * Programmatically injected window triggers retain FIFO order and are purged on destruction.
 #   * A programmatic AppKit content-size change reaches the control backend's resize queue.
+#   * Cross-thread host-window resize routing reaches the owning control queue and is purged on destroy.
 #
 # # Why this is a gate and not a unit test
 #

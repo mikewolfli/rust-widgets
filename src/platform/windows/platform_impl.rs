@@ -1948,6 +1948,12 @@ impl Platform for WindowsPlatform {
             use winapi::um::winuser::{
                 DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, WM_QUIT,
             };
+            #[cfg(not(alloc_frugal))]
+            let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime_running) else {
+                log::error!("[windows] run: loop is already running");
+                return;
+            };
+            #[cfg(alloc_frugal)]
             self.runtime_running.store(true, Ordering::SeqCst);
             // A cross-thread `wake()` cannot reach this loop through the condition variable: the
             // wait below blocks in the message queue. Installing the auto-reset event gives it a
@@ -1955,9 +1961,16 @@ impl Platform for WindowsPlatform {
             // of waiting for the idle backstop (PL3-4).
             crate::platform::frame_wait::install_win32_wake_event();
             while self.runtime_running.load(Ordering::SeqCst) {
+                #[cfg(not(alloc_frugal))]
+                if !_session.is_current() {
+                    break;
+                }
                 let mut msg: MSG = std::mem::zeroed();
                 while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                     if msg.message == WM_QUIT {
+                        #[cfg(not(alloc_frugal))]
+                        crate::platform::main_thread::end_session(&self.runtime_running);
+                        #[cfg(alloc_frugal)]
                         self.runtime_running.store(false, Ordering::SeqCst);
                         break;
                     }
@@ -1986,29 +1999,22 @@ impl Platform for WindowsPlatform {
                     crate::platform::frame_wait::pause_between_frames(outcome.wants_fast_cadence());
                 }
             }
+            #[cfg(alloc_frugal)]
             self.runtime_running.store(false, Ordering::SeqCst);
         }
     }
     fn quit(&self) -> bool {
-        // `runtime_running` is the flag the Win32 loop reads every iteration, so storing it
-        // stops the loop from any thread within one frame: that store is the stop, and it holds
-        // however this was called. `PostQuitMessage` is an extra wake-up for the common case
-        // where the caller *is* the pump's thread -- there it makes the loop notice immediately
-        // instead of waiting for its next tick. It is Windows-only (no other backend has a pump
-        // to wake) and it is thread-affine, posting to the *calling* thread's queue, so from
-        // another thread it wakes nothing; the flag above is what ends the loop in that case.
+        // The loop reads this flag and the frame-wait event wakes its message wait. Posting
+        // WM_QUIT here could leave a stale message to terminate the next session.
+        #[cfg(not(alloc_frugal))]
+        crate::platform::main_thread::end_session(&self.runtime_running);
+        #[cfg(alloc_frugal)]
         self.runtime_running.store(false, Ordering::SeqCst);
         // The Win32 pump may be waiting on `MsgWaitForMultipleObjectsEx`; the library's frame
         // wait must learn about the stop immediately rather than after the idle interval. That
         // wake is real on this backend because the wait also watches the process-level event the
         // frame wait installs (PL3-4), not only the condition variable.
         crate::platform::frame_wait::wake();
-        #[cfg(target_os = "windows")]
-        // SAFETY: posted to the current thread queue; no pointer or handle is involved.
-        unsafe {
-            use winapi::um::winuser::PostQuitMessage;
-            PostQuitMessage(0);
-        }
         true
     }
 

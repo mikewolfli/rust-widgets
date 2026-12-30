@@ -66,16 +66,19 @@ static LOOP_TICKED: AtomicBool = AtomicBool::new(false);
 /// thread-bound half — [`Platform::quit`](crate::platform::Platform::quit) — which the frame
 /// tick above calls on the loop's own thread.
 pub fn request() -> bool {
+    #[cfg(not(alloc_frugal))]
+    return crate::platform::main_thread::request_stop(None);
+
+    #[cfg(alloc_frugal)]
+    {
+        record();
+        crate::platform::frame_wait::wake();
+        loop_has_ticked()
+    }
+}
+
+pub(crate) fn record() {
     STOP_REQUESTED.store(true, Ordering::SeqCst);
-    // A loop blocked between frames must wake to read the request; the recorded flag is the
-    // acknowledgement, the wake is what makes it observable before the idle backstop expires.
-    //
-    // That wake reaches every loop the way that loop actually waits (PL3-4): the polling backends
-    // park on this module's condition variable, GTK and Win32 publish a wake hook that posts to
-    // their own loop, and AppKit has no cross-thread wake — its heartbeat reads the recorded flag
-    // at its next tick, which is one idle interval while the window is still.
-    crate::platform::frame_wait::wake();
-    loop_has_ticked()
 }
 
 /// Returns whether a stop request is currently recorded and unread.
@@ -133,22 +136,17 @@ pub(crate) fn honour_request_on_loop_thread() {
     if TEST_CONSUMERS_FROZEN.load(Ordering::SeqCst) {
         return;
     }
-    // # Why the request is taken *after* the backend agrees to stop
-    //
-    // Taking first and stopping second loses the request whenever the backend refuses — and a
-    // backend refuses for a reason that has nothing to do with the request being unwanted: a
-    // toolkit's stop call is main-thread-only, so a frame driven on any other thread answers
-    // `false`. The loop that *can* honour it is still ticking somewhere, so the flag has to stay
-    // readable for it. Measured: a helper loop ticking frames on a worker thread swallowed the
-    // stop a platform test had just recorded, and that test then waited out its ten-second join.
-    //
-    // Peeking rather than polling also keeps the common case free: with no request recorded this
-    // is one atomic load, which is what the still-frame guarantee costs per frame.
+    // Claim the request under the session lock: an old frame must not consume a request made
+    // for a newly started loop. If the backend refuses, restore the request for its owner.
+    let Some(generation) = crate::platform::main_thread::take_stop_for_current_loop() else {
+        return;
+    };
     if crate::platform::get_platform().quit() {
-        let _ = take();
-        // The session is over: drop work scheduled for it so it cannot run in the next loop in
-        // this process (T3-49). Work queued after this point is a new session's and is kept.
-        let _ = crate::platform::main_thread::clear_on_loop_thread();
+        // A cooperative backend already advanced the generation. The fallback handles older
+        // implementations without clearing work that was queued after that transition.
+        crate::platform::main_thread::clear_if_generation(&generation);
+    } else {
+        crate::platform::main_thread::request_stop(Some(&generation));
     }
 }
 
@@ -211,6 +209,7 @@ mod tests {
 
         let _ = request();
         assert!(is_requested(), "request() must record the request");
+        let _ = request();
         assert!(take(), "the recorded request must be consumable");
         assert!(!take(), "a request stops one loop, not every loop after it");
     }

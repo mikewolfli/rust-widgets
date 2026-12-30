@@ -34,10 +34,17 @@ pub(crate) enum LinuxHandleKind {
 pub(crate) struct LinuxRuntimeState {
     pub(crate) initialized: AtomicBool,
     pub(crate) running: AtomicBool,
+    #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
+    pub(crate) started: AtomicBool,
 }
 impl LinuxRuntimeState {
     pub(crate) fn new() -> Self {
-        Self { initialized: AtomicBool::new(false), running: AtomicBool::new(false) }
+        Self {
+            initialized: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
+            started: AtomicBool::new(false),
+        }
     }
 }
 /// Linux desktop platform adapter.

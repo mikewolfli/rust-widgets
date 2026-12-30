@@ -903,8 +903,13 @@ impl Platform for LoopingPlatform {
     }
     fn init(&self) {}
     fn run(&self) {
-        self.running.store(true, Ordering::SeqCst);
+        let Some(session) = crate::platform::main_thread::begin_session(&self.running) else {
+            panic!("test loop is already running");
+        };
         while self.running.load(Ordering::SeqCst) {
+            if !session.is_current() {
+                break;
+            }
             // One frame, on the loop's own thread — which is where the stop request is read.
             crate::drive_frame(1);
             self.ticking.store(true, Ordering::SeqCst);
@@ -912,7 +917,7 @@ impl Platform for LoopingPlatform {
         }
     }
     fn quit(&self) -> bool {
-        self.running.store(false, Ordering::SeqCst);
+        crate::platform::main_thread::end_session(&self.running);
         true
     }
     fn create_window(&self, _t: &str, _x: i32, _y: i32, _w: u32, _h: u32) -> ObjectId {
@@ -985,6 +990,37 @@ impl Platform for MainThreadOnlyQuitPlatform {
 )))]
 fn loop_seam_serial_guard() -> std::sync::MutexGuard<'static, ()> {
     crate::platform::stop::TEST_SEAM_SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(not(any(
+    alloc_frugal,
+    embedded_surface,
+    feature = "tablet",
+    feature = "mobile",
+    feature = "harmony",
+    target_env = "ohos"
+)))]
+#[test]
+fn a_refused_stop_keeps_the_request_and_queued_work() {
+    let _serial = loop_seam_serial_guard();
+    crate::platform::main_thread::clear_on_loop_thread();
+    crate::platform::stop::take();
+    let running = AtomicBool::new(false);
+    let session = crate::platform::main_thread::begin_session(&running).expect("session starts");
+    let ran = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&ran);
+    crate::platform::main_thread::schedule_in(std::time::Duration::ZERO, move || {
+        flag.store(true, Ordering::SeqCst);
+    });
+    crate::platform::stop::request();
+    static REFUSING: MainThreadOnlyQuitPlatform = MainThreadOnlyQuitPlatform;
+    crate::platform::with_platform(&REFUSING, crate::platform::stop::honour_request_on_loop_thread);
+    assert!(crate::platform::stop::is_requested(), "refusal must keep the request");
+    assert!(running.load(Ordering::SeqCst), "refusal must keep the session running");
+    crate::platform::main_thread::run_due_on_loop_thread();
+    assert!(ran.load(Ordering::SeqCst), "refusal must not cancel queued work");
+    crate::platform::stop::take();
+    drop(session);
 }
 
 /// A stop request from a thread that does not own the loop must end the session.

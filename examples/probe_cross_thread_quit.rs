@@ -215,6 +215,13 @@ fn staged() {
         !rust_widgets::platform::stop::is_requested(),
         "no request is left over, so a second session in this process is not stopped by the first",
     );
+    let repeated = std::thread::spawn(rust_widgets::quit).join().expect("repeat quit must return");
+    check(repeated, "a repeated cross-thread quit is acknowledged");
+    check(
+        !rust_widgets::platform::stop::is_requested(),
+        "a repeated cross-thread quit does not stop the next session",
+    );
+    let _ = rust_widgets::platform::stop::take();
 
     // ── D: the window that was open really was on screen (GTK session only) ───────────────────
     #[cfg(all(unix_desktop, feature = "gtk-native"))]

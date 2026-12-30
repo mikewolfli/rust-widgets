@@ -13,7 +13,7 @@
 //! # Which subsystems, and why `json` is absent
 //!
 //! The suites are the pure-logic halves of `style`, `layout`, `signal` and `data_binding`: no widget
-//! tree, no window, no platform, so a failure is the subsystem's and not the harness's.
+//! tree or window. A separate session regression also exercises the platform frame driver.
 //!
 //! The plan also names `json`. `crate::json` is gated on `full_widgets` (`src/lib.rs`), and the
 //! wasm profile has no device profile (`build.rs` sets `full_widgets` only for
@@ -31,8 +31,9 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use wasm_bindgen_test::*;
 
@@ -43,6 +44,30 @@ use rust_widgets::signal::Signal;
 use rust_widgets::style::{CssParser, Gradient, GradientStop};
 
 // Node.js is the wasm-bindgen-test default, so no `wasm_bindgen_test_configure!` is needed.
+
+#[wasm_bindgen_test]
+fn detached_frame_session_cannot_run_work_from_a_restart() {
+    use rust_widgets::platform::main_thread::{begin_session, schedule_in};
+
+    let running = AtomicBool::new(false);
+    let old = begin_session(&running).expect("session must start").detach();
+    let first = Arc::new(AtomicBool::new(false));
+    let first_flag = Arc::clone(&first);
+    schedule_in(Duration::ZERO, move || first_flag.store(true, Ordering::SeqCst));
+    old.with_frame(|| rust_widgets::drive_frame(0));
+    assert!(first.load(Ordering::SeqCst), "the detached session must remain active");
+
+    assert!(old.end(&running));
+    let next = Arc::new(AtomicBool::new(false));
+    let next_flag = Arc::clone(&next);
+    schedule_in(Duration::ZERO, move || next_flag.store(true, Ordering::SeqCst));
+    let new = begin_session(&running).expect("next session must start");
+    old.with_frame(|| rust_widgets::drive_frame(0));
+    assert!(!next.load(Ordering::SeqCst), "an old callback cannot run new work");
+    assert!(!old.end(&running), "an old callback cannot end the new session");
+    new.token().with_frame(|| rust_widgets::drive_frame(0));
+    assert!(next.load(Ordering::SeqCst), "the new session must run its own work");
+}
 
 // ── style ──────────────────────────────────────────────────────────────────
 

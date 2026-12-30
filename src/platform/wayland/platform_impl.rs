@@ -82,8 +82,10 @@ fn native_buffer_layout(width: u32, height: u32) -> Option<(i32, i32)> {
     Some((stride, stride.checked_mul(height)?))
 }
 
+#[cfg(alloc_frugal)]
 struct RunGuard<'a>(&'a std::sync::atomic::AtomicBool);
 
+#[cfg(alloc_frugal)]
 impl Drop for RunGuard<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
@@ -463,7 +465,14 @@ impl Platform for WaylandPlatform {
     }
 
     fn run(&self) {
+        #[cfg(not(alloc_frugal))]
+        let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running) else {
+            log::error!("[wayland] run: loop is already running");
+            return;
+        };
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(true, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(alloc_frugal)]
         let _running = RunGuard(&self.runtime.running);
         // Check environment to provide diagnostics about Wayland session state.
         let wayland_display =
@@ -483,6 +492,10 @@ impl Platform for WaylandPlatform {
 
         #[cfg(not(all(feature = "wayland-native", unix_desktop)))]
         while self.runtime.running.load(std::sync::atomic::Ordering::SeqCst) {
+            #[cfg(not(alloc_frugal))]
+            if !_session.is_current() {
+                break;
+            }
             // The library-painted path's frame loop. This used to be `sleep(16)` and nothing
             // else, so no trigger was drained and no control advanced: resizes were never
             // applied and every animation stayed frozen. Advance the frame exactly as the
@@ -493,6 +506,9 @@ impl Platform for WaylandPlatform {
     }
 
     fn quit(&self) -> bool {
+        #[cfg(not(alloc_frugal))]
+        crate::platform::main_thread::end_session(&self.runtime.running);
+        #[cfg(alloc_frugal)]
         self.runtime.running.store(false, std::sync::atomic::Ordering::SeqCst);
         // The native loop blocks in `poll()` (and, when no session exists, in
         // `pause_between_frames`), so storing the flag alone would delay the stop until the
@@ -1008,6 +1024,10 @@ impl WaylandPlatform {
         log::info!("[wayland] Entering native fd-based event loop");
         loop {
             if !self.runtime.running.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            #[cfg(not(alloc_frugal))]
+            if !crate::platform::main_thread::loop_is_current() {
                 break;
             }
 
