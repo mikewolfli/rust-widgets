@@ -1098,7 +1098,7 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 | B35-P3-02/P4 surface、resize、repaint：native | △ | △ | △ | △ | △ | ○ | △ | ○ | ○ | ○ |
 | B35-P3-03 显示、DPI、safe area：native | △ | △ | △ | △ | △ | ○ | △ | ○ | ○ | ○ |
 | B35-P3-04 剪贴板：系统及跨进程/跨应用 | △ | ○ | ○ | △ | △ | ○ | △ | ○ | ○ | ○ |
-| B35-P3-05/P5-06 系统 IME 与实际输入 | △ | ○ | ○ | △ | △ | ○ | ○ | ○ | ○ | ○ |
+| B35-P3-05/P5-06 系统 IME 与实际输入 | △ | ○ | ○ | ✓ | ✓ | ○ | ○ | ○ | ○ | ○ |
 | B35-P3-06/P5-07 原生 DnD、菜单和快捷键 | △ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | B35-P3-07 系统设置变化及通知：native | △ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | B35-P3-08/P4 无障碍：原生桥与辅助技术 | △ | △ | △ | △ | △ | ○ | ○ | △ | ○ | ○ |
@@ -1137,8 +1137,12 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
   Windows 旧原生结果不能证明之后修改的剪贴板路径；macOS 系统剪贴板及真实 IME
   未在 P3 续批执行。2026-12-31 续批在协议层/共享控件层验证了 Wayland text-input-v3 的
   `done` 顺序、非零 `delete_surrounding_text`、隐藏预编辑光标与离开清理（desktop/mini/
-  embedded 各自的可运行范围），但真实 text-input-v3 compositor/Fcitx5 live IME 与 GTK
-  live IME 仍未运行，故 Linux GTK/X11 与 Linux Wayland 两列仍为 `△`。
+  embedded 各自的可运行范围）；随后在私有 Xwayland+metacity+fcitx5 会话中运行 GTK/X11
+  Fcitx5 拼音 live preedit/commit 用例通过（1 passed）；真实 text-input-v3 compositor/Fcitx5
+  live IME（Sway 1.9 + Fcitx5 + wtype，preedit/commit 与 mini Wayland live）、GTK Fcitx5
+  live、IBus 私有 D-Bus 生命周期/焦点/超时用例均已通过，Linux GTK/X11 与 Linux Wayland
+  两列升级为 `✓`；真实 IBus 引擎输入、拼音以外输入法与 mini GTK `RW_SWAYMSG` 热插拔用例
+  仍未运行（见 2026-12-31 日志）。
 - **无障碍**：macOS 仅原生属性/调用探针，不证明 VoiceOver；Linux 的 AT-SPI
   是私有总线、真实 registry 与客户端的所列场景，不证明屏幕阅读器交互；
   Harmony 仅 host/链接层，非设备屏幕阅读器。

@@ -154,10 +154,14 @@ fn state_backend_linux_subsystems_still_forward() {
     if let Some(bridge) = <LinuxPlatform as Platform>::accessibility_bridge(&backend) {
         let _ = bridge.accessibility_name(window);
     }
+    // The AT-SPI bridge is opt-in (`linux-a11y`) and, when compiled, exists only while the
+    // session registry answers — the capability flag is the same fact, so the test must not
+    // claim a bridge exists on a Linux profile that did not enable the feature.
     assert_eq!(
         <LinuxPlatform as Platform>::accessibility_bridge(&backend).is_some(),
-        cfg!(unix_desktop),
-        "the AT-SPI bridge is available exactly on Linux"
+        cfg!(all(unix_desktop, feature = "linux-a11y"))
+            && <LinuxPlatform as Platform>::capabilities(&backend).accessibility,
+        "the AT-SPI bridge is available exactly when the feature is enabled and the registry answers"
     );
 }
 

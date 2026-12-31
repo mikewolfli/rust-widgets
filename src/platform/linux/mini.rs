@@ -810,12 +810,29 @@ mod tests {
 
     #[test]
     #[ignore = "requires isolated Sway, Fcitx5, D-Bus, and a virtual keyboard"]
+    fn live_fcitx_wubi_ime_reaches_a_mini_owned_line_edit() {
+        live_fcitx_ime_case_with(false, "wbx", "aaaa", "a", "aaaa", "工");
+    }
+
+    #[test]
+    #[ignore = "requires isolated Sway, Fcitx5, D-Bus, and a virtual keyboard"]
     fn live_fcitx_ime_survives_keyboard_hotplug() {
         live_fcitx_ime_case(false);
         live_fcitx_ime_case(true);
     }
 
     fn live_fcitx_ime_case(hotplug: bool) {
+        live_fcitx_ime_case_with(hotplug, "pinyin", "ni", "n", "ni", "你");
+    }
+
+    fn live_fcitx_ime_case_with(
+        hotplug: bool,
+        input_method: &'static str,
+        input: &'static str,
+        first_preedit: &'static str,
+        full_preedit: &'static str,
+        committed: &'static str,
+    ) {
         use crate::event::EventHandler;
         use crate::widget::input_widgets::lineedit::LineEdit;
         use crate::widget::Widget;
@@ -925,9 +942,9 @@ mod tests {
             assert!(ime.is_active(), "GTK IME did not become active");
             assert!(host.capabilities().ime);
             let select = std::process::Command::new("fcitx5-remote")
-                .args(["-s", "pinyin"])
+                .args(["-s", input_method])
                 .output()
-                .expect("select pinyin");
+                .expect("select input method");
             assert!(select.status.success(), "fcitx5-remote failed: {select:?}");
             let mut keyboard = keyboard.unwrap_or_else(start_keyboard);
             keyboard
@@ -935,8 +952,8 @@ mod tests {
                 .stdin
                 .take()
                 .expect("virtual keyboard stdin")
-                .write_all(b"ni")
-                .expect("send pinyin to virtual keyboard");
+                .write_all(input.as_bytes())
+                .expect("send input to virtual keyboard");
             let dispatch_window_events = |field: &mut LineEdit| {
                 while let Some(event) = host.poll_window_event() {
                     match event {
@@ -951,7 +968,7 @@ mod tests {
                 }
             };
             let deadline = Instant::now() + Duration::from_secs(8);
-            while field.composition() != Some("n") && Instant::now() < deadline {
+            while field.composition() != Some(first_preedit) && Instant::now() < deadline {
                 dispatch_window_events(&mut field);
                 if let Ok(event) = receiver.recv_timeout(Duration::from_millis(20)) {
                     field.handle_event(&event);
@@ -959,27 +976,27 @@ mod tests {
             }
             assert_eq!(
                 field.composition(),
-                Some("n"),
-                "first pinyin key did not reach the IME; field text: {:?}",
+                Some(first_preedit),
+                "first IME key did not reach the field; field text: {:?}",
                 field.text()
             );
-            assert_eq!(field.text(), "", "first pinyin key was also delivered as normal text");
+            assert_eq!(field.text(), "", "first IME key was also delivered as normal text");
             let deadline = Instant::now() + Duration::from_secs(8);
-            while field.composition() != Some("ni") && Instant::now() < deadline {
+            while field.composition() != Some(full_preedit) && Instant::now() < deadline {
                 dispatch_window_events(&mut field);
                 if let Ok(event) = receiver.recv_timeout(Duration::from_millis(20)) {
                     field.handle_event(&event);
                 }
             }
-            assert_eq!(field.composition(), Some("ni"), "pinyin preedit did not reach the field");
+            assert_eq!(field.composition(), Some(full_preedit), "preedit did not reach the field");
             let deadline = Instant::now() + Duration::from_secs(8);
-            while field.text() != "你" && Instant::now() < deadline {
+            while field.text() != committed && Instant::now() < deadline {
                 dispatch_window_events(&mut field);
                 if let Ok(event) = receiver.recv_timeout(Duration::from_millis(20)) {
                     field.handle_event(&event);
                 }
             }
-            assert_eq!(field.text(), "你");
+            assert_eq!(field.text(), committed);
             assert_eq!(field.composition(), None);
             assert!(keyboard.0.wait().expect("wait for virtual keyboard").success());
             ime.focus_out(widget);

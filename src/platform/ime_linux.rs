@@ -91,6 +91,68 @@ const IBUS_OWNER_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from
 const IBUS_IC_INTERFACE: &str = "org.freedesktop.IBus.InputContext";
 
 #[cfg(feature = "linux-a11y")]
+fn ibus_bus_address() -> Option<String> {
+    if let Ok(address) = std::env::var("IBUS_ADDRESS") {
+        let address = address.trim();
+        if !address.is_empty() {
+            return Some(address.to_string());
+        }
+    }
+    let machine_id = std::fs::read_to_string("/var/lib/dbus/machine-id")
+        .or_else(|_| std::fs::read_to_string("/etc/machine-id"))
+        .ok()?;
+    let machine_id = machine_id.trim();
+    if machine_id.is_empty() {
+        return None;
+    }
+    let display = std::env::var("DISPLAY")
+        .ok()
+        .map(|value| value.trim().trim_start_matches(':').to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            std::env::var("WAYLAND_DISPLAY")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })?;
+    let config_dir = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .filter(|value| !value.is_empty())
+                .map(|home| std::path::PathBuf::from(home).join(".config"))
+        })?;
+    let contents = std::fs::read_to_string(
+        config_dir.join("ibus").join("bus").join(format!("{machine_id}-unix-{display}")),
+    )
+    .ok()?;
+    contents.lines().find_map(|line| {
+        line.strip_prefix("IBUS_ADDRESS=")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToString::to_string)
+    })
+}
+
+#[cfg(feature = "linux-a11y")]
+fn connect_ibus_connection() -> Option<zbus::Connection> {
+    if let Some(address) = ibus_bus_address() {
+        match zbus::connection::Builder::address(address.as_str())
+            .and_then(|builder| pollster::block_on(builder.build()))
+        {
+            Ok(connection) => return Some(connection),
+            Err(error) => {
+                log::warn!("[Linux IME] IBus bus {address} unavailable: {error}");
+            }
+        }
+    }
+    pollster::block_on(zbus::Connection::session()).ok()
+}
+
+#[cfg(feature = "linux-a11y")]
 impl IbusWorkerState {
     fn reset_connection(&mut self) {
         *lock(&self.route) = None;
@@ -141,10 +203,10 @@ impl IbusWorkerState {
     fn refresh(&mut self) {
         if self.connection.as_ref().is_none_or(zbus::Connection::is_closed) {
             *lock(&self.route) = None;
-            match pollster::block_on(zbus::Connection::session()) {
-                Ok(connection) => self.connection = Some(connection),
-                Err(error) => {
-                    log::debug!("[Linux IME] session bus reconnect failed: {error}");
+            match connect_ibus_connection() {
+                Some(connection) => self.connection = Some(connection),
+                None => {
+                    log::debug!("[Linux IME] IBus bus reconnect failed");
                     return;
                 }
             }
@@ -220,9 +282,13 @@ impl IbusConnection {
     /// Resolves `org.freedesktop.IBus` and creates its input context when available.
     /// A reachable session bus retains a worker even if IBus starts later.
     fn try_connect() -> Option<Self> {
-        // Connect to the DBus session bus.
-        let conn = pollster::block_on(zbus::Connection::session()).ok();
-        if conn.is_none() && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        // Prefer the daemon's advertised bus (real IBus runs on its own private bus); fall back
+        // to the session bus used by IBus services and the isolated D-Bus contract tests.
+        let conn = connect_ibus_connection();
+        if conn.is_none()
+            && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none()
+            && std::env::var_os("IBUS_ADDRESS").is_none()
+        {
             return None;
         }
 
@@ -1559,6 +1625,90 @@ mod tests {
         bridge.set_cursor_rect(10, 20, 100, 30);
         bridge.focus_out(1);
         assert!(!bridge.is_active(), "focus_out must clear active state");
+    }
+
+    #[cfg(feature = "linux-a11y")]
+    #[test]
+    #[ignore = "requires an isolated real IBus daemon with libpinyin engine"]
+    fn test_real_ibus_engine_preedit_and_commit_when_daemon_present() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let address =
+            std::env::var("IBUS_ADDRESS").expect("IBUS_ADDRESS must name the isolated IBus bus");
+        let client = zbus::blocking::connection::Builder::address(address.as_str())
+            .expect("valid IBus address")
+            .build()
+            .expect("IBus connection");
+        let bus = zbus::blocking::Proxy::new(
+            &client,
+            "org.freedesktop.IBus",
+            "/org/freedesktop/IBus",
+            "org.freedesktop.IBus",
+        )
+        .expect("IBus root proxy");
+        let dbus = zbus::blocking::Proxy::new(
+            &client,
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+        )
+        .expect("bus proxy");
+        let owner: std::string::String =
+            dbus.call("GetNameOwner", &("org.freedesktop.IBus",)).expect("IBus owner");
+        let _: () = bus.call("SetGlobalEngine", &("libpinyin",)).expect("libpinyin engine");
+        let path: zbus::zvariant::OwnedObjectPath =
+            bus.call("CreateInputContext", &("rust_widgets",)).expect("IBus input context");
+        eprintln!("owner={owner:?} path={path:?}");
+        let context = zbus::blocking::Proxy::new(
+            &client,
+            owner.as_str(),
+            path.as_str(),
+            "org.freedesktop.IBus.InputContext",
+        )
+        .expect("IBus input context proxy");
+        let mut preedit = context.receive_signal("UpdatePreeditText").expect("preedit stream");
+        let mut commit = context.receive_signal("CommitText").expect("commit stream");
+        let (preedit_tx, preedit_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            while let Some(message) = preedit.next() {
+                let _ = preedit_tx.send(message);
+            }
+        });
+        let (commit_tx, commit_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            while let Some(message) = commit.next() {
+                let _ = commit_tx.send(message);
+            }
+        });
+        let _: () = context.call("FocusIn", &()).expect("focus in");
+        for (key, keycode) in [('n' as u32, 57u32), ('i' as u32, 31u32)] {
+            let consumed: bool =
+                context.call("ProcessKeyEvent", &(key, keycode, 0u32)).expect("key reply");
+            eprintln!("key {key} consumed={consumed}");
+            if let Ok(message) = preedit_rx.recv_timeout(Duration::from_millis(500)) {
+                eprintln!(
+                    "preedit header={:?} signature={} body={:?}",
+                    message.header(),
+                    message.body().signature(),
+                    message.body()
+                );
+            }
+        }
+        let consumed: bool =
+            context.call("ProcessKeyEvent", &(' ' as u32, 65u32, 0u32)).expect("space reply");
+        eprintln!("space consumed={consumed}");
+        if let Ok(message) = commit_rx.recv_timeout(Duration::from_millis(1000)) {
+            eprintln!(
+                "commit header={:?} signature={} body={:?}",
+                message.header(),
+                message.body().signature(),
+                message.body()
+            );
+        } else {
+            eprintln!("no commit signal");
+        }
+        let _: () = context.call("FocusOut", &()).expect("focus out");
     }
 
     /// A commit callback that re-enters the bridge (focus_out) must not deadlock.
