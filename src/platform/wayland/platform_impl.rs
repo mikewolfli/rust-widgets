@@ -888,7 +888,11 @@ impl Platform for WaylandPlatform {
     }
 
     fn get_clipboard_text(&self) -> String {
-        self.clipboard.text().unwrap_or_else(|| self.state.clipboard_text())
+        self.clipboard.text().unwrap_or_default()
+    }
+
+    fn clipboard_text(&self) -> Option<String> {
+        self.clipboard.text()
     }
 
     /// The `wl_data_device` clipboard backend (B28.04).

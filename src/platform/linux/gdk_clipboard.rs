@@ -38,7 +38,7 @@
 use crate::compat::ToString;
 use crate::compat::{String, Vec};
 use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -78,13 +78,19 @@ fn wait_for<T>(slot: &Rc<RefCell<Option<T>>>) -> Option<T> {
         let _ = context.iteration(true);
     }
     // The deadline expired: the answer may still have landed in the same iteration.
-    slot.borrow_mut().take()
+    let value = slot.borrow_mut().take();
+    if value.is_none() {
+        log::warn!("[linux clipboard] request timed out after {CLIPBOARD_WAIT:?}");
+    }
+    value
 }
 
 /// The MIME type a plain-text payload is published under.
 const PLAIN_TEXT: &str = "text/plain";
 /// The MIME type an HTML payload is published under.
 const HTML: &str = "text/html";
+const RTF: &str = "text/rtf";
+const RTF_APPLICATION: &str = "application/rtf";
 /// The `TargetEntry::info` value that selects the HTML arm of the owner callback.
 const HTML_INFO: u32 = 1;
 /// The `TargetEntry::info` value that selects the plain-text arm of the owner callback.
@@ -120,48 +126,60 @@ pub(crate) fn available() -> bool {
 /// the selection's owner changes, including when this process takes it by writing — so the
 /// counter is a real measurement, not a derived guess.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+static WATCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// The clipboard object the `owner-change` handler is attached to, as a raw pointer.
-///
-/// A display swap (an X session replacing its display) hands out a new `GtkClipboard`, and a
-/// handler left on the old object would never fire again. Comparing the pointer re-arms the watch
-/// for the new object and leaves at most one stale handler on the dead one, which is harmless.
-static WATCHED_CLIPBOARD: AtomicUsize = AtomicUsize::new(0);
+std::thread_local! {
+    static WATCHED_CLIPBOARD: RefCell<Option<(gtk::glib::WeakRef<gtk::Clipboard>, gtk::glib::SignalHandlerId)>> =
+        const { RefCell::new(None) };
+}
 
 /// Attaches the `owner-change` handler to `clipboard`, once per clipboard object.
 fn watch_owner_change(clipboard: &gtk::Clipboard) {
-    use gtk::glib::prelude::{ObjectExt as _, ObjectType as _};
-    let pointer = clipboard.as_ptr() as usize;
-    if WATCHED_CLIPBOARD.swap(pointer, Ordering::SeqCst) == pointer {
-        return;
-    }
-    // The signal's payload is a `GdkEventOwnerChange`, which gtk-rs 0.18 does not bind as a typed
-    // signal; `connect_local` takes the marshalled `Value` list instead, and this handler never
-    // reads it. `connect_local` rather than `connect`: GTK emits the signal on the main thread,
-    // which is the thread this is attached from, and it must not require the handler to be
-    // `Send + Sync` for a `!Send` toolkit object.
-    clipboard.connect_local("owner-change", false, |_| {
+    use gtk::glib::prelude::ObjectExt as _;
+    WATCHED_CLIPBOARD.with(|watched| {
+        let mut watched = watched.borrow_mut();
+        if watched.as_ref().and_then(|(old, _)| old.upgrade()).as_ref() == Some(clipboard) {
+            return;
+        }
+        if let Some((old, handler)) = watched.take() {
+            if let Some(old) = old.upgrade() {
+                old.disconnect(handler);
+            }
+        }
+        let handler = clipboard.connect_local("owner-change", false, |_| {
+            GENERATION.fetch_add(1, Ordering::SeqCst);
+            None
+        });
+        let weak = gtk::glib::WeakRef::new();
+        weak.set(Some(clipboard));
+        *watched = Some((weak, handler));
+        // A newly watched clipboard may already contain a different selection.
         GENERATION.fetch_add(1, Ordering::SeqCst);
-        None
+        WATCH_ACTIVE.store(true, Ordering::SeqCst);
     });
-    // A live handler means this backend can report changes, so the counter starts at 1: the trait
-    // reserves `0` for "not reported", and "watch installed, nothing changed yet" is a different
-    // fact from "this backend cannot tell".
-    GENERATION.fetch_max(1, Ordering::SeqCst);
 }
 
 /// A revision that changes whenever the display clipboard's owner changes.
 ///
-/// `0` until a handler could be attached — no GTK main thread, no display, or no clipboard — which
-/// is the trait's honest "this backend cannot report it". After that it is always non-zero, so a
-/// host that saw a reading can compare it against the next one.
+/// `0` until a handler is attached or after a GTK-thread poll detects that the clipboard is
+/// unavailable. Other threads observe the most recent GTK-thread poll.
 pub(crate) fn generation() -> u64 {
-    if GENERATION.load(Ordering::SeqCst) == 0 {
-        // First read from the GTK main thread installs the watch. A read from any other thread
-        // cannot touch GTK and simply observes whatever the main thread installed (P-202).
-        let _ = with_clipboard(watch_owner_change);
+    if gtk::is_initialized_main_thread() && with_clipboard(watch_owner_change).is_none() {
+        use gtk::glib::prelude::ObjectExt as _;
+        WATCHED_CLIPBOARD.with(|watched| {
+            if let Some((old, handler)) = watched.borrow_mut().take() {
+                if let Some(old) = old.upgrade() {
+                    old.disconnect(handler);
+                }
+            }
+        });
+        WATCH_ACTIVE.store(false, Ordering::SeqCst);
     }
-    GENERATION.load(Ordering::SeqCst)
+    if WATCH_ACTIVE.load(Ordering::SeqCst) {
+        GENERATION.load(Ordering::SeqCst)
+    } else {
+        0
+    }
 }
 
 /// Puts `text` on the display clipboard as plain text.
@@ -174,9 +192,8 @@ pub(crate) fn generation() -> u64 {
 ///
 /// # Empty string
 ///
-/// GDK has no "empty string" selection: `set_text("")` leaves the clipboard holding **no text**,
-/// so a later [`text`] answers `None` — the same answer `clear()` gives. The write still reports
-/// `true` because the selection was offered; the value being empty is not a failure.
+/// The write is accepted even when `text` is empty. GTK's Quartz backend was observed to return
+/// `None` for an empty selection; that result does not establish the behavior of X11 or Wayland.
 pub(crate) fn set_text(text: &str) -> bool {
     with_clipboard(|clipboard| {
         clipboard.set_text(text);
@@ -284,9 +301,18 @@ pub(crate) fn html() -> Option<String> {
         let slot = Rc::new(RefCell::new(None));
         let answer = Rc::clone(&slot);
         clipboard.request_contents(&atom, move |_clipboard, selection| {
-            let bytes = selection.data();
-            *answer.borrow_mut() =
-                Some(if bytes.is_empty() { None } else { String::from_utf8(bytes).ok() });
+            let value = match selection.length() {
+                n if n < 0 => None,
+                0 => Some(String::new()),
+                _ => match String::from_utf8(selection.data()) {
+                    Ok(html) => Some(html),
+                    Err(error) => {
+                        log::warn!("[linux clipboard] invalid UTF-8 HTML: {error}");
+                        None
+                    }
+                },
+            };
+            *answer.borrow_mut() = Some(value);
         });
         wait_for(&slot).flatten()
     })
@@ -297,9 +323,9 @@ pub(crate) fn html() -> Option<String> {
 pub(crate) fn has_format(content_type: &str) -> bool {
     match content_type {
         PLAIN_TEXT => text().is_some(),
-        HTML => html().is_some(),
+        HTML => holds_target(HTML),
         // Every other MIME type — an application-defined one, or a fixed kind this backend does
-        // not carry (`image/png`, `text/rtf`, `text/uri-list`) — is answered by asking the
+        // not carry (`image/png`, `text/uri-list`) — is answered by asking the
         // selection for that target directly. This is what makes `has_format` truthful for a
         // custom type instead of only for the two the backend writes itself.
         other => holds_target(other),
@@ -308,22 +334,13 @@ pub(crate) fn has_format(content_type: &str) -> bool {
 
 /// Whether the display clipboard offers `content_type` as a selection target.
 ///
-/// The read is the evidence: `wait_for_contents` returns `Some` exactly when the requested target
-/// is offered, so asking for the contents with an empty payload still answers "the target is
-/// there" rather than "the payload is non-empty".
+/// The `TARGETS` reply reports the offered formats without transferring their payloads.
 fn holds_target(content_type: &str) -> bool {
-    with_clipboard(|clipboard| {
-        let atom = gtk::gdk::Atom::intern(content_type);
-        // The callback firing is the evidence that the target is offered; the payload itself is
-        // irrelevant to the question and reading it could block on a large transfer.
-        let slot = Rc::new(RefCell::new(None));
-        let answer = Rc::clone(&slot);
-        clipboard.request_contents(&atom, move |_clipboard, _selection| {
-            *answer.borrow_mut() = Some(true);
-        });
-        wait_for(&slot).unwrap_or(false)
-    })
-    .unwrap_or(false)
+    if !gtk::is_initialized_main_thread() {
+        return false;
+    }
+    let atom = gtk::gdk::Atom::intern(content_type);
+    targets().is_some_and(|offered| offered.contains(&atom))
 }
 
 /// Publishes `data` under the application-defined `content_type` and reports whether it was stored.
@@ -341,15 +358,18 @@ fn holds_target(content_type: &str) -> bool {
 /// reported as *verified where a display serves it* (the `MockClipboard` round-trip) and otherwise
 /// as *unverified on this host* rather than claimed.
 pub(crate) fn set_typed(content_type: &str, data: &[u8]) -> bool {
+    set_typed_targets(&[content_type], data)
+}
+
+fn set_typed_targets(content_types: &[&str], data: &[u8]) -> bool {
     let data_owned = data.to_vec();
     let offered = with_clipboard(|clipboard| {
-        // Interned inside the guard for the reason `set_html` records: `gdk_atom_intern` asserts
-        // main-thread initialisation, so interning before the guard turns a worker-thread call
-        // into a panic instead of the `false` the guard exists to return.
-        let atom = gtk::gdk::Atom::intern(content_type);
-        let targets = [gtk::TargetEntry::new(content_type, gtk::TargetFlags::empty(), 1)];
+        let targets: Vec<_> = content_types
+            .iter()
+            .map(|content_type| gtk::TargetEntry::new(content_type, gtk::TargetFlags::empty(), 1))
+            .collect();
         let offered = clipboard.set_with_data(&targets, move |_clipboard, selection, _info| {
-            selection.set(&atom, 8, &data_owned);
+            selection.set(&selection.target(), 8, &data_owned);
         });
         if offered {
             // `store()` hands the selection to the clipboard manager so the payload survives this
@@ -365,6 +385,20 @@ pub(crate) fn set_typed(content_type: &str, data: &[u8]) -> bool {
     offered
 }
 
+fn targets() -> Option<Vec<gtk::gdk::Atom>> {
+    with_clipboard(|clipboard| {
+        let atom = gtk::gdk::Atom::intern("TARGETS");
+        let slot = Rc::new(RefCell::new(None));
+        let answer = Rc::clone(&slot);
+        clipboard.request_contents(&atom, move |_clipboard, selection| {
+            *answer.borrow_mut() =
+                Some(if selection.length() >= 0 { selection.targets() } else { None });
+        });
+        wait_for(&slot).flatten()
+    })
+    .flatten()
+}
+
 /// The bytes the display clipboard holds under `content_type`, or `None` when it holds none.
 pub(crate) fn typed(content_type: &str) -> Option<Vec<u8>> {
     with_clipboard(|clipboard| {
@@ -373,9 +407,14 @@ pub(crate) fn typed(content_type: &str) -> Option<Vec<u8>> {
         let slot = Rc::new(RefCell::new(None));
         let answer = Rc::clone(&slot);
         clipboard.request_contents(&atom, move |_clipboard, selection| {
-            *answer.borrow_mut() = Some(selection.data());
+            let value = match selection.length() {
+                n if n < 0 => None,
+                0 => Some(Vec::new()),
+                _ => Some(selection.data()),
+            };
+            *answer.borrow_mut() = Some(value);
         });
-        wait_for(&slot)
+        wait_for(&slot).flatten()
     })
     .flatten()
 }
@@ -384,16 +423,14 @@ pub(crate) fn typed(content_type: &str) -> Option<Vec<u8>> {
 ///
 /// # What it carries, and what it does not
 ///
-/// Text, HTML, and any application-defined MIME type (an X11/Wayland selection target). Text and
-/// HTML have dedicated helpers above; a custom type goes through the generic owner-provided-target
-/// path in [`set_typed`]/[`typed`], which is the same mechanism the HTML markup arm uses.
+/// Text, HTML, RTF, and any application-defined MIME type (an X11/Wayland selection target).
+/// RTF and custom types use the same owner-provided-target mechanism as HTML.
 ///
 /// The remaining *structured* kinds are refused (`false` / `None`) rather than silently dropped:
 ///
 /// * an image would have to become a `gdk_pixbuf::Pixbuf`, and the RGBA buffer this crate carries
 ///   is `&[u8]` with no guaranteed lifetime for a zero-copy wrapper — a copy would double the
 ///   allocation for a payload whose only consumer is another application;
-/// * RTF has no GDK target of its own and no verifier in this crate's gate suite;
 /// * a file list would have to become `text/uri-list`, and a URI list is a set of *URIs*, not
 ///   paths, so a `PathBuf` cannot be published without a claim about how it should be encoded.
 ///
@@ -424,6 +461,7 @@ impl RichClipboardBackend for GdkClipboard {
         match &content {
             ClipboardContent::Text(text) => set_text(text),
             ClipboardContent::Html { html, plain } => set_html(html, plain),
+            ClipboardContent::Rtf(data) => set_typed_targets(&[RTF, RTF_APPLICATION], data),
             // An application-defined type is published as its own selection target (see
             // `set_typed`); the structured `Custom` variant and the byte-level
             // `set_contents_with_type` entry therefore take the same path.
@@ -440,8 +478,26 @@ impl RichClipboardBackend for GdkClipboard {
     }
 
     fn get_contents(&self) -> Option<ClipboardContent> {
-        if let Some(html) = html() {
-            return Some(ClipboardContent::Html { html, plain: text().unwrap_or_default() });
+        let offered = targets()?;
+        if offered.contains(&gtk::gdk::Atom::intern(HTML)) {
+            let html = html()?;
+            let plain = if gtk::targets_include_text(&offered) {
+                match text() {
+                    Some(plain) => plain,
+                    None => {
+                        log::warn!("[linux clipboard] advertised plain text could not be read");
+                        return None;
+                    }
+                }
+            } else {
+                String::new()
+            };
+            return Some(ClipboardContent::Html { html, plain });
+        }
+        for mime in [RTF, RTF_APPLICATION] {
+            if offered.contains(&gtk::gdk::Atom::intern(mime)) {
+                return typed(mime).map(ClipboardContent::Rtf);
+            }
         }
         text().map(ClipboardContent::Text)
     }
@@ -468,6 +524,14 @@ impl RichClipboardBackend for GdkClipboard {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "requires exclusive use of the default GLib main context"]
+    fn clipboard_wait_returns_ready_value_or_times_out() {
+        let slot = Rc::new(RefCell::new(Some(7)));
+        assert_eq!(wait_for(&slot), Some(7));
+        assert_eq!(wait_for(&slot), None);
+    }
+
     /// A thread that never called `gtk::init` must be answered `None`/`false`, not crashed into.
     ///
     /// This is the guard every entry point opens with, and the one that keeps a worker thread from
@@ -475,9 +539,39 @@ mod tests {
     /// non-main thread whether or not a display exists.
     #[test]
     fn a_non_main_thread_is_answered_instead_of_touching_gtk() {
-        let answer = std::thread::spawn(|| (text(), html(), has_format(PLAIN_TEXT), set_text("x")))
-            .join()
-            .expect("the probe thread must not panic");
-        assert_eq!(answer, (None, None, false, false));
+        let answer = std::thread::spawn(|| {
+            let clipboard = GdkClipboard::new();
+            (
+                text(),
+                html(),
+                has_format(PLAIN_TEXT),
+                set_text("x"),
+                clipboard.has_format(RTF),
+                clipboard.get_contents(),
+                clipboard.set_contents(ClipboardContent::Rtf(Vec::from([1]))),
+            )
+        })
+        .join()
+        .expect("the probe thread must not panic");
+        assert_eq!(answer, (None, None, false, false, false, None, false));
+    }
+
+    #[test]
+    #[ignore = "requires an isolated initialized GTK display"]
+    fn clipboard_watch_rebinds_when_the_object_changes() {
+        gtk::init().expect("GTK display");
+        let display = gtk::gdk::Display::default().expect("GTK display");
+        let clipboard = gtk::Clipboard::default(&display).expect("display clipboard");
+        let other = gtk::Clipboard::for_display(&display, &gtk::gdk::Atom::intern("RW_WATCH_TEST"));
+        assert_ne!(clipboard, other);
+
+        watch_owner_change(&clipboard);
+        let first = GENERATION.load(Ordering::SeqCst);
+        watch_owner_change(&clipboard);
+        assert_eq!(GENERATION.load(Ordering::SeqCst), first);
+        watch_owner_change(&other);
+        let switched = GENERATION.load(Ordering::SeqCst);
+        assert!(switched > first);
+        assert!(generation() > switched, "a GTK-thread poll must restore the default clipboard");
     }
 }

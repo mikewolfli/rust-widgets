@@ -374,6 +374,13 @@ impl MacOsImeBridge {
         *lock(&self.focused_widget)
     }
 
+    #[cfg(any(
+        test,
+        all(
+            target_os = "macos",
+            any(feature = "macos", all(feature = "cocoa-legacy", widgets_unstripped))
+        )
+    ))]
     pub(crate) fn candidate_window_position(&self) -> ImeCandidatePosition {
         *lock(&self.candidate_position)
     }

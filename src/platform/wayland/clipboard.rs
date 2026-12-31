@@ -311,19 +311,13 @@ impl WaylandClipboard {
                 let _ = self.read_contents();
                 let inner = lock(&self.inner);
                 if let Some(content) = inner.remote.as_ref() {
-                    return Some(match content {
-                        ClipboardContent::Text(text) => text.clone(),
-                        ClipboardContent::Html { plain, html } => {
-                            if plain.is_empty() {
-                                html.clone()
-                            } else {
-                                plain.clone()
-                            }
+                    return match content {
+                        ClipboardContent::Text(text) => Some(text.clone()),
+                        ClipboardContent::Html { .. } | ClipboardContent::Rtf(_) => {
+                            inner.remote_text.clone()
                         }
-                        ClipboardContent::Rtf(_) => inner.remote_text.clone().unwrap_or_default(),
-                        // A live selection that is not text (an image or an application type).
-                        _ => String::new(),
-                    });
+                        _ => None,
+                    };
                 }
                 if !inner.fetching {
                     break;
@@ -346,17 +340,15 @@ impl WaylandClipboard {
                     );
                 }
             }
-            return Some(String::new());
+            return None;
         }
         let inner = lock(&self.inner);
         if inner.selection_cleared || inner.offer.is_some() {
-            return Some(String::new());
+            return None;
         }
         inner.local.as_ref().and_then(|content| match content {
             ClipboardContent::Text(text) => Some(text.clone()),
-            ClipboardContent::Html { plain, html } => {
-                Some(if plain.is_empty() { html.clone() } else { plain.clone() })
-            }
+            ClipboardContent::Html { plain, .. } => Some(plain.clone()),
             _ => None,
         })
     }
@@ -389,6 +381,8 @@ impl WaylandClipboard {
             // Queue the receives on *this* thread: `WlDataOffer` is a protocol proxy bound to the
             // session's connection. Only the pipe descriptors cross to the worker.
             let plan = read_plan(&mimes);
+            let html_has_plain =
+                plan.first() == Some(&"text/html") && plan.iter().any(|mime| is_text_mime(mime));
             let mut requests: Vec<(String, OwnedFd)> = Vec::with_capacity(plan.len());
             for mime in plan {
                 if let Some(read_end) = receive_to_pipe(&offer, &conn, mime) {
@@ -420,14 +414,15 @@ impl WaylandClipboard {
                             .iter()
                             .find(|(mime, _)| is_text_mime(mime))
                             .and_then(|(_, bytes)| decode(bytes.clone()));
-                        let content = content_from_reads(&primary, reads);
+                        let content = content_from_reads(&primary, html_has_plain, reads);
                         let mut guard = lock(&inner);
                         guard.finish_remote_read(generation, content, text);
                         drop(guard);
                         // A host that renders clipboard state can now observe the result.
                         crate::platform::frame_wait::wake();
                     });
-                if spawned.is_err() {
+                if let Err(error) = spawned {
+                    log::error!("[wayland] clipboard: failed to start read worker: {error}");
                     lock(&self.inner).finish_remote_read(generation, None, None);
                 }
             }
@@ -769,6 +764,7 @@ fn finish_read(read_end: OwnedFd) -> Option<Vec<u8>> {
 /// Turns the completed reads into the rich-content shape the read plan asked for.
 fn content_from_reads(
     primary: &str,
+    html_has_plain: bool,
     mut reads: Vec<(String, Vec<u8>)>,
 ) -> Option<ClipboardContent> {
     if !reads.iter().any(|(mime, _)| mime == primary) {
@@ -778,11 +774,21 @@ fn content_from_reads(
     if let Some(position) = reads.iter().position(|(mime, _)| mime == "text/html") {
         let (_, html_bytes) = reads.remove(position);
         let html = decode(html_bytes)?;
-        let plain = reads
-            .iter()
-            .find(|(mime, _)| is_text_mime(mime))
-            .and_then(|(_, bytes)| decode(bytes.clone()))
-            .unwrap_or_default();
+        let plain = if html_has_plain {
+            match reads
+                .iter()
+                .find(|(mime, _)| is_text_mime(mime))
+                .and_then(|(_, bytes)| decode(bytes.clone()))
+            {
+                Some(plain) => plain,
+                None => {
+                    log::warn!("[wayland] clipboard: advertised plain text could not be read");
+                    return None;
+                }
+            }
+        } else {
+            String::new()
+        };
         return Some(ClipboardContent::Html { html, plain });
     }
     if let Some(position) =
@@ -816,6 +822,38 @@ mod tests {
         assert_eq!(clipboard.text().as_deref(), Some("local"));
         assert_eq!(clipboard.get_contents_for_type("text/plain"), Some(b"local".to_vec()));
         assert!(clipboard.has_format("text/plain"));
+    }
+
+    #[test]
+    fn plain_text_does_not_substitute_markup_or_stale_content() {
+        use wayland_client::Proxy;
+
+        let clipboard = WaylandClipboard::new();
+        assert!(clipboard.set_contents(ClipboardContent::Html {
+            html: "<b>markup</b>".into(),
+            plain: "".into(),
+        }));
+        assert_eq!(clipboard.text().as_deref(), Some(""));
+
+        let (client, _server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let connection = Connection::from_socket(client).expect("Wayland client connection");
+        let proxy = WlDataOffer::inert(connection.backend().downgrade());
+        {
+            let mut inner = lock(&clipboard.inner);
+            inner.offer = Some(Offer { proxy, mimes: vec!["text/html".into()] });
+            inner.remote =
+                Some(ClipboardContent::Html { html: "<b>remote</b>".into(), plain: "".into() });
+            inner.remote_text = None;
+        }
+        assert_eq!(clipboard.text(), None);
+        lock(&clipboard.inner).remote_text = Some("".into());
+        assert_eq!(clipboard.text().as_deref(), Some(""));
+        {
+            let mut inner = lock(&clipboard.inner);
+            inner.remote = Some(ClipboardContent::Rtf(b"{\\rtf1}".to_vec()));
+            inner.remote_text = None;
+        }
+        assert_eq!(clipboard.text(), None);
     }
 
     #[test]
@@ -1016,7 +1054,7 @@ mod tests {
         assert!(!clipboard.has_format("text/plain"));
         assert_eq!(clipboard.get_contents(), None);
         assert_eq!(clipboard.get_contents_for_type("text/plain"), None);
-        assert_eq!(clipboard.text().as_deref(), Some(""));
+        assert_eq!(clipboard.text(), None);
         assert!(clipboard.set_contents(ClipboardContent::Text("new".into())));
         assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Text("new".into())));
     }
@@ -1046,6 +1084,7 @@ mod tests {
         assert_eq!(
             content_from_reads(
                 "text/html",
+                true,
                 vec![
                     ("text/html".into(), b"<b>x</b>".to_vec()),
                     ("text/plain".into(), b"x".to_vec()),
@@ -1054,8 +1093,36 @@ mod tests {
             Some(content)
         );
         assert_eq!(
-            content_from_reads("text/html", vec![("text/plain".into(), b"x".to_vec())]),
+            content_from_reads("text/html", true, vec![("text/plain".into(), b"x".to_vec())]),
             None
+        );
+        assert_eq!(
+            content_from_reads("text/html", true, vec![("text/html".into(), b"<b>x</b>".to_vec())]),
+            None
+        );
+        assert_eq!(
+            content_from_reads(
+                "text/html",
+                true,
+                vec![("text/html".into(), b"<b>x</b>".to_vec()), ("text/plain".into(), vec![0xff]),],
+            ),
+            None
+        );
+        assert_eq!(
+            content_from_reads(
+                "text/html",
+                false,
+                vec![("text/html".into(), b"<b>x</b>".to_vec())],
+            ),
+            Some(ClipboardContent::Html { html: "<b>x</b>".into(), plain: "".into() })
+        );
+        assert_eq!(
+            content_from_reads(
+                "text/html",
+                true,
+                vec![("text/html".into(), b"<b>x</b>".to_vec()), ("text/plain".into(), vec![])],
+            ),
+            Some(ClipboardContent::Html { html: "<b>x</b>".into(), plain: "".into() })
         );
     }
 
@@ -1110,7 +1177,7 @@ mod tests {
             let mimes = vec![mime.into()];
             assert_eq!(read_plan(&mimes), vec![mime]);
             assert_eq!(
-                content_from_reads(mime, vec![(mime.into(), b"{\\rtf1}".to_vec())]),
+                content_from_reads(mime, false, vec![(mime.into(), b"{\\rtf1}".to_vec())]),
                 Some(ClipboardContent::Rtf(b"{\\rtf1}".to_vec()))
             );
         }
@@ -1121,6 +1188,7 @@ mod tests {
         assert_eq!(
             content_from_reads(
                 "text/rtf",
+                false,
                 vec![
                     ("text/plain".into(), b"plain".to_vec()),
                     ("text/rtf".into(), b"{\\rtf1}".to_vec()),
@@ -1129,7 +1197,7 @@ mod tests {
             Some(ClipboardContent::Rtf(b"{\\rtf1}".to_vec()))
         );
         assert_eq!(
-            content_from_reads("text/rtf", vec![("text/plain".into(), b"plain".to_vec())]),
+            content_from_reads("text/rtf", false, vec![("text/plain".into(), b"plain".to_vec())]),
             None
         );
     }

@@ -26,6 +26,8 @@
 //! here is preferable to asking every caller to throttle. The TTL is short enough
 //! that a displayed figure still tracks reality.
 
+#[cfg(unix)]
+use crate::compat::Vec;
 use crate::compat::{fmt, format, String, ToString};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};

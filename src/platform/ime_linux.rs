@@ -510,7 +510,6 @@ impl LinuxImeBridge {
                     "[Linux IME] SetCursorLocation dimensions exceed the IBus integer range: {w}x{h}"
                 );
             }
-            return;
         }
     }
 
@@ -621,24 +620,21 @@ impl LinuxImeBridge {
 
 impl ImeBridge for LinuxImeBridge {
     fn focus_in(&self, widget_id: ObjectId) {
-        let queued = {
+        #[cfg(feature = "linux-a11y")]
+        let queued;
+        {
             let mut focused = lock(&self.focused_widget);
             *focused = Some(widget_id);
             *lock(&self.active) = true;
             // The worker sends D-Bus calls later, in the same order as focus changes.
             #[cfg(feature = "linux-a11y")]
             {
-                self.ibus_connection
+                queued = self
+                    .ibus_connection
                     .as_ref()
-                    .map(|conn| (conn.set_capabilities(IBUS_CAP_FOCUS), conn.focus_in()))
+                    .map(|conn| (conn.set_capabilities(IBUS_CAP_FOCUS), conn.focus_in()));
             }
-            #[cfg(not(feature = "linux-a11y"))]
-            {
-                ()
-            }
-        };
-        #[cfg(not(feature = "linux-a11y"))]
-        let _ = queued;
+        }
         #[cfg(feature = "linux-a11y")]
         if let Some((capabilities, focus)) = queued {
             if !capabilities {
@@ -652,7 +648,9 @@ impl ImeBridge for LinuxImeBridge {
     }
 
     fn focus_out(&self, widget_id: ObjectId) {
-        let queued = {
+        #[cfg(feature = "linux-a11y")]
+        let queued;
+        {
             let mut focused = lock(&self.focused_widget);
             if focused.is_some_and(|current| current != widget_id) {
                 return;
@@ -662,15 +660,9 @@ impl ImeBridge for LinuxImeBridge {
             self.clear_composition();
             #[cfg(feature = "linux-a11y")]
             {
-                self.ibus_connection.as_ref().map(IbusConnection::focus_out)
+                queued = self.ibus_connection.as_ref().map(IbusConnection::focus_out);
             }
-            #[cfg(not(feature = "linux-a11y"))]
-            {
-                ()
-            }
-        };
-        #[cfg(not(feature = "linux-a11y"))]
-        let _ = queued;
+        }
         #[cfg(feature = "linux-a11y")]
         if queued == Some(false) {
             log::warn!("[Linux IME] IBus FocusOut was not queued");

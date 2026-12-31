@@ -772,7 +772,7 @@ mod tests {
         let context = gtk::cairo::Context::new(&surface).unwrap();
         assert!(platform.update_frame(window, |frame| {
             assert!(frame.resize(SurfaceGeometry::tight(2, 2)));
-            for pixel in frame.frame_mut().chunks_exact_mut(4) {
+            for pixel in frame.frame_mut().as_chunks_mut::<4>().0 {
                 pixel.copy_from_slice(&[255, 0, 0, 255]);
             }
             let _: bool = area.emit_by_name("draw", &[&context]);
@@ -822,7 +822,7 @@ mod tests {
         impl Drop for Keyboard {
             fn drop(&mut self) {
                 match self.0.try_wait() {
-                    Ok(Some(_)) => return,
+                    Ok(Some(_)) => (),
                     Ok(None) => {
                         if let Err(error) = self.0.kill() {
                             eprintln!("failed to stop virtual keyboard: {error}");

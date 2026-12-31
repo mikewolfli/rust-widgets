@@ -20,9 +20,8 @@
 //! once; the state-only assertions remain in separate tests because they never
 //! touch GTK.
 //!
-//! When no display is available `gtk::init()` fails, and the combined test
-//! falls back to asserting the honest state-backend contract instead of
-//! pretending the native GTK path ran.
+//! The no-display contract runs in a separate process without display variables.
+//! Native GTK scenarios require an explicitly selected isolated display test.
 
 #[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
 use crate::compat::ToString;
@@ -31,12 +30,8 @@ use crate::platform::Platform;
 
 /// Initialize GTK on the current thread.
 ///
-/// Returns `false` when no display is reachable, which selects the state-only
-/// fallback path in the combined GTK test. Also returns `false` when GTK already
-/// belongs to a **different** thread: `gtk::init()` aborts the process in that
-/// case, and under the test harness (one worker thread per `#[test]`) that is a
-/// reachable state. Reporting `false` then selects the same honest fallback, so the
-/// test asserts the state-backend contract instead of crashing.
+/// Returns `false` when no display is reachable or GTK belongs to a different
+/// thread. GTK must not be initialized from more than one thread.
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 fn ensure_gtk() -> bool {
     use std::sync::{Mutex, OnceLock};
@@ -52,6 +47,15 @@ fn ensure_gtk() -> bool {
         return false;
     }
     gtk::init().is_ok()
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+fn require_gtk_x11() {
+    use gtk::glib::prelude::ObjectExt;
+
+    assert!(ensure_gtk(), "GTK test requires an initialized display");
+    let display = gtk::gdk::Display::default().expect("GTK display");
+    assert_eq!(display.type_().name(), "GdkX11Display", "test requires an X11 display");
 }
 
 /// The backend must expose the honest identity for the build it was compiled in.
@@ -169,6 +173,10 @@ fn gtk_state_backend_without_display() {
     let window = backend.create_window("fallback", 0, 0, 200, 120);
     assert!(window > 0, "a state-only window id is still returned");
     assert_eq!(Platform::get_native_handle(&backend, window), None);
+    backend.run();
+    assert!(!backend.runtime.running.load(std::sync::atomic::Ordering::SeqCst));
+    #[cfg(not(alloc_frugal))]
+    assert!(!backend.runtime.started.load(std::sync::atomic::Ordering::SeqCst));
     assert!(backend.set_widget_text(window, "Renamed"));
     assert!(backend.capabilities().file_dialog);
     for purpose in [
@@ -186,11 +194,30 @@ fn gtk_state_backend_without_display() {
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
 #[test]
 fn gtk_backend_lifecycle() {
-    if ensure_gtk() {
-        exercise_gtk_native_backend();
-    } else {
-        gtk_state_backend_without_display();
-    }
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "platform::linux::tests::gtk_state_backend_without_display",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("BROADWAY_DISPLAY")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env("GDK_BACKEND", "x11")
+        .output()
+        .expect("run isolated GTK no-display test");
+    assert!(
+        output.status.success()
+            && std::string::String::from_utf8_lossy(&output.stdout)
+                .contains("test result: ok. 1 passed; 0 failed;"),
+        "isolated GTK no-display test failed or did not run: status={}\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        std::string::String::from_utf8_lossy(&output.stdout),
+        std::string::String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// Exercises the GTK-backed backend against a real display from one thread.
@@ -231,6 +258,163 @@ fn gtk_dpi_scale_tracks_live_monitor() {
 fn gtk_native_backend_lifecycle() {
     assert!(ensure_gtk(), "GTK native test requires an initialized display");
     exercise_gtk_native_backend();
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated GTK X11 display with a clipboard seat"]
+fn gtk_native_clipboard_format_requests() {
+    use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
+
+    require_gtk_x11();
+    assert!(super::gdk_clipboard::available(), "clipboard seat is required");
+
+    let offered = "application/x-rust-widgets-format-test";
+    let missing = "application/x-rust-widgets-format-missing";
+    assert!(super::gdk_clipboard::set_typed(offered, b"value"));
+    assert!(super::gdk_clipboard::has_format(offered));
+    assert_eq!(super::gdk_clipboard::typed(offered).as_deref(), Some(&b"value"[..]));
+    assert!(!super::gdk_clipboard::has_format(missing));
+    assert_eq!(super::gdk_clipboard::typed(missing), None);
+    assert!(!super::gdk_clipboard::has_format("text/html"));
+    assert_eq!(super::gdk_clipboard::html(), None);
+
+    assert!(super::gdk_clipboard::set_typed(offered, b""));
+    assert!(super::gdk_clipboard::has_format(offered));
+    assert_eq!(super::gdk_clipboard::typed(offered), Some(crate::compat::Vec::new()));
+
+    assert!(super::gdk_clipboard::set_html("", "plain"));
+    assert!(super::gdk_clipboard::has_format("text/html"));
+    assert_eq!(super::gdk_clipboard::html().as_deref(), Some(""));
+
+    assert!(super::gdk_clipboard::set_typed("text/html", &[0xff]));
+    assert!(super::gdk_clipboard::has_format("text/html"));
+    assert_eq!(super::gdk_clipboard::html(), None);
+    let clipboard = super::gdk_clipboard::GdkClipboard::new();
+    assert_eq!(clipboard.get_contents(), None, "invalid rich content must not fall back");
+
+    assert!(super::gdk_clipboard::set_typed("text/html", b"<b>html only</b>"));
+    assert_eq!(
+        clipboard.get_contents(),
+        Some(ClipboardContent::Html { html: "<b>html only</b>".into(), plain: "".into() })
+    );
+
+    let display = gtk::gdk::Display::default().expect("GTK display");
+    let native_clipboard = gtk::Clipboard::default(&display).expect("display clipboard");
+    let html_target = gtk::gdk::Atom::intern("text/html");
+    let targets = [
+        gtk::TargetEntry::new("text/html", gtk::TargetFlags::empty(), 1),
+        gtk::TargetEntry::new("UTF8_STRING", gtk::TargetFlags::empty(), 2),
+    ];
+    assert!(native_clipboard.set_with_data(&targets, move |_clipboard, selection, info| {
+        if info == 1 {
+            selection.set(&html_target, 8, b"<b>html</b>");
+        }
+    }));
+    assert_eq!(clipboard.get_contents(), None, "failed advertised text must not become empty");
+
+    assert!(super::gdk_clipboard::set_html("<b>empty text</b>", ""));
+    assert_eq!(
+        clipboard.get_contents(),
+        Some(ClipboardContent::Html { html: "<b>empty text</b>".into(), plain: "".into() })
+    );
+
+    let rtf = b"{\\rtf1 test}".to_vec();
+    assert!(clipboard.set_contents(ClipboardContent::Rtf(rtf.clone())));
+    for mime in ["text/rtf", "application/rtf"] {
+        assert!(clipboard.has_format(mime));
+        assert_eq!(clipboard.get_contents_for_type(mime), Some(rtf.clone()));
+    }
+    assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Rtf(rtf.clone())));
+    assert!(super::gdk_clipboard::set_typed("application/rtf", &rtf));
+    assert_eq!(clipboard.get_contents(), Some(ClipboardContent::Rtf(rtf)));
+
+    assert!(super::gdk_clipboard::set_text(""));
+    assert_eq!(super::gdk_clipboard::text().as_deref(), Some(""));
+    assert_eq!(
+        clipboard.get_contents(),
+        Some(ClipboardContent::Text(crate::compat::String::new()))
+    );
+    let display = gtk::gdk::Display::default().expect("GTK display");
+    gtk::Clipboard::default(&display).expect("display clipboard").clear();
+    assert_eq!(super::gdk_clipboard::text(), None);
+    assert_eq!(clipboard.get_contents(), None);
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[test]
+#[ignore = "requires an isolated GTK X11 display with a clipboard seat"]
+fn gtk_native_clipboard_external_rtf() {
+    use crate::platform::clipboard::{ClipboardContent, RichClipboardBackend};
+    use std::time::{Duration, Instant};
+
+    const CHILD: &str = "RW_TEST_GTK_EXTERNAL_RTF";
+    if let Some(token) = std::env::var_os(CHILD) {
+        require_gtk_x11();
+        let display = gtk::gdk::Display::default().expect("GTK display");
+        let clipboard = gtk::Clipboard::default(&display).expect("display clipboard");
+        let target = gtk::gdk::Atom::intern("application/rtf");
+        let targets = [gtk::TargetEntry::new("application/rtf", gtk::TargetFlags::empty(), 1)];
+        let payload = std::format!("{{\\rtf1 external-{}}}", token.to_string_lossy());
+        assert!(clipboard.set_with_data(&targets, move |_clipboard, selection, _info| {
+            selection.set(&target, 8, payload.as_bytes());
+        }));
+        let main_loop = gtk::glib::MainLoop::new(None, false);
+        let deadline_loop = main_loop.clone();
+        gtk::glib::timeout_add_local_once(Duration::from_secs(12), move || deadline_loop.quit());
+        main_loop.run();
+        return;
+    }
+
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            match self.0.try_wait() {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    if let Err(error) = self.0.kill() {
+                        eprintln!("failed to stop GTK clipboard source: {error}");
+                    }
+                    if let Err(error) = self.0.wait() {
+                        eprintln!("failed to reap GTK clipboard source: {error}");
+                    }
+                }
+                Err(error) => eprintln!("failed to check GTK clipboard source: {error}"),
+            }
+        }
+    }
+
+    require_gtk_x11();
+    assert!(super::gdk_clipboard::available(), "clipboard seat is required");
+    let token = std::process::id().to_string();
+    let expected = std::format!("{{\\rtf1 external-{token}}}").into_bytes();
+    let mut child = ChildGuard(
+        std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "platform::linux::tests::gtk_native_clipboard_external_rtf",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(CHILD, token)
+            .spawn()
+            .expect("start independent GTK clipboard source"),
+    );
+    let clipboard = super::gdk_clipboard::GdkClipboard::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if clipboard.get_contents() == Some(ClipboardContent::Rtf(expected.clone())) {
+            break;
+        }
+        assert!(
+            child.0.try_wait().expect("check clipboard source").is_none(),
+            "clipboard source exited before its RTF was received"
+        );
+        assert!(Instant::now() < deadline, "external RTF was not received");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(clipboard.has_format("application/rtf"));
+    assert_eq!(clipboard.get_contents_for_type("application/rtf"), Some(expected));
 }
 
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
@@ -417,6 +601,12 @@ fn exercise_gtk_native_backend() {
     let backend = LinuxPlatform::new();
     backend.init();
     assert_eq!(backend.backend_name(), "gtk");
+    std::thread::scope(|scope| {
+        scope.spawn(|| backend.run()).join().expect("off-thread GTK run must not panic");
+    });
+    assert!(!backend.runtime.running.load(std::sync::atomic::Ordering::SeqCst));
+    #[cfg(not(alloc_frugal))]
+    assert!(!backend.runtime.started.load(std::sync::atomic::Ordering::SeqCst));
 
     // ── Window ──
     let window = backend.create_window("TestWindow", 50, 50, 400, 300);
@@ -449,6 +639,17 @@ fn exercise_gtk_native_backend() {
     // otherwise.
     if let Some(display) = gtk::gdk::Display::default() {
         use gtk::prelude::*;
+        let displays = backend.displays();
+        assert!(!displays.is_empty(), "native GTK display must expose a monitor");
+        for monitor in &displays {
+            assert!(backend.display_info(monitor.id).is_some());
+        }
+        for invalid in [display.n_monitors() as u64, 1_u64 << 32, u64::MAX] {
+            assert!(
+                backend.display_info(crate::platform::DisplayId::new(invalid)).is_none(),
+                "unknown display id {invalid} must not alias an existing monitor"
+            );
+        }
         let pointer_monitor =
             display.default_seat().and_then(|seat| seat.pointer()).and_then(|pointer| {
                 let (_, x, y) = pointer.position();

@@ -119,22 +119,87 @@ thread_local! {
         const { core::cell::RefCell::new(None) };
 }
 
-/// Clears the frame-wait wake hook when the GTK loop's scope ends, including by unwinding.
+/// Clears the frame-wait wake hook and heartbeat when the GTK loop's scope ends.
 ///
 /// # Why a drop guard rather than the trailing statement it replaces
 ///
-/// [`gtk::main`] is the toolkit's loop, and anything the loop runs may panic. The previous
-/// trailing `set_wake_hook(None)` only ran on a normal return, so an unwind left the hook
-/// installed: a later worker-thread wake then posted to a `glib::MainContext` that nothing was
-/// running, which is a wake that costs work and reaches no loop. The guard makes "the hook
-/// outlives no loop" true under both exits, and the explicit clear stays for readability.
+/// The hook and timer must not outlive the loop, including if setup or the loop unwinds.
 #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
-struct WakeHookGuard;
+struct WakeHookGuard(HeartbeatSlot);
 
 #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
 impl Drop for WakeHookGuard {
     fn drop(&mut self) {
         crate::platform::frame_wait::set_wake_hook(None);
+        HEARTBEAT.with(|live| {
+            let mut live = live.borrow_mut();
+            if live.as_ref().is_some_and(|(slot, _)| std::rc::Rc::ptr_eq(slot, &self.0)) {
+                *live = None;
+            }
+        });
+        if let Some(id) = self.0.take() {
+            id.remove();
+        }
+    }
+}
+
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+struct MiniLoopGuard<'a>(&'a LinuxPlatform);
+
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+impl Drop for MiniLoopGuard<'_> {
+    fn drop(&mut self) {
+        let mut slot = self.0.mini_loop.lock_guard();
+        self.0.runtime.running.store(false, Ordering::SeqCst);
+        *slot = None;
+    }
+}
+
+#[cfg(all(test, unix_desktop, feature = "gtk-native", alloc_frugal))]
+mod mini_gtk_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn loop_state_is_cleared_on_normal_exit_and_unwind() {
+        let platform = LinuxPlatform::new();
+        for unwind in [false, true] {
+            *platform.mini_loop.lock_guard() = Some(glib::MainLoop::new(None, false));
+            platform.runtime.running.store(true, Ordering::SeqCst);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = MiniLoopGuard(&platform);
+                assert!(!unwind, "exercise unwind cleanup");
+            }));
+            assert_eq!(result.is_err(), unwind);
+            assert!(!platform.runtime.running.load(Ordering::SeqCst));
+            assert!(platform.mini_loop.lock_guard().is_none());
+        }
+    }
+}
+
+#[cfg(all(test, unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
+mod gtk_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires exclusive use of the default GLib main context"]
+    fn heartbeat_is_removed_on_normal_exit_and_unwind() {
+        let context = glib::MainContext::default();
+        for unwind in [false, true] {
+            let slot = std::rc::Rc::new(core::cell::Cell::new(None));
+            arm_frame_heartbeat(std::rc::Rc::clone(&slot), 60_000);
+            let id = slot.take().expect("heartbeat source");
+            let source = context.find_source_by_id(&id).expect("registered heartbeat");
+            slot.set(Some(id));
+
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = WakeHookGuard(std::rc::Rc::clone(&slot));
+                assert!(!unwind, "exercise unwind cleanup");
+            }));
+            assert_eq!(result.is_err(), unwind);
+            assert!(slot.take().is_none(), "guard must clear the heartbeat slot");
+            assert!(source.is_destroyed(), "guard must remove the GLib source");
+            HEARTBEAT.with(|live| assert!(live.borrow().is_none()));
+        }
     }
 }
 
@@ -1065,12 +1130,15 @@ impl Platform for LinuxPlatform {
                 *slot = Some(main_loop.clone());
                 self.runtime.running.store(true, Ordering::SeqCst);
             }
+            let _guard = MiniLoopGuard(self);
             main_loop.run();
-            self.runtime.running.store(false, Ordering::SeqCst);
-            *self.mini_loop.lock_guard() = None;
         }
         #[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
         {
+            if !gtk::is_initialized_main_thread() {
+                log::error!("[linux] run: GTK is not initialized on this thread");
+                return;
+            }
             self.runtime.started.store(true, Ordering::SeqCst);
             let Some(_session) = crate::platform::main_thread::begin_session(&self.runtime.running)
             else {
@@ -1102,22 +1170,13 @@ impl Platform for LinuxPlatform {
             // stops the *drain*: the idle source keeps draining triggers, so an event that starts
             // an animation is picked up on the next idle tick (PL-03).
             let heartbeat = std::rc::Rc::new(core::cell::Cell::new(None));
+            let _wake_hook = WakeHookGuard(std::rc::Rc::clone(&heartbeat));
             arm_frame_heartbeat(std::rc::Rc::clone(&heartbeat), FRAME_INTERVAL_MS);
             // A worker that posts a stop request or schedules work calls `frame_wait::wake`, which
             // cannot reach `gtk::main` through this module's condition variable. The GTK hook is
             // what makes the wake land instead of waiting for the idle backstop (PL3-4).
             crate::platform::frame_wait::set_wake_hook(Some(wake_gtk_main_loop));
-            // Armed before the loop starts so an unwind out of `gtk::main` clears the hook too.
-            let _wake_hook = WakeHookGuard;
             gtk::main();
-            // The loop is over, so the source must not outlive it, and neither may the hook: a
-            // later wake would post to a context nothing is running. The guard repeats this on
-            // the unwind path; `set_wake_hook(None)` is idempotent, so both exits are safe.
-            crate::platform::frame_wait::set_wake_hook(None);
-            HEARTBEAT.with(|live| *live.borrow_mut() = None);
-            if let Some(id) = heartbeat.take() {
-                id.remove();
-            }
         }
         #[cfg(not(all(unix_desktop, feature = "gtk-native")))]
         {
@@ -2512,8 +2571,8 @@ impl Platform for LinuxPlatform {
     ///
     /// * A non-zero value: a handler is attached to the display clipboard, and the value advances
     ///   every time the selection's owner changes — including when another application takes it.
-    /// * `0`: no display clipboard is reachable from this build/thread, so this backend cannot
-    ///   report changes. That is the trait's honest "not reported", not a fabricated constant.
+    /// * `0`: no clipboard watch has been installed, or the GTK thread last observed it
+    ///   unavailable. Other threads observe that most recent GTK-thread state.
     ///
     /// The counter and the handler live in `super::gdk_clipboard`, next to the rest of the GDK
     /// clipboard binding, so the write path and the change signal describe the same object.

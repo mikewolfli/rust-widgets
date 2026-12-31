@@ -104,7 +104,11 @@ pub(crate) fn display_index_at(x: i32, y: i32) -> Option<u64> {
 /// the geometry. Colour space and HDR have no GDK3 accessor, so they answer `None`.
 pub(crate) fn info(id: DisplayId) -> Option<crate::platform::types::DisplayInfo> {
     with_display(|display| {
-        let monitor = display.monitor(id.get() as i32)?;
+        let index = i32::try_from(id.get()).ok()?;
+        if index >= display.n_monitors() {
+            return None;
+        }
+        let monitor = display.monitor(index)?;
         let geometry = monitor.geometry();
         let refresh = monitor.refresh_rate();
         Some(crate::platform::types::DisplayInfo {

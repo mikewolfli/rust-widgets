@@ -3,13 +3,13 @@
 
 //! The text, selection, caret and undo model of `LineEdit`, plus its editing operations.
 
-#[cfg(all(alloc_frugal, bare_metal))]
-use num_traits::Float;
 use crate::compat::{Box, Rc, RefCell, String, ToString, Vec};
 use crate::core::{Font, Point, Rect};
 use crate::platform::EchoMode;
 use crate::signal::{GenericSignal, Signal1};
 use crate::undo::{TextSpliceCommand, UndoStack};
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 use crate::widget::capability::types::CapabilityValue;
 use crate::widget::decorations::{DecorationLayout, DecorationSlots};
@@ -1747,6 +1747,7 @@ impl LineEdit {
         }
         had
     }
+
 }
 
 impl LineEdit {

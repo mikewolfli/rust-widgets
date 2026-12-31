@@ -1756,6 +1756,23 @@ mod composition_tests {
         assert_eq!(horizontal_lines(&after), horizontal_lines(&without));
     }
 
+    #[test]
+    fn preedit_remains_visible_during_the_hidden_caret_phase() {
+        let _theme_guard = crate::style::theme_test_guard();
+        let bounds = Rect::new(0, 0, 200, 24);
+        let mut field = LineEdit::new(bounds);
+        field.set_focused(true);
+        field.set_composition("pending");
+        let half_period = crate::style::cursor_blink_half_period_ms();
+        assert_ne!(half_period, 0);
+        field.tick(half_period);
+        assert!(!field.cursor_blink.is_visible());
+        let with = render(&mut field, bounds);
+        field.set_composition("");
+        let without = render(&mut field, bounds);
+        assert_ne!(with, without, "preedit must not blink with the caret");
+    }
+
     // ── D09-STYLE-02: the hint measures with the font the paint uses ──
 
     /// A caller-authored `style.font` must widen the field's hint and its drawn value.

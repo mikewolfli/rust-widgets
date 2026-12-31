@@ -367,10 +367,7 @@ impl Draw for TextEdit {
         // Drawn from the same wrap table the text was laid out with, so the marker sits on the row
         // and column the glyphs actually occupy. Measured any other way it would drift under wrapping,
         // which is the whole reason the table exists.
-        if (!self.text.is_empty() || self.composition.is_some())
-            && self.focused
-            && self.cursor_blink.is_visible()
-        {
+        if (!self.text.is_empty() || self.composition.is_some()) && self.focused {
             let line_height = self.line_box_height();
             let interior_width = rect.width.saturating_sub(padding as u32 * 2);
 
@@ -457,11 +454,13 @@ impl Draw for TextEdit {
                         let caret = crate::style::semantic_color(crate::style::SemanticColor::Info)
                             .unwrap_or(ink);
                         let x = text_x + advance;
-                        context.draw_line(
-                            crate::core::Point::new(x, top),
-                            crate::core::Point::new(x, top + line_height - 2),
-                            caret,
-                        );
+                        if self.cursor_blink.is_visible() {
+                            context.draw_line(
+                                crate::core::Point::new(x, top),
+                                crate::core::Point::new(x, top + line_height - 2),
+                                caret,
+                            );
+                        }
 
                         // The uncommitted composition is painted inline at the caret, where it
                         // will land when it is committed, with an underline marking it as preedit.

@@ -18,11 +18,29 @@ use crate::widget::companions::FindReplaceBar;
 use crate::widget::metrics::dimensions;
 use crate::widget::{Draw, Widget};
 
+#[test]
+fn preedit_remains_visible_during_the_hidden_caret_phase() {
+    let _theme_guard = crate::style::theme_test_guard();
+    let bounds = Rect::new(0, 0, 240, 120);
+    let mut area = TextArea::new(String::new(), bounds);
+    area.handle_event(&Event::FocusGained { reason: FocusReason::Programmatic });
+    area.set_composition("pending");
+    let half_period = crate::style::cursor_blink_half_period_ms();
+    assert_ne!(half_period, 0);
+    area.cursor_blink.tick(half_period);
+    assert!(!area.cursor_blink.is_visible());
+    let with = crate::widget::svg::render_widget_to_svg(&mut area, bounds);
+    area.set_composition("");
+    let without = crate::widget::svg::render_widget_to_svg(&mut area, bounds);
+    assert_ne!(with, without, "preedit must not blink with the caret");
+}
+
 /// Escape bubbles out of the area so an enclosing modal dialog can reject (W25-40).
 #[test]
 fn escape_is_declined_so_the_parent_chain_can_handle_it() {
     let area = TextArea::new(String::new(), Rect::new(0, 0, 240, 120));
-    assert!(!area.accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
+    assert!(!area
+        .accepts_event(&Event::KeyPress { key: crate::event::key_codes::ESCAPE, modifiers: 0 }));
     assert!(area.accepts_event(&Event::KeyPress { key: 65, modifiers: 0 }));
 }
 

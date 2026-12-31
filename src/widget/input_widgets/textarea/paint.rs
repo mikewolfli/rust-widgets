@@ -7,8 +7,6 @@
 //! The rows here are the one table the paint, the caret and the hit test all read, so a scrolled
 //! or wrapped field draws and hit-tests on the same rows.
 
-#[cfg(all(alloc_frugal, bare_metal))]
-use num_traits::Float;
 use crate::compat::{HashMap, Rc, Vec};
 use crate::core::{Color, Font, HorizontalAlignment, Point, Rect};
 use crate::render::RenderContext;
@@ -16,6 +14,8 @@ use crate::widget::metrics::{dimensions, effective_font};
 use crate::widget::text_utils::floor_char_boundary;
 use crate::widget::widget_trait::InputMethodQuery;
 use crate::widget::{Draw, Widget};
+#[cfg(all(alloc_frugal, bare_metal))]
+use num_traits::Float;
 
 use super::model::{LineSpan, TextArea};
 
@@ -873,14 +873,16 @@ impl Draw for TextArea {
 
         // -- Cursor --
         // I-116: the caret is only painted during the visible half of its blink cycle.
-        if self.focused && self.cursor_blink.is_visible() {
+        if self.focused {
             let cursor_x = self.cursor_screen_x(origin_x);
             let cursor_y = self.cursor_screen_y(text_top);
-            context.draw_line(
-                Point::new(cursor_x, cursor_y),
-                Point::new(cursor_x, cursor_y + LINE_H),
-                text_color,
-            );
+            if self.cursor_blink.is_visible() {
+                context.draw_line(
+                    Point::new(cursor_x, cursor_y),
+                    Point::new(cursor_x, cursor_y + LINE_H),
+                    text_color,
+                );
+            }
 
             // The uncommitted composition is painted inline at the caret, where it will land
             // when it is committed, with an underline marking it as preedit. This block is

@@ -3635,10 +3635,10 @@ print("pyatspi discovered application and button")
         }
         assert!(bridge.atspi_registry_available(), "private registry must be available");
         let make_state = |index: usize| {
-            let role = if index % 2 == 0 { A11yRole::Button } else { A11yRole::Label };
+            let role = if index.is_multiple_of(2) { A11yRole::Button } else { A11yRole::Label };
             let mut state = state(role, &format!("Name {index}"));
             state.description = format!("Description {index}");
-            state.enabled = index % 2 == 0;
+            state.enabled = index.is_multiple_of(2);
             state
         };
         bridge.submit_node_state(42, &make_state(0));
@@ -3832,11 +3832,11 @@ for command in sys.stdin:
         bridge.submit_node_state(45, &other);
         writeln!(input, "move").expect("send move");
         receive("move");
-        for index in 0..100 {
-            let role = if index % 2 == 0 { A11yRole::Button } else { A11yRole::Label };
+        for index in 0_usize..100 {
+            let role = if index.is_multiple_of(2) { A11yRole::Button } else { A11yRole::Label };
             let mut changed = state(role, &format!("Name {index}"));
             changed.description = format!("Description {index}");
-            changed.enabled = index % 2 == 0;
+            changed.enabled = index.is_multiple_of(2);
             bridge.submit_node_state(43, &changed);
             bridge.notify_name_changed(43);
             bridge.notify_state_changed(43);

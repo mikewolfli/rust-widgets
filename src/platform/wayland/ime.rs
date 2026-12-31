@@ -20,7 +20,9 @@
 
 #![cfg(all(feature = "wayland-native", unix_desktop))]
 
-use crate::compat::{lock, Arc, Mutex, String, ToString};
+#[cfg(alloc_frugal)]
+use crate::compat::ToString;
+use crate::compat::{lock, Arc, Mutex, String};
 use crate::core::ObjectId;
 use crate::platform::ime::{ImeBridge, ImeCandidatePosition, ImeComposition};
 use wayland_client::{Connection, Proxy};
@@ -459,7 +461,7 @@ impl WaylandIme {
                         && generation.is_none_or(|value| inner.delivery_generation == value)
                 };
                 if still_focused {
-                    self.preedit_for(widget, &text, cursor_begin, cursor_end);
+                    self.preedit_for(widget, text, cursor_begin, cursor_end);
                 }
             }
         }
@@ -481,11 +483,11 @@ impl WaylandIme {
     pub(crate) fn preedit(&self, text: &str, cursor_begin: i32, cursor_end: i32) {
         let widget = lock(&self.inner).focused_widget;
         let Some(widget) = widget else { return };
-        self.preedit_for(widget, text, cursor_begin, cursor_end);
+        self.preedit_for(widget, text.to_string(), cursor_begin, cursor_end);
     }
 
     #[cfg(any(test, not(alloc_frugal)))]
-    fn preedit_for(&self, widget: ObjectId, text: &str, cursor_begin: i32, cursor_end: i32) {
+    fn preedit_for(&self, widget: ObjectId, text: String, cursor_begin: i32, cursor_end: i32) {
         let Some(composition) = Self::preedit_composition(text, cursor_begin, cursor_end) else {
             return;
         };
@@ -505,7 +507,7 @@ impl WaylandIme {
     }
 
     fn preedit_composition(
-        text: &str,
+        text: String,
         cursor_begin: i32,
         cursor_end: i32,
     ) -> Option<ImeComposition> {
@@ -524,7 +526,7 @@ impl WaylandIme {
             return None;
         };
         Some(ImeComposition {
-            text: text.to_string(),
+            text,
             cursor_position: cursor,
             selection_length: end.saturating_sub(cursor),
         })
@@ -612,7 +614,7 @@ impl Inner {
             self.enqueue_clear(widget, handler.clone());
         }
         if let Some((text, begin, end)) = pending.preedit {
-            if let Some(composition) = WaylandIme::preedit_composition(&text, begin, end) {
+            if let Some(composition) = WaylandIme::preedit_composition(text, begin, end) {
                 self.deliveries.push_back(QueuedImeEvent {
                     widget,
                     handler,
@@ -824,6 +826,16 @@ mod tests {
     #[cfg(alloc_frugal)]
     use crate::compat::Vec;
     use wayland_client::protocol::wl_seat::WlSeat;
+
+    #[test]
+    fn preedit_composition_keeps_the_owned_text_allocation() {
+        let text = String::from("你好");
+        let allocation = text.as_ptr();
+        let composition = WaylandIme::preedit_composition(text, 3, 6).expect("valid offsets");
+        assert_eq!(composition.text.as_ptr(), allocation);
+        assert_eq!(composition.cursor_position, 3);
+        assert_eq!(composition.selection_length, 3);
+    }
 
     #[cfg(alloc_frugal)]
     #[test]
@@ -2188,10 +2200,8 @@ mod tests {
         assert_eq!(deferred.iter().map(|(opcode, _)| *opcode).collect::<Vec<_>>(), [5, 6, 7]);
         let rectangle = &deferred[1].1;
         assert_eq!(rectangle.len(), 16);
-        let coordinates: Vec<i32> = rectangle
-            .chunks_exact(4)
-            .map(|bytes| i32::from_ne_bytes(bytes.try_into().expect("coordinate")))
-            .collect();
+        let coordinates: Vec<i32> =
+            rectangle.as_chunks::<4>().0.iter().map(|bytes| i32::from_ne_bytes(*bytes)).collect();
         assert_eq!(coordinates, [50, 60, 1, 1]);
 
         #[cfg(not(alloc_frugal))]
@@ -2235,8 +2245,10 @@ mod tests {
             assert_eq!(updated.iter().map(|(opcode, _)| *opcode).collect::<Vec<_>>(), [6, 7]);
             let coordinates: Vec<i32> = updated[0]
                 .1
-                .chunks_exact(4)
-                .map(|bytes| i32::from_ne_bytes(bytes.try_into().expect("coordinate")))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| i32::from_ne_bytes(*bytes))
                 .collect();
             assert_eq!(coordinates, [70, 80, 1, 1]);
             ime.focus_out(widget);

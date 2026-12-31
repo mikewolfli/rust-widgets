@@ -35,10 +35,8 @@ pub(crate) fn flush_pending_ime_clear(id: ObjectId) {
         return;
     }
     let pending = PENDING_IME_CLEAR.with(|pending| pending.borrow_mut().remove(&id).is_some());
-    if pending {
-        if !crate::platform::ime::clear_wayland_composition(id) {
-            log::warn!("[wayland] failed to clear deferred preedit for widget {id}");
-        }
+    if pending && !crate::platform::ime::clear_wayland_composition(id) {
+        log::warn!("[wayland] failed to clear deferred preedit for widget {id}");
     }
 }
 

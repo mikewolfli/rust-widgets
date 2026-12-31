@@ -13,6 +13,23 @@ use crate::widget::capability::WidgetProperties;
 use crate::widget::companions::FindReplaceBar;
 use crate::widget::{Widget, WidgetKind};
 
+#[test]
+fn preedit_remains_visible_during_the_hidden_caret_phase() {
+    let _theme_guard = crate::style::theme_test_guard();
+    let bounds = Rect::new(0, 0, 240, 120);
+    let mut editor = TextEdit::new(bounds);
+    editor.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Programmatic });
+    editor.set_composition("pending");
+    let half_period = crate::style::cursor_blink_half_period_ms();
+    assert_ne!(half_period, 0);
+    editor.cursor_blink.tick(half_period);
+    assert!(!editor.cursor_blink.is_visible());
+    let with = crate::widget::svg::render_widget_to_svg(&mut editor, bounds);
+    editor.set_composition("");
+    let without = crate::widget::svg::render_widget_to_svg(&mut editor, bounds);
+    assert_ne!(with, without, "preedit must not blink with the caret");
+}
+
 /// Escape bubbles out of the editor so an enclosing modal dialog can reject (W25-40).
 #[test]
 fn escape_is_declined_so_the_parent_chain_can_handle_it() {

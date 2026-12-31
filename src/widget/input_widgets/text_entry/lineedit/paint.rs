@@ -737,7 +737,7 @@ impl Draw for LineEdit {
             }
         }
         // Draw the caret for whichever field owns keyboard focus.
-        if self.focused && !self.read_only && self.cursor_blink.is_visible() {
+        if self.focused && !self.read_only {
             // The caret sits at **`cursor_position`**, not at the end of the value.
             //
             // This measured the whole string, so the marker was always drawn after the last
@@ -807,11 +807,13 @@ impl Draw for LineEdit {
             let caret_top = rect.y + 2;
             let caret_bottom = rect.y + rect.height as i32 - 2;
             let caret_color = text_color;
-            context.draw_line(
-                Point::new(caret_x, caret_top),
-                Point::new(caret_x, caret_bottom),
-                caret_color,
-            );
+            if self.cursor_blink.is_visible() {
+                context.draw_line(
+                    Point::new(caret_x, caret_top),
+                    Point::new(caret_x, caret_bottom),
+                    caret_color,
+                );
+            }
 
             // The uncommitted composition is drawn **after the caret**, where it will land when it is
             // committed, with an underline marking it as preedit.

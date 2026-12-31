@@ -686,8 +686,31 @@ fn window_lifecycle() {
     assert!(!backend.destroy_widget(window), "A destroyed window cannot be destroyed twice");
 }
 
+/// Exercises the local clipboard contract without connecting to a compositor.
 #[test]
 fn clipboard_roundtrip() {
+    const CHILD: &str = "RW_TEST_WAYLAND_LOCAL_CLIPBOARD_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", "platform::wayland::tests::clipboard_roundtrip", "--nocapture"])
+            .env(CHILD, "1")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .expect("run isolated local clipboard test");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout)
+                    .contains("test result: ok. 1 passed; 0 failed;"),
+            "isolated local clipboard test failed: status={}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
     let backend = WaylandPlatform::new();
     backend.init();
 
@@ -705,6 +728,19 @@ fn clipboard_roundtrip() {
     // Empty string.
     assert!(backend.set_clipboard_text(""), "Should set empty clipboard");
     assert_eq!(backend.get_clipboard_text(), "", "Empty clipboard should match");
+    assert_eq!(backend.clipboard_text().as_deref(), Some(""));
+
+    assert!(backend.set_clipboard_text("stale"));
+    let clipboard = backend.clipboard_backend().expect("clipboard backend");
+    assert!(clipboard
+        .set_contents(crate::platform::clipboard::ClipboardContent::Rtf(b"{\\rtf1}".to_vec())));
+    assert_eq!(backend.get_clipboard_text(), "", "RTF must not restore previous text");
+    assert_eq!(backend.clipboard_text(), None, "RTF alone is not plain text");
+    assert!(clipboard.set_contents(crate::platform::clipboard::ClipboardContent::Html {
+        html: "<b>markup</b>".into(),
+        plain: "".into(),
+    }));
+    assert_eq!(backend.clipboard_text().as_deref(), Some(""));
 }
 
 /// PLAT-12 end-to-end: an **external** selection (set by `wl-copy` after this process owns a
