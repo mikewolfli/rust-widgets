@@ -194,6 +194,9 @@ pub(crate) fn generation() -> u64 {
 ///
 /// The write is accepted even when `text` is empty. GTK's Quartz backend was observed to return
 /// `None` for an empty selection; that result does not establish the behavior of X11 or Wayland.
+/// On an isolated X11 display the empty write advertises the text targets and answers them with
+/// zero bytes, so [`text`] reports `Some("")` and a cleared clipboard reports `None`. GDK Wayland
+/// was not measured here.
 pub(crate) fn set_text(text: &str) -> bool {
     with_clipboard(|clipboard| {
         clipboard.set_text(text);
@@ -214,8 +217,49 @@ pub(crate) fn set_text(text: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// The UTF-8 text targets read in preference order before GDK's legacy conversion.
+const TEXT_TARGETS: [&str; 3] = ["UTF8_STRING", "text/plain;charset=utf-8", PLAIN_TEXT];
+
+/// Reads `atom` as UTF-8, distinguishing a served empty text from an absent or failed reply.
+fn text_target(atom: &gtk::gdk::Atom) -> Option<String> {
+    with_clipboard(|clipboard| {
+        let slot = Rc::new(RefCell::new(None));
+        let answer = Rc::clone(&slot);
+        clipboard.request_contents(atom, move |_clipboard, selection| {
+            let value = match selection.length() {
+                n if n < 0 => None,
+                0 => Some(String::new()),
+                _ => match String::from_utf8(selection.data()) {
+                    Ok(text) => Some(text),
+                    Err(error) => {
+                        log::warn!("[linux clipboard] invalid UTF-8 text: {error}");
+                        None
+                    }
+                },
+            };
+            *answer.borrow_mut() = Some(value);
+        });
+        wait_for(&slot).flatten()
+    })
+    .flatten()
+}
+
 /// The display clipboard's plain text, or `None` when it holds none.
+///
+/// An empty selection and a cleared clipboard are different facts: the first answers `Some("")`
+/// because the owner supplied zero bytes for a text target, the second answers `None` because no
+/// owner answered. `request_text` alone collapses both into `None` on X11, so the offered UTF-8
+/// targets are read directly and GDK's conversion stays as the fallback for legacy target sets.
 pub(crate) fn text() -> Option<String> {
+    if !gtk::is_initialized_main_thread() {
+        return None;
+    }
+    for target in TEXT_TARGETS {
+        let atom = gtk::gdk::Atom::intern(target);
+        if let Some(text) = text_target(&atom) {
+            return Some(text);
+        }
+    }
     with_clipboard(|clipboard| {
         let slot = Rc::new(RefCell::new(None));
         let answer = Rc::clone(&slot);

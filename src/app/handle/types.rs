@@ -756,15 +756,16 @@ pub trait WidgetHandle: Sized {
     ///
     /// The closure runs on the loop's thread for every composition update the input method
     /// delivers to this widget: the first argument is the uncommitted string and the second its
-    /// cursor position. It runs **before** the commit, so a host can log or assert the
-    /// composition frame by frame instead of only seeing the final text.
+    /// cursor position, or `None` when the input method asked for the composition cursor to be
+    /// hidden. It runs **before** the commit, so a host can log or assert the composition frame by
+    /// frame instead of only seeing the final text.
     ///
     /// Returns whether the subscription was installed. `false` means the id is not a mounted
     /// control that accepts IME input (a window, a button, or a destroyed field), and the
     /// callback is dropped rather than left registered where it could never fire. The ignored
     /// binding is also counted by [`unwired_binding_count`], so "how many of my handlers are
     /// unwired?" answers this case too.
-    fn on_ime_preedit<F: FnMut(&str, usize) + 'static>(&self, f: F) -> bool {
+    fn on_ime_preedit<F: FnMut(&str, Option<usize>) + 'static>(&self, f: F) -> bool {
         let installed = crate::widget::runtime::register_ime_preedit_callback(self.raw_id(), f);
         if !installed {
             log::warn!(

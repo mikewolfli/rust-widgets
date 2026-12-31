@@ -305,10 +305,12 @@ impl CodeEditor {
         // The composition's own cursor, at the byte offset the IME reported. It is
         // clamped to a character boundary: a byte in the middle of a CJK code point
         // would otherwise slice the string and panic.
-        let cursor_byte =
-            floor_char_boundary(&preedit.text, preedit.cursor.min(preedit.text.len()));
-        let cursor = context.measure_text(&preedit.text[..cursor_byte], &font).width as i32;
-        context.fill_rect(Rect::new(x + cursor, y, 2, row_height), chrome.accent);
+        if !preedit.cursor_hidden {
+            let cursor_byte =
+                floor_char_boundary(&preedit.text, preedit.cursor.min(preedit.text.len()));
+            let cursor = context.measure_text(&preedit.text[..cursor_byte], &font).width as i32;
+            context.fill_rect(Rect::new(x + cursor, y, 2, row_height), chrome.accent);
+        }
         // Underline last, so it also marks the space under the cursor marker.
         context.fill_rect(Rect::new(x, y + row_height as i32 - 2, width as u32, 1), chrome.accent);
         context.pop_clip();

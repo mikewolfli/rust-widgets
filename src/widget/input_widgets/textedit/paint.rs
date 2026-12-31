@@ -454,7 +454,7 @@ impl Draw for TextEdit {
                         let caret = crate::style::semantic_color(crate::style::SemanticColor::Info)
                             .unwrap_or(ink);
                         let x = text_x + advance;
-                        if self.cursor_blink.is_visible() {
+                        if self.cursor_blink.is_visible() && !self.composition_cursor_hidden {
                             context.draw_line(
                                 crate::core::Point::new(x, top),
                                 crate::core::Point::new(x, top + line_height - 2),

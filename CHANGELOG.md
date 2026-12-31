@@ -5,6 +5,27 @@ The canonical project changelog is maintained at [docs/reports/CHANGELOG.md](doc
 This root-level file exists for tools and release automation that expect `CHANGELOG.md` at repository root.
 When the two disagree, this file is the one that ships; `tools/check_changelog_sync.sh` keeps them identical.
 
+## Unreleased — Wayland IME surrounding delete and hidden preedit cursor
+
+### Breaking changes
+
+- **`Event::ImePreedit::cursor` is now `Option<usize>`** — `None` means the input method hid the
+  composition cursor (Wayland text-input-v3 `preedit_string` with `cursor_begin == cursor_end == -1`).
+  `Event::ime_preedit(text, cursor)` still takes a visible `usize`; `Event::ime_preedit_hidden(text)`
+  builds the hidden form.
+- **`ImeComposition::cursor_position` is now `Option<usize>`** for the same reason.
+- **`WidgetHandle::on_ime_preedit` closure now receives `Option<usize>`** as its cursor argument.
+- **New `Event::ImeDeleteSurrounding { before, after }`** (constructor
+  `Event::ime_delete_surrounding(before, after)`) carries Wayland text-input-v3
+  `delete_surrounding_text`: UTF-8 byte counts outside the selection (or the collapsed caret).
+  `before`/`after` are trimmed to whole characters, the selection stays selected over the same
+  characters, and the edit is one undo step. `LineEdit`, `TextArea` and `TextEdit` apply it through
+  their ordinary edit path (`delete_surrounding_text`); masked `LineEdit` refuses it.
+- `platform::ime::deliver_delete_surrounding(widget_id, before, after)` joins the event to the
+  widget runtime; Wayland applies it in `done` order (clear old preedit, delete, commit, new
+  preedit). The mini/`alloc_frugal` host receives the event through its delivery handler.
+
+
 ## 4.6.1 (2026-12-19) — BLUE34 closure: control polish, complete capability surface, gate reliability
 
 ### Changed

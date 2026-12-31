@@ -1828,7 +1828,7 @@ mod tests {
     fn an_ime_preedit_is_shown_without_changing_the_value() {
         let mut ie = InplaceEditor::new("abc", Rect::new(0, 0, 200, 30));
         ie.start_edit();
-        ie.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        ie.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(ie.composition(), Some("に"));
         assert_eq!(ie.text(), "abc", "an uncommitted composition leaves the value alone");
 
@@ -1838,7 +1838,7 @@ mod tests {
 
         // A preedit outside edit mode has nothing to compose into.
         let mut idle = InplaceEditor::new("x", Rect::new(0, 0, 200, 30));
-        idle.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        idle.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(idle.composition(), None);
     }
 

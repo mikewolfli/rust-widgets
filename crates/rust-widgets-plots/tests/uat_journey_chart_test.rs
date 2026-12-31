@@ -32,7 +32,7 @@
 //! the threshold line covers the plot, while pointer routing stays on the chart. This is the
 //! companion's documented `plot_area`-first paint rule, not a fabricated behaviour.
 
-#![cfg(device_profile)]
+#![cfg(all(device_profile, feature = "charts"))]
 
 mod uat_headless;
 

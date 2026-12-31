@@ -1964,7 +1964,7 @@ mod tests {
     fn ime_preedit_stays_out_of_the_value() {
         let mut sb = SearchBox::new(Rect::new(0, 0, 240, 30));
         sb.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Tab });
-        sb.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 1 });
+        sb.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(1) });
         assert_eq!(sb.preedit(), "に");
         assert_eq!(sb.text(), "", "an uncommitted composition is not the query");
         sb.handle_event(&Event::ImeCommit { text: "に".to_string() });

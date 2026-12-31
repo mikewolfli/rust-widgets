@@ -288,12 +288,12 @@ mod tests {
 
     #[test]
     fn preedit_opens_a_composition_and_commit_closes_it() {
-        observe_input_event(&Event::ImePreedit { text: "に".to_string(), cursor: 1 });
+        observe_input_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(1) });
         assert!(IME_COMPOSING.with(|composing| composing.get()));
-        observe_input_event(&Event::ImePreedit { text: String::new(), cursor: 0 });
+        observe_input_event(&Event::ImePreedit { text: String::new(), cursor: Some(0) });
         assert!(!IME_COMPOSING.with(|composing| composing.get()));
 
-        observe_input_event(&Event::ImePreedit { text: "に".to_string(), cursor: 1 });
+        observe_input_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(1) });
         observe_input_event(&Event::ImeCommit { text: "に".to_string() });
         assert!(!IME_COMPOSING.with(|composing| composing.get()));
     }

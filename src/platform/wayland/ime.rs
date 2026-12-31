@@ -113,7 +113,7 @@ struct QueuedImeEvent {
 struct Pending {
     preedit: Option<(String, i32, i32)>,
     commit: Option<String>,
-    unsupported_delete: Option<(u32, u32)>,
+    delete_surrounding: Option<(u32, u32)>,
     focus_generation: Option<u64>,
 }
 
@@ -376,7 +376,7 @@ impl WaylandIme {
     }
 
     pub(crate) fn queue_delete_surrounding(&self, before: u32, after: u32) {
-        lock(&self.inner).pending.unsupported_delete =
+        lock(&self.inner).pending.delete_surrounding =
             (before != 0 || after != 0).then_some((before, after));
     }
 
@@ -438,20 +438,31 @@ impl WaylandIme {
         #[cfg(alloc_frugal)]
         let _ = (widget, generation);
         #[cfg(not(alloc_frugal))]
-        if let Some((before, after)) = pending.unsupported_delete {
-            log::error!(
-                "[wayland] rejected IME transaction: surrounding-text deletion is unsupported \
-                 ({before} bytes before, {after} bytes after)"
-            );
-            self.clear_preedit(widget);
-        } else if let Some(widget) = widget {
-            if let Some(text) = pending.commit {
+        if let Some(widget) = widget {
+            // The protocol applies a committed batch in a fixed order: discard the previous
+            // preedit, delete the requested surrounding text, insert the commit, then show the new
+            // preedit. The old preedit is cleared first because `before_length` is counted from
+            // its beginning and `after_length` from its end; this backend never writes a preedit
+            // into the text, so its caret already sits at that point once the preview is gone.
+            let delete = pending.delete_surrounding;
+            let clear_first =
+                pending.commit.is_some() || delete.is_some() || pending.preedit.is_none();
+            if clear_first {
                 self.clear_preedit(Some(widget));
+            }
+            if let Some((before, after)) = delete {
+                if !crate::platform::ime::deliver_delete_surrounding(
+                    widget,
+                    before as usize,
+                    after as usize,
+                ) {
+                    log::warn!("[wayland] failed to delete surrounding text for widget {widget}");
+                }
+            }
+            if let Some(text) = pending.commit {
                 if !text.is_empty() && !self.deliver_commit(widget, &text) {
                     log::warn!("[wayland] failed to commit text for widget {widget}");
                 }
-            } else if pending.preedit.is_none() {
-                self.clear_preedit(Some(widget));
             }
             if let Some((text, cursor_begin, cursor_end)) = pending.preedit {
                 let still_focused = {
@@ -511,23 +522,26 @@ impl WaylandIme {
         cursor_begin: i32,
         cursor_end: i32,
     ) -> Option<ImeComposition> {
-        let (cursor, end) = if cursor_begin == -1 && cursor_end == -1 {
-            (text.len(), text.len())
-        } else if cursor_begin >= 0
-            && cursor_end >= 0
-            && text.is_char_boundary(cursor_begin as usize)
-            && text.is_char_boundary(cursor_end as usize)
+        if cursor_begin == -1 && cursor_end == -1 {
+            // The protocol hides the composition cursor when both offsets are -1; there is no
+            // position to place it at, which is exactly what `None` carries.
+            return Some(ImeComposition { text, cursor_position: None, selection_length: 0 });
+        }
+        if cursor_begin < 0
+            || cursor_end < 0
+            || !text.is_char_boundary(cursor_begin as usize)
+            || !text.is_char_boundary(cursor_end as usize)
         {
-            (cursor_begin as usize, cursor_end as usize)
-        } else {
             log::warn!(
                 "[wayland] invalid text-input preedit byte offsets: {cursor_begin}, {cursor_end}"
             );
             return None;
-        };
+        }
+        let cursor = cursor_begin as usize;
+        let end = cursor_end as usize;
         Some(ImeComposition {
             text,
-            cursor_position: cursor,
+            cursor_position: Some(cursor),
             selection_length: end.saturating_sub(cursor),
         })
     }
@@ -558,7 +572,7 @@ impl Inner {
         if self.channel.is_some()
             && (self.pending.preedit.is_some()
                 || self.pending.commit.is_some()
-                || self.pending.unsupported_delete.is_some())
+                || self.pending.delete_surrounding.is_some())
         {
             self.pending.focus_generation.get_or_insert(self.delivery_generation);
         }
@@ -583,7 +597,7 @@ impl Inner {
         self.deliveries.push_back(QueuedImeEvent {
             widget,
             handler,
-            event: crate::event::Event::ImePreedit { text: String::new(), cursor: 0 },
+            event: crate::event::Event::ImePreedit { text: String::new(), cursor: None },
             generation: None,
         });
     }
@@ -592,16 +606,22 @@ impl Inner {
     fn enqueue_transaction(&mut self, route: ImeRoute, pending: Pending) {
         let Some(widget) = route.widget else { return };
         let Some(handler) = route.delivery else { return };
-        if let Some((before, after)) = pending.unsupported_delete {
-            log::error!(
-                "[wayland] rejected IME transaction: surrounding-text deletion is unsupported \
-                 ({before} bytes before, {after} bytes after)"
-            );
-            self.enqueue_clear(widget, handler);
-            return;
+        // Same order as the applied path: clear the old preview, delete surrounding text, insert
+        // the commit, then show the new preedit (text-input-v3 `done` ordering).
+        let delete = pending.delete_surrounding;
+        let clear_first = pending.commit.is_some() || delete.is_some() || pending.preedit.is_none();
+        if clear_first {
+            self.enqueue_clear(widget, handler.clone());
+        }
+        if let Some((before, after)) = delete {
+            self.deliveries.push_back(QueuedImeEvent {
+                widget,
+                handler: handler.clone(),
+                event: crate::event::Event::ime_delete_surrounding(before as usize, after as usize),
+                generation: None,
+            });
         }
         if let Some(text) = pending.commit {
-            self.enqueue_clear(widget, handler.clone());
             if !text.is_empty() {
                 self.deliveries.push_back(QueuedImeEvent {
                     widget,
@@ -610,8 +630,6 @@ impl Inner {
                     generation: None,
                 });
             }
-        } else if pending.preedit.is_none() {
-            self.enqueue_clear(widget, handler.clone());
         }
         if let Some((text, begin, end)) = pending.preedit {
             if let Some(composition) = WaylandIme::preedit_composition(text, begin, end) {
@@ -833,7 +851,7 @@ mod tests {
         let allocation = text.as_ptr();
         let composition = WaylandIme::preedit_composition(text, 3, 6).expect("valid offsets");
         assert_eq!(composition.text.as_ptr(), allocation);
-        assert_eq!(composition.cursor_position, 3);
+        assert_eq!(composition.cursor_position, Some(3));
         assert_eq!(composition.selection_length, 3);
     }
 
@@ -1036,6 +1054,58 @@ mod tests {
         assert!(matches!(
             receiver.try_recv(),
             Ok((44, Event::ImeCommit { text })) if text == "current"
+        ));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[cfg(alloc_frugal)]
+    #[test]
+    fn mini_transaction_applies_delete_before_commit_and_hides_the_preedit_cursor() {
+        use super::super::platform_impl::WaylandSessionState;
+        use crate::event::Event;
+        use std::os::unix::net::UnixStream;
+        use std::sync::mpsc;
+
+        let (client, _server) = UnixStream::pair().expect("private protocol socket");
+        let conn = Connection::from_socket(client).expect("Wayland connection");
+        let queue = conn.new_event_queue::<WaylandSessionState>();
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
+        let seat = registry.bind::<WlSeat, _, _>(1, 1, &qh, ());
+        let manager = registry.bind::<ZwpTextInputManagerV3, _, _>(2, 1, &qh, ());
+        let input = manager.get_text_input(&seat, &qh, ());
+        let ime = WaylandIme::new();
+        ime.attach_channel(manager, input, conn);
+        let (sender, receiver) = mpsc::channel();
+        ime.set_delivery(Some(Arc::new(move |_, event| sender.send(event.clone()).is_ok())));
+        ime.focus_in(42);
+        ime.set_active(true);
+        ime.queue_preedit("old".into(), 3, 3);
+        ime.done(1);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::ImePreedit { text, cursor: Some(3) }) if text == "old"
+        ));
+        ime.queue_delete_surrounding(1, 0);
+        ime.queue_commit("X".into());
+        ime.done(1);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::ImePreedit { text, cursor: None }) if text.is_empty()
+        ));
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::ImeDeleteSurrounding { before: 1, after: 0 })
+        ));
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::ImeCommit { text }) if text == "X"
+        ));
+        ime.queue_preedit("hidden".into(), -1, -1);
+        ime.done(1);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::ImePreedit { text, cursor: None }) if text == "hidden"
         ));
         assert!(receiver.try_recv().is_err());
     }
@@ -1510,11 +1580,11 @@ mod tests {
         assert!(crate::widget::runtime::modal_blocks(widget));
         assert!(!crate::widget::runtime::dispatch_event(
             widget,
-            &crate::event::Event::ImePreedit { text: "new".into(), cursor: 3 },
+            &crate::event::Event::ImePreedit { text: "new".into(), cursor: Some(3) },
         ));
         assert!(!crate::widget::runtime::dispatch_event(
             widget,
-            &crate::event::Event::ImePreedit { text: String::new(), cursor: 0 },
+            &crate::event::Event::ImePreedit { text: String::new(), cursor: Some(0) },
         ));
         ime.focus_out(widget);
         let composition = crate::widget::runtime::with_widget(widget, |value| {
@@ -1619,7 +1689,7 @@ mod tests {
 
     #[cfg(not(alloc_frugal))]
     #[test]
-    fn unsupported_surrounding_delete_does_not_partially_commit_a_transaction() {
+    fn surrounding_delete_applies_before_commit_in_transaction_order() {
         use super::super::platform_impl::WaylandSessionState;
         use crate::widget::input_widgets::lineedit::LineEdit;
         use std::os::unix::net::UnixStream;
@@ -1645,90 +1715,122 @@ mod tests {
         let mut state =
             WaylandSessionState::new(super::super::clipboard::WaylandClipboard::new(), ime.clone());
         state.text_input = Some(text_input.clone());
-        for event in [
-            Event::Enter { surface },
-            Event::PreeditString { text: Some("old".into()), cursor_begin: 3, cursor_end: 3 },
-            Event::Done { serial: 1 },
-            Event::DeleteSurroundingText { before_length: 0, after_length: 0 },
-            Event::DeleteSurroundingText { before_length: 1, after_length: 0 },
-            Event::CommitString { text: Some("X".into()) },
-            Event::PreeditString { text: Some("partial".into()), cursor_begin: 7, cursor_end: 7 },
-            Event::Done { serial: 1 },
-        ] {
-            <WaylandSessionState as Dispatch<ZwpTextInputV3, ()>>::event(
-                &mut state,
-                &text_input,
-                event,
-                &(),
-                &conn,
-                &qh,
-            );
-        }
-        let text = crate::widget::runtime::with_widget(widget, |value| {
-            (value as &dyn std::any::Any)
-                .downcast_ref::<LineEdit>()
+        let text = || {
+            crate::widget::runtime::with_widget(widget, |value| {
+                (value as &dyn std::any::Any)
+                    .downcast_ref::<LineEdit>()
+                    .expect("line edit")
+                    .text()
+                    .to_string()
+            })
+            .expect("mounted text widget")
+        };
+        let composition = || {
+            crate::widget::runtime::with_widget(widget, |value| {
+                (value as &dyn std::any::Any)
+                    .downcast_ref::<LineEdit>()
+                    .expect("line edit")
+                    .composition()
+                    .map(str::to_string)
+            })
+            .expect("mounted text widget")
+        };
+        let hidden = || {
+            crate::widget::runtime::with_widget(widget, |value| {
+                (value as &dyn std::any::Any)
+                    .downcast_ref::<LineEdit>()
+                    .expect("line edit")
+                    .composition_cursor_hidden()
+            })
+            .expect("mounted text widget")
+        };
+        let dispatch = |state: &mut WaylandSessionState, events: Vec<Event>| {
+            for event in events {
+                <WaylandSessionState as Dispatch<ZwpTextInputV3, ()>>::event(
+                    state,
+                    &text_input,
+                    event,
+                    &(),
+                    &conn,
+                    &qh,
+                );
+            }
+        };
+        // A first transaction leaves a preview; the next transaction clears it before the
+        // surrounding deletion, applies the deletion, inserts the commit, then shows the new
+        // preedit — the protocol's fixed `done` order.
+        dispatch(
+            &mut state,
+            vec![
+                Event::Enter { surface },
+                Event::PreeditString { text: Some("old".into()), cursor_begin: 3, cursor_end: 3 },
+                Event::Done { serial: 1 },
+                Event::DeleteSurroundingText { before_length: 0, after_length: 0 },
+                Event::DeleteSurroundingText { before_length: 1, after_length: 0 },
+                Event::CommitString { text: Some("X".into()) },
+                Event::PreeditString {
+                    text: Some("partial".into()),
+                    cursor_begin: 7,
+                    cursor_end: 7,
+                },
+                Event::Done { serial: 1 },
+            ],
+        );
+        assert_eq!(text(), "abX", "one byte before the caret is deleted, then the commit lands");
+        assert_eq!(composition(), Some("partial".to_string()));
+        // The latest `delete_surrounding_text` wins: a zero request cancels the queued deletion.
+        dispatch(
+            &mut state,
+            vec![
+                Event::DeleteSurroundingText { before_length: 1, after_length: 1 },
+                Event::DeleteSurroundingText { before_length: 0, after_length: 0 },
+                Event::CommitString { text: Some("Y".into()) },
+                Event::Done { serial: 1 },
+            ],
+        );
+        assert_eq!(text(), "abXY", "a zero deletion must allow the transaction to commit");
+        assert_eq!(composition(), None);
+        // Deletion after the caret removes the requested characters on that side.
+        crate::widget::runtime::with_widget_mut(widget, |value| {
+            (value as &mut dyn std::any::Any)
+                .downcast_mut::<LineEdit>()
                 .expect("line edit")
-                .text()
-                .to_string()
+                .set_cursor_position(2);
         })
         .expect("mounted text widget");
-        assert_eq!(text, "abc", "unsupported deletion must not insert only the replacement");
-        let composition = crate::widget::runtime::with_widget(widget, |value| {
-            (value as &dyn std::any::Any)
-                .downcast_ref::<LineEdit>()
-                .expect("line edit")
-                .composition()
-                .map(str::to_string)
-        })
-        .expect("mounted text widget");
-        assert_eq!(composition, None, "a rejected transaction must not apply its preedit");
-        for event in [
-            Event::DeleteSurroundingText { before_length: 1, after_length: 1 },
-            Event::DeleteSurroundingText { before_length: 0, after_length: 0 },
-            Event::CommitString { text: Some("Y".into()) },
-            Event::Done { serial: 1 },
-        ] {
-            <WaylandSessionState as Dispatch<ZwpTextInputV3, ()>>::event(
-                &mut state,
-                &text_input,
-                event,
-                &(),
-                &conn,
-                &qh,
-            );
-        }
-        let text = crate::widget::runtime::with_widget(widget, |value| {
-            (value as &dyn std::any::Any)
-                .downcast_ref::<LineEdit>()
-                .expect("line edit")
-                .text()
-                .to_string()
-        })
-        .expect("mounted text widget");
-        assert_eq!(text, "abcY", "the latest zero deletion must allow the transaction to commit");
-        for event in [
-            Event::DeleteSurroundingText { before_length: 0, after_length: 1 },
-            Event::CommitString { text: Some("Z".into()) },
-            Event::Done { serial: 1 },
-        ] {
-            <WaylandSessionState as Dispatch<ZwpTextInputV3, ()>>::event(
-                &mut state,
-                &text_input,
-                event,
-                &(),
-                &conn,
-                &qh,
-            );
-        }
-        let text = crate::widget::runtime::with_widget(widget, |value| {
-            (value as &dyn std::any::Any)
-                .downcast_ref::<LineEdit>()
-                .expect("line edit")
-                .text()
-                .to_string()
-        })
-        .expect("mounted text widget");
-        assert_eq!(text, "abcY", "deletion after the caret must also reject the transaction");
+        dispatch(
+            &mut state,
+            vec![
+                Event::DeleteSurroundingText { before_length: 0, after_length: 2 },
+                Event::CommitString { text: Some("Z".into()) },
+                Event::Done { serial: 1 },
+            ],
+        );
+        assert_eq!(text(), "abZ", "two bytes after the caret are deleted before the commit");
+        // `cursor_begin == cursor_end == -1` hides the preedit cursor instead of placing it.
+        dispatch(
+            &mut state,
+            vec![
+                Event::PreeditString {
+                    text: Some("hidden".into()),
+                    cursor_begin: -1,
+                    cursor_end: -1,
+                },
+                Event::Done { serial: 1 },
+            ],
+        );
+        assert_eq!(composition(), Some("hidden".to_string()));
+        assert!(hidden(), "a -1/-1 preedit must hide the composition cursor");
+        // An out-of-boundary cursor keeps the previous composition rather than placing it inside
+        // a code point.
+        dispatch(
+            &mut state,
+            vec![
+                Event::PreeditString { text: Some("界".into()), cursor_begin: 1, cursor_end: 1 },
+                Event::Done { serial: 1 },
+            ],
+        );
+        assert_eq!(composition(), Some("hidden".to_string()));
         ime.focus_out(widget);
         assert!(crate::widget::runtime::unregister(widget));
     }
@@ -2266,7 +2368,7 @@ mod tests {
 
         struct Recorder {
             base: BaseWidget,
-            cursors: Rc<RefCell<Vec<usize>>>,
+            cursors: Rc<RefCell<Vec<Option<usize>>>>,
         }
         impl Widget for Recorder {
             fn base(&self) -> &BaseWidget {
@@ -2304,7 +2406,10 @@ mod tests {
         ime.preedit("你好🙂x", 3, 12);
         ime.preedit("你好🙂x", -1, 3);
         ime.preedit("你好🙂x", -1, -1);
-        assert_eq!(*cursors.borrow(), [0, 3, 6, 10, 11, 3, 11]);
+        assert_eq!(
+            *cursors.borrow(),
+            [Some(0), Some(3), Some(6), Some(10), Some(11), Some(3), None]
+        );
         ime.focus_out(id);
         assert!(crate::widget::runtime::unregister(id));
     }

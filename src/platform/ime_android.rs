@@ -190,7 +190,12 @@ impl ImeBridge for AndroidImeBridge {
     }
 
     fn set_composition(&self, composition: &ImeComposition) {
-        let cursor = composition.cursor_position.min(composition.text.len());
+        // A hidden composition cursor has no offset; anchor the stored position at the end of the
+        // preedit (see `ImeComposition::cursor_position`).
+        let cursor = composition
+            .cursor_position
+            .unwrap_or(composition.text.len())
+            .min(composition.text.len());
         *lock(&self.marked_text) = composition.text.clone();
         *lock(&self.cursor_position) = cursor;
         *lock(&self.composition) = composition.clone();
@@ -330,7 +335,7 @@ mod tests {
         bridge.focus_in(2);
         bridge.set_composition(&ImeComposition {
             text: "pending".to_string(),
-            cursor_position: 7,
+            cursor_position: Some(7),
             selection_length: 0,
         });
         bridge.focus_out(1);
@@ -346,7 +351,7 @@ mod tests {
         let bridge = AndroidImeBridge::new();
         bridge.set_composition(&ImeComposition {
             text: "ni hao".to_string(),
-            cursor_position: 6,
+            cursor_position: Some(6),
             selection_length: 0,
         });
         bridge.focus_in(7);

@@ -2611,7 +2611,7 @@ mod tests {
     #[test]
     fn an_ime_preedit_is_held_apart_and_cleared_by_the_commit() {
         let mut m = Mention::new(Rect::new(0, 0, 240, 30));
-        m.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        m.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(m.composition(), Some("に"));
         assert_eq!(m.text(), "", "an uncommitted composition is not committed to the value");
         assert!(!m.is_popup_open(), "half-built text must not open the candidate list");

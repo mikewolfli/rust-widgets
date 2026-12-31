@@ -38,8 +38,10 @@ impl HostImeReadiness {
 pub struct ImeComposition {
     /// Current composition string.
     pub text: String,
-    /// Cursor position within the composition (byte offset).
-    pub cursor_position: usize,
+    /// Cursor position within the composition (byte offset), or `None` when the input
+    /// method asked for the composition cursor to be hidden (Wayland text-input-v3
+    /// sends `cursor_begin == cursor_end == -1` for that).
+    pub cursor_position: Option<usize>,
     /// Length of the selected text within the composition, in UTF-8 bytes.
     pub selection_length: usize,
 }
@@ -208,6 +210,27 @@ pub fn deliver_commit(_widget_id: ObjectId, _text: &str) -> bool {
     false
 }
 
+/// Delivers an IME surrounding-text deletion request to `widget_id` as
+/// [`Event::ImeDeleteSurrounding`](crate::event::Event::ImeDeleteSurrounding).
+///
+/// `before` and `after` are UTF-8 byte counts outside the selection, the shape Wayland's
+/// text-input-v3 `delete_surrounding_text` defines. The control applies it through its own
+/// editing path (undo, length/limit, `text_changed`), between discarding the previous preedit and
+/// applying the transaction's commit or new preedit.
+///
+/// Returns `false` when `widget_id` is not a mounted control.
+#[cfg(not(alloc_frugal))]
+pub fn deliver_delete_surrounding(widget_id: ObjectId, before: usize, after: usize) -> bool {
+    let event = crate::event::Event::ime_delete_surrounding(before, after);
+    crate::widget::runtime::dispatch_event(widget_id, &event)
+}
+
+/// [`deliver_delete_surrounding`] for an allocation-frugal build. See [`deliver_composition`].
+#[cfg(alloc_frugal)]
+pub fn deliver_delete_surrounding(_widget_id: ObjectId, _before: usize, _after: usize) -> bool {
+    false
+}
+
 #[cfg(all(test, not(alloc_frugal)))]
 pub(crate) fn assert_host_ime_callbacks(
     platform: &dyn crate::platform::Platform,
@@ -240,7 +263,7 @@ pub(crate) fn assert_host_ime_callbacks(
 
     assert_eq!(marked(composition.as_ptr(), 1), 1);
     assert_eq!(field_state(), (String::new(), Some("你🚀".to_owned())));
-    assert_eq!(preedits.borrow().last(), Some(&("你🚀".to_owned(), "你".len())));
+    assert_eq!(preedits.borrow().last(), Some(&("你🚀".to_owned(), Some("你".len()))));
     let invalid = [0xffu8, 0];
     assert_eq!(marked(invalid.as_ptr().cast(), 0), 0);
     assert_eq!(commit(invalid.as_ptr().cast()), 0);
@@ -378,7 +401,7 @@ mod tests {
     fn test_ime_composition_default() {
         let comp = ImeComposition::default();
         assert!(comp.text.is_empty());
-        assert_eq!(comp.cursor_position, 0);
+        assert_eq!(comp.cursor_position, None, "an empty composition has no cursor position");
     }
 
     #[test]
@@ -391,10 +414,13 @@ mod tests {
 
     #[test]
     fn test_ime_composition_non_default() {
-        let comp =
-            ImeComposition { text: "你好".to_string(), cursor_position: 2, selection_length: 0 };
+        let comp = ImeComposition {
+            text: "你好".to_string(),
+            cursor_position: Some(2),
+            selection_length: 0,
+        };
         assert_eq!(comp.text, "你好");
-        assert_eq!(comp.cursor_position, 2);
+        assert_eq!(comp.cursor_position, Some(2));
         assert_eq!(comp.selection_length, 0);
     }
 
@@ -441,8 +467,11 @@ mod tests {
     #[test]
     fn test_mock_set_composition_stores_composition() {
         let bridge = MockImeBridge::new();
-        let comp =
-            ImeComposition { text: "compose".to_string(), cursor_position: 3, selection_length: 0 };
+        let comp = ImeComposition {
+            text: "compose".to_string(),
+            cursor_position: Some(3),
+            selection_length: 0,
+        };
         bridge.set_composition(&comp);
         assert_eq!(bridge.last_composition(), comp);
     }
@@ -452,21 +481,27 @@ mod tests {
         let bridge = MockImeBridge::new();
         let comp = ImeComposition {
             text: "你好世界".to_string(),
-            cursor_position: 6,
+            cursor_position: Some(6),
             selection_length: 0,
         };
         bridge.set_composition(&comp);
-        assert_eq!(bridge.last_composition().cursor_position, 6);
+        assert_eq!(bridge.last_composition().cursor_position, Some(6));
     }
 
     #[test]
     fn test_mock_set_composition_update() {
         let bridge = MockImeBridge::new();
-        let first =
-            ImeComposition { text: "abc".to_string(), cursor_position: 3, selection_length: 0 };
+        let first = ImeComposition {
+            text: "abc".to_string(),
+            cursor_position: Some(3),
+            selection_length: 0,
+        };
         bridge.set_composition(&first);
-        let second =
-            ImeComposition { text: "abcd".to_string(), cursor_position: 4, selection_length: 1 };
+        let second = ImeComposition {
+            text: "abcd".to_string(),
+            cursor_position: Some(4),
+            selection_length: 1,
+        };
         bridge.set_composition(&second);
         assert_eq!(bridge.last_composition(), second);
     }
@@ -526,7 +561,7 @@ mod tests {
             fn handle_event(&mut self, event: &Event) {
                 match event {
                     Event::ImePreedit { text, cursor } => {
-                        self.log.borrow_mut().push(format!("preedit:{text}@{cursor}"));
+                        self.log.borrow_mut().push(format!("preedit:{text}@{cursor:?}"));
                     }
                     Event::ImeCommit { text } => {
                         self.log.borrow_mut().push(format!("commit:{text}"));
@@ -555,22 +590,30 @@ mod tests {
         let observer_log = Rc::clone(&observed);
         assert!(
             crate::widget::runtime::register_ime_preedit_callback(id, move |text, cursor| {
-                observer_log.borrow_mut().push(format!("{text}@{cursor}"));
+                observer_log.borrow_mut().push(format!("{text}@{cursor:?}"));
             }),
             "a control that accepts IME input accepts an observer"
         );
 
-        let composition =
-            ImeComposition { text: "にほ".to_string(), cursor_position: 6, selection_length: 0 };
+        let composition = ImeComposition {
+            text: "にほ".to_string(),
+            cursor_position: Some(6),
+            selection_length: 0,
+        };
         assert!(deliver_composition(id, &composition), "a preedit reaches the control");
         assert!(deliver_commit(id, "日本語"), "a commit reaches the control");
+        assert!(deliver_delete_surrounding(id, 3, 0), "a surrounding deletion reaches the control");
 
-        assert_eq!(*log.borrow(), vec!["preedit:にほ@6", "commit:日本語"]);
-        assert_eq!(*observed.borrow(), vec!["にほ@6"], "the host observer saw the same preedit");
+        assert_eq!(*log.borrow(), vec!["preedit:にほ@Some(6)", "commit:日本語"]);
+        assert_eq!(
+            *observed.borrow(),
+            vec!["にほ@Some(6)"],
+            "the host observer saw the same preedit"
+        );
 
         crate::widget::runtime::unregister(id);
         // The observer belonged to the widget, so it must not outlive it.
-        assert!(!crate::widget::runtime::notify_ime_preedit(id, "にほ", 6));
+        assert!(!crate::widget::runtime::notify_ime_preedit(id, "にほ", Some(6)));
 
         // A widget that does not accept IME input is refused rather than given an observer that
         // can never run.

@@ -7,6 +7,8 @@
 //! crates/rust-widgets-plots/Cargo.toml --all-features --test items_snapshot`;
 //! `tests/polar_smoke.rs` uses the same variable name.
 
+#![cfg(feature = "charts")]
+
 use rust_widgets::core::{Color, Point, Rect};
 use rust_widgets_plots::base::{
     BoxSample, ColorMapPreset, GridField, Interval, MatrixRaster, SplineCurveFitter, VectorSample,

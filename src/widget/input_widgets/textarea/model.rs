@@ -90,6 +90,11 @@ pub struct TextArea {
     /// string through the ordinary insertion path, so the length budget, undo and `changed` are
     /// the same ones any other edit uses.
     pub(crate) composition: Option<String>,
+    /// Whether the current composition's cursor is hidden.
+    ///
+    /// A Wayland text-input-v3 `preedit_string` with `cursor_begin == cursor_end == -1` hides the
+    /// composition cursor. When hidden, the caret is not painted while the composition is shown.
+    pub(crate) composition_cursor_hidden: bool,
     /// Whether the widget is read-only.
     pub(crate) read_only: bool,
     /// Placeholder text when empty.
@@ -333,6 +338,7 @@ impl TextArea {
             first_visible_line: 0,
             max_length: 0,
             composition: None,
+            composition_cursor_hidden: false,
             read_only: false,
             placeholder: String::new(),
             focused: false,
@@ -1075,12 +1081,27 @@ impl TextArea {
     /// An empty preedit clears the composition without committing it, which is what an input
     /// method sends when it withdraws.
     pub fn set_composition(&mut self, preedit: &str) {
+        self.set_composition_with_cursor(preedit, Some(preedit.len()));
+    }
+
+    /// Starts or updates a composition with the event's cursor visibility.
+    ///
+    /// `cursor` is `None` when the input method hid the composition cursor: the area keeps the
+    /// caret at the insertion point but does not paint it while the composition is shown.
+    pub fn set_composition_with_cursor(&mut self, preedit: &str, cursor: Option<usize>) {
         let next = if preedit.is_empty() { None } else { Some(preedit.to_string()) };
-        if self.composition == next {
+        let hidden = next.is_some() && cursor.is_none();
+        if self.composition == next && self.composition_cursor_hidden == hidden {
             return;
         }
         self.composition = next;
+        self.composition_cursor_hidden = hidden;
         self.base.request_redraw();
+    }
+
+    /// Whether the active composition hides its cursor.
+    pub fn composition_cursor_hidden(&self) -> bool {
+        self.composition_cursor_hidden
     }
 
     /// The uncommitted composition, or `None` when no IME session is active.
@@ -1102,6 +1123,7 @@ impl TextArea {
         let Some(preedit) = self.composition.take() else {
             return false;
         };
+        self.composition_cursor_hidden = false;
         self.insert_str(&preedit);
         self.base.request_redraw();
         true
@@ -1113,10 +1135,37 @@ impl TextArea {
     /// a snapshot: the composition was never written into it.
     pub fn cancel_composition(&mut self) -> bool {
         let had = self.composition.take().is_some();
+        if self.composition_cursor_hidden {
+            self.composition_cursor_hidden = false;
+        }
         if had {
             self.base.request_redraw();
         }
         had
+    }
+
+    /// Applies an IME surrounding-text deletion around the caret or selection.
+    ///
+    /// `before` and `after` are UTF-8 bytes outside the selection (the collapsed caret when nothing
+    /// is selected), the shape Wayland text-input-v3's `delete_surrounding_text` defines: the
+    /// selection itself stays selected over the same characters. Lengths are trimmed to whole
+    /// characters, the edit is one undo step, and the caret/selection move with the remaining text.
+    ///
+    /// Returns whether any text was deleted.
+    pub fn delete_surrounding_text(&mut self, before: usize, after: usize) -> bool {
+        let before_image = self.max_block_count.map(|_| self.text.clone());
+        let Some(edit) = crate::widget::text_utils::delete_surrounding_text(
+            &mut self.text,
+            &mut self.cursor_pos,
+            &mut self.selection_anchor,
+            before,
+            after,
+        ) else {
+            return false;
+        };
+        self.record_splice(edit.offset, edit.removed, edit.inserted, before_image);
+        self.base.request_redraw();
+        true
     }
 
     /// Returns whether the text area is read-only.

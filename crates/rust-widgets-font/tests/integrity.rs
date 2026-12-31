@@ -8,6 +8,20 @@
 #![allow(clippy::needless_return)]
 
 /// The four SFNT magic numbers: TrueType outlines, CFF outlines, and Apple's two spellings.
+///
+/// Only the feature-gated tests call this helper, so a build that selects no font payload does
+/// not compile it at all.
+#[cfg(any(
+    feature = "latin",
+    feature = "arabic",
+    feature = "cjk",
+    feature = "emoji",
+    feature = "cjk-shard-latin",
+    feature = "cjk-shard-symbols",
+    feature = "cjk-shard-kana",
+    feature = "cjk-shard-fullwidth",
+    feature = "cjk-shard-han"
+))]
 fn is_sfnt(bytes: &[u8]) -> bool {
     if bytes.len() < 12 {
         return false;

@@ -1826,7 +1826,7 @@ mod tests {
         edit.set_focused(true);
         edit.add_suggestion("にほん".to_string());
 
-        edit.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        edit.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(edit.preedit, "に");
         assert_eq!(edit.text(), "", "an uncommitted composition is not a value");
         assert!(!edit.is_showing_dropdown(), "half-built text must not filter the list");

@@ -724,7 +724,7 @@ mod tests {
     fn an_ime_composition_is_held_until_it_commits() {
         use crate::event::{Event, EventHandler};
         let mut input = ChipInput::new(Rect::new(0, 0, 240, 60));
-        input.handle_event(&Event::ImePreedit { text: "世".to_string(), cursor: 1 });
+        input.handle_event(&Event::ImePreedit { text: "世".to_string(), cursor: Some(1) });
         assert_eq!(input.preedit, "世", "the composition is held while it is uncommitted");
         input.handle_event(&Event::ImeCommit { text: "界".to_string() });
         assert!(input.preedit.is_empty(), "a commit retires the composition");

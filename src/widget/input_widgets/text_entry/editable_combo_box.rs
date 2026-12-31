@@ -1664,7 +1664,7 @@ mod tests {
 
         let mut cb = EditableComboBox::new(Rect::new(0, 0, 200, 30));
         cb.set_text("Bar");
-        cb.handle_event(&Event::ImePreedit { text: "ka".to_string(), cursor: 0 });
+        cb.handle_event(&Event::ImePreedit { text: "ka".to_string(), cursor: Some(0) });
         assert_eq!(cb.preedit, "ka");
         assert_eq!(cb.text(), "Bar", "an uncommitted composition leaves the value alone");
 

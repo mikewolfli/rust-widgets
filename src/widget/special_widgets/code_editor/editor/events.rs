@@ -56,8 +56,11 @@ impl EventHandler for CodeEditor {
                 if text.is_empty() {
                     self.preedit = None;
                 } else {
-                    self.preedit =
-                        Some(Preedit { text: text.clone(), cursor: (*cursor).min(text.len()) });
+                    self.preedit = Some(Preedit {
+                        text: text.clone(),
+                        cursor: cursor.map_or(text.len(), |cursor| cursor.min(text.len())),
+                        cursor_hidden: cursor.is_none(),
+                    });
                     self.ensure_caret_visible();
                 }
                 self.base.request_redraw();

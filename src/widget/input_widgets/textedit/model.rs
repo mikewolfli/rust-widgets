@@ -318,6 +318,11 @@ pub struct TextEdit {
     /// [`Self::commit_composition`] routes the accepted string through the ordinary `insert_str`
     /// path so `max_length`, undo and `text_changed` behave as they do for any other insertion.
     pub(crate) composition: Option<String>,
+    /// Whether the current composition's cursor is hidden.
+    ///
+    /// A Wayland text-input-v3 `preedit_string` with `cursor_begin == cursor_end == -1` hides the
+    /// composition cursor. When hidden, the caret is not painted while the composition is shown.
+    pub(crate) composition_cursor_hidden: bool,
     #[cfg(full_widgets)]
     /// The `FindReplaceBar` this editor follows, when one is attached (COMP-A8).
     find_replace: Option<FindReplaceBinding>,
@@ -454,6 +459,7 @@ impl TextEdit {
             cursor_blink: crate::style::CursorBlink::new(),
             scroll_x: 0,
             composition: None,
+            composition_cursor_hidden: false,
             #[cfg(full_widgets)]
             find_replace: None,
         }
@@ -885,6 +891,31 @@ impl TextEdit {
         self.text.replace_range(start..end, "");
         self.shift_spans(start, end - start, 0);
         self.record_splice(start, removed, String::new());
+        self.scroll_caret_into_view();
+        self.base.request_redraw();
+        true
+    }
+
+    /// Applies an IME surrounding-text deletion around the caret or selection.
+    ///
+    /// `before` and `after` are UTF-8 bytes outside the selection (the collapsed caret when nothing
+    /// is selected), the shape Wayland text-input-v3's `delete_surrounding_text` defines: the
+    /// selection itself stays selected over the same characters. Lengths are trimmed to whole
+    /// characters, the edit is one undo step, and the caret/selection move with the remaining text.
+    ///
+    /// Returns whether any text was deleted.
+    pub fn delete_surrounding_text(&mut self, before: usize, after: usize) -> bool {
+        let Some(edit) = crate::widget::text_utils::delete_surrounding_text(
+            &mut self.text,
+            &mut self.cursor,
+            &mut self.selection_anchor,
+            before,
+            after,
+        ) else {
+            return false;
+        };
+        self.shift_spans(edit.offset, edit.removed.len(), edit.inserted.len());
+        self.record_splice(edit.offset, edit.removed, edit.inserted);
         self.scroll_caret_into_view();
         self.base.request_redraw();
         true

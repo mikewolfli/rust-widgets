@@ -395,7 +395,7 @@ impl MacOsImeBridge {
         let start = utf16_offset_to_byte(&text, offset);
         let end = utf16_offset_to_byte(&text, offset.saturating_add(length));
         Some(ImeComposition {
-            cursor_position: start,
+            cursor_position: Some(start),
             text,
             selection_length: end.saturating_sub(start),
         })
@@ -566,13 +566,13 @@ impl ImeBridge for MacOsImeBridge {
         let text = &composition.text;
         let utf16_len = Self::utf16_len(text);
 
-        // Convert byte cursor to UTF-16 offset — cap at utf16_len.
-        let cursor_utf16 = byte_offset_to_utf16(text, composition.cursor_position).min(utf16_len);
+        // Convert byte cursor to UTF-16 offset — cap at utf16_len. A hidden composition cursor
+        // has no offset; anchor at the end of the preedit (see `ImeComposition::cursor_position`).
+        let cursor_byte = composition.cursor_position.unwrap_or(text.len());
+        let cursor_utf16 = byte_offset_to_utf16(text, cursor_byte).min(utf16_len);
 
-        let selection_end_utf16 = byte_offset_to_utf16(
-            text,
-            composition.cursor_position.saturating_add(composition.selection_length),
-        );
+        let selection_end_utf16 =
+            byte_offset_to_utf16(text, cursor_byte.saturating_add(composition.selection_length));
         let sel_length_utf16 = selection_end_utf16.saturating_sub(cursor_utf16);
 
         *lock(&self.marked_text) = text.to_string();
@@ -752,7 +752,7 @@ mod tests {
         let bridge = MacOsImeBridge::new();
         let comp = ImeComposition {
             text: "composing".to_string(),
-            cursor_position: 5,
+            cursor_position: Some(5),
             selection_length: 0,
         };
         bridge.set_composition(&comp);
@@ -765,7 +765,7 @@ mod tests {
         let bridge = MacOsImeBridge::new();
         bridge.set_marked_text("A你🚀B", 1, 4);
         let composition = bridge.composition().unwrap();
-        assert_eq!(composition.cursor_position, 1);
+        assert_eq!(composition.cursor_position, Some(1));
         assert_eq!(composition.selection_length, "你🚀".len());
 
         bridge.set_composition(&composition);
@@ -847,12 +847,15 @@ mod tests {
         let bridge = MacOsImeBridge::new();
         bridge.set_composition(&ImeComposition {
             text: "A你🚀B".to_string(),
-            cursor_position: 2,
+            cursor_position: Some(2),
             selection_length: 4,
         });
         assert_eq!(*lock(&bridge.selected_range), (1, 1));
         let composition = bridge.composition().unwrap();
-        assert_eq!((composition.cursor_position, composition.selection_length), (1, "你".len()));
+        assert_eq!(
+            (composition.cursor_position, composition.selection_length),
+            (Some(1), "你".len())
+        );
     }
 
     #[test]

@@ -426,15 +426,25 @@ impl EventHandler for TextEdit {
                     return;
                 }
                 self.composition = None;
+                self.composition_cursor_hidden = false;
                 self.insert_str(text);
             }
             // The uncommitted composition belongs to the editor while the user is building it:
             // the value does not change, but the inline preedit at the caret does.
-            Event::ImePreedit { text, .. } => {
+            Event::ImePreedit { text, cursor } => {
                 if !self.focused || self.read_only {
                     return;
                 }
-                self.set_composition(text);
+                self.set_composition_with_cursor(text, *cursor);
+            }
+            // Surrounding text the input method asked to delete around the caret or selection.
+            // Applied through the ordinary edit path so undo, `max_length`, `text_changed` and the
+            // caret signals behave the same as for a user edit.
+            Event::ImeDeleteSurrounding { before, after } => {
+                if !self.focused || self.read_only {
+                    return;
+                }
+                self.delete_surrounding_text(*before, *after);
             }
             // Wheel: positive `delta.y` moves the content down, so the viewport moves toward the
             // start. The shared helper turns wheel notches into lines at the desktop default of

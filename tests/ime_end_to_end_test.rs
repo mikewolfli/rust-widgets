@@ -33,7 +33,7 @@ use rust_widgets::widget::runtime::{dispatch_event, register, unregister, with_w
 fn preedit(id: ObjectId, text: &str) {
     let cursor = text.len();
     assert!(
-        dispatch_event(id, &Event::ImePreedit { text: String::from(text), cursor }),
+        dispatch_event(id, &Event::ImePreedit { text: String::from(text), cursor: Some(cursor) }),
         "the preedit must be delivered"
     );
 }

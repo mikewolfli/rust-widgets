@@ -271,13 +271,29 @@ pub enum Event {
         /// The composition string under construction.
         text: String,
         /// Byte offset of the insertion point within `text`, for anchoring the
-        /// candidate window.
-        cursor: usize,
+        /// candidate window, or `None` when the input method asked for the
+        /// composition cursor to be hidden (Wayland text-input-v3 sends
+        /// `cursor_begin == cursor_end == -1` for that).
+        cursor: Option<usize>,
     },
     /// IME composition committed text to the widget value.
     ImeCommit {
         /// The final, committed text; the matching preedit must be discarded.
         text: String,
+    },
+    /// Surrounding text the input method asked the control to delete.
+    ///
+    /// `before` and `after` count UTF-8 bytes immediately outside the selection
+    /// (or the collapsed caret when nothing is selected); the selection itself is
+    /// excluded and stays selected over the same characters. This is the shape of
+    /// Wayland text-input-v3's `delete_surrounding_text`, and it is applied by the
+    /// control between discarding the previous preedit and inserting a commit or
+    /// new preedit, as the protocol's `done` ordering requires.
+    ImeDeleteSurrounding {
+        /// Bytes before the selection (or caret) to delete.
+        before: usize,
+        /// Bytes after the selection (or caret) to delete.
+        after: usize,
     },
     /// Repaint request.
     Paint,
@@ -653,13 +669,21 @@ impl Event {
     pub fn text_input(text: impl Into<String>) -> Self {
         Self::TextInput { text: text.into() }
     }
-    /// Creates an IME preedit/composition event.
+    /// Creates an IME preedit/composition event with a visible composition cursor.
     pub fn ime_preedit(text: impl Into<String>, cursor: usize) -> Self {
-        Self::ImePreedit { text: text.into(), cursor }
+        Self::ImePreedit { text: text.into(), cursor: Some(cursor) }
+    }
+    /// Creates an IME preedit/composition event whose composition cursor is hidden.
+    pub fn ime_preedit_hidden(text: impl Into<String>) -> Self {
+        Self::ImePreedit { text: text.into(), cursor: None }
     }
     /// Creates an IME commit event.
     pub fn ime_commit(text: impl Into<String>) -> Self {
         Self::ImeCommit { text: text.into() }
+    }
+    /// Creates an IME surrounding-text deletion event.
+    pub fn ime_delete_surrounding(before: usize, after: usize) -> Self {
+        Self::ImeDeleteSurrounding { before, after }
     }
     /// Creates a paint/repaint request event.
     pub fn paint() -> Self {
@@ -1148,9 +1172,22 @@ mod tests {
         match Event::ime_preedit("に", 1) {
             Event::ImePreedit { text, cursor } => {
                 assert_eq!(text, "に");
-                assert_eq!(cursor, 1);
+                assert_eq!(cursor, Some(1));
             }
             _ => panic!("expected ImePreedit"),
+        }
+        match Event::ime_preedit_hidden("に") {
+            Event::ImePreedit { text, cursor } => {
+                assert_eq!(text, "に");
+                assert_eq!(cursor, None, "a hidden composition cursor carries no offset");
+            }
+            _ => panic!("expected ImePreedit"),
+        }
+        match Event::ime_delete_surrounding(3, 1) {
+            Event::ImeDeleteSurrounding { before, after } => {
+                assert_eq!((before, after), (3, 1));
+            }
+            _ => panic!("expected ImeDeleteSurrounding"),
         }
         match Event::ime_commit("本") {
             Event::ImeCommit { text } => assert_eq!(text, "本"),

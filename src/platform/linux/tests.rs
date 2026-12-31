@@ -178,6 +178,8 @@ fn gtk_state_backend_without_display() {
     #[cfg(not(alloc_frugal))]
     assert!(!backend.runtime.started.load(std::sync::atomic::Ordering::SeqCst));
     assert!(backend.set_widget_text(window, "Renamed"));
+    assert!(backend.destroy_widget(window), "a state-only window must be destroyable");
+    assert!(!backend.destroy_widget(window), "a destroyed state-only window must not exist twice");
     assert!(backend.capabilities().file_dialog);
     for purpose in [
         crate::platform::PathPurpose::OpenFile,
@@ -250,6 +252,89 @@ fn gtk_dpi_scale_tracks_live_monitor() {
     assert!(backend.capabilities().dpi_scaling);
     assert_eq!(backend.dpi_scale_factor(), expected);
     eprintln!("GTK monitor scale={integer} fractional={fractional} measured={expected}");
+}
+
+/// A live GTK loop starts on its toolkit thread, accepts a worker's `quit()`, returns, and starts
+/// again after the request was consumed by the loop's own frame tick.
+///
+/// P3-01's exit wiring on this backend: `quit()` from a worker cannot call `gtk_main_quit`, so it
+/// records a request, and the frame tick performs the stop on the thread GTK allows. `run()` then
+/// returns with the session ended and the loop state cleared, and a second `run()` is accepted.
+#[cfg(all(unix_desktop, feature = "gtk-native", not(alloc_frugal)))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_live_loop_stops_from_a_worker_and_restarts() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    let _serial = crate::platform::stop::TEST_SEAM_SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert!(ensure_gtk(), "GTK live loop test requires an initialized display");
+    crate::platform::stop::take();
+    let platform: &'static LinuxPlatform =
+        std::boxed::Box::leak(std::boxed::Box::new(LinuxPlatform::new()));
+    platform.init();
+    assert_eq!(platform.backend_name(), "gtk");
+    crate::platform::with_platform(platform, || {
+        for round in 0..2 {
+            let worker_platform = platform;
+            let worker = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !worker_platform.runtime.running.load(Ordering::SeqCst) {
+                    assert!(Instant::now() < deadline, "GTK loop did not start");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert!(worker_platform.quit(), "a worker quit must be accepted");
+            });
+            platform.run();
+            worker.join().expect("the worker must not panic");
+            assert!(
+                !platform.runtime.running.load(Ordering::SeqCst),
+                "round {round}: run() must return with the loop stopped"
+            );
+            assert!(
+                !crate::platform::stop::is_requested(),
+                "round {round}: the loop must consume its stop request"
+            );
+        }
+        assert!(platform.runtime.started.load(Ordering::SeqCst), "a GTK loop must have run");
+    });
+}
+
+/// The hosted mini GTK loop stops when a worker asks and starts again afterwards.
+///
+/// mini uses a `glib::MainLoop` rather than `gtk::main()`; its `quit()` swaps the running flag and
+/// queues the loop's own `quit()` on the default context. This asserts that `run()` returns, the
+/// loop slot is released and a second loop is accepted.
+#[cfg(all(unix_desktop, feature = "gtk-native", alloc_frugal))]
+#[test]
+#[ignore = "requires an isolated initialized GTK display"]
+fn gtk_mini_live_loop_stops_from_a_worker() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    assert!(ensure_gtk(), "GTK mini loop test requires an initialized display");
+    let platform: &'static LinuxPlatform =
+        std::boxed::Box::leak(std::boxed::Box::new(LinuxPlatform::new()));
+    platform.init();
+    for round in 0..2 {
+        let worker_platform = platform;
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !worker_platform.runtime.running.load(Ordering::SeqCst) {
+                assert!(Instant::now() < deadline, "mini GTK loop did not start");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(worker_platform.quit(), "a worker quit must be accepted");
+        });
+        platform.run();
+        worker.join().expect("the worker must not panic");
+        assert!(
+            !platform.runtime.running.load(Ordering::SeqCst),
+            "round {round}: run() must return with the mini loop stopped"
+        );
+    }
 }
 
 #[cfg(all(unix_desktop, feature = "gtk-native"))]
@@ -611,7 +696,21 @@ fn exercise_gtk_native_backend() {
     // ── Window ──
     let window = backend.create_window("TestWindow", 50, 50, 400, 300);
     assert!(window > 0, "Window should be created");
+    #[cfg(not(alloc_frugal))]
     assert!(backend.capabilities().ime, "GTK IME is ready on a display with a seat");
+    #[cfg(alloc_frugal)]
+    {
+        // The mini host must register an event delivery handler before IME is claimed, and only
+        // on a display with a seat (`mini_ime_handler_alone_does_not_claim_*`).
+        assert!(
+            !backend.capabilities().ime,
+            "mini GTK IME must not claim readiness before the host registers delivery"
+        );
+        backend.set_ime_event_handler(Some(std::sync::Arc::new(|_, _| true)));
+        assert!(backend.capabilities().ime, "registered delivery on a seat is ready");
+        backend.set_ime_event_handler(None);
+        assert!(!backend.capabilities().ime, "removing delivery revokes IME readiness");
+    }
 
     // ── Window title (P-205) ──
     //

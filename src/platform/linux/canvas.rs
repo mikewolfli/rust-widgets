@@ -881,12 +881,23 @@ impl ImeContext {
 }
 
 fn deliver_gtk_preedit(widget: ObjectId, text: &str, cursor: i32) {
-    let cursor_position = usize::try_from(cursor).ok().and_then(|offset| {
-        text.char_indices().map(|(byte, _)| byte).chain(core::iter::once(text.len())).nth(offset)
-    });
-    let Some(cursor_position) = cursor_position else {
-        log::warn!("[gtk] invalid preedit cursor offset: {cursor}");
-        return;
+    // GTK reports a hidden composition cursor as `-1`; the shared composition and preedit
+    // event carry that as `None`. Every other value is a character index that must land
+    // on a character boundary.
+    let cursor_position = if cursor == -1 {
+        None
+    } else {
+        let position = usize::try_from(cursor).ok().and_then(|offset| {
+            text.char_indices()
+                .map(|(byte, _)| byte)
+                .chain(core::iter::once(text.len()))
+                .nth(offset)
+        });
+        let Some(position) = position else {
+            log::warn!("[gtk] invalid preedit cursor offset: {cursor}");
+            return;
+        };
+        Some(position)
     };
     let composition = crate::platform::ime::ImeComposition {
         text: text.to_string(),
@@ -935,7 +946,7 @@ mod tests {
 
         struct Recorder {
             base: BaseWidget,
-            cursors: Rc<RefCell<Vec<usize>>>,
+            cursors: Rc<RefCell<Vec<Option<usize>>>>,
         }
         impl Widget for Recorder {
             fn base(&self) -> &BaseWidget {
@@ -964,7 +975,7 @@ mod tests {
         }
         deliver_gtk_preedit(id, "你好🙂x", -1);
         deliver_gtk_preedit(id, "你好🙂x", 5);
-        assert_eq!(*cursors.borrow(), [0, 3, 6, 10, 11]);
+        assert_eq!(*cursors.borrow(), [Some(0), Some(3), Some(6), Some(10), Some(11), None]);
         assert!(crate::widget::runtime::unregister(id));
     }
 

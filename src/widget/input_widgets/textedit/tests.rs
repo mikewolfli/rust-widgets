@@ -14,6 +14,54 @@ use crate::widget::companions::FindReplaceBar;
 use crate::widget::{Widget, WidgetKind};
 
 #[test]
+fn a_hidden_composition_cursor_is_not_painted() {
+    let _theme_guard = crate::style::theme_test_guard();
+    let bounds = Rect::new(0, 0, 240, 120);
+    let mut editor = TextEdit::new(bounds);
+    editor.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Programmatic });
+    editor.set_composition_with_cursor("pending", Some("pending".len()));
+    let visible = crate::widget::svg::render_widget_to_svg(&mut editor, bounds);
+    editor.set_composition_with_cursor("pending", None);
+    assert!(editor.composition_cursor_hidden());
+    assert_eq!(editor.composition(), Some("pending"), "the preedit text is still shown");
+    let hidden = crate::widget::svg::render_widget_to_svg(&mut editor, bounds);
+    assert_ne!(visible, hidden, "hiding the composition cursor must drop the caret");
+    editor.cancel_composition();
+    assert!(!editor.composition_cursor_hidden());
+    editor.set_composition_with_cursor("pending", None);
+    assert!(editor.commit_composition());
+    assert!(!editor.composition_cursor_hidden(), "a commit ends the hidden cursor state");
+}
+
+#[test]
+fn surrounding_delete_edits_around_the_caret_and_keeps_the_selection() {
+    let mut base = editor("abcd");
+    base.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Programmatic });
+    base.set_cursor(2);
+    base.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 1 });
+    assert_eq!(base.text(), "ad");
+    assert_eq!(base.cursor(), 1);
+    assert!(base.undo());
+    assert_eq!(base.text(), "abcd", "one undo restores the deletion");
+
+    let mut selection = editor("abcdef");
+    selection.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Programmatic });
+    selection.set_cursor(4);
+    selection.selection_anchor = Some(2);
+    selection.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 1 });
+    assert_eq!(selection.text(), "acdf");
+    assert_eq!(selection.selection_range(), Some((1, 3)), "the selection stays selected");
+    assert_eq!(selection.cursor(), 3);
+
+    let mut read_only = editor("ab");
+    read_only.handle_event(&Event::FocusGained { reason: crate::event::FocusReason::Programmatic });
+    read_only.set_cursor(1);
+    read_only.set_read_only(true);
+    read_only.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 0 });
+    assert_eq!(read_only.text(), "ab", "a read-only editor refuses the deletion");
+}
+
+#[test]
 fn preedit_remains_visible_during_the_hidden_caret_phase() {
     let _theme_guard = crate::style::theme_test_guard();
     let bounds = Rect::new(0, 0, 240, 120);

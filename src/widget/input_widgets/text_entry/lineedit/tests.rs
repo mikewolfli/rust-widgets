@@ -1756,6 +1756,69 @@ mod composition_tests {
         assert_eq!(horizontal_lines(&after), horizontal_lines(&without));
     }
 
+    /// A hidden composition cursor keeps the preedit text but drops the caret, and the flag is
+    /// cleared when the composition ends.
+    #[test]
+    fn a_hidden_composition_cursor_is_not_painted() {
+        let _theme_guard = crate::style::theme_test_guard();
+        let bounds = Rect::new(0, 0, 200, 24);
+        let mut field = LineEdit::new(bounds);
+        field.set_text("ab");
+        field.set_focused(true);
+
+        field.set_composition_with_cursor("し", Some("し".len()));
+        assert!(!field.composition_cursor_hidden());
+        let visible = crate::widget::svg::render_widget_to_svg(&mut field, bounds);
+
+        field.set_composition_with_cursor("し", None);
+        assert!(field.composition_cursor_hidden());
+        assert_eq!(field.composition(), Some("し"), "the preedit text is still shown");
+        let hidden = crate::widget::svg::render_widget_to_svg(&mut field, bounds);
+        assert_ne!(visible, hidden, "hiding the composition cursor must drop the caret");
+
+        field.cancel_composition();
+        assert!(!field.composition_cursor_hidden());
+        field.set_composition_with_cursor("し", None);
+        assert!(field.commit_composition());
+        assert!(!field.composition_cursor_hidden(), "a commit ends the hidden cursor state");
+    }
+
+    /// Surrounding-text deletion around the caret is one edit and one undo step, keeps the
+    /// selection over the same characters, and is refused by a masked field.
+    #[test]
+    fn surrounding_delete_edits_around_the_caret_and_keeps_the_selection() {
+        let mut base = field();
+        base.set_text("abcd");
+        base.set_cursor_position(2);
+        base.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 1 });
+        assert_eq!(base.text(), "ad");
+        assert_eq!(base.cursor_position(), 1);
+        assert!(base.undo());
+        assert_eq!(base.text(), "abcd", "one undo restores the deletion");
+
+        let mut selection = field();
+        selection.set_text("abcdef");
+        selection.set_selection(2, 2);
+        selection.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 1 });
+        assert_eq!(selection.text(), "acdf");
+        assert_eq!(selection.selection_range(), Some((1, 3)), "the selection stays selected");
+        assert_eq!(selection.cursor_position(), 3);
+
+        let mut read_only = field();
+        read_only.set_text("ab");
+        read_only.set_cursor_position(1);
+        read_only.set_read_only(true);
+        read_only.handle_event(&Event::ImeDeleteSurrounding { before: 1, after: 0 });
+        assert_eq!(read_only.text(), "ab", "a read-only field refuses the deletion");
+
+        let mut masked = field();
+        masked.set_input_mask(Some("000-000"));
+        masked.set_text("123456");
+        assert_eq!(masked.text(), "123-456");
+        assert!(!masked.delete_surrounding_text(1, 0), "a masked field refuses the deletion");
+        assert_eq!(masked.text(), "123-456");
+    }
+
     #[test]
     fn preedit_remains_visible_during_the_hidden_caret_phase() {
         let _theme_guard = crate::style::theme_test_guard();
@@ -1941,9 +2004,9 @@ mod composition_tests {
         let mut read_only = LineEdit::new(Rect::new(0, 0, 200, 24));
         read_only.set_text("locked".to_string());
         read_only.set_focused(true);
-        read_only.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: 2 });
+        read_only.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: Some(2) });
         read_only.set_read_only(true);
-        read_only.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: 3 });
+        read_only.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: Some(3) });
         read_only.handle_event(&Event::ImeCommit { text: "後".to_string() });
         assert_eq!(read_only.text(), "locked");
         assert_eq!(read_only.composition(), None);
@@ -1951,9 +2014,9 @@ mod composition_tests {
         let mut disabled = LineEdit::new(Rect::new(0, 0, 200, 24));
         disabled.set_text("locked".to_string());
         disabled.set_focused(true);
-        disabled.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: 2 });
+        disabled.handle_event(&Event::ImePreedit { text: "かな".to_string(), cursor: Some(2) });
         disabled.set_enabled(false);
-        disabled.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: 3 });
+        disabled.handle_event(&Event::ImePreedit { text: "後".to_string(), cursor: Some(3) });
         disabled.handle_event(&Event::ImeCommit { text: "後".to_string() });
         assert_eq!(disabled.text(), "locked");
         assert_eq!(disabled.composition(), None);

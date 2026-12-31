@@ -1588,8 +1588,9 @@ impl EventHandler for TerminalView {
                 // The composition is shown without committing it; `cursor` is the caret inside
                 // the composition, which is where the candidate window is anchored. Dropping it
                 // drew the composition at the end of the line even when the caret was mid-line.
+                // `None` is the input method hiding its cursor, which anchors at the end.
                 self.preedit = text.clone();
-                self.preedit_cursor = (*cursor).min(text.len());
+                self.preedit_cursor = cursor.map_or(text.len(), |cursor| cursor.min(text.len()));
                 self.base.request_redraw();
             }
             Event::KeyPress { key, modifiers } => {

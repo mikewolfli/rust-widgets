@@ -108,6 +108,10 @@ pub struct ImePreedit {
     segments: Vec<PreeditSegment>,
     /// Byte offset of the composition caret inside [`Self::text`].
     cursor: usize,
+    /// Whether the input method asked for the composition caret to be hidden
+    /// (`text-input-v3` sends `cursor_begin == cursor_end == -1`). The caret stays measured so the
+    /// candidate-window anchor is still reported, but it is not painted.
+    cursor_hidden: bool,
     /// The caret's x offset from the control's left edge, measured by the last paint.
     ///
     /// The input method asks the host where to anchor its candidate window *before* the next
@@ -148,6 +152,7 @@ impl ImePreedit {
             underline_color_set: false,
             segments: Vec::new(),
             cursor: 0,
+            cursor_hidden: false,
             caret_offset: 0,
             metrics_revision: 0,
             composition_metrics: core::cell::RefCell::new(None),
@@ -228,6 +233,7 @@ impl ImePreedit {
         // composition would paint glyphs that are no longer in the value.
         self.segments.clear();
         self.cursor = self.text.len();
+        self.cursor_hidden = false;
         self.invalidate_metrics();
         self.base.request_redraw();
     }
@@ -251,6 +257,7 @@ impl ImePreedit {
         }
         self.text = text;
         self.cursor = cursor_at.unwrap_or(self.text.len());
+        self.cursor_hidden = false;
         self.segments = segments;
         self.invalidate_metrics();
         self.base.request_redraw();
@@ -362,11 +369,18 @@ impl ImePreedit {
             .nth(position)
             .map(|(index, _)| index)
             .unwrap_or(self.text.len());
-        if byte != self.cursor {
+        let changed = byte != self.cursor || self.cursor_hidden;
+        self.cursor_hidden = false;
+        if changed {
             self.cursor = byte;
             self.invalidate_metrics();
             self.base.request_redraw();
         }
+    }
+
+    /// Whether the composition caret is hidden.
+    pub fn cursor_hidden(&self) -> bool {
+        self.cursor_hidden
     }
 
     /// The text colour `draw` should actually use.
@@ -453,7 +467,9 @@ impl WidgetProperties for ImePreedit {
                 Ok(())
             }
             "underline_thickness" => {
-                self.set_underline_thickness(crate::widget::capability::coercion::expect_u32(value)?);
+                self.set_underline_thickness(crate::widget::capability::coercion::expect_u32(
+                    value,
+                )?);
                 Ok(())
             }
             _ => base_property_set(self, name, value),
@@ -461,7 +477,14 @@ impl WidgetProperties for ImePreedit {
     }
 
     fn property_names(&self) -> &'static [&'static str] {
-        property_names_of!["text", "cursor_position",  "text_color", "underline_color", "underline_thickness",BASE_PROPERTY_NAMES]
+        property_names_of![
+            "text",
+            "cursor_position",
+            "text_color",
+            "underline_color",
+            "underline_thickness",
+            BASE_PROPERTY_NAMES
+        ]
     }
 
     /// Runs one of the commands `ime_preedit` publishes.
@@ -616,7 +639,7 @@ impl Draw for ImePreedit {
 
         // The composition caret is drawn at the stored offset, which is also what
         // `caret_rect` reports to a platform that anchors its candidate window there.
-        if self.base.focus_reason().is_some() {
+        if self.base.focus_reason().is_some() && !self.cursor_hidden {
             let caret_x = (rect.x + caret_offset).min(rect.x + rect.width as i32 - 1);
             context.draw_line(
                 Point::new(caret_x, rect.y + 2),
@@ -644,13 +667,22 @@ impl EventHandler for ImePreedit {
             // authoritative path: a host that forwards input-method events used to get no
             // update at all, because only synthetic `KeyPress` characters were consumed.
             Event::ImePreedit { text, cursor } => {
-                let byte = (*cursor).min(text.len());
-                let byte = text
-                    .char_indices()
-                    .take_while(|(index, _)| *index < byte)
-                    .last()
-                    .map(|(index, ch)| index + ch.len_utf8())
-                    .unwrap_or(0);
+                // `None` is the input method hiding its composition cursor: the overlay keeps the
+                // caret measured at the end (so its candidate anchor is still reported) but does
+                // not paint it.
+                let (byte, hidden) = match cursor {
+                    Some(cursor) => {
+                        let clamped = (*cursor).min(text.len());
+                        let byte = text
+                            .char_indices()
+                            .take_while(|(index, _)| *index < clamped)
+                            .last()
+                            .map(|(index, ch)| index + ch.len_utf8())
+                            .unwrap_or(0);
+                        (byte, false)
+                    }
+                    None => (text.len(), true),
+                };
                 let next = text.clone();
                 if self.text != next {
                     self.text = next;
@@ -659,6 +691,7 @@ impl EventHandler for ImePreedit {
                 // described the old composition.
                 self.segments.clear();
                 self.cursor = byte;
+                self.cursor_hidden = hidden && !self.text.is_empty();
                 self.invalidate_metrics();
                 self.base.request_redraw();
             }
@@ -669,6 +702,7 @@ impl EventHandler for ImePreedit {
                     self.text.clear();
                     self.segments.clear();
                     self.cursor = 0;
+                    self.cursor_hidden = false;
                     self.invalidate_metrics();
                     self.base.request_redraw();
                 }
@@ -680,6 +714,7 @@ impl EventHandler for ImePreedit {
                     self.text = next;
                     self.segments.clear();
                     self.cursor = self.text.len();
+                    self.cursor_hidden = false;
                     self.invalidate_metrics();
                     self.base.request_redraw();
                 }
@@ -700,6 +735,7 @@ impl EventHandler for ImePreedit {
                 }
                 self.text.replace_range(boundary..self.cursor, "");
                 self.cursor = boundary;
+                self.cursor_hidden = false;
                 self.segments.clear();
                 self.invalidate_metrics();
                 self.base.request_redraw();
@@ -783,6 +819,25 @@ mod tests {
         preedit.handle_event(&Event::ime_commit("日本"));
         assert_eq!(preedit.text(), "", "a commit ends the composition overlay");
         assert_eq!(preedit.cursor_position(), 0);
+    }
+
+    /// A hidden composition cursor keeps the text measurable but does not paint the caret.
+    #[test]
+    fn a_hidden_composition_cursor_is_not_painted() {
+        let mut preedit = ImePreedit::new(Rect::new(0, 0, 200, 30));
+        preedit.base.set_focus_reason(Some(crate::event::FocusReason::Programmatic));
+        preedit.handle_event(&Event::ime_preedit("にほん", 3));
+        assert!(!preedit.cursor_hidden());
+        let visible = crate::widget::svg::render_to_svg(&mut preedit);
+
+        preedit.handle_event(&Event::ime_preedit_hidden("にほん"));
+        assert!(preedit.cursor_hidden());
+        assert_eq!(preedit.text(), "にほん");
+        let hidden = crate::widget::svg::render_to_svg(&mut preedit);
+        assert_ne!(visible, hidden, "a hidden composition cursor must not paint the caret");
+
+        preedit.handle_event(&Event::ImeCommit { text: "日本".to_string() });
+        assert!(!preedit.cursor_hidden(), "a commit clears the hidden cursor state");
     }
 
     /// Styled runs keep their own ink and are concatenated into the plain text accessor.

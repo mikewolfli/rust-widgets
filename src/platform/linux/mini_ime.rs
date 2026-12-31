@@ -113,7 +113,7 @@ impl State {
             self.push(Delivery {
                 handler,
                 widget: route.widget,
-                event: Event::ImePreedit { text: String::new(), cursor: 0 },
+                event: Event::ImePreedit { text: String::new(), cursor: None },
                 route: None,
             });
         }
@@ -140,9 +140,16 @@ fn lock(state: &Shared) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn preedit_cursor(text: &str, cursor: i32) -> Option<usize> {
+fn preedit_cursor(text: &str, cursor: i32) -> Option<Option<usize>> {
+    if cursor == -1 {
+        return Some(None);
+    }
     let offset = usize::try_from(cursor).ok()?;
-    text.char_indices().map(|(byte, _)| byte).chain(std::iter::once(text.len())).nth(offset)
+    text.char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+        .nth(offset)
+        .map(Some)
 }
 
 // One drainer per bridge preserves event order, including reentrant handler calls.
@@ -439,9 +446,14 @@ impl ImeBridge for MiniGtkIme {
     fn set_composition(&self, composition: &ImeComposition) {
         let mut state = lock(&self.state);
         if let Some(route) = state.route() {
-            if composition.cursor_position <= composition.text.len()
-                && composition.text.is_char_boundary(composition.cursor_position)
-            {
+            let position_is_valid = match composition.cursor_position {
+                Some(position) => {
+                    position <= composition.text.len()
+                        && composition.text.is_char_boundary(position)
+                }
+                None => true,
+            };
+            if position_is_valid {
                 state.enqueue(
                     route,
                     Event::ImePreedit {
@@ -515,7 +527,7 @@ impl Context {
         im.connect_preedit_end(move |_| {
             if let Some(context) = weak.upgrade() {
                 if context.epoch.get() == epoch {
-                    context.deliver(Event::ImePreedit { text: String::new(), cursor: 0 });
+                    context.deliver(Event::ImePreedit { text: String::new(), cursor: None });
                 }
             }
         });
@@ -528,7 +540,7 @@ impl Context {
                 // Queue both together, so reentrant handlers cannot reorder a commit.
                 if let Some(route) = context.route.get() {
                     let mut state = lock(&context.state);
-                    state.enqueue(route, Event::ImePreedit { text: String::new(), cursor: 0 });
+                    state.enqueue(route, Event::ImePreedit { text: String::new(), cursor: None });
                     state.enqueue(route, Event::ImeCommit { text: text.to_owned() });
                     drop(state);
                     drain(&context.state);
@@ -686,11 +698,12 @@ mod tests {
 
     #[test]
     fn gtk_character_offsets_are_converted_to_utf8_boundaries() {
-        assert_eq!(preedit_cursor("中a", 0), Some(0));
-        assert_eq!(preedit_cursor("中a", 1), Some(3));
-        assert_eq!(preedit_cursor("中a", 2), Some(4));
-        assert_eq!(preedit_cursor("中a", -1), None);
+        assert_eq!(preedit_cursor("中a", 0), Some(Some(0)));
+        assert_eq!(preedit_cursor("中a", 1), Some(Some(3)));
+        assert_eq!(preedit_cursor("中a", 2), Some(Some(4)));
+        assert_eq!(preedit_cursor("中a", -1), Some(None));
         assert_eq!(preedit_cursor("中a", 3), None);
+        assert_eq!(preedit_cursor("中a", -2), None);
     }
 
     #[test]
@@ -716,15 +729,15 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
-    fn event_text(event: &Event) -> (&str, usize) {
+    fn event_text(event: &Event) -> (&str, Option<usize>) {
         match event {
             Event::ImePreedit { text, cursor } => (text, *cursor),
-            Event::ImeCommit { text } => (text, usize::MAX),
+            Event::ImeCommit { text } => (text, None),
             _ => panic!("unexpected event"),
         }
     }
 
-    fn configured() -> (MiniGtkIme, mpsc::Receiver<(u64, String, usize)>) {
+    fn configured() -> (MiniGtkIme, mpsc::Receiver<(u64, String, Option<usize>)>) {
         let ime = MiniGtkIme::new();
         ime.set_host_ready(true);
         let (tx, rx) = mpsc::channel();
@@ -748,7 +761,7 @@ mod tests {
         let (ime, rx) = configured();
         let old = lock(&ime.state).route().unwrap();
         ime.set_window_focus(2, true);
-        assert_eq!(rx.recv().unwrap(), (101, String::new(), 0));
+        assert_eq!(rx.recv().unwrap(), (101, String::new(), None));
         assert!(lock(&ime.state).route().is_none());
         ime.focus_in(202);
         let current = lock(&ime.state).route().unwrap();
@@ -759,7 +772,7 @@ mod tests {
             state.enqueue(current, Event::ImeCommit { text: "new".into() });
         }
         drain(&ime.state);
-        assert_eq!(rx.recv().unwrap(), (202, "new".into(), usize::MAX));
+        assert_eq!(rx.recv().unwrap(), (202, "new".into(), None));
         assert!(rx.try_recv().is_err());
         ime.set_window_focus(1, false);
         assert!(lock(&ime.state).route() == Some(current));
@@ -774,21 +787,27 @@ mod tests {
             tx.send((id, text.to_owned(), cursor)).unwrap();
             true
         })));
-        assert_eq!(old_rx.recv().unwrap(), (101, String::new(), 0));
+        assert_eq!(old_rx.recv().unwrap(), (101, String::new(), None));
         ime.set_composition(&ImeComposition {
             text: "中a".into(),
-            cursor_position: 1,
+            cursor_position: Some(1),
             selection_length: 0,
         });
         assert!(rx.try_recv().is_err());
         ime.set_composition(&ImeComposition {
             text: "中a".into(),
-            cursor_position: 3,
+            cursor_position: Some(3),
             selection_length: 0,
         });
-        assert_eq!(rx.recv().unwrap(), (101, "中a".into(), 3));
+        assert_eq!(rx.recv().unwrap(), (101, "中a".into(), Some(3)));
+        ime.set_composition(&ImeComposition {
+            text: "中a".into(),
+            cursor_position: None,
+            selection_length: 0,
+        });
+        assert_eq!(rx.recv().unwrap(), (101, "中a".into(), None));
         ime.set_delivery(None);
-        assert_eq!(rx.recv().unwrap(), (101, String::new(), 0));
+        assert_eq!(rx.recv().unwrap(), (101, String::new(), None));
         assert!(!ime.ready_for_delivery());
         assert!(!ime.is_active());
     }

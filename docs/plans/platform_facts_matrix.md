@@ -17,7 +17,7 @@ Legend: `✅` real override · `M` shared `impl_platform_state_properties!` expa
 | `native_capability_contract` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `embedded_capability_contract` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `dpi_scale_factor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
-| `dpi_scale_factor_for_window` | ✅ | · | · | · | · | · | · | · | · | · | · | · |
+| `dpi_scale_factor_for_window` | ✅ | ✅ | ✅ | · | · | · | · | · | · | · | · | · |
 | `displays` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
 | `display_of_window` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
 | `display_generation` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
@@ -203,7 +203,7 @@ Legend: `✅` real override · `M` shared `impl_platform_state_properties!` expa
 | `clipboard_generation` | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · | · |
 | `set_clipboard_text` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | `get_clipboard_text` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| `clipboard_text` | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | · |
+| `clipboard_text` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
 | `open_external` | ✅ | ✅ | · | ✅ | ✅ | · | · | · | ✅ | ✅ | · | · |
 | `has_external_handler` | ✅ | ✅ | · | ✅ | ✅ | · | · | · | ✅ | ✅ | · | · |
 | `choose_path` | ✅ | ✅ | · | ✅ | · | · | · | · | · | · | · | · |
@@ -219,10 +219,10 @@ Legend: `✅` real override · `M` shared `impl_platform_state_properties!` expa
 | backend | real overrides | macro-covered | default |
 |---|---:|---:|---:|
 | Windows | 82 | 0 | 123 |
-| macOS cocoa | 93 | 0 | 112 |
-| macOS objc2 | 73 | 46 | 86 |
+| macOS cocoa | 95 | 0 | 110 |
+| macOS objc2 | 74 | 46 | 85 |
 | GTK/X11 | 75 | 0 | 130 |
-| Wayland | 52 | 52 | 101 |
+| Wayland | 53 | 52 | 100 |
 | Android | 57 | 52 | 96 |
 | Harmony | 45 | 52 | 108 |
 | iOS | 52 | 52 | 101 |

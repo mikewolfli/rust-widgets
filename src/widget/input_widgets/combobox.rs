@@ -4293,7 +4293,7 @@ mod tests {
         cb.handle_event(&Event::TextInput { text: "a".to_string() });
         assert_eq!(cb.current_text(), "a");
 
-        cb.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        cb.handle_event(&Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(cb.current_text(), "a", "an uncommitted composition leaves the value alone");
         assert_eq!(cb.editor.composition(), Some("に"));
 

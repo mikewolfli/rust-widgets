@@ -995,6 +995,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(device_profile)]
     fn aggregate_plot_svg_matches_snapshot() {
         let plot = sample_plot();
         let svg = plot.to_svg(640, 400);

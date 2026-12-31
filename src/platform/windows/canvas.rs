@@ -1078,7 +1078,7 @@ pub(crate) unsafe fn ime_composition_begin(hwnd: HWND) {
     };
     let composition = crate::platform::ime::ImeComposition {
         text: String::new(),
-        cursor_position: 0,
+        cursor_position: Some(0),
         selection_length: 0,
     };
     crate::platform::ime::deliver_composition_owned(widget_id, composition);
@@ -1111,7 +1111,7 @@ pub(crate) unsafe fn ime_composition(hwnd: HWND, lparam: LPARAM) {
         };
         let composition = crate::platform::ime::ImeComposition {
             text,
-            cursor_position: cursor,
+            cursor_position: Some(cursor),
             selection_length: 0,
         };
         crate::platform::ime::deliver_composition_owned(widget_id, composition);

@@ -18,12 +18,27 @@ impl TextEdit {
     /// An empty preedit clears the composition without committing it, which is what an input
     /// method sends when it withdraws.
     pub fn set_composition(&mut self, preedit: &str) {
+        self.set_composition_with_cursor(preedit, Some(preedit.len()));
+    }
+
+    /// Starts or updates a composition with the event's cursor visibility.
+    ///
+    /// `cursor` is `None` when the input method hid the composition cursor: the editor keeps the
+    /// caret at the insertion point but does not paint it while the composition is shown.
+    pub fn set_composition_with_cursor(&mut self, preedit: &str, cursor: Option<usize>) {
         let next = if preedit.is_empty() { None } else { Some(preedit.to_string()) };
-        if self.composition == next {
+        let hidden = next.is_some() && cursor.is_none();
+        if self.composition == next && self.composition_cursor_hidden == hidden {
             return;
         }
         self.composition = next;
+        self.composition_cursor_hidden = hidden;
         self.base.request_redraw();
+    }
+
+    /// Whether the active composition hides its cursor.
+    pub fn composition_cursor_hidden(&self) -> bool {
+        self.composition_cursor_hidden
     }
 
     /// The uncommitted composition, or `None` when no IME session is active.
@@ -46,6 +61,7 @@ impl TextEdit {
         let Some(preedit) = self.composition.take() else {
             return false;
         };
+        self.composition_cursor_hidden = false;
         self.insert_str(&preedit);
         self.base.request_redraw();
         true
@@ -57,6 +73,9 @@ impl TextEdit {
     /// a snapshot: the composition was never written into it.
     pub fn cancel_composition(&mut self) -> bool {
         let had = self.composition.take().is_some();
+        if self.composition_cursor_hidden {
+            self.composition_cursor_hidden = false;
+        }
         if had {
             self.base.request_redraw();
         }

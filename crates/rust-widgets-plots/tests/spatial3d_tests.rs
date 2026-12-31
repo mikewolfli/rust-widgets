@@ -85,6 +85,7 @@ fn public_spatial3d_surface_scales_axes_viewport_and_theme() {
 }
 
 #[test]
+#[cfg(device_profile)]
 fn navigation_controller_orbits_pans_and_zooms_the_chart3d_widget() {
     use rust_widgets::event::{Event, EventHandler};
     use rust_widgets_plots::spatial3d::chart3d_widget::Chart3D;

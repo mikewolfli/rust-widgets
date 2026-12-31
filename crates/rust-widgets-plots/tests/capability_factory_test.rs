@@ -3,7 +3,7 @@
 
 //! Capability registration, JSON round trip, factory construction and JSON loader wiring.
 
-#![cfg(device_profile)]
+#![cfg(all(device_profile, feature = "charts"))]
 
 use rust_widgets::core::Rect;
 use rust_widgets::widget::capability::types::CapabilityValue;

@@ -3160,7 +3160,7 @@ mod tests {
         re.set_text("a".to_string());
         re.set_cursor_position(1);
 
-        re.handle_event(&crate::event::Event::ImePreedit { text: "に".to_string(), cursor: 3 });
+        re.handle_event(&crate::event::Event::ImePreedit { text: "に".to_string(), cursor: Some(3) });
         assert_eq!(re.composition(), Some("に"));
         assert!(re.has_composition());
         assert_eq!(re.text(), "a", "an uncommitted composition leaves the value alone");
@@ -3170,7 +3170,7 @@ mod tests {
         assert_eq!(re.composition(), None, "the commit clears the preview");
 
         // An empty preedit is the input method withdrawing.
-        re.handle_event(&crate::event::Event::ImePreedit { text: String::new(), cursor: 0 });
+        re.handle_event(&crate::event::Event::ImePreedit { text: String::new(), cursor: Some(0) });
         assert!(!re.has_composition());
     }
 

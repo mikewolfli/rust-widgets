@@ -14,6 +14,8 @@
 // its `Mutex` as widget state (`tools/check_locking.sh`). Same line as
 // `special_widgets/toast/tests.rs`, which records the reasoning in full.
 
+#![cfg(all(device_profile, feature = "charts"))]
+
 use rust_widgets::core::{Color, Rect};
 use rust_widgets_plots::engine::charts::{BarChart, LineChart};
 use rust_widgets_plots::engine::svg::{MemoryChartContext, SvgChartContext};

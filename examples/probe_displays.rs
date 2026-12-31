@@ -38,15 +38,21 @@
 /// probes: opening windows on someone's live desktop must be a deliberate act, not a side effect of
 /// running an example (`probe_file_picker` documents the measured cost of learning this the hard
 /// way).
-#[cfg(any(
-    all(unix_desktop, feature = "gtk-native"),
-    all(target_os = "macos", feature = "cocoa-legacy")
+#[cfg(all(
+    not(alloc_frugal),
+    any(
+        all(unix_desktop, feature = "gtk-native"),
+        all(target_os = "macos", feature = "cocoa-legacy")
+    )
 ))]
 #[path = "common/gui_probe.rs"]
 mod gui_probe;
-#[cfg(any(
-    all(unix_desktop, feature = "gtk-native"),
-    all(target_os = "macos", feature = "cocoa-legacy")
+#[cfg(all(
+    not(alloc_frugal),
+    any(
+        all(unix_desktop, feature = "gtk-native"),
+        all(target_os = "macos", feature = "cocoa-legacy")
+    )
 ))]
 use gui_probe::gui_probe_allowed;
 

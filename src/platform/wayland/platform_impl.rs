@@ -3443,32 +3443,38 @@ mod mini_tests {
         platform.ime.queue_preedit("好".into(), 3, 3);
         platform.ime.done(1);
         let event = receiver.try_recv().expect("UTF-8 preedit");
-        assert!(
-            matches!(&event, crate::event::Event::ImePreedit { text, cursor: 3 } if text == "好")
-        );
+        assert!(matches!(
+            &event,
+            crate::event::Event::ImePreedit { text, cursor: Some(3) } if text == "好"
+        ));
         field.handle_event(&event);
         assert_eq!(field.composition(), Some("好"));
+        // A non-zero surrounding deletion is applied through the control's edit path, before the
+        // transaction's commit: the new preedit is discarded, the character before the caret goes,
+        // and the commit lands where it was.
         platform.ime.queue_delete_surrounding(0, 0);
-        platform.ime.queue_delete_surrounding(1, 0);
-        platform.ime.queue_commit("rejected".into());
+        platform.ime.queue_delete_surrounding(3, 0);
+        platform.ime.queue_commit("好".into());
         platform.ime.done(1);
-        field.handle_event(&receiver.try_recv().expect("rejected transaction clear"));
-        assert_eq!(field.text(), "你");
+        field.handle_event(&receiver.try_recv().expect("surrounding transaction clear"));
+        field.handle_event(&receiver.try_recv().expect("surrounding deletion"));
+        field.handle_event(&receiver.try_recv().expect("commit after deletion"));
+        assert_eq!(field.text(), "好");
         assert_eq!(field.composition(), None);
         assert!(receiver.try_recv().is_err());
         platform.ime.queue_delete_surrounding(1, 1);
         platform.ime.queue_delete_surrounding(0, 0);
-        platform.ime.queue_commit("好".into());
+        platform.ime.queue_commit("吗".into());
         platform.ime.done(1);
         field.handle_event(&receiver.try_recv().expect("preedit clear"));
         field.handle_event(&receiver.try_recv().expect("commit after zero deletion"));
-        assert_eq!(field.text(), "你好");
+        assert_eq!(field.text(), "好吗");
         field.set_read_only(true);
         platform.ime.queue_commit("ignored".into());
         platform.ime.done(1);
         field.handle_event(&receiver.try_recv().expect("read-only preedit clear"));
         field.handle_event(&receiver.try_recv().expect("read-only commit"));
-        assert_eq!(field.text(), "你好");
+        assert_eq!(field.text(), "好吗");
         field.set_read_only(false);
         platform.set_ime_event_handler(None);
         field.handle_event(&receiver.try_recv().expect("detach clear"));

@@ -483,6 +483,7 @@ impl EventHandler for LineEdit {
             Event::ImeCommit { text } => {
                 let revision = self.text_revision;
                 self.composition = None;
+                self.composition_cursor_hidden = false;
                 self.insert_str(text);
                 self.announce_value_changed_if_revision_moved(revision);
                 self.emit_text_edited_if_revision_moved(revision);
@@ -491,8 +492,17 @@ impl EventHandler for LineEdit {
             // value does not change, but the inline preedit at the caret does. Without this arm an
             // input method's preview reached no text model at all, because `set_composition` had
             // no event producer inside the widget layer.
-            Event::ImePreedit { text, .. } => {
-                self.set_composition(text);
+            Event::ImePreedit { text, cursor } => {
+                self.set_composition_with_cursor(text, *cursor);
+            }
+            // Surrounding text the input method asked to delete around the caret or selection.
+            // Applied through the ordinary edit path so undo, the character limit, `text_changed`
+            // and the value-changed trigger behave the same as for a user edit.
+            Event::ImeDeleteSurrounding { before, after } => {
+                let revision = self.text_revision;
+                self.delete_surrounding_text(*before, *after);
+                self.announce_value_changed_if_revision_moved(revision);
+                self.emit_text_edited_if_revision_moved(revision);
             }
             Event::FocusLost => {
                 self.set_focused(false);

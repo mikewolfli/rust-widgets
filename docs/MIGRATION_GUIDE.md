@@ -4,6 +4,23 @@
 > **Latest migration: 4.5.0 → 4.6.0** — see [the 4.6.0 section](#450--460-chart-stack-moved-to-rust-widgets-plots) below.
 > Earlier migration notes (4.2.0 → 4.3.0, 4.1.x → 4.2.0, and 1.x/0.9.x) are kept for projects still on those lines.
 
+# Unreleased: IME preedit cursor and surrounding deletion
+
+`Event::ImePreedit { cursor }`, `ImeComposition::cursor_position` and the `WidgetHandle::on_ime_preedit`
+cursor argument are now `Option<usize>`. Use `Some(offset)` for the previous value; `None` means the
+input method hid its composition cursor. `Event::ime_preedit(text, offset)` keeps its `usize`
+signature, so constructed events keep compiling; callers that pattern-match the field must update.
+
+A new `Event::ImeDeleteSurrounding { before, after }` (builder
+`Event::ime_delete_surrounding(before, after)`) delivers Wayland text-input-v3
+`delete_surrounding_text`. It is applied before the transaction's commit in the protocol's `done`
+order. `LineEdit`, `TextArea` and `TextEdit` handle it through their edit paths; a masked `LineEdit`
+refuses the request. Hosts that implement custom text controls should handle the new variant to
+keep surrounding deletion and commit ordering consistent.
+
+---
+
+
 ---
 
 # 4.5.0 → 4.6.0: chart stack moved to `rust-widgets-plots`

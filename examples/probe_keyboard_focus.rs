@@ -126,6 +126,7 @@ fn staged() {
     let seen_preedit = Arc::clone(&preedits);
     let preedit_hooked = field.on_ime_preedit(move |text, cursor| {
         if let Ok(mut preedits) = seen_preedit.lock() {
+            let cursor = cursor.map_or_else(|| "hidden".to_string(), |offset| offset.to_string());
             preedits.push(format!("{text}@{cursor}"));
         }
     });

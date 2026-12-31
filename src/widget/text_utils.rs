@@ -22,9 +22,9 @@
 //! while a paint path does. A control that reimplements either form locally is the
 //! duplication these entry points exist to absorb.
 
+use core::ops::Range;
 #[cfg(all(alloc_frugal, bare_metal))]
 use num_traits::Float;
-use core::ops::Range;
 
 use crate::compat::{Cow, String, Vec};
 use crate::core::{Font, Rect};
@@ -342,6 +342,111 @@ pub fn next_char_boundary(text: &str, offset: usize) -> usize {
     match text[boundary..].chars().next() {
         Some(ch) => boundary + ch.len_utf8(),
         None => text.len(),
+    }
+}
+
+/// The splice an IME surrounding-text deletion performed on a byte-addressed text model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SurroundingDelete {
+    /// Byte offset in the pre-edit text where the replaced region began.
+    pub(crate) offset: usize,
+    /// The replaced region: the deleted characters plus the kept selection.
+    pub(crate) removed: String,
+    /// The kept selection, reinserted at `offset` (empty when nothing was selected).
+    pub(crate) inserted: String,
+}
+
+/// Applies an IME surrounding-text deletion to a byte-addressed text model.
+///
+/// `before` and `after` count UTF-8 bytes immediately outside the selection (the collapsed caret
+/// when nothing is selected), the shape Wayland's `delete_surrounding_text` defines: the
+/// selection itself is excluded and stays selected over the same characters, shifted to where the
+/// deleted bytes were. Both counts are trimmed to whole characters, so a request that would cut a
+/// code point removes only the complete characters inside the requested byte span.
+///
+/// Returns the single splice that describes the edit (the kept selection is *removed and reinserted*
+/// at the new offset, so one undo step restores the whole operation) and updates `cursor` and
+/// `selection_anchor` with the positions the same characters now have. Returns `None` when nothing
+/// was deleted, leaving the model untouched.
+pub(crate) fn delete_surrounding_text(
+    text: &mut String,
+    cursor: &mut usize,
+    selection_anchor: &mut Option<usize>,
+    before: usize,
+    after: usize,
+) -> Option<SurroundingDelete> {
+    let old_len = text.len();
+    let caret = floor_char_boundary(text, (*cursor).min(old_len));
+    let selection = selection_anchor.map(|anchor| floor_char_boundary(text, anchor.min(old_len)));
+    let (selection_start, selection_end) = match selection {
+        Some(anchor) if anchor <= caret => (anchor, caret),
+        Some(anchor) => (caret, anchor),
+        None => (caret, caret),
+    };
+    let mut start = selection_start;
+    let mut remaining = before;
+    while remaining > 0 {
+        let previous = previous_char_boundary(text, start);
+        if previous == start {
+            break;
+        }
+        let length = start - previous;
+        if length > remaining {
+            break;
+        }
+        start = previous;
+        remaining -= length;
+    }
+    let mut end = selection_end;
+    let mut remaining = after;
+    while remaining > 0 {
+        let next = next_char_boundary(text, end);
+        if next == end {
+            break;
+        }
+        let length = next - end;
+        if length > remaining {
+            break;
+        }
+        end = next;
+        remaining -= length;
+    }
+    if start == end {
+        return None;
+    }
+    let removed = String::from(&text[start..end]);
+    let inserted = String::from(&text[selection_start..selection_end]);
+    text.replace_range(start..end, &inserted);
+    let kept = inserted.len();
+    let delta = removed.len() - kept;
+    *cursor =
+        map_surrounding_position(caret, start, selection_start, selection_end, end, kept, delta);
+    *selection_anchor = selection.map(|position| {
+        map_surrounding_position(position, start, selection_start, selection_end, end, kept, delta)
+    });
+    Some(SurroundingDelete { offset: start, removed, inserted })
+}
+
+/// Maps a pre-edit byte offset onto the text after [`delete_surrounding_text`].
+fn map_surrounding_position(
+    position: usize,
+    start: usize,
+    selection_start: usize,
+    selection_end: usize,
+    end: usize,
+    kept: usize,
+    delta: usize,
+) -> usize {
+    if position <= start {
+        position
+    } else if position < selection_start {
+        start
+    } else if position <= selection_end {
+        start + (position - selection_start)
+    } else if position < end {
+        start + kept
+    } else {
+        position - delta
     }
 }
 
@@ -1351,6 +1456,50 @@ mod tests {
                 assert!(text.is_char_boundary(range.start) && text.is_char_boundary(range.end));
             }
         }
+    }
+
+    /// Byte counts trimmed to whole characters, selection kept and moved with the edit.
+    #[test]
+    fn surrounding_delete_trims_to_characters_and_keeps_the_selection() {
+        let mut text = String::from("你好世界");
+        let mut cursor = "你好".len();
+        let mut anchor = None;
+        let edit = delete_surrounding_text(&mut text, &mut cursor, &mut anchor, 3, 3)
+            .expect("one character on each side is deleted");
+        assert_eq!(text, "你界");
+        assert_eq!(edit.offset, 3);
+        assert_eq!(edit.removed, "好世");
+        assert_eq!(edit.inserted, "");
+        assert_eq!(cursor, 3, "the caret stays where the deleted bytes were");
+        assert_eq!(anchor, None);
+
+        // A byte count that cannot fit a whole character deletes nothing.
+        let mut short = String::from("你好");
+        let mut cursor = "你".len();
+        let mut anchor = None;
+        assert!(delete_surrounding_text(&mut short, &mut cursor, &mut anchor, 1, 0).is_none());
+        assert_eq!(short, "你好");
+        assert_eq!(cursor, "你".len());
+
+        // The selection is excluded and stays selected over the same characters.
+        let mut text = String::from("abcdef");
+        let mut cursor = 4;
+        let mut anchor = Some(2);
+        let edit = delete_surrounding_text(&mut text, &mut cursor, &mut anchor, 1, 1)
+            .expect("bytes on both sides are deleted");
+        assert_eq!(text, "acdf");
+        assert_eq!(edit.offset, 1);
+        assert_eq!(edit.removed, "bcde");
+        assert_eq!(edit.inserted, "cd");
+        assert_eq!((anchor, cursor), (Some(1), 3), "the selection moves with its characters");
+
+        // A caret at the selection's left edge stays attached to that end.
+        let mut text = String::from("abcdef");
+        let mut cursor = 2;
+        let mut anchor = Some(4);
+        assert!(delete_surrounding_text(&mut text, &mut cursor, &mut anchor, 1, 1).is_some());
+        assert_eq!(text, "acdf");
+        assert_eq!((cursor, anchor), (1, Some(3)));
     }
 
     /// A single word wider than the line is broken at character boundaries.

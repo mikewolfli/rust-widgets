@@ -40,10 +40,10 @@
 ///
 /// So the default is to refuse and say how to allow it, and the answer is a deliberate act rather
 /// than a side effect of running `cargo run --example`.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(gtk_probe)]
 #[path = "common/gui_probe.rs"]
 mod gui_probe;
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(gtk_probe)]
 use gui_probe::gui_probe_allowed;
 
 #[cfg(all(

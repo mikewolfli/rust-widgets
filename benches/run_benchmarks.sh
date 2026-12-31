@@ -44,8 +44,10 @@ run_bench() {
         # A bench compiled under the default libtest harness exits 0 after "running 0 tests".
         # Criterion always prints a `time:` line; requiring one makes that empty run a failure
         # instead of a green "completed" (T3-02).
-        if ! grep -q "time:" <<<"$output"; then
-            echo "  ✗ $name benchmark produced no criterion measurement (harness ran 0 benchmarks)" >&2
+        # Criterion prints `time:` lines; the wgpu bench is a custom harness that prints its
+        # measured frame table (`µs/frame`) instead, so accept either real-measurement marker.
+        if ! grep -Eq "time:|µs/frame" <<<"$output"; then
+            echo "  ✗ $name benchmark produced no measurement (harness ran 0 benchmarks)" >&2
             return 1
         fi
         echo "  ✓ $name benchmark completed successfully"
@@ -71,8 +73,10 @@ run_bench_featured() {
     local output
     if output="$(rw_run_bounded "$BENCH_BUDGET" cargo bench --no-default-features --features "$features" --bench "$bench_name" -- --quick 2>&1)"; then
         printf '%s\n' "$output"
-        if ! grep -q "time:" <<<"$output"; then
-            echo "  ✗ $name benchmark produced no criterion measurement (harness ran 0 benchmarks)" >&2
+        # Criterion prints `time:` lines; the wgpu bench is a custom harness that prints its
+        # measured frame table (`µs/frame`) instead, so accept either real-measurement marker.
+        if ! grep -Eq "time:|µs/frame" <<<"$output"; then
+            echo "  ✗ $name benchmark produced no measurement (harness ran 0 benchmarks)" >&2
             return 1
         fi
         echo "  ✓ $name benchmark completed successfully"

@@ -28,7 +28,7 @@
 //! parallel. Two counting windows in one binary could overlap and charge each other's
 //! allocations. One test keeps the window exclusive by construction.
 
-#![cfg(device_profile)]
+#![cfg(all(device_profile, feature = "charts"))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

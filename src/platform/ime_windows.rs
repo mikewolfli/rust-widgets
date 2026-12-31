@@ -679,7 +679,9 @@ impl ImeBridge for WindowsImeBridge {
         *lock(&self.marked_text) = text.to_string();
         *lock(&self.composition_start) = 0;
 
-        let cursor = composition.cursor_position.min(len);
+        // A hidden composition cursor has no offset; anchor the stored position at the end of the
+        // preedit (see `ImeComposition::cursor_position`).
+        let cursor = composition.cursor_position.unwrap_or(len).min(len);
         *lock(&self.cursor_pos) = cursor;
     }
 
@@ -770,7 +772,7 @@ mod tests {
         let bridge = WindowsImeBridge::new();
         let comp = ImeComposition {
             text: "composing".to_string(),
-            cursor_position: 5,
+            cursor_position: Some(5),
             selection_length: 0,
         };
         bridge.set_composition(&comp);

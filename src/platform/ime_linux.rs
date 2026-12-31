@@ -35,6 +35,9 @@ use crate::platform::ime::{ImeBridge, ImeCandidatePosition, ImeComposition};
 struct IbusConnection {
     /// Currently usable context, published only after state restoration.
     route: std::sync::Arc<Mutex<Option<IbusRoute>>>,
+    /// Read by [`LinuxImeBridge::has_ibus_bridge`]; the mini GTK host routes IME through its own
+    /// delivery handler, so that reader is not compiled there and the flag is only written.
+    #[cfg_attr(all(unix_desktop, feature = "gtk-native", alloc_frugal), allow(dead_code))]
     exposed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Serialises DBus calls onto one worker thread.
     ///
@@ -708,7 +711,10 @@ impl ImeBridge for LinuxImeBridge {
 
         let text = &composition.text;
         let len = text.len();
-        let cursor = composition.cursor_position.min(len);
+        // A hidden composition cursor has no offset; anchor the stored position at the end of the
+        // preedit. `text-input-v3`'s `cursor_begin == cursor_end == -1` is the only producer of
+        // `None` today.
+        let cursor = composition.cursor_position.unwrap_or(len).min(len);
 
         *lock(&self.marked_text) = text.to_string();
         *lock(&self.cursor_pos) = cursor;
@@ -1373,7 +1379,7 @@ mod tests {
         let bridge = LinuxImeBridge::new();
         let comp = ImeComposition {
             text: "composing".to_string(),
-            cursor_position: 5,
+            cursor_position: Some(5),
             selection_length: 0,
         };
         bridge.set_composition(&comp);

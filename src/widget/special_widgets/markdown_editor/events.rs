@@ -259,8 +259,10 @@ impl EventHandler for MarkdownEditor {
             Event::ImePreedit { text, cursor } => {
                 // The composition has to be visible before it is committed, and the caret inside
                 // it is what anchors the candidate window.
-                self.preedit =
-                    Some(Preedit { text: text.clone(), cursor: (*cursor).min(text.len()) });
+                self.preedit = Some(Preedit {
+                    text: text.clone(),
+                    cursor: cursor.map_or(text.len(), |cursor| cursor.min(text.len())),
+                });
                 self.base.request_redraw();
             }
             Event::KeyPress { key, modifiers } => self.handle_key(*key, *modifiers),

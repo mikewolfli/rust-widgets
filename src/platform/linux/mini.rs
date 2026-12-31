@@ -225,8 +225,14 @@ pub(crate) fn create_window(
     height: u32,
 ) -> bool {
     if !gtk::is_initialized_main_thread() {
-        log::error!("[linux] create_window: GTK is not initialized on this thread");
-        return false;
+        // A host without a display, or a caller off the toolkit thread, cannot build a
+        // GTK toplevel. Like the desktop GTK path, keep the state-only window record so
+        // the id stays addressable and text/geometry stay consistent.
+        log::debug!(
+            "[linux] mini GTK create_window: GTK is not initialized on this thread; \
+             registering a state-only window (id={id})"
+        );
+        return true;
     }
     let (Ok(width_native), Ok(height_native)) = (i32::try_from(width), i32::try_from(height))
     else {
@@ -572,7 +578,7 @@ mod tests {
         assert!(ime.is_active(), "IME must be active before seat removal");
         ime.set_composition(&ImeComposition {
             text: "ni".into(),
-            cursor_position: 2,
+            cursor_position: Some(2),
             selection_length: 0,
         });
         assert!(matches!(receiver.try_recv(), Ok(Event::ImePreedit { text, .. }) if text == "ni"));

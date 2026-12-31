@@ -876,7 +876,7 @@ impl Draw for TextArea {
         if self.focused {
             let cursor_x = self.cursor_screen_x(origin_x);
             let cursor_y = self.cursor_screen_y(text_top);
-            if self.cursor_blink.is_visible() {
+            if self.cursor_blink.is_visible() && !self.composition_cursor_hidden {
                 context.draw_line(
                     Point::new(cursor_x, cursor_y),
                     Point::new(cursor_x, cursor_y + LINE_H),

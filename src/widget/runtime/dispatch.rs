@@ -5,10 +5,11 @@ use super::*;
 
 /// A host callback observing the IME pre-edit updates delivered to one widget.
 ///
-/// `&str` is the uncommitted composition and `usize` its cursor position (the same shape
-/// [`crate::event::Event::ImePreedit`] carries). The string is borrowed for the duration of the
+/// `&str` is the uncommitted composition and `Option<usize>` its cursor position (the same shape
+/// [`crate::event::Event::ImePreedit`] carries): `Some(byte_offset)` when the composition cursor
+/// is visible, `None` when the input method hid it. The string is borrowed for the duration of the
 /// call: a host that needs to keep it copies it.
-pub(crate) type ImePreeditCallback = Rc<RefCell<dyn FnMut(&str, usize)>>;
+pub(crate) type ImePreeditCallback = Rc<RefCell<dyn FnMut(&str, Option<usize>)>>;
 
 /// Registers a host observer for the IME pre-edit delivered to `widget_id`.
 ///
@@ -21,7 +22,7 @@ pub(crate) type ImePreeditCallback = Rc<RefCell<dyn FnMut(&str, usize)>>;
 /// (the widget registry is what they run on), so the function has no consumer there — hence the
 /// per-item `dead_code` allowance rather than a crate-wide one.
 #[cfg_attr(not(full_widgets), allow(dead_code))]
-pub(crate) fn register_ime_preedit_callback<F: FnMut(&str, usize) + 'static>(
+pub(crate) fn register_ime_preedit_callback<F: FnMut(&str, Option<usize>) + 'static>(
     widget_id: ObjectId,
     callback: F,
 ) -> bool {
@@ -79,7 +80,7 @@ impl Drop for ImePreeditBuffer {
 /// [`clear_ime_preedit_callbacks`] without hitting an already-borrowed `RefCell`. Cloning out is
 /// still required for that reason; only the per-notification `Vec` allocation is gone. Returns
 /// whether at least one observer ran.
-pub(crate) fn notify_ime_preedit(widget_id: ObjectId, text: &str, cursor: usize) -> bool {
+pub(crate) fn notify_ime_preedit(widget_id: ObjectId, text: &str, cursor: Option<usize>) -> bool {
     let mut scratch = ImePreeditBuffer::take();
     let Some(callbacks) = scratch.entries() else { return false };
     callbacks.clear();

@@ -15,7 +15,7 @@
 //! re-introduce the split — the failure mode being an empty/absent engine rather
 //! than a compile error, which review would not catch on its own.
 
-#![cfg(device_profile)]
+#![cfg(all(device_profile, feature = "charts"))]
 
 use rust_widgets::core::{Color, Rect};
 use rust_widgets::layout::Layout;

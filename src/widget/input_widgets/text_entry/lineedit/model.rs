@@ -140,6 +140,12 @@ pub struct LineEdit {
     /// value must not change (a `text_changed` per keystroke would fire a form's validation on a word
     /// the user has not finished typing), and cancelling must restore the text exactly as it was.
     pub(super) composition: Option<String>,
+    /// Whether the current composition's cursor is hidden.
+    ///
+    /// A Wayland text-input-v3 `preedit_string` with `cursor_begin == cursor_end == -1` hides the
+    /// composition cursor. The inline preedit keeps the field's caret at the insertion point;
+    /// when hidden, that caret is not painted while the composition is shown.
+    pub(super) composition_cursor_hidden: bool,
     /// The queue an attached emoji picker or on-screen keyboard writes edits into (W25-28/W25-29).
     pub(super) text_target_queue: Option<TextTargetQueue>,
     /// How the field's value is aligned within its own box.
@@ -515,6 +521,7 @@ impl LineEdit {
             decorations: DecorationSlots::default(),
             cursor_blink: crate::style::CursorBlink::new(),
             composition: None,
+            composition_cursor_hidden: false,
             text_target_queue: None,
             alignment: crate::core::Alignment::Left,
             dragging_selection: false,
@@ -716,6 +723,20 @@ impl LineEdit {
     /// field rather than of the typing path; the allocation that needs only happens when one of
     /// them is actually installed.
     pub(super) fn commit_in_place(&mut self, before: String, origin: EditOrigin) -> bool {
+        self.commit_in_place_at(before, origin, None)
+    }
+
+    /// [`Self::commit_in_place`] with an explicit caret to leave after the edit.
+    ///
+    /// `caret` is the cursor and selection anchor to restore instead of the default end-of-value
+    /// placement; the edit keeps them because the text around them was deleted, not the value
+    /// replaced.
+    fn commit_in_place_at(
+        &mut self,
+        before: String,
+        origin: EditOrigin,
+        caret: Option<(usize, Option<usize>)>,
+    ) -> bool {
         if let Some(validator) = self.validator.as_deref() {
             let filtered = validator.filter(&self.text);
             let trimmed = filtered.trim();
@@ -732,7 +753,7 @@ impl LineEdit {
         if self.text == before {
             return false;
         }
-        self.finish_text_change(before, origin)
+        self.finish_text_change_at(before, origin, caret)
     }
 
     /// Whether an edit path has to keep a full before-image for its undo record.
@@ -759,8 +780,24 @@ impl LineEdit {
         before: Option<String>,
         origin: EditOrigin,
     ) -> bool {
+        self.commit_splice_at(offset, removed, inserted, before, origin, None)
+    }
+
+    /// [`Self::commit_splice`] leaving the caret and selection at `caret` instead of the end.
+    ///
+    /// Used by an edit that deletes around the caret: the default end-of-value placement would
+    /// move the user's insertion point after every surrounding-text deletion.
+    pub(super) fn commit_splice_at(
+        &mut self,
+        offset: usize,
+        removed: &str,
+        inserted: &str,
+        before: Option<String>,
+        origin: EditOrigin,
+        caret: Option<(usize, Option<usize>)>,
+    ) -> bool {
         if let Some(before) = before {
-            return self.commit_in_place(before, origin);
+            return self.commit_in_place_at(before, origin, caret);
         }
         if removed.is_empty() && inserted.is_empty() {
             return false;
@@ -794,7 +831,12 @@ impl LineEdit {
                 self.undo_stack.clear();
             }
         }
-        self.finish_text_change_common(origin)
+        match caret {
+            Some((cursor, selection)) => {
+                self.finish_text_change_common_at(origin, cursor, selection)
+            }
+            None => self.finish_text_change_common(origin),
+        }
     }
 
     /// Publishes the consequences of a value that has already been written to `self.text`.
@@ -802,6 +844,16 @@ impl LineEdit {
     /// `before` is the previous value, moved in from the caller so the undo record does not need
     /// a third copy of the string.
     pub(super) fn finish_text_change(&mut self, before: String, origin: EditOrigin) -> bool {
+        self.finish_text_change_at(before, origin, None)
+    }
+
+    /// [`Self::finish_text_change`] with an explicit caret to leave after the edit.
+    fn finish_text_change_at(
+        &mut self,
+        before: String,
+        origin: EditOrigin,
+        caret: Option<(usize, Option<usize>)>,
+    ) -> bool {
         self.invalidate_text_advances();
         self.revalidate();
         match origin {
@@ -825,7 +877,12 @@ impl LineEdit {
                 self.undo_stack.clear();
             }
         }
-        self.finish_text_change_common(origin)
+        match caret {
+            Some((cursor, selection)) => {
+                self.finish_text_change_common_at(origin, cursor, selection)
+            }
+            None => self.finish_text_change_common(origin),
+        }
     }
 
     /// The caret, signal and repaint half of a value mutation.
@@ -833,10 +890,23 @@ impl LineEdit {
     /// Split from [`Self::finish_text_change`] so the splice path can publish a record that was
     /// already built without repeating this sequence (I-001).
     pub(super) fn finish_text_change_common(&mut self, origin: EditOrigin) -> bool {
+        let end = self.text.len();
+        self.finish_text_change_common_at(origin, end, None)
+    }
+
+    /// [`Self::finish_text_change_common`] with the caret and selection anchor the edit leaves.
+    fn finish_text_change_common_at(
+        &mut self,
+        origin: EditOrigin,
+        cursor: usize,
+        selection: Option<usize>,
+    ) -> bool {
         let before_cursor = self.cursor_position;
         let before_selection = self.selection_start;
-        self.cursor_position = self.text.len();
-        self.selection_start = None;
+        let len = self.text.len();
+        self.cursor_position = floor_char_boundary(&self.text, cursor.min(len));
+        self.selection_start =
+            selection.map(|start| floor_char_boundary(&self.text, start.min(len)));
         if origin == EditOrigin::Programmatic {
             self.modified = false;
         }
@@ -1702,12 +1772,29 @@ impl LineEdit {
     /// An empty string clears the composition without committing it, which is what an input method
     /// sends when it withdraws.
     pub fn set_composition(&mut self, preedit: &str) {
+        self.set_composition_with_cursor(preedit, Some(preedit.len()));
+    }
+
+    /// Starts or updates a composition with the event's cursor visibility.
+    ///
+    /// `cursor` is `None` when the input method hid the composition cursor: the field keeps the
+    /// caret at the insertion point but does not paint it while the composition is shown.
+    /// `Some(offset)` is the ordinary inline behaviour (the field caret stays at the insertion
+    /// point; `offset` describes where the input method's own cursor sits inside the preedit).
+    pub fn set_composition_with_cursor(&mut self, preedit: &str, cursor: Option<usize>) {
         let next = if preedit.is_empty() { None } else { Some(preedit.to_string()) };
-        if self.composition == next {
+        let hidden = next.is_some() && cursor.is_none();
+        if self.composition == next && self.composition_cursor_hidden == hidden {
             return;
         }
         self.composition = next;
+        self.composition_cursor_hidden = hidden;
         self.base.request_redraw();
+    }
+
+    /// Whether the active composition hides its cursor.
+    pub fn composition_cursor_hidden(&self) -> bool {
+        self.composition_cursor_hidden
     }
 
     /// The uncommitted composition, or `None` when no IME session is active.
@@ -1729,6 +1816,7 @@ impl LineEdit {
         let Some(preedit) = self.composition.take() else {
             return false;
         };
+        self.composition_cursor_hidden = false;
         // Through `insert_text`, so `max_length`, the selection replacement and `text_changed`
         // behave exactly as they do for any other insertion — a committed composition is text.
         self.insert_str(&preedit);
@@ -1742,12 +1830,54 @@ impl LineEdit {
     /// restoring a snapshot: the composition was never written into it.
     pub fn cancel_composition(&mut self) -> bool {
         let had = self.composition.take().is_some();
+        if self.composition_cursor_hidden {
+            self.composition_cursor_hidden = false;
+        }
         if had {
             self.base.request_redraw();
         }
         had
     }
 
+    /// Applies an IME surrounding-text deletion around the caret or selection.
+    ///
+    /// `before` and `after` are UTF-8 bytes outside the selection (the collapsed caret when nothing
+    /// is selected), the shape Wayland text-input-v3's `delete_surrounding_text` defines: the
+    /// selection itself stays selected over the same characters. Lengths are trimmed to whole
+    /// characters, the edit is one undo step, and the caret/selection move with the remaining text.
+    /// Masked fields route every edit through their mask grammar, so they refuse this request.
+    ///
+    /// Returns whether any text was deleted. The caller (the event handler) announces the value
+    /// change the same way the other user edit paths do.
+    pub fn delete_surrounding_text(&mut self, before: usize, after: usize) -> bool {
+        if self.mask_engine.is_some() {
+            return false;
+        }
+        let before_image = self.needs_full_before_image().then(|| self.text.clone());
+        let Some(edit) = crate::widget::text_utils::delete_surrounding_text(
+            &mut self.text,
+            &mut self.cursor_position,
+            &mut self.selection_start,
+            before,
+            after,
+        ) else {
+            return false;
+        };
+        let cursor = self.cursor_position;
+        let selection = self.selection_start;
+        self.commit_splice_at(
+            edit.offset,
+            &edit.removed,
+            &edit.inserted,
+            before_image,
+            EditOrigin::User,
+            Some((cursor, selection)),
+        );
+        self.modified = true;
+        self.clamp_caret();
+        self.ensure_caret_visible();
+        true
+    }
 }
 
 impl LineEdit {

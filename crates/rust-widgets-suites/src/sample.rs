@@ -89,18 +89,6 @@ fn sample_rive_json() -> &'static str {
 ///
 /// Returns `true` when a sample was applied, `false` when the name has no arm or the widget is
 /// not the expected concrete type.
-#[cfg_attr(
-    not(any(
-        feature = "form",
-        feature = "finance",
-        feature = "project",
-        feature = "maps",
-        feature = "devtools",
-        feature = "media-playback",
-        feature = "webview"
-    )),
-    allow(unused_variables)
-)]
 /// Builds the three stacked finance panes from the sample series with their horizontal ranges
 /// kept in step through [`crate::finance::sync_view_range`].
 ///
@@ -121,6 +109,18 @@ pub fn sample_finance_panes(
     (candle, volume, indicator)
 }
 
+#[cfg_attr(
+    not(any(
+        feature = "form",
+        feature = "finance",
+        feature = "project",
+        feature = "maps",
+        feature = "devtools",
+        feature = "media-playback",
+        feature = "webview"
+    )),
+    allow(unused_variables)
+)]
 pub fn apply(name: &str, widget: &mut dyn Widget) -> bool {
     match name {
         #[cfg(feature = "finance")]

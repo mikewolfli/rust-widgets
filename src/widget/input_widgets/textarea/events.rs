@@ -518,15 +518,25 @@ impl EventHandler for TextArea {
                     return;
                 }
                 self.composition = None;
+                self.composition_cursor_hidden = false;
                 self.insert_committed_text(text);
             }
             // The uncommitted composition belongs to the area while the user is building it: the
             // value does not change, but the inline preedit at the caret does.
-            Event::ImePreedit { text, .. } => {
+            Event::ImePreedit { text, cursor } => {
                 if self.read_only {
                     return;
                 }
-                self.set_composition(text);
+                self.set_composition_with_cursor(text, *cursor);
+            }
+            // Surrounding text the input method asked to delete around the caret or selection.
+            // Applied through the ordinary edit path so undo, the line budget, `changed` and the
+            // caret signals behave the same as for a user edit.
+            Event::ImeDeleteSurrounding { before, after } => {
+                if self.read_only {
+                    return;
+                }
+                self.delete_surrounding_text(*before, *after);
             }
             // Wheel: a positive `delta.y` moves the content down, so the viewport moves toward
             // the start of the document. `WheelScroll` converts the notch count to lines with the

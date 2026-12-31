@@ -45,10 +45,10 @@
 ///
 /// So the default is to refuse and say how to allow it, and the answer is a deliberate act rather
 /// than a side effect of running `cargo run --example`.
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(gtk_probe)]
 #[path = "common/gui_probe.rs"]
 mod gui_probe;
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(gtk_probe)]
 use gui_probe::gui_probe_allowed;
 
 #[cfg(all(
@@ -224,12 +224,12 @@ fn staged() {
     let _ = rust_widgets::platform::stop::take();
 
     // ── D: the window that was open really was on screen (GTK session only) ───────────────────
-    #[cfg(all(unix_desktop, feature = "gtk-native"))]
+    #[cfg(gtk_probe)]
     {
         println!("\nD. composition of the window the session had open");
         gtk_composition_report();
     }
-    #[cfg(not(all(unix_desktop, feature = "gtk-native")))]
+    #[cfg(not(gtk_probe))]
     {
         println!(
             "\nD. skipped: this build has no toolkit to ask about composition \
@@ -313,7 +313,7 @@ fn staged() {
 ///
 /// This is the GTK half of the designer-feedback item that no display session could answer
 /// ("窗口承载、合成与真实 DPI 切换").
-#[cfg(all(unix_desktop, feature = "gtk-native"))]
+#[cfg(gtk_probe)]
 fn gtk_composition_report() {
     use gtk::prelude::*;
 

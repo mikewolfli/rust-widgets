@@ -1128,7 +1128,10 @@ fn preedit_screen_origin_is_available_only_while_composing() {
     let mut editor = editor();
     editor.set_text("hello");
     assert!(editor.preedit_screen_origin().is_none());
-    editor.handle_event(&crate::event::Event::ImePreedit { text: "世".to_string(), cursor: 3 });
+    editor
+        .handle_event(&crate::event::Event::ImePreedit {
+            text: "世".to_string(), cursor: Some(3)
+        });
     assert!(editor.preedit_screen_origin().is_some());
 }
 

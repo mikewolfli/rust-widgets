@@ -807,7 +807,7 @@ impl Draw for LineEdit {
             let caret_top = rect.y + 2;
             let caret_bottom = rect.y + rect.height as i32 - 2;
             let caret_color = text_color;
-            if self.cursor_blink.is_visible() {
+            if self.cursor_blink.is_visible() && !self.composition_cursor_hidden {
                 context.draw_line(
                     Point::new(caret_x, caret_top),
                     Point::new(caret_x, caret_bottom),

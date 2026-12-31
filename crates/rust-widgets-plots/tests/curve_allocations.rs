@@ -8,7 +8,7 @@
 //! exclusive: the allocator counts every thread while the flag is set, and the harness runs
 //! tests in parallel.
 
-#![cfg(device_profile)]
+#![cfg(all(device_profile, feature = "charts"))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

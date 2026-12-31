@@ -5,7 +5,8 @@
 > 原生运行、宿主集成、真实设备，以及控件外观与布局协作的可执行测试计划。
 >
 > **适用范围**：本文件定义测试设计、执行方法、结果判据和验收要求，并根据
-> [执行日志](../log/log-20261225-1.md) 标记已完成及部分完成的工作。
+> [执行日志](../log/log-20261225-1.md) 及 [2026-12-31 执行日志](../log/log-20261231-1.md)
+> 标记已完成及部分完成的工作。
 > 详细命令、输出、失败与环境条件仍以日志为准；本文件不替代测试报告。
 > 平台方法、后端和能力范围以
 > `docs/plans/platform_facts_matrix.md`、`docs/plans/platform_capability_matrix.md`
@@ -434,7 +435,8 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 
 ### 4.5 按 OS、后端和 profile 分列的执行计划与进度
 
-以 [日志](../log/log-20261225-1.md) 末尾已有记录为进度基线；较早的失败若日志随后明确
+以 [日志](../log/log-20261225-1.md) 末尾已有记录为进度基线，2026-12-31 轮的 Linux
+GTK/Wayland 记录见 [日志](../log/log-20261231-1.md)；较早的失败若日志随后明确
 修复并复测，以后续证据为准，未复测或未闭合的问题不得抹去。各段只列该目标的差异、
 当前证据和待办；§5 保留各原始 ID 的完整要求，§2.2.1 保留具体命令和前置条件。
 涉及多个目标的原始条目仍是**一个执行批次**，按目标分别记录结果，不增加编号子批次；
@@ -499,11 +501,17 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
   P5-01–P5-09；P6-01、P6-04、P6-07；P7–P8。
 - **部分完成**：日志有隔离 Xvfb/Weston 的生命周期、chooser、DPI、剪贴板和
   Fcitx5 定点结果，Linux AT-SPI 另有私有 registry/client 测试；部分环境使用
-  GDK Wayland，不能记为 X11 原生验证。最新 P4-04 display ID 断言尚未执行，
-  阶段尚未验收。
-- **待执行/未闭合**：在具备条件的 GTK/X11 环境完成 P4-04 原生全项；真实 IBus
-  引擎按键/preedit/commit、同窗口焦点世代、屏幕阅读器交互及其他未测系统服务。
-  日志中的 GTK 无 seat critical 和带 lint 例外的 Clippy 不得记为严格通过。
+  GDK Wayland，不能记为 X11 原生验证。2026-12-31 轮在私有 headless Weston 的
+  专用认证 Xwayland（不使用既有 `:0` 会话）中分别对 desktop 与 mini 配置执行
+  P4-04 的原生项：窗口/surface 生命周期与重绘、display ID 与 DPI、chooser、
+  剪贴板格式/外部 RTF/空文本与清空区分/watch 世代、真实 `run()` + 工作线程
+  `quit()` + 重启（desktop 与 mini），各原生用例 `1 passed; 0 failed`；
+  `check_linux_gtk_check.sh` 与严格 Clippy（无 lint 例外）通过，详见
+  [2026-12-31 日志](../log/log-20261231-1.md)。
+- **待执行/未闭合**：真实 IBus 引擎按键/preedit/commit（本机无 IBus daemon）、
+  同窗口焦点世代、屏幕阅读器交互及 P2-01 逐 target/feature 运行选择矩阵；
+  无 seat 环境的 GTK `gdk_seat_get_keyboard` critical 仍记录在日志中，不记为无告警。
+  真实输入法 live 用例需隔离 Sway/Fcitx5/`RW_WTYPE`，本机不具备。阶段尚未验收。
 
 #### 4.5.6 Linux — Wayland
 
@@ -511,10 +519,19 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
   P5-01–P5-09；P6-01、P6-04、P6-07；P7–P8。
 - **部分完成**：日志第 146–158、161、163 批记录 desktop、embedded、mini 的
   私有 Sway 原生窗口、外部剪贴板和 Fcitx5 测试；并发建窗及 mini 窗口事件的
-  旧失败已有后续修复和复测。证据只适用于所列 compositor、profile 和场景。
-- **待执行/未闭合**：text-input-v3 非零周边删除和隐藏预编辑光标、其他 compositor
-  与完整多显示器；Weston kiosk 并发崩溃内部原因仍未确定，不能因其他 shell 通过
-  而关闭。P3-01 后续 GTK/OS 退出接线仍需 Linux runtime 验证。
+  旧失败已有后续修复和复测。2026-12-31 轮在私有 headless Weston 13（kiosk shell）
+  中运行 desktop/mini/embedded 三配置：非 ignored 套件（desktop/embedded
+  `84 passed; 0 failed`，mini `61 passed; 0 failed`）、窗口/session/wl_shm 的
+  ignored live 用例、外部剪贴板 4 项（隔离 Xwayland 嵌套 Cage），以及
+  `run_wayland_compositor_tests.sh` 门禁通过；共享控件预编辑绘制断言
+  `preedit_remains_visible_during_the_hidden_caret_phase` 3 项通过。证据只适用于
+  所列 compositor、profile 和场景。
+- **待执行/未闭合**：text-input-v3 非零周边删除和隐藏预编辑光标（计划未定义共享
+  事件与 mini 宿主接口的表示，实现与协议同步尚未完成）；本批私有 Weston 未公告
+  text-input-v3（`live_text_input_enters_a_previously_focused_widget` 实测失败于
+  `text-input-v3 must be bound`），Cage 亦未公告该 manager，IME 正向与
+  Sway/Fcitx5/`RW_WTYPE` 用例未运行；其他 compositor 与完整多显示器；
+  Weston kiosk 并发崩溃内部原因仍未确定，不能因其他 shell 通过而关闭。
 
 #### 4.5.7 Android
 
@@ -569,7 +586,10 @@ native 行为。`check_profile_target_matrix.sh` 和各 cross script 的成功�
 - **任务**：B35-P2-02、P2-04–P2-06，以及 §5 中适用的共享契约、控件、体验、
   构建和门禁；涉及 OS 的执行放在对应 OS 段。
 - **部分完成**：日志第 219、223 批完成 macOS host profile 测试及适用构建/Clippy；
-  P3 续批完成所列共享测试。其他 OS 的 desktop 环境独立按其证据判断。
+  P3 续批完成所列共享测试。2026-12-31 轮在 Linux host 对 desktop 配置分别以
+  `desktop,gtk-native`（X11）与 `desktop,wayland-native`（私有 Weston/Cage）
+  运行非 ignored 套件（Wayland `84 passed; 0 failed`）、GTK 原生用例与 Wayland
+  live 用例，并完成相应严格 Clippy；其他 OS 的 desktop 环境独立按其证据判断。
 
 #### 4.5.13 tablet profile
 
@@ -595,7 +615,7 @@ B35-P2-02–P2-06、适用的 P3–P8 及下列范围。`embedded` 保留 `std` 
 | 契约与能力 | 检查默认 Stub 选择、window/surface、未知 ID、销毁、缺失服务、错误传播及 capability 不冒报；验证无 GPU 时软件回退而非伪造 GPU | **部分完成**：第 193 批 embedded contract `15 passed`；第 217 批 no-GPU fallback 定点通过；不证明系统服务 |
 | 软件渲染与内存 surface | 验证创建、resize、局部失效、帧像素、边界尺寸、分配失败及销毁；失败保留旧帧，绘制记录不能冒充已呈现到设备 | **部分完成**：第 182 批 portable surface 测试 `8 passed`；真实目标显示输出及其余场景仍待验 |
 | 输入与控件 | 分别验证键盘、触控/手势、焦点、禁用/只读、布局、控件状态和无效输入；实际宿主输入与 state 测试分开记录 | **部分完成**：第 177–178 批 event queue `16 passed`、`embedded,touch` 手势 `62 passed`；不证明触控硬件 |
-| 宿主和系统服务 | 单独验证直接实例化的 GTK、Wayland 及所需 feature；检查窗口、绘制、剪贴板、IME、无障碍、销毁与错误路径，并核对实际后端 | **部分完成**：第 158、162、172–174 批记录隔离 Wayland、AT-SPI 和 GTK/Fcitx 定点结果；真实屏幕阅读器及其他系统服务未闭合 |
+| 宿主和系统服务 | 单独验证直接实例化的 GTK、Wayland 及所需 feature；检查窗口、绘制、剪贴板、IME、无障碍、销毁与错误路径，并核对实际后端 | **部分完成**：第 158、162、172–174 批记录隔离 Wayland、AT-SPI 和 GTK/Fcitx 定点结果；2026-12-31 轮 `embedded,wayland-native` 非 ignored `84 passed; 0 failed; 17 ignored`，私有 Weston 的 live 窗口/session/wl_shm 用例与嵌套 Cage 的外部剪贴板 4 项各 `1 passed; 0 failed`；真实屏幕阅读器、IME 正向及其他系统服务未闭合 |
 | 绑定、时序与稳定性 | 验证裁剪配置的 C ABI/JNI 不支持语义、事件顺序、销毁竞态、长时间创建/释放与资源回收；明确测试所属宿主与设备 | **部分完成**：第 134 批裁剪 ABI 回归通过；完整原生生命周期与稳定性仍待验证 |
 | 性能与资源 | 测量完整应用的内存占用、帧时间、刷新率及输入响应，记录环境、工作负载、采样与资源释放结果 | **未完成**：尚无完整应用性能与资源验收证据 |
 
@@ -617,11 +637,11 @@ MCU、RTOS 和裸机的低内存核心是目标；当前 hosted mini 仍链接 `
 
 | 测试范围 | 具体测试与验收 | 日志进度 |
 |---|---|---|
-| hosted 构建和配置 | 使用 `--no-default-features --features mini` 构建并运行非零测试；分别核验 `touch`、可选 GTK/Wayland 和移动 bridge 等合法闭包与互斥配置 | **部分完成**：第 219 批 macOS host profile 测试通过；第 181 批 mini/touch/GTK/Wayland 组合检查通过，不代表 MCU 构建 |
+| hosted 构建和配置 | 使用 `--no-default-features --features mini` 构建并运行非零测试；分别核验 `touch`、可选 GTK/Wayland 和移动 bridge 等合法闭包与互斥配置 | **部分完成**：第 219 批 macOS host profile 测试通过；第 181 批 mini/touch/GTK/Wayland 组合检查通过；2026-12-31 轮 Linux host 分别构建并运行 `mini,gtk-native` 与 `mini,wayland-native`，后者非 ignored `61 passed; 0 failed`；不代表 MCU 构建 |
 | 精简契约和资源失败 | 验证 Stub/Portable 缺失能力、未知 ID、事件队列关闭、分配失败、缓存和资源销毁；失败不得假报成功或丢失已有数据 | **部分完成**：第 177、182 批 mini event queue `15 passed`、portable surface `8 passed`；其余组合和并发边界待验 |
-| 直接持有控件与输入 | 验证宿主直接持有的控件、事件顺序、触摸/手势、焦点、只读/禁用、IME 提交和拒绝路径；实际触控和软件注入分开计证据 | **部分完成**：第 178 批 `mini,touch` 手势 `62 passed`；Wayland/GTK 有隔离输入法测试，未证明物理触控 |
-| 帧缓冲与显示交付 | 验证像素、stride、裁剪、脏区域合并、重复 resize、分配失败、帧交付和关闭后清理；内存 surface 测试不冒充物理显示 | **部分完成**：第 182 批脏区域与帧缓冲定点通过；GTK 有隔离显示 draw 证据，设备交付待验 |
-| 可选 Linux 宿主 | 分别测试 GTK 与 Wayland 的窗口事件泵、焦点、尺寸、关闭、帧、IME、剪贴板、销毁及并发；确认宿主线程和实际 compositor | **部分完成**：第 161、183–189 批有隔离 Wayland/GTK 结果；第 199 批 GTK 虚拟键盘热插拔拼音回归仍失败，异步普通按键跨会话隔离未闭合 |
+| 直接持有控件与输入 | 验证宿主直接持有的控件、事件顺序、触摸/手势、焦点、只读/禁用、IME 提交和拒绝路径；实际触控和软件注入分开计证据 | **部分完成**：第 178 批 `mini,touch` 手势 `62 passed`；2026-12-31 轮隔离 X11 执行 mini GTK 的座位信号/seats 移除/焦点丢失/显示关闭与 IME 能力断言，以及真实 `run()`/工作线程 `quit()`/重启，各 `1 passed; 0 failed`；未证明物理触控 |
+| 帧缓冲与显示交付 | 验证像素、stride、裁剪、脏区域合并、重复 resize、分配失败、帧交付和关闭后清理；内存 surface 测试不冒充物理显示 | **部分完成**：第 182 批脏区域与帧缓冲定点通过；2026-12-31 轮 mini GTK 的 `mini_frame_update_*` 两项与 `gtk_native_window_damage` 在隔离 X11 实际通过；设备交付待验 |
+| 可选 Linux 宿主 | 分别测试 GTK 与 Wayland 的窗口事件泵、焦点、尺寸、关闭、帧、IME、剪贴板、销毁及并发；确认宿主线程和实际 compositor | **部分完成**：第 161、183–189 批有隔离 Wayland/GTK 结果；2026-12-31 轮补齐 mini GTK 无显示 state-only 窗口回退、IME 能力前置条件与退出/重启，mini Wayland 的 live 窗口/session/wl_shm 用例及嵌套 Cage 外部剪贴板 4 项各 `1 passed; 0 failed`；第 199 批 GTK 虚拟键盘热插拔拼音回归仍失败（需 Sway/`RW_WTYPE`，本机不具备），异步普通按键跨会话隔离未闭合 |
 | 裸机 target 与运行时 | 分别构建、链接并运行具备 CAS 和不具备 CAS 的实际目标；验证 allocator、时钟、阻塞/唤醒、任务隔离与无 `std` 依赖，禁止用 hosted 结果替代 | **未完成**：`thumbv7em-none-eabihf` 裸机编译仍失败；`thumbv6m-none-eabi` 因 `require-cas` 缺 CAS 失败 |
 | 同步、中断与设备 | 先为具体板卡/RTOS 接入并验证适当临界区，再测试任务/中断交错、原子访问、输入与显示驱动、失败恢复及资源上界 | **未完成**：没有 critical-section 后端；现有 32 位 fallback 可能在中断重入时死锁，不宣称中断安全、RTOS 或裸机支持 |
 | 完整应用内存与对标 | 实测静态 RAM、峰值堆和栈、帧缓冲及完整应用；按 §4.6 的 B35-LVGL-MINI 独立完成 LVGL 等条件对标 | **未完成**：第 181 批只是宿主对象静态大小，不是设备总 RAM 或 LVGL 实测 |
@@ -1028,7 +1048,8 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 ## §9 结果判定与文档边界
 
 - 本计划可记录按 OS/profile 划分的完成、部分完成、失败或未运行状态及证据范围；
-  原始命令、输出、环境和失败细节以 [日志](../log/log-20261225-1.md) 为准。
+  原始命令、输出、环境和失败细节以 [日志](../log/log-20261225-1.md) 与
+  [2026-12-31 日志](../log/log-20261231-1.md) 为准。
 - 单条测试通过不等于原始 Plan 条目或整个平台完成；`SKIP(host-limited)` 不等于
   `PASS`，无证据保持 `NOT-RUN`。不以其他 OS 或较低运行级别替代。
 - 控件级 UX/DX/AI agents 实际分数和完整测试输出仍由测试报告保存；阶段编号和
@@ -1058,6 +1079,8 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 ## §11 测试 × OS/profile 完成情况矩阵
 
 基线：[2026-12-25 执行日志](../log/log-20261225-1.md)，包含其后追加的各批记录；
+2026-12-31 轮的 Linux GTK/Wayland（desktop/mini/embedded）证据见
+[2026-12-31 执行日志](../log/log-20261231-1.md)。
 每格仅汇总日志中**已经记录的范围**，不是当前环境的探测结果。
 
 - **✓**：该行明确定义的测试在该列已执行并通过；不自动代表整个原始条目完成。
@@ -1090,16 +1113,32 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 
 - **目标编译**：Windows 有多个目标/profile；Android 四 ABI；iOS device 与 Simulator；
   OHOS 多架构 SDK 链接；Redox 两个 target；WASM 和 Linux GNU 有所列 cross 检查。
-  都不是所有合法组合或 native 运行完成。Harmony 第 220 批完整脚本因 Clippy
-  失败；第 223 批只补过相应 aarch64 cross Clippy。
+  2026-12-31 轮在 Linux host 构建并测试了 desktop/mini 的 gtk-native 与
+  wayland-native、embedded 的 wayland-native 配置；仍不是所有合法组合或 native
+  运行完成。Harmony 第 220 批完整脚本因 Clippy 失败；第 223 批只补过相应
+  aarch64 cross Clippy。
 - **后端选择**：日志第 218 批验证 macOS 上的 Cocoa、objc2、fallback 和 Harmony
-  preview；Windows 的历史原生测试不能替代 P2-01 所要求的完整目标选择矩阵。
+  preview；Windows 的历史原生测试不能替代 P2-01 所要求的完整目标选择矩阵；
+  2026-12-31 轮未单独执行 P2-01 的逐 target/feature 类型断言矩阵，故 Linux 两列
+  仍为 `○`。
 - **生命周期/显示**：Windows 是日志第 89–90 批的历史原生结果；iOS 是所列 Simulator
-  probe；WASM 是 Chrome RAF 退出/重启。GTK 的最新 display ID 回归尚未运行；
-  Wayland 有真实 compositor，但并非所有显示器与 lifecycle 情况。
-- **剪贴板/IME**：iOS 仅 Simulator 同应用剪贴板；Wayland 仅所列隔离 compositor
-  交互；GTK 的 Fcitx5 结果须区分 X11 和 GDK Wayland。Windows 旧原生结果不能
-  证明之后修改的剪贴板路径。macOS 系统剪贴板及真实 IME 未在 P3 续批执行。
+  probe；WASM 是 Chrome RAF 退出/重启。2026-12-31 轮在隔离 X11（私有 headless
+  Weston 的专用 Xwayland + `metacity`）对 GTK desktop/mini 执行了真实窗口/surface
+  生命周期、display ID 与 DPI、真实 `run()`/工作线程 `quit()`/重启；在私有
+  headless Weston 13 上执行了 Wayland desktop/mini/embedded 的 live 窗口/session/
+  wl_shm 用例与 `live_display_facts_survive_session_checkout`（单虚拟输出）。
+  重复退出、多显示器/混合 DPI 与其余 lifecycle 情况未验，列仍为 `△`。
+- **剪贴板/IME**：iOS 仅 Simulator 同应用剪贴板；2026-12-31 轮 GTK/X11 执行了
+  自定义格式、零字节与清空区分、watch 世代与独立进程 `application/rtf` 读取，
+  Wayland 在嵌套 Cage 中执行了首次粘贴、首个 serial 前写入、外部 RTF 与外部选择
+  替换四项；仍不代表所有格式/owner 退出/权限拒绝场景。GTK 的 Fcitx5 结果须区分
+  X11 和 GDK Wayland，真实 IME 未执行；本批 Weston 未公告 text-input-v3（对应 live
+  用例实际失败于 `text-input-v3 must be bound`），Cage 亦未公告，不能记为 IME 通过。
+  Windows 旧原生结果不能证明之后修改的剪贴板路径；macOS 系统剪贴板及真实 IME
+  未在 P3 续批执行。2026-12-31 续批在协议层/共享控件层验证了 Wayland text-input-v3 的
+  `done` 顺序、非零 `delete_surrounding_text`、隐藏预编辑光标与离开清理（desktop/mini/
+  embedded 各自的可运行范围），但真实 text-input-v3 compositor/Fcitx5 live IME 与 GTK
+  live IME 仍未运行，故 Linux GTK/X11 与 Linux Wayland 两列仍为 `△`。
 - **无障碍**：macOS 仅原生属性/调用探针，不证明 VoiceOver；Linux 的 AT-SPI
   是私有总线、真实 registry 与客户端的所列场景，不证明屏幕阅读器交互；
   Harmony 仅 host/链接层，非设备屏幕阅读器。
@@ -1134,6 +1173,20 @@ host 缺 target 时测试运行器输出 SKIP，未探测/未运行时不得宣�
 P2-02 的无 profile `✓` 仅指日志中合法 `android` feature 的本机选择定点测试，
 不是完整无 profile 测试套件。P2-05 的 `✓` 仅指五个互斥 profile 的 10 对组合及
 默认 desktop 与 embedded 的拒绝和反向注入；其他 target/feature 禁止组合仍待核验。
+2026-12-31 轮在 Linux host 验证了 desktop、embedded 的 Wayland 宿主与 mini 的
+GTK/Wayland 宿主（见 [日志](../log/log-20261231-1.md)）；其中
+- P2-06：`mini,gtk-native`、`desktop,gtk-native`、`desktop,wayland-native`、
+  `desktop,gtk-native,linux-a11y`、`mini,gtk-native,linux-a11y` 的严格 Clippy 通过；
+  `mini,gtk-native --all-targets` 修齐探针示例门控后通过；`embedded,gtk-native
+  --all-targets` 仍有既有示例导入错误，故本行仍为 `△`。
+- embedded：2026-12-31 轮 `embedded,wayland-native` 非 ignored `84 passed; 0 failed`，
+  私有 Weston live 窗口/session/wl_shm 用例与嵌套 Cage 外部剪贴板 4 项均
+  `1 passed; 0 failed`；只是 hosted Linux 宿主，不证明硬件或屏幕阅读器。
+- mini：“hosted 契约、事件与内存 surface”与“控件、触控与可选 Linux 宿主”
+  两行新增 2026-12-31 的 mini GTK（无显示 state-only 窗口回退、IME 能力前置
+  条件、真实 `run()`/工作线程 `quit()`/重启、隔离 X11 原生套件）与 mini Wayland
+  （非 ignored `61 passed; 0 failed`、live 窗口/session/wl_shm 与外部剪贴板）证据；
+  两者仍为 `△`，裸机、设备与物理触控未验。
 mini 裸机项为 `○`，其中 `thumbv7em-none-eabihf` 与无 CAS 的 `thumbv6m-none-eabi`
 已有明确失败证据，不能误读为尚未尝试。
 
@@ -1146,13 +1199,162 @@ mini 裸机项为 `○`，其中 `thumbv7em-none-eabihf` 与无 CAS 的 `thumbv6
 | B35-P1-03–P1-04 | **部分完成**：已有共享和部分平台证据；全平台出口未闭合。 |
 | B35-P1-05–P1-06 | **部分完成**：本机适用静态/反向注入及 fallback 检查通过；不扩展为其他目标通过。 |
 | B35-P2-01–P2-06 | **部分完成**：本机、profile 互斥和已列 cross 格有证据；其他 OS 运行、其余组合和完整门禁仍待验证。 |
-| B35-P3-01 | **已完成（共享范围）**：会话取消与退出契约；其他 OS 原生路径按上表另验。 |
-| B35-P3-02 | **已完成（共享范围）**：surface/repaint 契约及本机 hide/show；其他 OS native 另验。 |
-| B35-P3-03–P3-12 | **部分完成**：日志所列共享、本机或 Simulator 路径通过；native/设备缺口见各 OS。 |
-| B35-P4-01–P4-10 | **部分完成**：部分平台已有定点证据；P4-04 正在进行，所有条目的完整出口均未确认。 |
-| B35-P5-01–P5-09 | **未完成**：已有部分定点测试；完整系统时序及逐控件外观/布局验收未闭合。 |
+| B35-P3-01 | **已完成（共享范围）**：会话取消与退出契约；2026-12-31 轮补上 Linux GTK（desktop/mini）真实 `run()`/工作线程 `quit()`/重启与 Wayland live 窗口/session 证据；其他 OS 原生路径与重复退出按上表另验。 |
+| B35-P3-02 | **已完成（共享范围）**：surface/repaint 契约及本机 hide/show；2026-12-31 轮补上 GTK/X11 的挂载/缩放/失效/draw 与 Wayland 的 live wl_shm/销毁竞态证据；其他 OS native 另验。 |
+| B35-P3-03–P3-12 | **部分完成**：日志所列共享、本机或 Simulator 路径通过；2026-12-31 轮补上 GTK/X11 display ID 与 DPI、chooser、剪贴板格式/空文本与清空区分/watch 世代/跨进程 RTF，以及 Wayland 单虚拟输出显示与嵌套 Cage 外部剪贴板；真实 IME（本机无 IBus daemon、compositor 无 text-input-v3）、屏幕阅读器、打印、GPU 呈现与其余 native/设备缺口仍见各 OS。 |
+| B35-P4-01–P4-10 | **部分完成**：部分平台已有定点证据；2026-12-31 轮 P4-04 的 Linux GTK 原生项（desktop/mini 生命周期、显示/DPI、chooser、剪贴板、重绘、退出/重启）、P4-05 的 Wayland live（desktop/mini/embedded，含外部剪贴板与 compositor 门禁）及 P4-06 的 x86_64 Android 模拟器 APK/JNI 探针（窗口/display/DPI/safe-area/自定义 MIME 写/IME 桥，RESULT: PASS）已有日志；P4-04 真实 IBus/屏幕阅读器、P4-05 text-input-v3 IME/多显示器、P4-06 真实键盘输入/跨应用剪贴板/前后台与 aarch64 设备及其他平台运行仍未闭合。 |
+| B35-P5-01–P5-09 | **未完成**：已有部分定点测试；2026-12-31 轮执行了共享控件预编辑绘制断言 3 项；完整系统时序及逐控件外观/布局验收未闭合。 |
 | B35-P6-01–P6-07 | **未完成**：已有部分应用探针；完整绑定、真实宿主和体验验收未闭合。 |
-| B35-PROFILE-EMBEDDED | **部分完成**：host 和 Stub 定点已有证据，完整宿主、性能与稳定性验收未闭合。 |
-| B35-PROFILE-MINI | **部分完成**：hosted 定点已有证据，裸机、设备运行和完整资源验收未闭合。 |
+| B35-PROFILE-EMBEDDED | **部分完成**：host 和 Stub 定点已有证据；2026-12-31 轮新增 `embedded,wayland-native` 非 ignored 套件与 Wayland live/外部剪贴板证据（hosted Linux）；完整宿主、性能与稳定性验收未闭合。 |
+| B35-PROFILE-MINI | **部分完成**：hosted 定点已有证据；2026-12-31 轮新增 mini GTK（state-only 窗口回退、IME 能力前置条件、真实退出/重启）与 mini Wayland（live 窗口/session 与外部剪贴板）证据；裸机、设备运行和完整资源验收未闭合。 |
 | B35-LVGL-MINI | **未完成**：尚无符合 §4.6 的设备完整应用等条件对标；裸机编译仍失败。 |
 | B35-P7-01–P7-07、P8-01–P8-06 | **未完成**：部分门禁及重复测试已有证据，阶段出口与最终验收未完成。 |
+
+---
+
+## §12 嵌套包、绑定与横切资产测试补齐矩阵 [追加 2026-12-31]
+
+本节来自对仓库全部资产层的范围盘点：§1–§11 覆盖根 crate 的平台层与已注册控件，但下列
+资产在 §4.5 没有对应段、§11 没有对应行，也没有原始条目 ID。按 §1.3 的范围盘点要求与
+P6-06“根 crate 测试不得代替嵌套包测试”补齐。补齐不改变 §1–§11 的任何状态；本节全部
+条目初始状态为 `○`（尚无日志证据），只有按 §2.3 判据写入日志后才可升级为 `✓`/`△`。
+嵌套包与横切资产测试和平台测试相互独立，不互相阻塞，也不以一方结果替代另一方。
+
+### 12.1 范围盘点结论
+
+| 资产层 | 已核实的测试资产（优先复用） | 原计划覆盖 | 缺口 |
+|---|---|---|---|
+| `crates/rust-widgets-suites`（form/webview/finance/project/maps/media-playback/touch/devtools） | 包内单测与 `wiring_tests.rs`；各组 `capability.rs`；`tools/check_suite_snapshots.sh`、`check_suites_conventions.sh`、`check_suite_control_count.sh` | 无段无行 | 嵌套包测试未纳入；suite 控件因需要可选 feature 组不在根 plain-build 快照集（`snapshots/suite-svg/` 独立维护），§4.4/P5-09 的根口径不含它们 |
+| `crates/rust-widgets-plots`（charts/interact/polar/meter/figure/spatial3d/export-png/export-pdf） | 包内单测与 `tests/`（chart_engine、spatial3d、items_snapshot、figure_export、uat_headless、uat_journey 等）；`tools/check_plots_snapshots.sh`（`snapshots/plots-svg/`） | 无段无行 | 同上；`desktop/tablet/mobile` 转发格与 `required-features` 示例格未列 |
+| `crates/rust-widgets-icons` | `tests/integrity.rs`；`check_icon_data_is_opt_in.sh`、`check_icon_licenses.sh`、`check_icon_entry_contract.sh`、`check_icons_not_symbol_glyphs.sh`、`check_node_icon_contract.sh` | 无 | 数据完整性、许可、按需编译契约未纳入 |
+| `crates/rust-widgets-font` | `tests/integrity.rs`；`check_font_data_is_opt_in.sh`、`check_font_licenses.sh`、`check_generated_font_table_integrity.sh`、`check_runtime_fonts_is_opt_in.sh` | 无 | 分片完整性、许可、按需编译契约未纳入 |
+| `crates/rust-widgets-cli`（`rwui`） | `tests/`（cli_check、cli_create、cli_create_compiles、css_cascade、rust2json）；`check_cli_create_output_compiles.sh` | 无 | 设计器 bundle 校验与 Rust 生成链路未纳入；它是 P6-07“可生成且可验证”的工具面 |
+| `crates/mobile-services` | 包内单测（android/ios/harmony/unsupported/types） | 仅 P6-06 一句提及 | 无逐平台服务行为行 |
+| `bindings/`（python、nodejs、java、cpp、android、ios） | `tools/check_binding_symbol_coverage.sh`（静态 + `bindings/python/test_abi_contract.py` 运行时）；`bindings/nodejs/verify_icon_contract.js` | P6-01/P6-02 仅 C ABI 与 JNI | python/nodejs/java/cpp 绑定无行 |
+| `demo/`（control、finance、code_editor、wasm_gallery、atlas_console、chart_examples，`preview_common` 共享件） | `tools/check_demo_crates.sh`、`tools/smoke_demos.sh`、`tools/check_embedded_demo_schema.sh` | P6-04 未点名 demo/ | demo 独立 crate 编译与 smoke 无行 |
+| `cookbook/`（en、zh-CN、zh-TW） | `tools/check_cookbook.sh`、`cookbook_api_scan.py`、`tests/cookbook_embedded_paths_test.rs` | 无 | 文档-API 一致性未纳入 |
+| `language/` | `tools/check_i18n_catalogue.sh`、`tests/i18n_dual_language_snapshot_test.rs` | 无 | i18n 目录与注册表一致性未纳入 |
+| `themes/` | `tools/check_theme_fixtures.sh`（fixture 存在、round-trip、token 字段）、`audit_theme_tokens.py`、`audit_control_theme_reach.py` | §4.4 仅把主题作为控件测试维度 | 主题 fixture 资产本身未纳入 |
+| `benches/` | 9 个 criterion bench、`benches/run_benchmarks.sh`、`tools/bench_baseline.txt` | §4.6 仅 mini/LVGL 对标 | 常规 bench 回归无行 |
+| 发布面 | `tools/check_declared_targets_ship.sh`（Cargo 声明 target 随包发布，10 MiB 上限） | 无 | 声明 target 发布一致性未纳入 |
+| 全量门禁批量 | `tools/run_all_gates.sh`（磁盘枚举全部 `check_*.sh`；`TIMEOUT`/`NOT-RUN` 单列不计通过） | §2.2 只列平台相关门禁 | 非平台门禁的批量汇总入口未纳入 |
+
+### 12.2 嵌套包测试矩阵
+
+**B35-PKG-00 — 嵌套包测试资产盘点**：对每个嵌套包核对 inline 测试、`tests/` 集成测试、
+`[[example]]`/`required-features` 与专用门禁的实际断言范围，登记“证明什么/不证明什么”；
+新增或删除嵌套包时先更新本节再执行测试。盘点结果即 §12.1 的表格。
+
+**B35-PKG-01 — rust-widgets-suites**
+
+| 测试范围 | 入口与复跑命令 | 证据等级 | 断言边界 |
+|---|---|---|---|
+| 包构建与非零测试 | `cargo test --manifest-path crates/rust-widgets-suites/Cargo.toml --no-default-features`（form 关闭格）与 default（form） | `PASS(contract)` | 证明包内逻辑；不证明控件真实呈现 |
+| 逐组 feature（webview、finance、project、maps、media-playback、touch、devtools） | 同一命令加 `--features <组>`；组间组合按依赖闭包核对，不推定任意笛卡尔积合法 | `PASS(contract)` | 每组单独计格；feature 组编译不等于该组控件行为已验 |
+| 事件接线 | 包内 `wiring_tests.rs` 过滤用例 | `PASS(contract)` | 只证明接线契约 |
+| 外观基线 | `bash tools/check_suite_snapshots.sh`（`snapshots/suite-svg/` 深/浅成对、再生字节一致、两外观不同） | 外观基线（§4.4 口径） | 不证明美观/可读；评分按 §4.4 另行报告 |
+| 约定与控件数 | `bash tools/check_suites_conventions.sh`、`bash tools/check_suite_control_count.sh` | 静态检查 | 不证明运行时行为 |
+
+**B35-PKG-02 — rust-widgets-plots**
+
+| 测试范围 | 入口与复跑命令 | 证据等级 | 断言边界 |
+|---|---|---|---|
+| 默认格（desktop,charts,interact） | `cargo test --manifest-path crates/rust-widgets-plots/Cargo.toml` | `PASS(contract)` | 含包内单测与 `tests/` 集成测试 |
+| 逐 feature 格 | 同一命令加 `--no-default-features --features <polar\|meter\|figure\|spatial3d\|export-png\|export-pdf>`；`spatial3d` 依赖 gpu/3d，`export-pdf` 依赖 pdf | `PASS(cross/contract)` | `required-features` 示例按各自格编译 |
+| profile 转发格 | `--no-default-features --features tablet`、`--features mobile`；`--no-default-features`（关 desktop） | `PASS(cross)` | 只证明编译与选择转发，不证明目标运行 |
+| 外观基线 | `bash tools/check_plots_snapshots.sh`（`snapshots/plots-svg/`） | 外观基线（§4.4 口径） | 与 P5-09 同边界 |
+| UAT 场景 | `tests/uat_headless/` 与 `uat_journey_chart_test` | `PASS(contract)` | headless 场景不证明真实窗口呈现 |
+
+**B35-PKG-03 — rust-widgets-icons**：运行
+`cargo test --manifest-path crates/rust-widgets-icons/Cargo.toml`（integrity）
+加五个 icon 门禁（data opt-in、licenses、entry contract、not-symbol-glyphs、
+node contract）。证据等级 `PASS(contract)`/静态检查；证明数据、许可与按需
+编译契约，不证明控件绘制正确。
+
+**B35-PKG-04 — rust-widgets-font**：运行
+`cargo test --manifest-path crates/rust-widgets-font/Cargo.toml`（integrity）
+加四个 font 门禁（data opt-in、licenses、generated table integrity、
+runtime fonts opt-in）。证据等级 `PASS(contract)`/静态检查；证明分片与许可
+契约，不证明渲染字形质量。
+
+**B35-PKG-05 — rust-widgets-cli（rwui）**：运行
+`cargo test --manifest-path crates/rust-widgets-cli/Cargo.toml`
+（cli_check、cli_create、cli_create_compiles、css_cascade、rust2json）加
+`bash tools/check_cli_create_output_compiles.sh`。生成的 Rust 输出能编译属
+`PASS(cross)` 级证据；该入口同时服务 P6-07 的“可生成且可验证”。
+
+**B35-PKG-06 — mobile-services**：运行
+`cargo test --manifest-path crates/mobile-services/Cargo.toml`。证明
+android/ios/harmony/unsupported 的 bridge 与类型契约；设备上的真实服务行为
+（keep-awake、haptics、permissions、notifications、share、deep links）归
+§4.5.7–§4.5.9 与 P6-06 的设备级验证，不以包内单测替代。
+
+**B35-PKG-07 — suite/plot 控件纳入 §4.4 口径**：把 `snapshots/suite-svg/` 与
+`snapshots/plots-svg/` 覆盖的控件补进 §4.4 的外观基线、布局组合与 UX/DX/AI 评分对象
+集合，评分按 §4.4 在测试报告中保存；当前 `○`，不得因包内快照门禁通过而直接记为
+体验验收通过。
+
+### 12.3 语言绑定矩阵
+
+| ID | 范围 | 入口与复跑命令 | 证据等级 | 断言边界 |
+|---|---|---|---|---|
+| B35-BIND-01 | 全部直接 FFI 绑定的静态符号覆盖（`rw_*`、`RW_VALUE_*`） | `bash tools/check_binding_symbol_coverage.sh` | 静态检查 | 证明符号可命名，不证明运行时类型正确 |
+| B35-BIND-02 | Python 运行时 ABI（`bindings/python/test_abi_contract.py`） | 由上一门禁的运行时半段执行；需已构建的库 | `PASS(native)`（宿主 FFI） | 证明调用穿过 FFI 且 argtypes/restype 正确；不证明 GUI 呈现 |
+| B35-BIND-03 | Node 绑定 icon 契约 | `bash tools/check_node_icon_contract.sh`（含 `bindings/nodejs/verify_icon_contract.js`） | 静态 + Node 逻辑 | 不证明浏览器或 GUI |
+| B35-BIND-04 | Java/C++/Android/iOS 声明面与 P6-01/P6-02 导出一致性 | `bindings/java/`、`bindings/cpp/rust_widgets.hpp`、`bindings/android/`、`bindings/ios/` 对照 P6-01/P6-02 的导出/头文件检查 | 静态检查 | 声明一致不证明 JNI/UIKit 运行；设备行为归对应 OS 段 |
+
+### 12.4 应用、文档与资产矩阵
+
+| ID | 范围 | 入口与复跑命令 | 证据等级 | 断言边界 |
+|---|---|---|---|---|
+| B35-ASSET-01 | demo 独立 crate 编译（control、finance、code_editor、wasm_gallery、atlas_console、chart_examples） | `bash tools/check_demo_crates.sh` | `PASS(cross)` | 编译不证明 demo 运行或视觉正确 |
+| B35-ASSET-02 | demo smoke 与 embedded schema | `bash tools/smoke_demos.sh`、`bash tools/check_embedded_demo_schema.sh` | `PASS(contract)` | smoke 只证明关键控件创建/渲染生命周期与 embedded schema，不证明真实窗口呈现 |
+| B35-ASSET-03 | cookbook 三语构建与 API 存在性 | `bash tools/check_cookbook.sh`、`cargo test --test cookbook_embedded_paths_test`（以文件头声明的编译前提为准） | 静态检查 + `PASS(contract)` | 文档-代码一致不证明行为 |
+| B35-ASSET-04 | i18n 目录一致性 | `bash tools/check_i18n_catalogue.sh`、`cargo test --test i18n_dual_language_snapshot_test`（以文件头声明的编译前提为准） | 静态检查 + `PASS(contract)` | 目录齐备不证明翻译质量 |
+| B35-ASSET-05 | 主题 fixture 与 token | `bash tools/check_theme_fixtures.sh`（内部调用 `audit_theme_tokens.py`/`audit_control_theme_reach.py`） | 静态检查 + `PASS(contract)` | fixture 可加载不证明美观；§4.4 评分另计 |
+| B35-ASSET-06 | benches 回归 | `bash benches/run_benchmarks.sh`（quick 档）对照 `tools/bench_baseline.txt` | 测量证据 | 测量不证明功能正确；显著回退按 §8 闭环 |
+| B35-ASSET-07 | 发布面 | `bash tools/check_declared_targets_ship.sh` | 静态检查 | 只证明声明 target 的路径随包发布 |
+| B35-ASSET-08 | 全量门禁批量 | `bash tools/run_all_gates.sh --summary` | 批量汇总 | `TIMEOUT`/`NOT-RUN` 单列不计通过；host-limited 门禁按脚本探测输出，不因批量通过而升级 |
+
+### 12.5 完成情况矩阵
+
+| 条目 | 状态 | 证据等级 | 备注 |
+|---|---|---|---|
+| B35-PKG-00 盘点 | ✓ | 盘点 | §12.1 资产表已登记；PKG-01~06 执行与边界已记入 2026-12-31 日志 |
+| B35-PKG-01 suites | ✓ | contract/外观基线 | 2026-12-31 日志：default 及 7 组 feature + no-default 测试通过，快照/约定/控件数门禁 PASS；不证明真实呈现 |
+| B35-PKG-02 plots | ✓ | contract/cross/外观基线 | 2026-12-31 日志：default、各 feature 与 tablet/mobile 转发格测试通过，快照门禁 PASS；不证明其它 OS 运行 |
+| B35-PKG-03 icons | ✓ | contract/静态 | 2026-12-31 日志：integrity 5/6 passed、5 项 icon 门禁全部 PASS（安装 node 依赖后 `check_node_icon_contract` PASS） |
+| B35-PKG-04 font | ✓ | contract/静态 | 2026-12-31 日志：全 font feature 下 integrity 9 passed，4 项门禁 PASS；不代表字形渲染质量 |
+| B35-PKG-05 cli | ✓ | contract/cross | 2026-12-31 日志：包内/集成 83 passed、1 ignored（需门禁）；`check_cli_create_output_compiles.sh` 五 profile 编译 PASS |
+| B35-PKG-06 mobile-services | ✓ | contract | 2026-12-31 日志：12 passed；仅 bridge/类型契约，设备行为仍按对应 OS 段 |
+| B35-PKG-07 suite/plot 控件体验口径 | ○ | 外观基线/评分 | 依赖 §4.4 执行到位 |
+| B35-BIND-01–02 绑定静态/运行时 | ✓ | 静态/native（FFI） | 2026-12-31 日志：153 符号覆盖与 Python 运行时 ABI 契约 PASS；不证明 GUI 呈现 |
+| B35-BIND-03 Node icon 契约 | ✓ | 静态 + Node 逻辑 | 2026-12-31 日志：安装 node 依赖后 `check_node_icon_contract` PASS；不证明浏览器或 GUI |
+| B35-BIND-04 Java/C++/Android/iOS 声明面 | ✓ | 静态检查 | 2026-12-31 日志：JNI 57/57 与 19/19、ABI 头文件/version/符号数、rw_ 前缀门禁 PASS；不证明设备运行 |
+| B35-ASSET-01–02 demo | ✓ | cross/contract | 2026-12-31 日志：6 个 demo crate 编译 PASS（清理磁盘后复跑）；smoke 与 embedded schema PASS；不证明真实窗口 |
+| B35-ASSET-03–05 文档与主题/i18n | ✓ | 静态/contract | 2026-12-31 日志：cookbook 三语与控件图 PASS、cookbook 测试 10 passed；i18n 目录与双语言测试 1 passed；主题 fixture 同步 PASS |
+| B35-ASSET-06 benches | ✓ | 测量 | 2026-12-31 日志：脚本修复后完整 quick 重跑 9/9 passed；baseline 为 macOS 非门禁记录，未作跨主机阈值对比 |
+| B35-ASSET-07 发布面 | ✓ | 静态 | 2026-12-31 日志：39 个声明 target 均随包发布 |
+| B35-ASSET-08 门禁批量 | ○ | 批量汇总 | 按用户规则未跑全量门禁，记为 NOT-RUN |
+
+`○` 表示本计划尚无该范围的日志证据；执行后按 §2.3 判据与 §11 符号升级，
+`SKIP(host-limited)` 保留缺失条件与复跑命令。
+
+### 12.6 原始条目进度
+
+| 原始条目 | 当前状态及范围 |
+|---|---|
+| B35-PKG-00 | **待执行**：初版盘点已写入 §12.1；逐包断言边界登记未闭合。 |
+| B35-PKG-01–P06 | **待执行**：各嵌套包测试与门禁未按本节逐格记入日志。 |
+| B35-PKG-07 | **待执行**：suite/plot 控件未进入 §4.4 评分对象集合。 |
+| B35-BIND-01–04 | **待执行**：绑定符号与运行时契约未按本节记入日志。 |
+| B35-ASSET-01–08 | **待执行**：demo、cookbook、i18n、主题、bench、发布面与门禁批量未按本节记入日志。 |
+
+### 12.7 维护联动
+
+- §10 的触发条件补充：新增/删除嵌套包、绑定、demo、bench、语言目录或主题 fixture 时，
+  本节矩阵同步增删行；嵌套包 feature 组或 `required-features` 变化时重核 §12.2 的格。
+- 新增 `tools/check_*.sh` 自动进入 `run_all_gates.sh` 的磁盘枚举，无需登记即可被批量
+  执行；但对应资产行（§12.2–§12.4）须在新增资产时补充。
+- 本节条目与 §5 的 P0–P8 并列执行，不改变阶段顺序；嵌套包与横切资产测试不阻塞
+  平台测试，也不被平台测试阻塞。证据等级与结果判据沿用 §2.3。

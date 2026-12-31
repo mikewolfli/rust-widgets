@@ -182,6 +182,10 @@ pub(crate) struct Preedit {
     pub(crate) text: String,
     /// Byte offset of the insertion point inside `text`.
     pub(crate) cursor: usize,
+    /// Whether the input method asked for the composition cursor to be hidden
+    /// (`text-input-v3` `cursor_begin == cursor_end == -1`). The offset is still reported as the
+    /// candidate anchor, but the marker is not painted.
+    pub(crate) cursor_hidden: bool,
 }
 
 /// Cached line→visual-row table used by inline diagnostics under wrapping.
